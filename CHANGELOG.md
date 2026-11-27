@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Allocation tracing is opt-in.** The tracing allocator is no longer
+  installed by default; enable the `alloc-stats` feature for allocation counts.
 - **A context size per model and device, and `--context`.** `kjarni agent`,
   `kjarni chat` and `kjarni daemon run` work within a context chosen from the
   model's limit, the KV cache that fits in free GPU memory, and how much the

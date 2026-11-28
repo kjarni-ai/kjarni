@@ -5,6 +5,11 @@
 //! under `model.language_model.`. A text-only `Qwen3_5ForCausalLM` export has the same
 //! fields at the top level and its weights under `model.`. Both are read here; the
 //! vision tower and the multi-token-prediction head are never loaded.
+//!
+//! Dense Qwen 3 (`model_type` `qwen3`) is read here too: every layer is full
+//! attention with the same per-head q and k norms, but without the output
+//! gate, with plain RMSNorm weights and with the whole head rotated. Qwen3-ASR
+//! nests one under `text_config`.
 
 use anyhow::{Context, Result, anyhow, bail};
 use kjarni_transformers::{
@@ -31,8 +36,8 @@ pub enum LayerKind {
 struct RopeParameters {
     #[serde(default = "default_rope_theta")]
     rope_theta: f32,
-    #[serde(default = "default_partial_rotary_factor")]
-    partial_rotary_factor: f32,
+    #[serde(default)]
+    partial_rotary_factor: Option<f32>,
 }
 
 fn default_rope_theta() -> f32 {
@@ -44,9 +49,6 @@ fn default_partial_rotary_factor() -> f32 {
 fn default_rms_norm_eps() -> f32 {
     1e-6
 }
-fn default_true() -> bool {
-    true
-}
 fn default_full_attention_interval() -> usize {
     4
 }
@@ -56,6 +58,8 @@ fn default_conv_kernel() -> usize {
 
 #[derive(Debug, Clone, Deserialize)]
 struct TextConfig {
+    #[serde(default)]
+    model_type: Option<String>,
     hidden_size: usize,
     num_hidden_layers: usize,
     num_attention_heads: usize,
@@ -76,9 +80,13 @@ struct TextConfig {
     full_attention_interval: usize,
     #[serde(default = "default_conv_kernel")]
     linear_conv_kernel_dim: usize,
+    #[serde(default)]
     linear_key_head_dim: usize,
+    #[serde(default)]
     linear_value_head_dim: usize,
+    #[serde(default)]
     linear_num_key_heads: usize,
+    #[serde(default)]
     linear_num_value_heads: usize,
     #[serde(default)]
     rope_parameters: Option<RopeParameters>,
@@ -87,8 +95,8 @@ struct TextConfig {
     rope_theta: Option<f32>,
     #[serde(default)]
     partial_rotary_factor: Option<f32>,
-    #[serde(default = "default_true")]
-    attn_output_gate: bool,
+    #[serde(default)]
+    attn_output_gate: Option<bool>,
     #[serde(default)]
     attention_bias: bool,
     #[serde(default)]
@@ -157,6 +165,12 @@ pub struct Qwen3_5Config {
     /// in tiled order, so value head `h` reads key head `h % num_key_heads`
     /// rather than `h / (num_value_heads / num_key_heads)`.
     pub llama_cpp_layout: bool,
+    /// `q_proj` computes a sigmoid gate on each head's output alongside the
+    /// query, as in Qwen 3.5; dense Qwen 3 has none.
+    pub attention_gate: bool,
+    /// The RMSNorm weights are stored as their offset from one, as in a Qwen
+    /// 3.5 checkpoint from transformers.
+    pub norm_offset: bool,
 }
 
 impl Qwen3_5Config {
@@ -180,6 +194,8 @@ impl Qwen3_5Config {
         let text_value = root.get("text_config").unwrap_or(&root);
         let text: TextConfig = serde_json::from_value(text_value.clone())
             .context("config.json does not describe a Qwen 3.5 text decoder")?;
+        let dense = text.model_type.as_deref() == Some("qwen3");
+        let attention_gate = text.attn_output_gate.unwrap_or(!dense);
 
         let moe = match text.num_experts.filter(|&n| n > 0) {
             Some(num_experts) => {
@@ -201,11 +217,6 @@ impl Qwen3_5Config {
             None if text.intermediate_size == 0 => bail!("config.json has no intermediate_size"),
             None => None,
         };
-        if !text.attn_output_gate {
-            bail!(
-                "this Qwen 3.5 config turns off the attention output gate, which Kjarni does not implement"
-            );
-        }
         if text.attention_bias {
             bail!("this Qwen 3.5 config has attention biases, which Kjarni does not implement");
         }
@@ -224,6 +235,7 @@ impl Qwen3_5Config {
                     other => Err(anyhow!("unknown Qwen 3.5 layer type '{other}'")),
                 })
                 .collect::<Result<Vec<_>>>()?,
+            None if dense => vec![LayerKind::FullAttention; text.num_hidden_layers],
             // Every `interval`-th layer is full attention, counting from one.
             None => (0..text.num_hidden_layers)
                 .map(|i| {
@@ -242,10 +254,12 @@ impl Qwen3_5Config {
                 text.num_hidden_layers
             );
         }
-        if text.linear_num_key_heads == 0
-            || !text
-                .linear_num_value_heads
-                .is_multiple_of(text.linear_num_key_heads)
+        let has_linear = layer_kinds.contains(&LayerKind::LinearAttention);
+        if has_linear
+            && (text.linear_num_key_heads == 0
+                || !text
+                    .linear_num_value_heads
+                    .is_multiple_of(text.linear_num_key_heads))
         {
             bail!(
                 "{} value heads cannot share {} key heads evenly",
@@ -265,9 +279,13 @@ impl Qwen3_5Config {
             .unwrap_or_else(default_rope_theta);
         let factor = rope
             .as_ref()
-            .map(|r| r.partial_rotary_factor)
+            .and_then(|r| r.partial_rotary_factor)
             .or(text.partial_rotary_factor)
-            .unwrap_or_else(default_partial_rotary_factor);
+            .unwrap_or(if dense {
+                1.0
+            } else {
+                default_partial_rotary_factor()
+            });
         // The same truncation transformers applies: int(head_dim * factor).
         let rotary_dim = (head_dim as f32 * factor) as usize;
         if rotary_dim == 0 || !rotary_dim.is_multiple_of(2) || rotary_dim > head_dim {
@@ -315,6 +333,8 @@ impl Qwen3_5Config {
             tie_word_embeddings,
             prefix: prefix.to_string(),
             llama_cpp_layout: false,
+            attention_gate,
+            norm_offset: !dense,
         })
     }
 
@@ -441,6 +461,8 @@ impl Qwen3_5Config {
             tie_word_embeddings: !weights.contains("lm_head.weight"),
             prefix: "model.".to_string(),
             llama_cpp_layout: true,
+            attention_gate: true,
+            norm_offset: false,
         })
     }
 
@@ -552,5 +574,62 @@ impl ModelConfig for Qwen3_5Config {
                 },
             }),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn qwen3_5_keeps_its_gate_and_norm_offset() {
+        let c = Qwen3_5Config::from_json(include_str!("testdata/config.json"), "model.").unwrap();
+        assert!(c.attention_gate);
+        assert!(c.norm_offset);
+        assert!(c.layer_kinds.contains(&LayerKind::LinearAttention));
+    }
+
+    /// Qwen3-ASR's `text_config`: dense Qwen 3, as transformers' `Qwen3Config`
+    /// reads it.
+    #[test]
+    fn dense_qwen3_is_full_attention_without_gate_or_offset() {
+        let json = r#"{
+            "model_type": "qwen3_asr",
+            "eos_token_id": [151643, 151645],
+            "tie_word_embeddings": true,
+            "text_config": {
+                "model_type": "qwen3",
+                "hidden_size": 1024, "num_hidden_layers": 4,
+                "num_attention_heads": 16, "num_key_value_heads": 8, "head_dim": 128,
+                "intermediate_size": 3072, "vocab_size": 151936,
+                "max_position_embeddings": 65536, "rms_norm_eps": 1e-6,
+                "hidden_act": "silu", "attention_bias": false,
+                "rope_parameters": {"rope_theta": 1000000, "rope_type": "default"},
+                "layer_types": ["full_attention", "full_attention", "full_attention", "full_attention"]
+            }
+        }"#;
+        let c = Qwen3_5Config::from_json(json, "model.language_model.").unwrap();
+        assert!(!c.attention_gate);
+        assert!(!c.norm_offset);
+        assert_eq!(c.layer_kinds, vec![LayerKind::FullAttention; 4]);
+        assert_eq!((c.head_dim, c.rotary_dim), (128, 128));
+        assert_eq!(c.rope_theta, 1_000_000.0);
+        assert_eq!(c.eos_token_id, vec![151643, 151645]);
+        assert!(c.tie_word_embeddings);
+        assert_eq!(c.tensor("norm.weight"), "model.language_model.norm.weight");
+
+        // A plain Qwen 3 config lists no layer types, and every layer is
+        // still full attention.
+        let plain = r#"{
+            "model_type": "qwen3",
+            "hidden_size": 1024, "num_hidden_layers": 3,
+            "num_attention_heads": 16, "num_key_value_heads": 8, "head_dim": 128,
+            "intermediate_size": 3072, "vocab_size": 151936,
+            "max_position_embeddings": 40960, "rope_theta": 1000000
+        }"#;
+        let c = Qwen3_5Config::from_json(plain, "model.").unwrap();
+        assert_eq!(c.layer_kinds, vec![LayerKind::FullAttention; 3]);
+        assert!(!c.attention_gate);
+        assert_eq!(c.rotary_dim, 128);
     }
 }

@@ -3,6 +3,9 @@ use std::sync::Arc;
 
 use futures::Stream;
 
+use kjarni_models::models::qwen3_asr::{
+    AsrOptions, LANGUAGES, Qwen3AsrModel, language_name, split_at_pauses,
+};
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_models::models::whisper::{
     WHISPER_SAMPLE_RATE, WhisperChunkResult, WhisperSegment, WhisperTask, WhisperTranscriberConfig,
@@ -14,13 +17,73 @@ use super::builder::TranscriberBuilder;
 use super::types::*;
 use super::validation;
 
-/// High-level Whisper transcriber.
 /// 30-second chunks decoded together. Past four, each more adds its own
 /// cross-attention cache to every step and the gain is small.
 const DECODE_BATCH: usize = 4;
 
+/// Qwen3-ASR hears a long recording in pieces of at most this many seconds,
+/// each cut at the quietest point of its last `QWEN_SEARCH_SECS`.
+const QWEN_PIECE_SECS: usize = 60;
+const QWEN_SEARCH_SECS: usize = 10;
+/// With timestamps asked for, each piece is a segment, so the pieces are cut
+/// shorter: Qwen3-ASR does not time its words, and these are its timestamps.
+const QWEN_TIMED_PIECE_SECS: usize = 15;
+const QWEN_TIMED_SEARCH_SECS: usize = 5;
+
+/// Where Qwen3-ASR cuts `samples` into pieces.
+fn qwen_pieces(samples: &[f32], timestamps: bool) -> Vec<std::ops::Range<usize>> {
+    let (piece, search) = if timestamps {
+        (QWEN_TIMED_PIECE_SECS, QWEN_TIMED_SEARCH_SECS)
+    } else {
+        (QWEN_PIECE_SECS, QWEN_SEARCH_SECS)
+    };
+    let rate = WHISPER_SAMPLE_RATE as usize;
+    split_at_pauses(samples, piece * rate, search * rate)
+}
+
+/// The model behind a transcriber.
+#[derive(Clone)]
+pub(crate) enum Engine {
+    Whisper(Arc<WhisperModel>),
+    Qwen3Asr(Arc<Qwen3AsrModel>),
+}
+
+impl Engine {
+    pub(crate) fn check(&self, language: Option<&str>, task: Task) -> TranscriberResult<()> {
+        check_settings(matches!(self, Engine::Qwen3Asr(_)), language, task)
+    }
+}
+
+/// Refuses settings the model cannot honour, rather than quietly ignoring
+/// them. Whisper takes them all; `qwen` says the model is Qwen3-ASR.
+pub(crate) fn check_settings(
+    qwen: bool,
+    language: Option<&str>,
+    task: Task,
+) -> TranscriberResult<()> {
+    if !qwen {
+        return Ok(());
+    }
+    if task == Task::Translate {
+        return Err(TranscriberError::InvalidConfig(
+            "Qwen3-ASR transcribes but does not translate; use a Whisper model to translate".into(),
+        ));
+    }
+    if let Some(l) = language
+        && language_name(l).is_none()
+    {
+        let codes: Vec<&str> = LANGUAGES.iter().map(|(code, _)| *code).collect();
+        return Err(TranscriberError::InvalidConfig(format!(
+            "Qwen3-ASR does not know the language '{l}'; it knows {}",
+            codes.join(", ")
+        )));
+    }
+    Ok(())
+}
+
+/// High-level speech-to-text, with Whisper or Qwen3-ASR.
 pub struct Transcriber {
-    model: Arc<WhisperModel>,
+    model: Engine,
     model_name: String,
     language: Option<String>,
     task: Task,
@@ -54,7 +117,7 @@ impl Transcriber {
     }
 
     pub(crate) fn new(
-        model: Arc<WhisperModel>,
+        model: Engine,
         model_name: String,
         language: Option<String>,
         task: Task,
@@ -86,6 +149,7 @@ impl Transcriber {
         timestamps: bool,
     ) -> TranscriberResult<Self> {
         validation::validate_config(language, self.max_tokens_per_chunk)?;
+        self.model.check(language, task)?;
         Ok(Self {
             model: self.model.clone(),
             model_name: self.model_name.clone(),
@@ -155,13 +219,17 @@ impl Transcriber {
         samples: &[f32],
         duration_secs: f32,
     ) -> TranscriberResult<TranscriptionResult> {
+        let model = match &self.model {
+            Engine::Whisper(m) => m.clone(),
+            Engine::Qwen3Asr(m) => return self.transcribe_qwen(m, samples, duration_secs),
+        };
         let mut config = self.build_config();
         // Decoded with timestamps either way: they mark where Whisper's text
         // runs past the audio in a window, which is how invented text is told
         // from speech. Without timestamps asked for, each window becomes one
         // segment again below.
         config.timestamps = true;
-        let mel_config = self.model.expected_mel_config();
+        let mel_config = model.expected_mel_config();
 
         let chunks = WhisperModel::chunk_audio(samples, WHISPER_SAMPLE_RATE);
         let total_chunks = chunks.len();
@@ -184,7 +252,7 @@ impl Transcriber {
                 let mel = compute_mel_spectrogram(&chunk.samples, &mel_config)
                     .map_err(TranscriberError::TranscriptionFailed)?;
                 encoded.push(
-                    self.model
+                    model
                         .encode_mel(&mel)
                         .map_err(TranscriberError::TranscriptionFailed)?,
                 );
@@ -194,7 +262,7 @@ impl Transcriber {
             // OpenAI's own transcribe does, and the whole file uses it.
             if config.language.is_none() {
                 config.language = Some(
-                    self.model
+                    model
                         .detect_language(&encoded[0])
                         .map_err(TranscriberError::TranscriptionFailed)?,
                 );
@@ -211,15 +279,14 @@ impl Transcriber {
                     total_chunks
                 )),
             );
-            let results = self
-                .model
+            let results = model
                 .decode_chunks(&encoded, &config, batch)
                 .map_err(TranscriberError::TranscriptionFailed)?;
             // A window is padded to 30 seconds of audio. Whisper can carry on
             // into the silence, continuing a phrase it expects; a segment that
             // starts there is invented and dropped, and none runs past the end.
             for (mut result, chunk) in results.into_iter().zip(batch) {
-                self.model
+                model
                     .transcribe_rest(samples, &config, chunk, &mut result, None)
                     .map_err(TranscriberError::TranscriptionFailed)?;
                 let end = chunk.start_secs + chunk.duration_secs;
@@ -264,6 +331,80 @@ impl Transcriber {
         })
     }
 
+    /// Transcribes with Qwen3-ASR: each piece of a long recording on its own,
+    /// one segment per piece. The model does not time its words, so the
+    /// segments' times are where the audio was cut.
+    fn transcribe_qwen(
+        &self,
+        model: &Qwen3AsrModel,
+        samples: &[f32],
+        duration_secs: f32,
+    ) -> TranscriberResult<TranscriptionResult> {
+        let pieces = qwen_pieces(samples, self.timestamps);
+        let options = AsrOptions {
+            language: self.language.clone(),
+            ..Default::default()
+        };
+        let rate = WHISPER_SAMPLE_RATE as f32;
+        let mut segments = Vec::with_capacity(pieces.len());
+        let mut detected: Option<String> = None;
+        for (i, piece) in pieces.iter().enumerate() {
+            self.report_progress(
+                TranscriptionStage::Decoding,
+                i,
+                pieces.len(),
+                Some(&format!("Piece {}/{}", i + 1, pieces.len())),
+            );
+            let out = model
+                .transcribe(&samples[piece.clone()], &options)
+                .map_err(TranscriberError::TranscriptionFailed)?;
+            if detected.is_none() {
+                detected = out.language;
+            }
+            if !out.text.is_empty() {
+                segments.push(TranscriptionSegment {
+                    start: piece.start as f32 / rate,
+                    end: piece.end as f32 / rate,
+                    text: out.text,
+                });
+            }
+        }
+        self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
+
+        let language = self
+            .language
+            .as_deref()
+            .and_then(language_name)
+            .map(str::to_string)
+            .or(detected);
+        // As a code, like Whisper's; "und" (undetermined) when the model heard
+        // no language, as for silence.
+        let code = language
+            .and_then(|name| {
+                LANGUAGES
+                    .iter()
+                    .find(|(_, n)| *n == name)
+                    .map(|(c, _)| c.to_string())
+            })
+            .unwrap_or_else(|| "und".to_string());
+        let joiner = if matches!(code.as_str(), "zh" | "yue" | "ja") {
+            ""
+        } else {
+            " "
+        };
+        let text = segments
+            .iter()
+            .map(|s| s.text.as_str())
+            .collect::<Vec<_>>()
+            .join(joiner);
+        Ok(TranscriptionResult {
+            text,
+            segments,
+            language: code,
+            duration_secs,
+        })
+    }
+
     /// Stream decoded tokens from an audio file.
     pub async fn stream_file(
         &self,
@@ -288,10 +429,6 @@ impl Transcriber {
     ) -> TranscriberResult<
         std::pin::Pin<Box<dyn Stream<Item = TranscriberResult<TranscribedToken>> + Send>>,
     > {
-        let model = self.model.clone();
-        let mut config = self.build_config();
-        let mel_config = model.expected_mel_config();
-
         // Resample if needed
         let samples = if sample_rate != WHISPER_SAMPLE_RATE {
             resample_linear(&samples, sample_rate, WHISPER_SAMPLE_RATE)
@@ -300,6 +437,53 @@ impl Transcriber {
         };
 
         let (tx, rx) = tokio::sync::mpsc::channel::<TranscriberResult<TranscribedToken>>(64);
+
+        let model = match &self.model {
+            Engine::Whisper(m) => m.clone(),
+            Engine::Qwen3Asr(m) => {
+                let model = m.clone();
+                let options = AsrOptions {
+                    language: self.language.clone(),
+                    ..Default::default()
+                };
+                let panic_tx = tx.clone();
+                let timestamps = self.timestamps;
+                let job = tokio::task::spawn_blocking(move || {
+                    let pieces = qwen_pieces(&samples, timestamps);
+                    for (i, piece) in pieces.into_iter().enumerate() {
+                        let mut first = true;
+                        let sent = model.transcribe_with(&samples[piece], &options, |text| {
+                            // Pieces after the first start on a new word.
+                            let text = if first && i > 0 {
+                                format!(" {}", text.trim_start())
+                            } else {
+                                text.to_string()
+                            };
+                            first = false;
+                            // Qwen3-ASR's stream is text; ids are not passed on.
+                            let token = TranscribedToken {
+                                text,
+                                id: 0,
+                                is_special: false,
+                            };
+                            tx.blocking_send(Ok(token)).is_ok()
+                        });
+                        if let Err(e) = sent {
+                            let _ = tx.blocking_send(Err(TranscriberError::TranscriptionFailed(e)));
+                            return;
+                        }
+                        if tx.is_closed() {
+                            return;
+                        }
+                    }
+                });
+                tokio::spawn(report_panic(job, panic_tx));
+                let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
+                return Ok(Box::pin(stream));
+            }
+        };
+        let mut config = self.build_config();
+        let mel_config = model.expected_mel_config();
 
         let panic_tx = tx.clone();
         let job = tokio::task::spawn_blocking(move || {

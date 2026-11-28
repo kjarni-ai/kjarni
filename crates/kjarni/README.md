@@ -31,7 +31,7 @@ and caches under `~/.cache/kjarni`; nothing leaves the machine.
 ## What it implements
 
 BERT-style encoders, cross-encoders, Llama-family decoders (Llama, Qwen2, Mistral,
-Phi-3), T5, BART and Whisper. Quantised weights in Q4_K, Q6_K, Q8_0 and Q8_K, on CPU
+Phi-3), T5, BART, Whisper and Qwen3-ASR. Quantised weights in Q4_K, Q6_K, Q8_0 and Q8_K, on CPU
 with AVX2/FMA and NEON kernels or on GPU through WebGPU, which means no CUDA toolkit.
 
 For an arbitrary research model, convert it and use ONNX Runtime. For embeddings,

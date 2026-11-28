@@ -83,12 +83,11 @@ impl Qwen3_5CpuDecoder {
                 .get_array1(&name)
                 .with_context(|| format!("loading {name}"))
         };
-        // A llama.cpp GGUF stores these norms with their +1 already added.
         let norm = |weight: ndarray::Array1<f32>| {
-            if c.llama_cpp_layout {
-                RMSNorm::new(weight, eps)
-            } else {
+            if c.norm_offset {
                 offset_norm(weight, eps)
+            } else {
+                RMSNorm::new(weight, eps)
             }
         };
 
@@ -109,6 +108,7 @@ impl Qwen3_5CpuDecoder {
                         num_kv_heads: c.num_key_value_heads,
                         head_dim: c.head_dim,
                         rotary_dim: c.rotary_dim,
+                        gated: c.attention_gate,
                     };
                     attention_slot += 1;
                     Mixer::Attention(attention, attention_slot - 1)

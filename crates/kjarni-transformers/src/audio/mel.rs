@@ -58,6 +58,28 @@ impl MelConfig {
 }
 /// Compute mel spectrogram from raw audio.
 pub fn compute_mel_spectrogram(audio: &[f32], config: &MelConfig) -> Result<Array2<f32>> {
+    let n_frames = if config.whisper_normalize {
+        3000
+    } else {
+        let padded = audio.len() + if config.center { config.n_fft } else { 0 };
+        1 + (padded - config.n_fft) / config.hop_length
+    };
+    mel_with_frames(audio, config, n_frames)
+}
+
+/// Whisper's log-mel over only the frames the audio fills, one per hop: the
+/// centered transform's last frame is dropped, and nothing is padded out to
+/// 30 seconds, so the values are normalized against the clip's own loudest
+/// frame. This is the front end of Qwen3-ASR, as transformers computes it.
+pub fn whisper_log_mel_unpadded(audio: &[f32], n_mels: usize) -> Result<Array2<f32>> {
+    let config = MelConfig {
+        n_mels,
+        ..MelConfig::whisper()
+    };
+    mel_with_frames(audio, &config, audio.len() / config.hop_length)
+}
+
+fn mel_with_frames(audio: &[f32], config: &MelConfig, n_frames: usize) -> Result<Array2<f32>> {
     let fmax = config.fmax.unwrap_or(config.sample_rate as f32 / 2.0);
 
     let audio_processed: Vec<f32> = if config.center {
@@ -67,11 +89,6 @@ pub fn compute_mel_spectrogram(audio: &[f32], config: &MelConfig) -> Result<Arra
     };
 
     let n_samples = audio_processed.len();
-    let n_frames = if config.whisper_normalize {
-        3000
-    } else {
-        1 + (n_samples - config.n_fft) / config.hop_length
-    };
 
     // Create mel filterbank (librosa-compatible)
     let mel_filters = create_mel_filterbank_librosa(
@@ -2187,5 +2204,38 @@ mod audio_frontend_tests {
         let window = hann_window(400);
         assert_eq!(window.len(), 400);
         assert!(window[0].abs() < 1e-6);
+    }
+}
+
+#[cfg(test)]
+mod unpadded_tests {
+    use super::*;
+
+    /// transformers' `Qwen3ASRFeatureExtractor(min_length=0)` on the same
+    /// signal, with `padding="longest"` and `n_window=0`: 1.03 s gives 103
+    /// frames, normalized against this clip's own maximum.
+    #[test]
+    fn unpadded_log_mel_matches_qwen3_asr_features() {
+        let audio: Vec<f32> = (0..16_480)
+            .map(|i| {
+                let t = i as f64 / 16_000.0;
+                (0.5 * (2.0 * std::f64::consts::PI * 440.0 * t).sin() * (-t).exp()
+                    + 0.2 * (2.0 * std::f64::consts::PI * 1200.0 * t).sin()) as f32
+            })
+            .collect();
+        let mel = whisper_log_mel_unpadded(&audio, 128).unwrap();
+        assert_eq!(mel.dim(), (128, 103));
+        for ((r, c), want) in [
+            ((0, 0), 0.936_348_3),
+            ((5, 50), -0.518_986_6),
+            ((20, 10), 1.265_682),
+            ((64, 102), 0.054_628_43),
+            ((127, 77), -0.518_986_6),
+        ] {
+            let got = mel[[r, c]];
+            assert!((got - want).abs() < 1e-4, "[{r}, {c}] = {got}, not {want}");
+        }
+        let sum: f64 = mel.iter().map(|&x| x as f64).sum();
+        assert!((sum + 4759.2537).abs() < 0.05, "sum {sum}");
     }
 }

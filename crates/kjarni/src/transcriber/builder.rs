@@ -1,10 +1,12 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kjarni_models::models::qwen3_asr::Qwen3AsrModel;
 use kjarni_models::models::whisper::WhisperModel;
-use kjarni_transformers::{Device, ModelType, WgpuContext};
+use kjarni_transformers::models::base::ModelLoadConfig;
+use kjarni_transformers::{Device, ModelArchitecture, ModelType, WgpuContext};
 
-use super::model::Transcriber;
+use super::model::{Engine, Transcriber};
 use super::types::{Task, TranscriberError, TranscriberResult, TranscriptionProgressCallback};
 use super::validation;
 
@@ -40,7 +42,7 @@ impl TranscriberBuilder {
         }
     }
 
-    /// Load a Whisper model from a local folder instead of the registry,
+    /// Load a Whisper or Qwen3-ASR model from a local folder instead of the registry,
     /// such as one downloaded from the Hugging Face Hub: its `config.json`,
     /// safetensors weights and tokenizer files.
     pub fn model_path(mut self, path: impl Into<PathBuf>) -> Self {
@@ -135,17 +137,24 @@ impl TranscriberBuilder {
                     .or_else(|| resolve_model_type(&self.model_id))
                     .ok_or_else(|| {
                         TranscriberError::InvalidConfig(format!(
-                            "Unknown model: '{}'. Try 'whisper-small' or 'whisper-large-v3'.",
+                            "Unknown model: '{}'. Try 'whisper-small', 'whisper-large-v3' or 'qwen3-asr-0.6b'.",
                             self.model_id
                         ))
                     })?,
             ),
         };
-        if let Some(path) = &self.model_path {
-            check_whisper_folder(path)?;
-        }
+        let folder_kind = match &self.model_path {
+            Some(path) => Some(check_speech_folder(path)?),
+            None => None,
+        };
+        let qwen = match (folder_kind, model_type) {
+            (Some(kind), _) => kind == FolderKind::Qwen3Asr,
+            (None, Some(mt)) => mt.architecture() == ModelArchitecture::Qwen3Asr,
+            (None, None) => false,
+        };
 
         validation::validate_config(self.language.as_deref(), self.max_tokens_per_chunk)?;
+        super::model::check_settings(qwen, self.language.as_deref(), self.task)?;
 
         let context = if self.device == Device::Wgpu {
             if let Some(ctx) = self.context {
@@ -161,7 +170,22 @@ impl TranscriberBuilder {
             None
         };
 
+        let quiet_load = ModelLoadConfig {
+            quiet: self.quiet,
+            ..Default::default()
+        };
         let (model, model_name) = match (&self.model_path, model_type) {
+            (Some(path), _) if qwen => (
+                Qwen3AsrModel::from_pretrained(path, self.device, context, Some(quiet_load))
+                    .map(|m| Engine::Qwen3Asr(Arc::new(m))),
+                crate::common::folder_name(path),
+            ),
+            (None, Some(mt)) if qwen => (
+                Qwen3AsrModel::from_registry(mt, None, self.device, context, Some(quiet_load))
+                    .await
+                    .map(|m| Engine::Qwen3Asr(Arc::new(m))),
+                mt.cli_name().to_string(),
+            ),
             (Some(path), _) => (
                 WhisperModel::from_pretrained(
                     path,
@@ -169,11 +193,14 @@ impl TranscriberBuilder {
                     context,
                     Default::default(),
                     kjarni_transformers::common::HFGenerationConfig::load_or_default(path),
-                ),
+                )
+                .map(|m| Engine::Whisper(Arc::new(m))),
                 crate::common::folder_name(path),
             ),
             (None, Some(mt)) => (
-                WhisperModel::from_registry(mt, None, self.device, context, None).await,
+                WhisperModel::from_registry(mt, None, self.device, context, None)
+                    .await
+                    .map(|m| Engine::Whisper(Arc::new(m))),
                 mt.cli_name().to_string(),
             ),
             (None, None) => unreachable!("a registry model was resolved above"),
@@ -181,7 +208,7 @@ impl TranscriberBuilder {
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
 
         Ok(Transcriber::new(
-            Arc::new(model),
+            model,
             model_name,
             self.language,
             self.task,
@@ -194,9 +221,15 @@ impl TranscriberBuilder {
     }
 }
 
-/// A folder that is not a Whisper model is reported as such, rather than as
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FolderKind {
+    Whisper,
+    Qwen3Asr,
+}
+
+/// A folder that is not a speech model is reported as such, rather than as
 /// a tensor the loader could not find.
-fn check_whisper_folder(path: &std::path::Path) -> TranscriberResult<()> {
+fn check_speech_folder(path: &std::path::Path) -> TranscriberResult<FolderKind> {
     let file = path.join("config.json");
     let text = std::fs::read_to_string(&file).map_err(|e| {
         TranscriberError::InvalidConfig(format!("cannot read {}: {e}", file.display()))
@@ -205,9 +238,10 @@ fn check_whisper_folder(path: &std::path::Path) -> TranscriberResult<()> {
         TranscriberError::InvalidConfig(format!("cannot parse {}: {e}", file.display()))
     })?;
     match config["model_type"].as_str() {
-        Some("whisper") => Ok(()),
+        Some("whisper") => Ok(FolderKind::Whisper),
+        Some("qwen3_asr") => Ok(FolderKind::Qwen3Asr),
         other => Err(TranscriberError::InvalidConfig(format!(
-            "{} is not a Whisper model: its config.json has model_type {}",
+            "{} is not a Whisper or Qwen3-ASR model: its config.json has model_type {}",
             path.display(),
             other.map_or("missing".to_string(), |t| format!("'{t}'"))
         ))),
@@ -220,7 +254,7 @@ fn resolve_model_type(id: &str) -> Option<ModelType> {
         "whisper-large-v3" | "whisper_large_v3" | "large-v3" | "large" => {
             Some(ModelType::WhisperLargeV3)
         }
-        // Add more as they become supported
-        _ => None,
+        other => ModelType::from_cli_name(other)
+            .filter(|m| m.architecture() == ModelArchitecture::Qwen3Asr),
     }
 }

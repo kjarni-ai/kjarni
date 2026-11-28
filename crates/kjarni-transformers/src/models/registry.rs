@@ -58,6 +58,9 @@ pub enum ModelArchitecture {
     /// Whisper family for speech-to-text.
     Whisper,
 
+    /// Qwen3-ASR: an audio encoder feeding a dense Qwen 3 decoder.
+    Qwen3Asr,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -85,6 +88,7 @@ impl ModelArchitecture {
             Self::Marian => "Marian",
             Self::GPT => "GPT",
             Self::Whisper => "Whisper (ASR)",
+            Self::Qwen3Asr => "Qwen3-ASR",
         }
     }
 
@@ -100,7 +104,9 @@ impl ModelArchitecture {
             Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip => "encoder",
 
             // Seq2Seq
-            Self::T5 | Self::Bart | Self::Marian | Self::Whisper => "encoder-decoder",
+            Self::T5 | Self::Bart | Self::Marian | Self::Whisper | Self::Qwen3Asr => {
+                "encoder-decoder"
+            }
         }
     }
 }
@@ -201,6 +207,8 @@ pub enum ModelType {
     OpusMtDeEn,
     WhisperSmall,
     WhisperLargeV3,
+    Qwen3Asr0_6B,
+    Qwen3Asr1_7B,
     DistilGpt2,
     Gpt2,
 
@@ -349,6 +357,8 @@ impl ModelType {
             Self::OpusMtDeEn => "opus-mt-de-en",
             Self::WhisperSmall => "whisper-small",
             Self::WhisperLargeV3 => "whisper-large-v3",
+            Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
+            Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -1035,6 +1045,40 @@ impl ModelType {
                 params_millions: 1550,
             },
 
+            Self::Qwen3Asr0_6B => ModelInfo {
+                architecture: ModelArchitecture::Qwen3Asr,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Qwen3-ASR 0.6B: speech to text in 30 languages and 22 Chinese dialects, naming the language it hears.",
+                size_mb: 1570,
+                params_millions: 782,
+            },
+
+            Self::Qwen3Asr1_7B => ModelInfo {
+                architecture: ModelArchitecture::Qwen3Asr,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Qwen3-ASR 1.7B: the more accurate of the two, in the same 30 languages.",
+                size_mb: 4080,
+                params_millions: 2040,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
@@ -1187,6 +1231,12 @@ impl ModelType {
             "opus-mt-de-en" | "helsinki-nlp/opus-mt-de-en" => Some(Self::OpusMtDeEn),
             "whisper-small" | "openai/whisper-small" => Some(Self::WhisperSmall),
             "whisper-large-v3" | "openai/whisper-large-v3" => Some(Self::WhisperLargeV3),
+            "qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b-hf" => {
+                Some(Self::Qwen3Asr0_6B)
+            }
+            "qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b-hf" => {
+                Some(Self::Qwen3Asr1_7B)
+            }
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -1959,6 +2009,8 @@ mod tests {
             ("opus-mt-de-en", "kjarni-ai_opus-mt-de-en"),
             ("whisper-small", "openai_whisper-small"),
             ("whisper-large-v3", "openai_whisper-large-v3"),
+            ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
+            ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),

@@ -170,7 +170,7 @@ kjarni translate -i "Where is the library?" --model-path ./opus-mt-en-ROMANCE --
 kjarni transcribe meeting.wav --model-path ./whisper-base.en
 ```
 A BART or T5 folder summarizes, a Marian (`Helsinki-NLP/opus-mt-*`) or T5 folder
-translates, and a Whisper folder transcribes. Weights may be safetensors or
+translates, and a Whisper or Qwen3-ASR folder transcribes. Weights may be safetensors or
 `pytorch_model.bin`. A Marian folder translates the languages its
 `tokenizer_config.json` names.
 

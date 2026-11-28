@@ -40,6 +40,9 @@ struct PrepareQInfo {
     position_offset: u32,
     rope_stride: u32,
     eps: f32,
+    /// 2 when each head's query is followed by its gate, 1 without a gate.
+    q_stride: u32,
+    _pad: [u32; 3],
 }
 
 #[repr(C)]
@@ -181,7 +184,8 @@ impl Kernels {
 }
 
 struct Attention {
-    /// Query and gate per head, `[H * 2D, hidden]`.
+    /// Query, and with a gate the gate after it, per head: `[H * 2D, hidden]`
+    /// or `[H * D, hidden]`.
     q: GpuTensor,
     k: GpuTensor,
     v: GpuTensor,
@@ -265,7 +269,7 @@ impl Qwen3_5GpuDecoder {
         // A llama.cpp GGUF stores these norms with their +1 already added.
         let norm = |name: String| -> Result<GpuRMSNormWeights> {
             let w = vector(name)?;
-            let w = if c.llama_cpp_layout { w } else { w + 1.0 };
+            let w = if c.norm_offset { w + 1.0 } else { w };
             GpuRMSNormWeights::new(upload(&w)?)
         };
 
@@ -277,7 +281,7 @@ impl Qwen3_5GpuDecoder {
                 LayerKind::FullAttention => {
                     let head_norm = |name: &str| -> Result<GpuTensor> {
                         let w = vector(t(name))?;
-                        upload(&if c.llama_cpp_layout { w } else { w + 1.0 })
+                        upload(&if c.norm_offset { w + 1.0 } else { w })
                     };
                     attention_slot += 1;
                     Mixer::Attention(Attention {
@@ -463,6 +467,8 @@ impl Qwen3_5GpuDecoder {
             position_offset: position_offset as u32,
             rope_stride,
             eps: c.rms_norm_eps,
+            q_stride: if c.attention_gate { 2 } else { 1 },
+            _pad: [0; 3],
         };
         self.kernels.prepare_q.encode(
             &self.context,
@@ -512,20 +518,22 @@ impl Qwen3_5GpuDecoder {
             position_offset + seq,
             pool,
         );
-        let info = GateInfo {
-            rows: rows as u32,
-            heads: heads as u32,
-            head_dim: d as u32,
-            _pad: 0,
-        };
-        self.kernels.gate.encode(
-            &self.context,
-            encoder,
-            &self.context.uniform_buffer(&info),
-            &[&qg, &attended],
-            rows * heads * d,
-            64,
-        );
+        if c.attention_gate {
+            let info = GateInfo {
+                rows: rows as u32,
+                heads: heads as u32,
+                head_dim: d as u32,
+                _pad: 0,
+            };
+            self.kernels.gate.encode(
+                &self.context,
+                encoder,
+                &self.context.uniform_buffer(&info),
+                &[&qg, &attended],
+                rows * heads * d,
+                64,
+            );
+        }
         Ok(self.linear(encoder, pool, &attended, &layer.o))
     }
 

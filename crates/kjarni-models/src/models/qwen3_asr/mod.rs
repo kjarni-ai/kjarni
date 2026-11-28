@@ -1,0 +1,11 @@
+//! Qwen3-ASR speech recognition: a Whisper-shaped audio encoder feeding a
+//! dense Qwen 3 decoder.
+
+pub mod config;
+pub mod encoder;
+pub mod model;
+pub mod split;
+
+pub use config::{Qwen3AsrAudioConfig, Qwen3AsrConfig};
+pub use model::{AsrOptions, AsrOutput, LANGUAGES, Qwen3AsrModel, language_name, parse_output};
+pub use split::split_at_pauses;

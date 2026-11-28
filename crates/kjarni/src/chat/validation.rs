@@ -80,7 +80,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
-        ModelArchitecture::Whisper => {
+        ModelArchitecture::Whisper | ModelArchitecture::Qwen3Asr => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
                 reason: format!(

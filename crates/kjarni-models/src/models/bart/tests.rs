@@ -49,6 +49,7 @@ mod bart_tests_config {
             add_bos_token: false,
             strategy: DecodingStrategy::Greedy,
             speculation: None,
+            constraint: None,
         };
 
         let generator = EncoderDecoderGenerator::new(Box::new(model))?;
@@ -103,6 +104,7 @@ mod bart_tests_config {
             add_bos_token: false,
             strategy: DecodingStrategy::Greedy,
             speculation: None,
+            constraint: None,
         };
 
         let generator = EncoderDecoderGenerator::new(Box::new(model))?;

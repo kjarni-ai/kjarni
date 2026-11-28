@@ -343,6 +343,26 @@ curl http://127.0.0.1:8080/v1/rerank -H "Content-Type: application/json" \
 curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@speech.wav -F response_format=srt
 ```
 
+Chat output can be held to a JSON schema, or to a call of a tool you name.
+The schema is enforced token by token while the model writes, so the reply
+always parses:
+
+```bash
+curl http://127.0.0.1:8080/v1/chat/completions -H "Content-Type: application/json" -d '{
+  "model": "qwen3.5-0.8b",
+  "messages": [{"role": "user", "content": "Tell me about the capital of France."}],
+  "response_format": {"type": "json_schema", "json_schema": {"name": "place", "schema": {
+    "type": "object",
+    "properties": {"city": {"type": "string"}, "population_millions": {"type": "number"}},
+    "required": ["city", "population_millions"],
+    "additionalProperties": false}}}
+}'
+```
+
+With `"tools"`, `"tool_choice": "required"` makes the reply a call to one of
+them, and `{"type": "function", "function": {"name": "get_weather"}}` a call to
+that one, with arguments valid under its parameters.
+
 Each request names a model with `"model"`, or gets the endpoint's default:
 `--chat`, `--embed`, `--classify`, `--zero-shot`, `--rerank`, `--transcribe`,
 `--translate`, `--summarize` and `--ner` set them. `GET /v1/models` lists every

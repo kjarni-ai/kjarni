@@ -77,6 +77,7 @@ mod tests {
                 early_stopping: true,
             }),
             speculation: None,
+            constraint: None,
         }
     }
 

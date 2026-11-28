@@ -28,6 +28,18 @@
   a pipe or a file it printed a `> ` prompt and a blank line around every reply,
   so `echo "..." | kjarni chat -q` output had to be cleaned up. It now prints
   each reply on its own line; typing in a terminal is unchanged.
+- **JSON schemas and forced tool calls.** `kjarni serve` takes
+  `response_format` `json_object` and `json_schema`, and `tool_choice`
+  `required` or a named function. These were refused before, since nothing
+  guaranteed the output. Now the logits are masked at every step so the model
+  can only write text that matches: the JSON parses and follows its schema,
+  and a forced call names the tool and has arguments of the declared types,
+  in Qwen 3.5's XML or the JSON-in-`<tool_call>` format. A model that thinks
+  first reasons freely and then writes the constrained part. In Rust, set
+  `GenerationOverrides::constraint` to an `OutputConstraint` (a JSON schema,
+  any JSON object, or a Lark grammar), and `tool_call_constraint` builds the
+  one for a tool call. The grammar engine is
+  [llguidance](https://github.com/guidance-ai/llguidance).
 
 ## 0.8.2
 

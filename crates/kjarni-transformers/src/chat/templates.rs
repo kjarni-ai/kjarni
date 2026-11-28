@@ -218,6 +218,11 @@ pub trait ChatTemplate: Send + Sync {
         call.to_qwen_xml()
     }
 
+    /// How the model writes tool calls, for constraining its output to one.
+    fn tool_call_format(&self) -> super::tools::ToolCallFormat {
+        super::tools::ToolCallFormat::QwenXml
+    }
+
     /// Get stop tokens/sequences that indicate end of assistant response
     fn stop_sequences(&self) -> Vec<String> {
         vec![]

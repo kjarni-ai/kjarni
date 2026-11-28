@@ -73,6 +73,10 @@ tokio-stream = { version = "0.1.18", default-features = false }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 faer = { workspace = true, features = ["rayon"] }
 tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
+# Constrained decoding: JSON schemas and grammars turned into a per-step
+# token mask. Left out of the browser build, where it would add 1.5 MB.
+llguidance = "1.9.1"
+toktrie = "1.9.1"
 gguf-rs = "0.1.5"
 gguf = "0.1.2"
 tokio = { version = "1", features = ["full"] }

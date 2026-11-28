@@ -91,7 +91,9 @@ impl ToolCall {
     /// message's `tool_calls`.
     pub fn to_qwen_xml(&self) -> String {
         let mut out = format!("<tool_call>\n<function={}>\n", self.name);
-        for (key, value) in &self.arguments {
+        let mut arguments: Vec<(&String, &Json)> = self.arguments.iter().collect();
+        arguments.sort_by(|a, b| a.0.cmp(b.0));
+        for (key, value) in arguments {
             let value = match value {
                 Json::String(s) => s.clone(),
                 Json::Object(_) | Json::Array(_) => PyJson::dumps(value),
@@ -114,6 +116,154 @@ impl ToolCall {
             PyJson::dumps(&Json::Object(self.arguments.clone()))
         )
     }
+}
+
+/// How a chat template writes tool calls.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolCallFormat {
+    /// Qwen 3.5: `<function=name>` with one `<parameter=key>` block per argument.
+    QwenXml,
+    /// Qwen 2.5 and Qwen 3: `{"name": ..., "arguments": {...}}` in the tags.
+    JsonBlock,
+}
+
+/// The calls an output must make, for [`tool_call_constraint`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RequiredCall {
+    /// One or more calls, to any of the tools.
+    Any,
+    /// Exactly one call, to the tool with this name.
+    Function(String),
+}
+
+/// A grammar that makes the output a tool call in `format`, as `required`
+/// says, with arguments valid under each tool's schema. With `thinking`, the
+/// prompt has opened a `<think>` block and the model may reason freely before
+/// closing it. Fails when `required` names a tool that is not in `tools`.
+pub fn tool_call_constraint(
+    tools: &[ToolSpec],
+    required: &RequiredCall,
+    format: ToolCallFormat,
+    thinking: bool,
+) -> Result<crate::constraint::OutputConstraint, String> {
+    let chosen: Vec<&ToolSpec> = match required {
+        RequiredCall::Any => tools.iter().collect(),
+        RequiredCall::Function(name) => tools.iter().filter(|t| &t.name == name).collect(),
+    };
+    if chosen.is_empty() {
+        return Err(match required {
+            RequiredCall::Any => "no tools to call".to_string(),
+            RequiredCall::Function(name) => format!("no tool named {name:?}"),
+        });
+    }
+
+    let mut rules = Vec::new();
+    let mut alternatives = Vec::new();
+    for (i, tool) in chosen.iter().enumerate() {
+        let body = match format {
+            ToolCallFormat::QwenXml => xml_call(tool, i, &mut rules),
+            ToolCallFormat::JsonBlock => json_call(tool),
+        };
+        rules.push(format!("call_{i}: {body}"));
+        alternatives.push(format!("call_{i}"));
+    }
+    let calls = match required {
+        RequiredCall::Any => r#"call ("\n" call)*"#,
+        RequiredCall::Function(_) => "call",
+    };
+    let start = if thinking {
+        format!(
+            "start: think WS {calls}\nthink[lazy]: TEXT \"</think>\"\nTEXT: /(.|\\n)*/\nWS: /[ \\t\\n]*/"
+        )
+    } else {
+        format!("start: {calls}")
+    };
+    let grammar = format!(
+        "{start}\ncall: {}\n{}\n",
+        alternatives.join(" | "),
+        rules.join("\n")
+    );
+    Ok(crate::constraint::OutputConstraint::Lark(grammar))
+}
+
+/// A Lark string literal for `text`.
+fn lark_literal(text: &str) -> String {
+    Json::String(text.to_string()).to_string()
+}
+
+/// The arguments schema, as an object schema even when the tool gave none.
+fn arguments_schema(tool: &ToolSpec) -> Json {
+    match &tool.parameters {
+        Json::Object(map) if !map.is_empty() => tool.parameters.clone(),
+        _ => serde_json::json!({"type": "object", "properties": {}}),
+    }
+}
+
+/// `%json` for `schema`, written with `json.dumps` spacing.
+fn inline_json(schema: Json) -> String {
+    format!("%json {}", crate::constraint::compact(schema))
+}
+
+fn json_call(tool: &ToolSpec) -> String {
+    let schema = serde_json::json!({
+        "type": "object",
+        "properties": {
+            "name": {"const": tool.name},
+            "arguments": arguments_schema(tool),
+        },
+        "required": ["name", "arguments"],
+        "additionalProperties": false,
+    });
+    format!(
+        "{} {} {}",
+        lark_literal("<tool_call>\n"),
+        inline_json(schema),
+        lark_literal("\n</tool_call>")
+    )
+}
+
+/// The call in Qwen 3.5's XML, as [`ToolCall::to_qwen_xml`] writes it: the
+/// arguments in sorted order, the required ones always present. A `string` argument is free text up to its closing tag; any other
+/// is JSON valid under its schema.
+fn xml_call(tool: &ToolSpec, i: usize, rules: &mut Vec<String>) -> String {
+    let schema = arguments_schema(tool);
+    let required: Vec<&str> = schema
+        .get("required")
+        .and_then(Json::as_array)
+        .map(|r| r.iter().filter_map(Json::as_str).collect())
+        .unwrap_or_default();
+    let mut parts = vec![lark_literal(&format!(
+        "<tool_call>\n<function={}>\n",
+        tool.name
+    ))];
+    if let Some(Json::Object(properties)) = schema.get("properties") {
+        let mut properties: Vec<(&String, &Json)> = properties.iter().collect();
+        properties.sort_by(|a, b| a.0.cmp(b.0));
+        for (j, (key, property)) in properties.into_iter().enumerate() {
+            let open = lark_literal(&format!("<parameter={key}>\n"));
+            let close = "\n</parameter>\n";
+            let value = if property.get("type").and_then(Json::as_str) == Some("string")
+                || property.get("type").is_none()
+            {
+                rules.push(format!(
+                    "text_{i}_{j}[suffix={}]: /(.|\\n)*/",
+                    lark_literal(close)
+                ));
+                format!("text_{i}_{j}")
+            } else {
+                format!("{} {}", inline_json(property.clone()), lark_literal(close))
+            };
+            rules.push(format!("param_{i}_{j}: {open} {value}"));
+            let optional = if required.contains(&key.as_str()) {
+                ""
+            } else {
+                "?"
+            };
+            parts.push(format!("param_{i}_{j}{optional}"));
+        }
+    }
+    parts.push(lark_literal("</function>\n</tool_call>"));
+    parts.join(" ")
 }
 
 /// What a model wrote, split into its text and the calls it made.

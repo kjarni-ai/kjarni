@@ -290,6 +290,7 @@ impl DecoderLanguageModel for MistralModel {
                 min_p: Some(0.05),
             }),
             speculation: None,
+            constraint: None,
         }
     }
 }

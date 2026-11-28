@@ -15,6 +15,7 @@ pub mod cpu;
 pub mod execution;
 
 pub mod common;
+pub mod constraint;
 pub mod decoder;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod encoder_decoder;
@@ -61,7 +62,10 @@ pub use audio::{
 
 pub use crate::{
     chat::templates::{ChatTemplate, Conversation, Message, Role},
-    chat::tools::{ParsedReply, ToolCall, ToolSpec, parse_tool_calls},
+    chat::tools::{
+        ParsedReply, RequiredCall, ToolCall, ToolCallFormat, ToolSpec, parse_tool_calls,
+        tool_call_constraint,
+    },
     cpu::{
         attention::multi_head_attention::MultiHeadAttention,
         embeddings::{EmbeddingData, Embeddings},

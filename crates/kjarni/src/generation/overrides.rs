@@ -41,6 +41,11 @@ pub struct GenerationOverrides {
 
     /// Length penalty for beam search (< 1 favors shorter, > 1 favors longer).
     pub length_penalty: Option<f32>,
+
+    /// What the output must match: a JSON schema, any JSON object, or a
+    /// grammar, such as a forced tool call.
+    #[serde(skip)]
+    pub constraint: Option<kjarni_transformers::constraint::OutputConstraint>,
 }
 
 impl GenerationOverrides {
@@ -85,5 +90,6 @@ impl GenerationOverrides {
             && self.do_sample.is_none()
             && self.num_beams.is_none()
             && self.length_penalty.is_none()
+            && self.constraint.is_none()
     }
 }

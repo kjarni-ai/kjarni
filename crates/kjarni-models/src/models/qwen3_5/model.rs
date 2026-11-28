@@ -283,6 +283,7 @@ impl DecoderLanguageModel for Qwen3_5Model {
                 min_p: None,
             }),
             speculation: None,
+            constraint: None,
         }
     }
 }

@@ -45,6 +45,10 @@ pub fn resolve_generation_config(
         config.max_new_tokens = Some(v);
     }
 
+    if let Some(c) = runtime.constraint.as_ref().or(user.constraint.as_ref()) {
+        config.constraint = Some(c.clone());
+    }
+
     if let Some(v) = runtime.repetition_penalty {
         config.repetition_penalty = v;
     } else if let Some(v) = user.repetition_penalty {
@@ -109,6 +113,7 @@ mod tests {
                 min_p: None,
             }),
             speculation: None,
+            constraint: None,
         }
     }
 

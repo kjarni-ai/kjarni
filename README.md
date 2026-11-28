@@ -274,7 +274,7 @@ vectors = client.embeddings.create(model="minilm-l6-v2", input=["hello", "world"
 | `/v1/classify` | Kjarni | sentiment, emotion and other labels, or zero-shot with `"labels"` you choose |
 | `/v1/translate`, `/v1/summarize`, `/v1/ner` | Kjarni | translation, summarization, named entities |
 
-A request picks its model by Kjarni name, and each model loads on its first request and stays loaded. Without a model, each endpoint uses a default you can set with flags such as `--chat qwen2.5-1.5b-instruct`. The server listens on 127.0.0.1 only; to accept other machines, use `--host 0.0.0.0 --api-key KEY`. Tool calling, JSON mode and log probabilities are not supported yet, and requests that ask for them get an error instead of a quiet answer without them.
+A request picks its model by Kjarni name, and each model loads on its first request and stays loaded. Without a model, each endpoint uses a default you can set with flags such as `--chat qwen2.5-1.5b-instruct`. The server listens on 127.0.0.1 only; to accept other machines, use `--host 0.0.0.0 --api-key KEY`. Chat takes OpenAI's `tools`, with a Qwen 3.5 model or another whose template has a tool format, and `tool_choice` can be `auto`, `required` or a named function. A forced call and `response_format` (`json_object` or `json_schema`) are enforced while the model writes, so the call or the JSON always parses and matches its schema. Log probabilities are not supported yet, and requests that ask for them get an error instead of a quiet answer without them.
 
 ## For AI agents (MCP)
 

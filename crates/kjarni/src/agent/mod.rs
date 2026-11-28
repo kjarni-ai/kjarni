@@ -29,6 +29,7 @@ pub use agent::{
     Agent, AgentConfig, AgentEvents, AgentReply, Approval, DEFAULT_INSTRUCTIONS, NoEvents,
     ToolOutcome,
 };
+pub use kjarni_transformers::{RequiredCall, ToolCallFormat, tool_call_constraint};
 pub use memory::{Embed, Memory, MemoryEntry};
 pub use model::{AgentModel, TextStream};
 pub use notes::{ProjectNotes, project_notes};

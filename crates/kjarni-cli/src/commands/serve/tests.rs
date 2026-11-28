@@ -3,11 +3,15 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode, header};
+use kjarni::agent::RequiredCall;
+use kjarni::generation::OutputConstraint;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
 use super::audio::{Format, audio_format, srt, vtt};
-use super::generation::{InMessage, Sampling, messages, offered_tools};
+use super::generation::{
+    InMessage, Sampling, forced_call, messages, offered_tools, response_constraint,
+};
 use super::models::{Defaults, Models, resolve, resolve_in};
 use super::stop::{StopFilter, Trim};
 use super::{AppState, RouterOptions, router};
@@ -332,13 +336,9 @@ mod tool_messages {
                 .unwrap()
                 .is_empty()
         );
+        // Forcing one still offers them all.
         let forced = json!({ "type": "function", "function": { "name": "weather" } });
-        assert_eq!(
-            offered_tools(Some(&tools), Some(&forced))
-                .unwrap_err()
-                .param,
-            Some("tool_choice")
-        );
+        assert_eq!(offered_tools(Some(&tools), Some(&forced)).unwrap().len(), 1);
         let retrieval = vec![json!({ "type": "retrieval" })];
         assert_eq!(
             offered_tools(Some(&retrieval), None).unwrap_err().param,
@@ -356,6 +356,68 @@ mod tool_messages {
             offered_tools(Some(&nameless), None).unwrap_err().param,
             Some("tools")
         );
+    }
+
+    #[test]
+    fn tool_choice_can_force_a_call() {
+        let tools = offered_tools(
+            Some(&[
+                json!({ "type": "function", "function": { "name": "weather" } }),
+                json!({ "type": "function", "function": { "name": "email" } }),
+            ]),
+            None,
+        )
+        .unwrap();
+        assert_eq!(forced_call(&tools, None).unwrap(), None);
+        assert_eq!(forced_call(&tools, Some(&json!("auto"))).unwrap(), None);
+        assert_eq!(
+            forced_call(&tools, Some(&json!("required"))).unwrap(),
+            Some(RequiredCall::Any)
+        );
+        let named = json!({ "type": "function", "function": { "name": "email" } });
+        assert_eq!(
+            forced_call(&tools, Some(&named)).unwrap(),
+            Some(RequiredCall::Function("email".into()))
+        );
+        let unknown = json!({ "type": "function", "function": { "name": "delete_all" } });
+        let err = forced_call(&tools, Some(&unknown)).unwrap_err();
+        assert_eq!(err.param, Some("tool_choice"));
+        assert!(err.message.contains("delete_all"), "{}", err.message);
+        assert!(forced_call(&tools, Some(&json!("sometimes"))).is_err());
+        assert!(forced_call(&[], Some(&json!("required"))).is_err());
+    }
+
+    #[test]
+    fn response_format_becomes_a_constraint() {
+        assert_eq!(response_constraint(None).unwrap(), None);
+        assert_eq!(
+            response_constraint(Some(&json!({ "type": "text" }))).unwrap(),
+            None
+        );
+        assert_eq!(
+            response_constraint(Some(&json!({ "type": "json_object" }))).unwrap(),
+            Some(OutputConstraint::JsonObject)
+        );
+        let schema = json!({ "type": "object", "properties": { "a": { "type": "integer" } } });
+        assert_eq!(
+            response_constraint(Some(&json!({
+                "type": "json_schema",
+                "json_schema": { "name": "thing", "schema": schema, "strict": true },
+            })))
+            .unwrap(),
+            Some(OutputConstraint::JsonSchema(schema))
+        );
+        for bad in [
+            json!({ "type": "json_schema" }),
+            json!({ "type": "json_schema", "json_schema": { "schema": "nope" } }),
+            json!({ "type": "yaml" }),
+        ] {
+            assert_eq!(
+                response_constraint(Some(&bad)).unwrap_err().param,
+                Some("response_format"),
+                "{bad}"
+            );
+        }
     }
 }
 
@@ -657,7 +719,12 @@ mod http {
         let cases = [
             (
                 "/v1/chat/completions",
-                json!({ "messages": user, "tools": [{ "type": "function", "function": { "name": "f" } }], "tool_choice": "required" }),
+                json!({ "messages": user, "tools": [{ "type": "function", "function": { "name": "f" } }], "tool_choice": { "type": "function", "function": { "name": "g" } } }),
+                "tool_choice",
+            ),
+            (
+                "/v1/chat/completions",
+                json!({ "messages": user, "tool_choice": "required" }),
                 "tool_choice",
             ),
             (
@@ -667,7 +734,7 @@ mod http {
             ),
             (
                 "/v1/chat/completions",
-                json!({ "messages": user, "response_format": { "type": "json_object" } }),
+                json!({ "messages": user, "response_format": { "type": "json_schema", "json_schema": { "name": "x" } } }),
                 "response_format",
             ),
             (
@@ -1052,6 +1119,122 @@ mod with_models {
                 .is_none(),
             "{reply}"
         );
+    }
+
+    /// A forced call comes back as `tool_calls` with arguments of the
+    /// declared types, whole or streamed, even for a request no tool fits.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads qwen3.5-0.8b"]
+    async fn tool_choice_forces_a_call() {
+        let app = app();
+        let body = |stream: bool, choice: Value| {
+            json!({
+                "model": "qwen3.5-0.8b",
+                "messages": [{ "role": "user", "content": "Write me a haiku about autumn." }],
+                "tools": [
+                    { "type": "function", "function": {
+                        "name": "get_weather",
+                        "parameters": { "type": "object", "properties": {
+                            "city": { "type": "string" },
+                            "days": { "type": "integer", "minimum": 1, "maximum": 7 },
+                        }, "required": ["city", "days"] },
+                    }},
+                    { "type": "function", "function": {
+                        "name": "send_email",
+                        "parameters": { "type": "object", "properties": {
+                            "to": { "type": "string" }, "body": { "type": "string" },
+                        }, "required": ["to", "body"] },
+                    }},
+                ],
+                "tool_choice": choice,
+                "temperature": 0,
+                "max_tokens": 120,
+                "stream": stream,
+            })
+        };
+        let named = json!({ "type": "function", "function": { "name": "get_weather" } });
+
+        let (status, reply) = post(
+            app.clone(),
+            "/v1/chat/completions",
+            body(false, named.clone()),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        assert_eq!(
+            reply["choices"][0]["finish_reason"], "tool_calls",
+            "{reply}"
+        );
+        let calls = reply["choices"][0]["message"]["tool_calls"]
+            .as_array()
+            .unwrap();
+        assert_eq!(calls.len(), 1, "{reply}");
+        assert_eq!(calls[0]["function"]["name"], "get_weather", "{reply}");
+        let args: Value =
+            serde_json::from_str(calls[0]["function"]["arguments"].as_str().unwrap()).unwrap();
+        assert!(args["city"].is_string(), "{reply}");
+        assert!((1..=7).contains(&args["days"].as_i64().unwrap()), "{reply}");
+
+        let request = Request::post("/v1/chat/completions")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body(true, named).to_string()))
+            .unwrap();
+        let (status, events) = send(app.clone(), request).await;
+        assert_eq!(status, StatusCode::OK);
+        let names: Vec<String> = sse_data(&events)
+            .iter()
+            .filter(|e| *e != "[DONE]")
+            .filter_map(|e| {
+                let chunk: Value = serde_json::from_str(e).unwrap();
+                chunk["choices"][0]["delta"]["tool_calls"][0]["function"]["name"]
+                    .as_str()
+                    .map(str::to_string)
+            })
+            .collect();
+        assert_eq!(names, ["get_weather"]);
+
+        let (status, reply) =
+            post(app, "/v1/chat/completions", body(false, json!("required"))).await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        assert_eq!(
+            reply["choices"][0]["finish_reason"], "tool_calls",
+            "{reply}"
+        );
+    }
+
+    /// `response_format` with a schema gives JSON valid under it. Thinking
+    /// before the JSON is covered with the engine's tool-call tests: greedy
+    /// decoding keeps this small model reasoning past any short budget.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads qwen3.5-0.8b"]
+    async fn response_format_json_schema_is_followed() {
+        let app = app();
+        let schema = json!({
+            "type": "object",
+            "properties": {
+                "city": { "type": "string" },
+                "country": { "type": "string", "enum": ["France", "Germany", "Spain"] },
+            },
+            "required": ["city", "country"],
+            "additionalProperties": false,
+        });
+        let (status, reply) = post(
+            app,
+            "/v1/chat/completions",
+            json!({
+                "model": "qwen3.5-0.8b",
+                "messages": [{ "role": "user", "content": "Tell me about the capital of France in a sentence." }],
+                "response_format": { "type": "json_schema", "json_schema": { "name": "place", "schema": schema } },
+                "temperature": 0,
+                "max_tokens": 100,
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{reply}");
+        let content = reply["choices"][0]["message"]["content"].as_str().unwrap();
+        let value: Value = serde_json::from_str(content).unwrap_or_else(|e| panic!("{e}: {reply}"));
+        assert_eq!(value["country"], "France", "{reply}");
+        assert!(value["city"].is_string(), "{reply}");
     }
 
     /// The data lines of a server-sent event stream.

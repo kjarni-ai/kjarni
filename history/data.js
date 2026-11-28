@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795874735266,
+  "lastUpdate": 1795882326545,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -3456,6 +3456,66 @@ window.BENCHMARK_DATA = {
             "value": 27.08,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.995"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e5f5ccc8706b4e2f147a035829df73100d116eaf",
+          "message": "Download Llama models from kjarni-ai, without a token (#192)\n\n* Download Llama models from kjarni-ai, without a token\n\nllama3.2-1b-instruct, llama3.2-3b-instruct and llama3.1-8b-instruct came\nfrom Meta's gated repositories and failed with HTTP 401 without HF_TOKEN.\nThey now download from byte-identical copies in the kjarni-ai organisation,\nwhich carry Meta's licence, use policy and a NOTICE.\n\nEach model keeps the cache folder it already used, so existing downloads\nare reused instead of fetched again.\n\nkjarni chat no longer prints a \"> \" prompt and blank lines when its input\nis piped, so `echo ... | kjarni chat -q` prints only the reply.\n\n* Expect the kjarni-ai repo id for Llama 3.2 1B in the registry test",
+          "timestamp": "2026-11-28T15:49:15Z",
+          "tree_id": "f5878a18c3449d985e08c334bb9ffb26d193a312",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/e5f5ccc8706b4e2f147a035829df73100d116eaf"
+        },
+        "date": 1795882325592,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 548.99,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 32.96,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.001"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 604.82,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.960"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 41.57,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.947"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 466.81,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.19,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
           }
         ]
       }

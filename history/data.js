@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795890661963,
+  "lastUpdate": 1795897441542,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -3636,6 +3636,66 @@ window.BENCHMARK_DATA = {
             "value": 38.69,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9808c6eeca1d88ecb862ca07c551170f4d2269e1",
+          "message": "Qwen3-ASR speech recognition (#197)\n\nqwen3-asr-0.6b and qwen3-asr-1.7b transcribe 30 languages and name the\none they hear, through Transcriber, the CLI and the server. Greedy\ntranscripts match transformers 5.24.1 word for word on the test clips.\n\nThe audio encoder is new; the decoder is dense Qwen 3, read by the\nQwen 3.5 model with the attention gate and norm offset off. Long audio\nis split at pauses; with timestamps each piece is a segment. CPU only.\n\nFixes #174",
+          "timestamp": "2026-11-28T20:01:46Z",
+          "tree_id": "06eedca4d2eaea71706bb0742cbf1f0f723b7727",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/9808c6eeca1d88ecb862ca07c551170f4d2269e1"
+        },
+        "date": 1795897441127,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 497.88,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.46,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.006"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 560.24,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.063"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 29.88,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.979"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 465.22,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.995"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.9,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.985"
           }
         ]
       }

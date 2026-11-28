@@ -11,6 +11,7 @@ use crate::common::{
     CancellationToken, GenerationConfig, StreamedToken, TokenType, apply_no_repeat_ngram,
     apply_repetition_penalty_mut, sample_token,
 };
+use crate::constraint::{ConstrainedOutput, ConstraintCompiler};
 use crate::cpu::decoder::DraftModelContext;
 use crate::decoder::prelude::*;
 use crate::models::base::AutoregressiveLoop;
@@ -26,6 +27,8 @@ pub struct DecoderGenerator {
     /// and hands the cache to a `spawn_blocking` task: two generations on one
     /// generator serialise rather than corrupting a shared cache.
     prefix: Option<Arc<tokio::sync::Mutex<crate::cache::PrefixCache>>>,
+    /// The vocabulary prepared for constrained decoding, built on first use.
+    constraints: std::sync::Mutex<Option<Arc<ConstraintCompiler>>>,
 }
 
 impl DecoderGenerator {
@@ -53,6 +56,7 @@ impl DecoderGenerator {
             backend,
             draft: None,
             prefix: None,
+            constraints: std::sync::Mutex::new(None),
         })
     }
 
@@ -213,6 +217,29 @@ impl DecoderGenerator {
         self.model.is_instruct_model()
     }
 
+    /// Starts constraining an output to `config.constraint`, or `None` when
+    /// it has none. The vocabulary is prepared once per generator.
+    fn start_constraint(&self, config: &GenerationConfig) -> Result<Option<ConstrainedOutput>> {
+        let Some(constraint) = &config.constraint else {
+            return Ok(None);
+        };
+        let compiler = {
+            let mut slot = self
+                .constraints
+                .lock()
+                .map_err(|_| anyhow!("constraint cache poisoned"))?;
+            match slot.as_ref() {
+                Some(c) => c.clone(),
+                None => {
+                    let c = Arc::new(compiler_for(self.model.as_ref())?);
+                    *slot = Some(c.clone());
+                    c
+                }
+            }
+        };
+        compiler.start(constraint).map(Some)
+    }
+
     pub fn stop_sequences(&self) -> Vec<String> {
         self.model
             .chat_template()
@@ -229,12 +256,16 @@ impl DecoderGenerator {
         let model = self.model.clone();
         let backend = self.backend.clone();
         let config = config.clone();
+        let constrained = self.start_constraint(&config)?;
 
         // Speculation needs both halves: a draft model loaded on this generator,
         // and parameters asked for by the caller. Either alone falls through to
         // plain decoding, so loading a draft costs nothing until it is requested.
         // Prompt lookup needs no draft model and takes precedence over one.
+        // A constrained output takes the plain path: the speculative loops do
+        // not mask their proposals.
         let spec = match (&self.draft, &config.speculation) {
+            _ if constrained.is_some() => None,
             (_, Some(params)) if params.prompt_lookup.is_some() => Some((None, params.clone())),
             (Some(d), Some(params)) => {
                 Some((Some((d.model.clone(), d.backend.clone())), params.clone()))
@@ -297,7 +328,7 @@ impl DecoderGenerator {
                     None => match prefix {
                         Some(pc) => {
                             let mut guard = pc.lock().await;
-                            run_generation_loop_with_cache(
+                            generation_loop(
                                 model,
                                 backend,
                                 input_tokens,
@@ -305,17 +336,20 @@ impl DecoderGenerator {
                                 tx.clone(),
                                 cancellation,
                                 Some(&mut guard),
+                                constrained,
                             )
                             .await
                         }
                         None => {
-                            run_generation_loop(
+                            generation_loop(
                                 model,
                                 backend,
                                 input_tokens,
                                 config,
                                 tx.clone(),
                                 cancellation,
+                                None,
+                                constrained,
                             )
                             .await
                         }
@@ -343,6 +377,13 @@ pub async fn run_generation_loop(
         .await
 }
 
+/// The vocabulary of `model` prepared for constrained decoding.
+fn compiler_for(model: &(dyn DecoderLanguageModel + Send + Sync)) -> Result<ConstraintCompiler> {
+    let mut stops: Vec<u32> = model.stop_token_ids().into_iter().collect();
+    stops.sort_unstable();
+    ConstraintCompiler::new(model.tokenizer(), model.vocab_size(), &stops)
+}
+
 /// As `run_generation_loop`, but able to continue from a cache that already holds
 /// part of the prompt.
 ///
@@ -358,7 +399,36 @@ pub async fn run_generation_loop_with_cache(
     config: GenerationConfig,
     tx: tokio::sync::mpsc::Sender<Result<StreamedToken>>,
     cancellation: Option<CancellationToken>,
+    prefix: Option<&mut crate::cache::PrefixCache>,
+) -> Result<()> {
+    // Callers without a generator prepare the vocabulary for each call.
+    let constrained = match &config.constraint {
+        Some(c) => Some(compiler_for(model.as_ref())?.start(c)?),
+        None => None,
+    };
+    generation_loop(
+        model,
+        backend,
+        input_tokens,
+        config,
+        tx,
+        cancellation,
+        prefix,
+        constrained,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn generation_loop(
+    model: Arc<dyn DecoderLanguageModel + Send + Sync>,
+    backend: AnyDecoderBackend,
+    input_tokens: Vec<u32>,
+    config: GenerationConfig,
+    tx: tokio::sync::mpsc::Sender<Result<StreamedToken>>,
+    cancellation: Option<CancellationToken>,
     mut prefix: Option<&mut crate::cache::PrefixCache>,
+    mut constrained: Option<ConstrainedOutput>,
 ) -> Result<()> {
     let prompt_len = input_tokens.len();
 
@@ -518,11 +588,19 @@ pub async fn run_generation_loop_with_cache(
             apply_no_repeat_ngram(&mut logits, &all_tokens, config.no_repeat_ngram_size);
         }
 
+        if let Some(c) = constrained.as_mut() {
+            c.mask(&mut logits)?;
+        }
+
         let next_token = sample_token(logits, &config.strategy)?;
 
         if stop_tokens.contains(&next_token) {
             debug!("stop token {} generated at step {}", next_token, step);
             break;
+        }
+
+        if let Some(c) = constrained.as_mut() {
+            c.accept(next_token)?;
         }
 
         all_tokens.push(next_token);

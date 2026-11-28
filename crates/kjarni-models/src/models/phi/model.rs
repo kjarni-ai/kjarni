@@ -313,6 +313,7 @@ impl DecoderLanguageModel for PhiModel {
                 min_p: Some(0.05),
             }),
             speculation: None,
+            constraint: None,
         }
     }
 }

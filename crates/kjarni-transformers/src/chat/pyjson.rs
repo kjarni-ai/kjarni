@@ -3,24 +3,25 @@
 
 use serde_json::Value as Json;
 
+/// Object keys are always written in sorted order. A JSON map's own order
+/// depends on whether some crate in the build turns on serde_json's
+/// `preserve_order`, and a prompt must not change with that.
 pub(crate) struct PyJson {
     pub ensure_ascii: bool,
     pub indent: Option<String>,
     pub item_sep: String,
     pub key_sep: String,
-    pub sort_keys: bool,
 }
 
 impl PyJson {
-    /// `json.dumps(v, ensure_ascii=False)`: one line, `", "` and `": "`
-    /// between items, keys in the map's order.
+    /// `json.dumps(v, ensure_ascii=False, sort_keys=True)`: one line, `", "`
+    /// and `": "` between items.
     pub fn dumps(v: &Json) -> String {
         let style = Self {
             ensure_ascii: false,
             indent: None,
             item_sep: ", ".into(),
             key_sep: ": ".into(),
-            sort_keys: false,
         };
         let mut out = String::new();
         style.write(v, 0, &mut out);
@@ -55,9 +56,7 @@ impl PyJson {
                     return;
                 }
                 let mut entries: Vec<(&String, &Json)> = map.iter().collect();
-                if self.sort_keys {
-                    entries.sort_by(|a, b| a.0.cmp(b.0));
-                }
+                entries.sort_by(|a, b| a.0.cmp(b.0));
                 out.push('{');
                 for (i, (k, item)) in entries.into_iter().enumerate() {
                     if i > 0 {

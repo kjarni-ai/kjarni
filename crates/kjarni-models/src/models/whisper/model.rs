@@ -527,6 +527,7 @@ impl EncoderDecoderLanguageModel for WhisperModel {
             add_bos_token: false,
             strategy: DecodingStrategy::Greedy,
             speculation: None,
+            constraint: None,
         }
     }
 }

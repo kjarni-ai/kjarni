@@ -500,6 +500,7 @@ impl EncoderDecoderLanguageModel for BartModel {
                     early_stopping: false,
                 }),
                 speculation: None,
+                constraint: None,
             };
         }
 
@@ -519,6 +520,7 @@ impl EncoderDecoderLanguageModel for BartModel {
                     early_stopping: summary_params.early_stopping,
                 }),
                 speculation: None,
+                constraint: None,
             };
         }
 
@@ -536,6 +538,7 @@ impl EncoderDecoderLanguageModel for BartModel {
                 early_stopping: true,
             }),
             speculation: None,
+            constraint: None,
         }
     }
 }

@@ -74,6 +74,10 @@ pub struct GenerationConfig {
     pub add_bos_token: bool,
     pub strategy: DecodingStrategy,
     pub speculation: Option<SpeculationParams>,
+    /// What the output must match: a JSON schema, any JSON object, or a
+    /// grammar. `None` leaves the model free. Speculative decoding is not
+    /// used for a constrained output.
+    pub constraint: Option<crate::constraint::OutputConstraint>,
 }
 impl Default for GenerationConfig {
     fn default() -> Self {
@@ -91,6 +95,7 @@ impl Default for GenerationConfig {
                 min_p: Some(0.1),
             }),
             speculation: None,
+            constraint: None,
         }
     }
 }
@@ -234,6 +239,7 @@ impl HFGenerationConfig {
             add_bos_token: model_defaults.add_bos_token,
             strategy,
             speculation: None,
+            constraint: None,
         }
     }
 
@@ -347,6 +353,7 @@ impl HFGenerationDefaults {
             add_bos_token: true,
             strategy,
             speculation: None,
+            constraint: None,
         }
     }
 }

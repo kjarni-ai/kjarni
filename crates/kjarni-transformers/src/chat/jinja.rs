@@ -156,7 +156,11 @@ impl JinjaChatTemplate {
         let tools = if conversation.tools().is_empty() {
             Value::from(())
         } else {
-            let specs: Vec<Json> = conversation.tools().iter().map(|t| t.to_json()).collect();
+            let specs: Vec<Json> = conversation
+                .tools()
+                .iter()
+                .map(|t| sorted(&t.to_json()))
+                .collect();
             Value::from_serialize(&specs)
         };
         let template = self.env.get_template(TEMPLATE_NAME)?;
@@ -205,6 +209,14 @@ impl ChatTemplate for JinjaChatTemplate {
             call.to_qwen_xml()
         } else {
             call.to_json_block()
+        }
+    }
+
+    fn tool_call_format(&self) -> crate::chat::tools::ToolCallFormat {
+        if self.xml_calls {
+            crate::chat::tools::ToolCallFormat::QwenXml
+        } else {
+            crate::chat::tools::ToolCallFormat::JsonBlock
         }
     }
 
@@ -278,12 +290,32 @@ fn strftime_now(format: String) -> String {
     chrono::Local::now().format(&format).to_string()
 }
 
+/// `v` with every object's keys in sorted order, whatever order the maps
+/// keep, for handing JSON to a template that iterates over it.
+fn sorted(v: &Json) -> Json {
+    match v {
+        Json::Object(map) => {
+            let mut entries: Vec<(&String, &Json)> = map.iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(b.0));
+            Json::Object(
+                entries
+                    .into_iter()
+                    .map(|(k, v)| (k.clone(), sorted(v)))
+                    .collect(),
+            )
+        }
+        Json::Array(items) => Json::Array(items.iter().map(sorted).collect()),
+        other => other.clone(),
+    }
+}
+
 /// transformers' `tojson`: `json.dumps(x, ensure_ascii=False, indent=None,
 /// separators=None, sort_keys=False)`, Python's spacing included.
 fn tojson(value: Value, kwargs: Kwargs) -> std::result::Result<Value, Error> {
     let ensure_ascii: Option<bool> = kwargs.get("ensure_ascii")?;
     let indent: Option<Value> = kwargs.get("indent")?;
-    let sort_keys: Option<bool> = kwargs.get("sort_keys")?;
+    // Keys are always sorted; see `PyJson`.
+    let _sort_keys: Option<bool> = kwargs.get("sort_keys")?;
     let separators: Option<Vec<String>> = kwargs.get("separators")?;
     kwargs.assert_all_used()?;
 
@@ -314,7 +346,6 @@ fn tojson(value: Value, kwargs: Kwargs) -> std::result::Result<Value, Error> {
         indent,
         item_sep,
         key_sep,
-        sort_keys: sort_keys.unwrap_or(false),
     };
     let mut out = String::new();
     style.write(&json, 0, &mut out);

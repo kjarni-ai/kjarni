@@ -10,9 +10,12 @@ use axum::extract::State;
 use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use futures::{Stream, StreamExt};
-use kjarni::agent::{ToolCall, ToolSpec, displayable_prefix_len, parse_tool_calls};
+use kjarni::agent::{
+    RequiredCall, ToolCall, ToolSpec, displayable_prefix_len, parse_tool_calls,
+    tool_call_constraint,
+};
 use kjarni::chat::Message;
-use kjarni::generation::GenerationOverrides;
+use kjarni::generation::{GenerationOverrides, OutputConstraint};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -248,24 +251,85 @@ pub fn tool_specs(tools: &[Value]) -> Result<Vec<ToolSpec>, ApiError> {
         .collect()
 }
 
-/// The tools to offer under `tool_choice`: all of them for `auto` or none
-/// given, none for `none`. Forcing a call can't be guaranteed yet.
+/// The tools to offer under `tool_choice`: none for `none`, otherwise all of
+/// them, as OpenAI offers every tool even when it forces one.
 pub fn offered_tools(
     tools: Option<&[Value]>,
     tool_choice: Option<&Value>,
 ) -> Result<Vec<ToolSpec>, ApiError> {
-    match tool_choice {
-        None => {}
-        Some(c) if c == "auto" => {}
-        Some(c) if c == "none" => return Ok(Vec::new()),
-        Some(_) => {
-            return Err(ApiError::unsupported(
-                "tool_choice",
-                "only tool_choice \"auto\" and \"none\" are supported; a call can't be forced yet",
-            ));
-        }
+    if tool_choice.is_some_and(|c| c == "none") {
+        return Ok(Vec::new());
     }
     tool_specs(tools.unwrap_or_default())
+}
+
+/// The call `tool_choice` forces among `tools`: any of them for `required`,
+/// the named one for `{"type": "function", "function": {"name": ...}}`, none
+/// for `auto`, `none` or no choice.
+pub fn forced_call(
+    tools: &[ToolSpec],
+    tool_choice: Option<&Value>,
+) -> Result<Option<RequiredCall>, ApiError> {
+    let Some(choice) = tool_choice else {
+        return Ok(None);
+    };
+    if choice == "auto" || choice == "none" {
+        return Ok(None);
+    }
+    if choice == "required" {
+        if tools.is_empty() {
+            return Err(ApiError::invalid(
+                "tool_choice",
+                "tool_choice \"required\" needs at least one tool in tools",
+            ));
+        }
+        return Ok(Some(RequiredCall::Any));
+    }
+    let name = choice
+        .get("function")
+        .and_then(|f| f.get("name"))
+        .and_then(Value::as_str)
+        .filter(|_| choice.get("type").and_then(Value::as_str) == Some("function"))
+        .ok_or_else(|| {
+            ApiError::invalid(
+                "tool_choice",
+                "tool_choice must be \"auto\", \"none\", \"required\" or {\"type\": \"function\", \"function\": {\"name\": ...}}",
+            )
+        })?;
+    if !tools.iter().any(|t| t.name == name) {
+        return Err(ApiError::invalid(
+            "tool_choice",
+            format!("tool_choice names '{name}', which is not in tools"),
+        ));
+    }
+    Ok(Some(RequiredCall::Function(name.to_string())))
+}
+
+/// What `response_format` asks the output to match: nothing for `text`, any
+/// JSON object for `json_object`, and the given schema for `json_schema`.
+pub fn response_constraint(format: Option<&Value>) -> Result<Option<OutputConstraint>, ApiError> {
+    let Some(format) = format else {
+        return Ok(None);
+    };
+    match format.get("type").and_then(Value::as_str) {
+        Some("text") => Ok(None),
+        Some("json_object") => Ok(Some(OutputConstraint::JsonObject)),
+        Some("json_schema") => format
+            .get("json_schema")
+            .and_then(|s| s.get("schema"))
+            .filter(|s| s.is_object())
+            .map(|s| Some(OutputConstraint::JsonSchema(s.clone())))
+            .ok_or_else(|| {
+                ApiError::invalid(
+                    "response_format",
+                    "json_schema needs the schema as an object in json_schema.schema",
+                )
+            }),
+        _ => Err(ApiError::invalid(
+            "response_format",
+            "response_format type must be \"text\", \"json_object\" or \"json_schema\"",
+        )),
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -613,15 +677,9 @@ pub async fn chat_completions(
     ApiJson(request): ApiJson<ChatRequest>,
 ) -> Result<Response, ApiError> {
     let tools = offered_tools(request.tools.as_deref(), request.tool_choice.as_ref())?;
-    if let Some(format) = &request.response_format
-        && format.get("type").and_then(Value::as_str) != Some("text")
-    {
-        return Err(ApiError::unsupported(
-            "response_format",
-            "only response_format {\"type\": \"text\"} is supported; JSON output can't be guaranteed yet",
-        ));
-    }
-    let overrides = request.sampling.overrides()?;
+    let forced = forced_call(&tools, request.tool_choice.as_ref())?;
+    let response = response_constraint(request.response_format.as_ref())?;
+    let mut overrides = request.sampling.overrides()?;
     let model = resolve(request.model.as_deref(), &app.models.default_chat())?;
     let decoder = app.models.decoder(&model).await?;
     let Some(chat) = decoder.chat() else {
@@ -645,6 +703,15 @@ pub async fn chat_completions(
         .map_err(|e| ApiError::invalid("messages", e.to_string()))?;
     // The reply opens inside a think block, so its reasoning comes back apart.
     let reasoning = chat.reply_prefix(&prompt).starts_with("<think>");
+    // A forced call takes precedence over response_format, as in OpenAI's API.
+    overrides.constraint = match forced {
+        Some(required) => Some(
+            tool_call_constraint(&tools, &required, chat.tool_call_format(), reasoning)
+                .map_err(|e| ApiError::invalid("tool_choice", e))?,
+        ),
+        None if reasoning => response.map(OutputConstraint::after_thinking),
+        None => response,
+    };
     let stops = request.stop.map(Stop::into_vec).unwrap_or_default();
     let mut run = start(decoder.clone(), model, prompt, overrides, stops, true).await?;
     run.id = new_id("chatcmpl");

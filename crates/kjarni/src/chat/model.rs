@@ -268,6 +268,12 @@ impl Chat {
         self.chat_template().format_tool_call(call)
     }
 
+    /// How this model writes tool calls, for forcing one with
+    /// [`kjarni_transformers::tool_call_constraint`].
+    pub fn tool_call_format(&self) -> kjarni_transformers::ToolCallFormat {
+        self.chat_template().tool_call_format()
+    }
+
     /// Whether the model's chat template has a format for tools and their
     /// results.
     pub fn supports_tools(&self) -> bool {

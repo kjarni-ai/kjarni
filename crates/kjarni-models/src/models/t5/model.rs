@@ -509,6 +509,7 @@ impl EncoderDecoderLanguageModel for T5Model {
                     early_stopping: summary.early_stopping,
                 }),
                 speculation: None,
+                constraint: None,
             };
         }
 
@@ -526,6 +527,7 @@ impl EncoderDecoderLanguageModel for T5Model {
                 early_stopping: true,
             }),
             speculation: None,
+            constraint: None,
         }
     }
 }

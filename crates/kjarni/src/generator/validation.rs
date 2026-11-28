@@ -34,11 +34,13 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
-        // Whisper is for speech
-        ModelArchitecture::Whisper => {
+        ModelArchitecture::Whisper | ModelArchitecture::Qwen3Asr => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),
-                "Whisper is designed for speech-to-text. Use Transcriber instead.".to_string(),
+                format!(
+                    "{} is designed for speech-to-text. Use Transcriber instead.",
+                    info.architecture.display_name()
+                ),
             ));
         }
 

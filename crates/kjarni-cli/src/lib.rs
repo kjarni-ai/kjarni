@@ -372,11 +372,11 @@ pub enum Commands {
         /// Path to audio file (wav, mp3, flac, ogg)
         file: String,
 
-        /// Model to use (whisper-small, whisper-large-v3)
+        /// Model to use (whisper-small, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b)
         #[arg(short, long, default_value = "whisper-small")]
         model: String,
 
-        /// Load a Whisper model from a Hugging Face folder instead of the registry
+        /// Load a Whisper or Qwen3-ASR model from a Hugging Face folder instead of the registry
         #[arg(long, value_name = "DIR")]
         model_path: Option<String>,
 
@@ -397,7 +397,7 @@ pub enum Commands {
         #[arg(short, long, default_value = "text")]
         format: String,
 
-        /// Maximum tokens per 30-second chunk
+        /// Maximum tokens per 30-second chunk (Whisper only)
         #[arg(long)]
         max_tokens: Option<usize>,
 

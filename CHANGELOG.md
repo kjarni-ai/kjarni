@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Qwen3-ASR speech recognition.** `qwen3-asr-0.6b` and `qwen3-asr-1.7b`
+  transcribe 30 languages and name the one they hear, through `Transcriber`,
+  `kjarni transcribe -m qwen3-asr-0.6b`, `kjarni serve` and the bindings. On the
+  test clips the transcripts are word for word those of transformers. A long
+  recording is heard in pieces of up to a minute, cut where it is quietest.
+  The model does not time its words, so with timestamps on, the pieces are
+  15 seconds at most and each is a segment. It transcribes but does not
+  translate, and runs on the CPU only for now. Folders from the Hugging Face
+  `-hf` repositories load with `model_path`. In Rust, `Qwen3_5Model` also reads
+  the dense Qwen 3 decoder it is built on.
 - **Document IDs stay the same when the index changes.** A document's ID used
   to be its position, so removing a file or merging segments renumbered the
   documents after it, and an ID saved from an earlier search could point to a

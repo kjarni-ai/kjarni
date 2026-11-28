@@ -351,6 +351,97 @@ mod tests {
     /// The whole path on each device: mel, encoder, decoder, timestamps and text. They
     /// differ only in the encoder and decoder kernels, so a transcript that changes
     /// means one of them does.
+    const KENNEDY: &str = "And so, my fellow Americans, ask not what your country can do for you; ask what you can do for your country.";
+
+    async fn qwen3_asr(timestamps: bool) -> Transcriber {
+        Transcriber::builder("qwen3-asr-0.6b")
+            .cpu()
+            .timestamps(timestamps)
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber")
+    }
+
+    /// The transcript transformers gives, as one segment, with the language
+    /// as a code like Whisper's.
+    #[tokio::test]
+    #[ignore = "downloads qwen3-asr-0.6b"]
+    async fn qwen3_asr_transcribes_a_file() {
+        let result = qwen3_asr(false)
+            .await
+            .transcribe_file(speech_fixture())
+            .unwrap();
+        assert_eq!(result.text, KENNEDY);
+        assert_eq!(result.language, "en");
+        assert_eq!(result.segments.len(), 1);
+        assert_eq!(result.segments[0].start, 0.0);
+        assert!((result.segments[0].end - 11.0).abs() < 0.01);
+
+        let stream = qwen3_asr(false)
+            .await
+            .stream_file(speech_fixture())
+            .await
+            .unwrap();
+        futures::pin_mut!(stream);
+        let mut text = String::new();
+        while let Some(token) = futures::StreamExt::next(&mut stream).await {
+            text.push_str(&token.unwrap().text);
+        }
+        assert_eq!(text.trim(), KENNEDY);
+    }
+
+    /// With timestamps, the audio is cut at pauses into pieces of at most 15
+    /// seconds, each a segment, end to end.
+    #[tokio::test]
+    #[ignore = "downloads qwen3-asr-0.6b"]
+    async fn qwen3_asr_segments_are_the_pieces_it_heard() {
+        let result = qwen3_asr(true)
+            .await
+            .transcribe_file(gettysburg_fixture())
+            .unwrap();
+        assert!(result.segments.len() >= 3, "{:?}", result.segments);
+        assert_eq!(result.segments[0].start, 0.0);
+        for pair in result.segments.windows(2) {
+            assert_eq!(pair[0].end, pair[1].start, "{:?}", result.segments);
+        }
+        for s in &result.segments {
+            assert!(s.end - s.start <= 15.0, "{s:?}");
+        }
+        assert!((result.segments.last().unwrap().end - result.duration_secs).abs() < 0.01);
+        let words = |t: &str| {
+            t.to_lowercase()
+                .chars()
+                .filter(|c| c.is_alphanumeric() || c.is_whitespace())
+                .collect::<String>()
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        assert!(
+            words(&result.text).contains(GETTYSBURG_OPENING),
+            "{}",
+            result.text
+        );
+    }
+
+    /// Settings Qwen3-ASR cannot honour fail before anything downloads.
+    #[tokio::test]
+    async fn qwen3_asr_refuses_translation_and_unknown_languages() {
+        for builder in [
+            Transcriber::builder("qwen3-asr-0.6b").translate(),
+            Transcriber::builder("qwen3-asr-0.6b").language("is"),
+        ] {
+            match builder.quiet().build().await {
+                Err(TranscriberError::InvalidConfig(message)) => {
+                    assert!(message.contains("Qwen3-ASR"), "{message}")
+                }
+                Err(other) => panic!("expected InvalidConfig, got {other}"),
+                Ok(_) => panic!("expected a refusal"),
+            }
+        }
+    }
+
     #[tokio::test]
     #[ignore = "needs a GPU and whisper-small in the local model cache"]
     async fn gpu_transcript_matches_cpu_word_for_word() {

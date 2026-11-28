@@ -34,8 +34,8 @@ pub fn offset_norm(weight: Array1<f32>, eps: f32) -> RMSNorm {
 }
 
 /// Attention with per-head RMSNorm on q and k, rotary embedding on the leading
-/// `rotary_dim` dimensions of each head, and a sigmoid gate on the output that
-/// `q_proj` computes alongside the query.
+/// `rotary_dim` dimensions of each head, and, when `gated`, a sigmoid gate on
+/// the output that `q_proj` computes alongside the query.
 pub struct GatedAttention {
     pub q_proj: LinearLayer,
     pub k_proj: LinearLayer,
@@ -47,6 +47,7 @@ pub struct GatedAttention {
     pub num_kv_heads: usize,
     pub head_dim: usize,
     pub rotary_dim: usize,
+    pub gated: bool,
 }
 
 impl GatedAttention {
@@ -79,17 +80,22 @@ impl GatedAttention {
         let rows = batch * seq;
         let x = hidden.view().into_shape_with_order((rows, width))?;
 
-        // q_proj gives, per head, the query followed by its gate.
+        // When gated, q_proj gives per head the query followed by its gate.
         let qg = self.q_proj.matmul(&x);
-        let qg = qg.into_shape_with_order((rows, h, 2 * hd))?;
-        let mut q = qg
-            .slice(s![.., .., ..hd])
-            .to_owned()
-            .into_shape_with_order((rows * h, hd))?;
-        let gate = qg
-            .slice(s![.., .., hd..])
-            .to_owned()
-            .into_shape_with_order((rows, h * hd))?;
+        let (mut q, gate) = if self.gated {
+            let qg = qg.into_shape_with_order((rows, h, 2 * hd))?;
+            let q = qg
+                .slice(s![.., .., ..hd])
+                .to_owned()
+                .into_shape_with_order((rows * h, hd))?;
+            let gate = qg
+                .slice(s![.., .., hd..])
+                .to_owned()
+                .into_shape_with_order((rows, h * hd))?;
+            (q, Some(gate))
+        } else {
+            (qg.into_shape_with_order((rows * h, hd))?, None)
+        };
         q = self.q_norm.forward_2d(&q);
 
         let k = self
@@ -134,7 +140,9 @@ impl GatedAttention {
             .as_standard_layout()
             .into_shape_with_order((rows, h * hd))?
             .to_owned();
-        context.zip_mut_with(&gate, |c, &g| *c *= sigmoid(g));
+        if let Some(gate) = &gate {
+            context.zip_mut_with(gate, |c, &g| *c *= sigmoid(g));
+        }
 
         let out = self.o_proj.matmul(&context.view());
         Ok(out.into_shape_with_order((batch, seq, width))?)

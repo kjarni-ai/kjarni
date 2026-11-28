@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795882326545,
+  "lastUpdate": 1795883178612,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -3516,6 +3516,66 @@ window.BENCHMARK_DATA = {
             "value": 27.19,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "101915083+bfs2021@users.noreply.github.com",
+            "name": "zgy",
+            "username": "bfs2021"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "72c44f0b434e6569cfbca6cd390b0bcac9705124",
+          "message": "fix(transformers): drop the stale CPU-only note from the dense Qwen 3.5 descriptions (#194)\n\nThe Qwen 3.5 GPU decoder accepts every dense model and refuses only the\nmixture-of-experts 35B-A3B, so the five dense registry descriptions no\nlonger say CPU only for now. The 35B-A3B keeps its note.",
+          "timestamp": "2026-11-28T15:57:24Z",
+          "tree_id": "88d9822ef54e99bd719e273ab44ec6a35389126e",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/72c44f0b434e6569cfbca6cd390b0bcac9705124"
+        },
+        "date": 1795883178192,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 438.84,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 45.06,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 530.06,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.038"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 31.28,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.877"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 465.43,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.76,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.992"
           }
         ]
       }

@@ -1,0 +1,65 @@
+# Weekly dependency updates: one grouped PR per ecosystem. Security updates
+# arrive separately, as soon as an advisory is published. The bench and
+# example folders are left out.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    groups:
+      cargo:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /crates/kjarni-ffi/bindings/python
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      pip:
+        patterns: ["*"]
+
+  - package-ecosystem: npm
+    directories:
+      - /crates/kjarni-wasm/ts
+      - /crates/kjarni-cli/web
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      npm:
+        patterns: ["*"]
+
+  - package-ecosystem: nuget
+    directories:
+      - /crates/kjarni-ffi/bindings/csharp/Kjarni
+      - /crates/kjarni-ffi/bindings/csharp/Kjarni.Extensions.AI
+      - /crates/kjarni-ffi/bindings/csharp/Kjarni.Tests
+      - /crates/kjarni-ffi/bindings/csharp/Kjarni.Extensions.AI.Tests
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      nuget:
+        patterns: ["*"]
+
+  - package-ecosystem: gomod
+    directory: /crates/kjarni-ffi/bindings/go
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      gomod:
+        patterns: ["*"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ["*"]

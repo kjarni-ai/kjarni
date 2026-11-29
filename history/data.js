@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795958335629,
+  "lastUpdate": 1795961099850,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -3996,6 +3996,66 @@ window.BENCHMARK_DATA = {
             "value": 54.9,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.988"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "64a3647f45665470e98b9ed7caa08748d4b2c29c",
+          "message": "Bump moment and obsidian in /crates/kjarni-wasm/plugins/obsidian-kjarni-search (#227)\n\nBumps [moment](https://github.com/moment/moment) to 2.31.0 and updates ancestor dependency [obsidian](https://github.com/obsidianmd/obsidian-api). These dependencies need to be updated together.\n\n\nUpdates `moment` from 2.29.4 to 2.31.0\n- [Release notes](https://github.com/moment/moment/releases)\n- [Changelog](https://github.com/moment/moment/blob/develop/CHANGELOG.md)\n- [Commits](https://github.com/moment/moment/compare/2.29.4...2.31.0)\n\nUpdates `obsidian` from 1.12.0 to 1.14.4\n- [Changelog](https://github.com/obsidianmd/obsidian-api/blob/master/CHANGELOG.md)\n- [Commits](https://github.com/obsidianmd/obsidian-api/commits)\n\n---\nupdated-dependencies:\n- dependency-name: moment\n  dependency-version: 2.31.0\n  dependency-type: indirect\n- dependency-name: obsidian\n  dependency-version: 1.14.4\n  dependency-type: direct:development\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-11-29T13:49:53Z",
+          "tree_id": "0800931eb7ec0627033eb904ade5954f01b8c3b5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/64a3647f45665470e98b9ed7caa08748d4b2c29c"
+        },
+        "date": 1795961099062,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 516.17,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.74,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.002"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 403.2,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.996"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 30.72,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.140"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 984.81,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 53.94,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.016"
           }
         ]
       }

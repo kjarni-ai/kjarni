@@ -7,6 +7,9 @@
   prompts that ran out of memory before now run: Qwen 3.5 9B takes 66,000-token
   prompts on a 12 GB card. A Q4_K embedding table stays packed on the GPU, which
   saves 1.4 GB on Qwen 3.5 9B, and its rows are exactly those the CPU reads.
+- **Prompt attention on tensor cores.** With quantised weights on a GPU with
+  tensor cores, prompt attention runs on them over the F16 KV cache.
+  `KJARNI_GPU_EXACT=1` and float weights keep the f32 kernel.
 - **Qwen3-ASR speech recognition.** `qwen3-asr-0.6b` and `qwen3-asr-1.7b`
   transcribe 30 languages and name the one they hear, through `Transcriber`,
   `kjarni transcribe -m qwen3-asr-0.6b`, `kjarni serve` and the bindings. On the

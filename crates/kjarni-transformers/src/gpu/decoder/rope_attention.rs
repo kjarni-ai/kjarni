@@ -84,6 +84,18 @@ struct RoPEPrefillInfo {
 /// attention, and the elements of their queries, as in rope_prefill.wgsl.
 const PREFILL_MAX_ROWS: usize = 32;
 const PREFILL_MAX_QUERY_ELEMENTS: usize = 2048;
+/// Rows per workgroup of rope_prefill_tc.wgsl, and the workgroup memory it uses.
+const TC_PREFILL_ROWS: usize = 32;
+const TC_PREFILL_WORKGROUP_BYTES: u32 = 41_344;
+
+/// Queries per workgroup of the tensor-core attention, or None for shapes it
+/// does not take: head_dim a multiple of 32 up to 256, so each of a row block's
+/// two warps holds whole 16-wide tiles of it.
+fn tc_prefill_block_queries(group: usize, head_dim: usize) -> Option<usize> {
+    (head_dim.is_multiple_of(32) && head_dim <= 256 && (1..=TC_PREFILL_ROWS).contains(&group))
+        .then(|| TC_PREFILL_ROWS / group)
+}
+
 /// The most workgroups a dispatch takes along one dimension.
 const MAX_WORKGROUPS: usize = 65_535;
 
@@ -215,6 +227,12 @@ pub struct GpuRoPEAttention {
     /// Attend many queries with rope_prefill.wgsl, which never writes the scores
     /// out, where the shape allows; otherwise scores, softmax and values in turn.
     fused_prefill: bool,
+    /// rope_prefill_tc.wgsl, for an F16 store on a device with tensor cores
+    /// and the workgroup memory it needs. An F16 store means quantised weights
+    /// outside exact mode, where f16 products are allowed.
+    tc_prefill: Option<Kernel>,
+    /// Whether `tc_prefill` is used when present.
+    tensor_core_prefill: bool,
 }
 
 impl GpuRoPEAttention {
@@ -245,6 +263,26 @@ impl GpuRoPEAttention {
                 .max_storage_buffer_binding_size
                 .min(MAX_SCORE_BYTES),
             fused_prefill: true,
+            tc_prefill: (context.tensor_cores
+                && context.f16_kv_cache
+                && device.limits().max_compute_workgroup_storage_size
+                    >= TC_PREFILL_WORKGROUP_BYTES)
+                .then(|| {
+                    let source = format!(
+                        "enable f16;\nenable wgpu_cooperative_matrix;\n{}",
+                        include_str!("./rope_prefill_tc.wgsl")
+                    );
+                    Kernel::new(
+                        device,
+                        "RoPE prefill tensor cores",
+                        wgpu::ShaderModuleDescriptor {
+                            label: Some("rope_prefill_tc.wgsl"),
+                            source: wgpu::ShaderSource::Wgsl(source.into()),
+                        },
+                        &[true, true, true, true, false],
+                    )
+                }),
+            tensor_core_prefill: true,
         }
     }
 
@@ -409,11 +447,31 @@ impl GpuRoPEAttention {
             );
         }
         let group = heads / kv_heads;
+        if let Some(kernel) = self.tc_prefill.as_ref()
+            && self.tensor_core_prefill
+            && k_store.dtype() == DType::F16
+            && let Some(block) = tc_prefill_block_queries(group, head_dim)
+            && seq.div_ceil(block) <= MAX_WORKGROUPS
+        {
+            return self.attend_fused(
+                kernel,
+                encoder,
+                q_rotated,
+                k_store,
+                v_store,
+                attention_mask,
+                position_offset,
+                keys,
+                block,
+                pool,
+            );
+        }
         if let Some(block) = prefill_block_queries(group, head_dim)
             && self.fused_prefill
             && seq.div_ceil(block) <= MAX_WORKGROUPS
         {
             return self.attend_fused(
+                &self.store_kernels(k_store).prefill,
                 encoder,
                 q_rotated,
                 k_store,
@@ -470,11 +528,13 @@ impl GpuRoPEAttention {
         attended
     }
 
-    /// `attend` for many queries: blocks of `block` queries over the keys in
-    /// tiles, the softmax kept running, no scores written out.
+    /// `attend` for many queries by `kernel` (rope_prefill.wgsl or its
+    /// tensor-core variant): blocks of `block` queries over the keys in tiles,
+    /// no scores written out.
     #[allow(clippy::too_many_arguments)]
     fn attend_fused(
         &self,
+        kernel: &Kernel,
         encoder: &mut crate::gpu::GpuEncoder,
         q_rotated: &GpuTensor,
         k_store: &GpuTensor,
@@ -509,7 +569,7 @@ impl GpuRoPEAttention {
         };
         let uniforms = self.context.uniform_buffer(&info);
         let attended = pool.get(vec![batch, seq, heads * head_dim]);
-        self.store_kernels(k_store).prefill.0.encode_workgroups(
+        kernel.0.encode_workgroups(
             &self.context,
             encoder,
             &uniforms,
@@ -1130,73 +1190,125 @@ mod tests {
 
     /// Many queries over cached keys, at the head sizes models use: several
     /// blocks of queries, several tiles of keys, a padded batch row and grouped
-    /// KV heads, by the fused kernel and by scores, softmax and values in turn.
+    /// KV heads. Over an F32 store by the fused kernel and by scores, softmax
+    /// and values in turn; over an F16 store by those and, where the device has
+    /// them, tensor cores, whose f16 products are held to 1e-3.
     #[tokio::test]
     #[ignore = "GPU required"]
     async fn many_queries_attend_like_the_reference() {
         let ctx = setup().await;
+        let mut tensor_cores_ran = false;
         for (heads, kv_heads, d) in [(8usize, 2usize, 64usize), (16, 4, 256), (4, 4, 128)] {
-            let (batch, capacity, seq, position) = (2usize, 128usize, 37usize, 70usize);
-            let keys = position + seq;
-            assert!(prefill_block_queries(heads / kv_heads, d).is_some());
-            let q = random(batch * heads * seq, d, 4);
-            let k = random(batch * kv_heads * capacity, d, 5);
-            let v = random(batch * kv_heads * capacity, d, 6);
-            let mut mask = Array2::<f32>::ones((batch, keys));
-            mask.slice_mut(s![1, ..20]).fill(0.0);
+            for store in [DType::F32, DType::F16] {
+                if store == DType::F16 && !ctx.f16_kv_cache {
+                    continue;
+                }
+                let round = |x: f32| match store {
+                    DType::F16 => half::f16::from_f32(x).to_f32(),
+                    _ => x,
+                };
+                let (batch, capacity, seq, position) = (2usize, 128usize, 37usize, 70usize);
+                let keys = position + seq;
+                assert!(prefill_block_queries(heads / kv_heads, d).is_some());
+                let q = random(batch * heads * seq, d, 4);
+                let k = random(batch * kv_heads * capacity, d, 5).mapv(round);
+                let v = random(batch * kv_heads * capacity, d, 6).mapv(round);
+                let mut mask = Array2::<f32>::ones((batch, keys));
+                mask.slice_mut(s![1, ..20]).fill(0.0);
 
-            let gpu = |a: &Array2<f32>, shape: [usize; 4]| {
-                GpuTensor::from_ndarray(&ctx, &a.clone().into_shape_with_order(shape).unwrap())
-                    .unwrap()
-            };
-            let q_gpu = gpu(&q, [batch, heads, seq, d]);
-            let k_gpu = gpu(&k, [batch, kv_heads, capacity, d]);
-            let v_gpu = gpu(&v, [batch, kv_heads, capacity, d]);
-            let mask_gpu = GpuTensor::from_ndarray(&ctx, &mask).unwrap();
+                let gpu = |a: &Array2<f32>, shape: [usize; 4]| {
+                    GpuTensor::from_ndarray(&ctx, &a.clone().into_shape_with_order(shape).unwrap())
+                        .unwrap()
+                };
+                let stored = |a: &Array2<f32>, shape: [usize; 4]| match store {
+                    DType::F16 => {
+                        let halves: Vec<half::f16> =
+                            a.iter().map(|&x| half::f16::from_f32(x)).collect();
+                        let view = crate::tensor::raw_tensor::TensorView {
+                            name: "kv".into(),
+                            bytes: std::borrow::Cow::Owned(bytemuck::cast_slice(&halves).to_vec()),
+                            shape: shape.to_vec(),
+                            dtype: DType::F16,
+                        };
+                        GpuTensor::from_raw(&ctx, &view, "kv").unwrap()
+                    }
+                    _ => gpu(a, shape),
+                };
+                let q_gpu = gpu(&q, [batch, heads, seq, d]);
+                let k_gpu = stored(&k, [batch, kv_heads, capacity, d]);
+                let v_gpu = stored(&v, [batch, kv_heads, capacity, d]);
+                assert_eq!(k_gpu.dtype(), store);
+                let mask_gpu = GpuTensor::from_ndarray(&ctx, &mask).unwrap();
 
-            let mut want = Array3::<f32>::zeros((batch, seq, heads * d));
-            for b in 0..batch {
-                for h in 0..heads {
-                    let kv = h / (heads / kv_heads);
-                    let row = |key: usize| (b * kv_heads + kv) * capacity + key;
-                    for t in 0..seq {
-                        let qr = q.row((b * heads + h) * seq + t);
-                        let seen: Vec<usize> = (0..=position + t)
-                            .filter(|&key| mask[[b, key]] != 0.0)
-                            .collect();
-                        let scores: Vec<f32> = seen
-                            .iter()
-                            .map(|&key| qr.dot(&k.row(row(key))) / (d as f32).sqrt())
-                            .collect();
-                        let largest = scores.iter().cloned().fold(f32::MIN, f32::max);
-                        let total: f32 = scores.iter().map(|s| (s - largest).exp()).sum();
-                        for (&key, s) in seen.iter().zip(&scores) {
-                            let w = (s - largest).exp() / total;
-                            for i in 0..d {
-                                want[[b, t, h * d + i]] += w * v[[row(key), i]];
+                let mut want = Array3::<f32>::zeros((batch, seq, heads * d));
+                for b in 0..batch {
+                    for h in 0..heads {
+                        let kv = h / (heads / kv_heads);
+                        let row = |key: usize| (b * kv_heads + kv) * capacity + key;
+                        for t in 0..seq {
+                            let qr = q.row((b * heads + h) * seq + t);
+                            let seen: Vec<usize> = (0..=position + t)
+                                .filter(|&key| mask[[b, key]] != 0.0)
+                                .collect();
+                            let scores: Vec<f32> = seen
+                                .iter()
+                                .map(|&key| qr.dot(&k.row(row(key))) / (d as f32).sqrt())
+                                .collect();
+                            let largest = scores.iter().cloned().fold(f32::MIN, f32::max);
+                            let total: f32 = scores.iter().map(|s| (s - largest).exp()).sum();
+                            for (&key, s) in seen.iter().zip(&scores) {
+                                let w = (s - largest).exp() / total;
+                                for i in 0..d {
+                                    want[[b, t, h * d + i]] += w * v[[row(key), i]];
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            for fused in [true, false] {
-                let mut attn =
+                // (tensor cores, fused, tolerance) per path.
+                let mut paths = vec![(false, true, 2e-5f32), (false, false, 2e-5)];
+                let probe =
                     GpuRoPEAttention::new(&ctx, (heads * d) as u32, heads as u32, kv_heads as u32);
-                attn.fused_prefill = fused;
-                let mut enc = crate::gpu::GpuEncoder::from_encoder(
-                    ctx.device.create_command_encoder(&Default::default()),
-                );
-                let mut pool = GpuTensorPool::new(ctx.clone());
-                let out = attn.attend(
-                    &mut enc, &q_gpu, &k_gpu, &v_gpu, &mask_gpu, position, keys, &mut pool,
-                );
-                ctx.queue.submit(Some(enc.finish()));
-                let got = out.to_ndarray_3d::<f32>().await.unwrap();
-                let worst = (&got - &want).iter().fold(0.0f32, |m, x| m.max(x.abs()));
-                println!("heads {heads}, kv {kv_heads}, d {d}, fused {fused}: {worst:.2e}");
-                assert!(worst < 2e-5, "fused {fused}, d {d}: differs by {worst:e}");
+                if store == DType::F16 && probe.tc_prefill.is_some() {
+                    assert!(tc_prefill_block_queries(heads / kv_heads, d).is_some());
+                    paths.push((true, false, 1e-3));
+                    tensor_cores_ran = true;
+                }
+                for (tensor_cores, fused, tolerance) in paths {
+                    let mut attn = GpuRoPEAttention::new(
+                        &ctx,
+                        (heads * d) as u32,
+                        heads as u32,
+                        kv_heads as u32,
+                    );
+                    attn.tensor_core_prefill = tensor_cores;
+                    attn.fused_prefill = fused;
+                    let mut enc = crate::gpu::GpuEncoder::from_encoder(
+                        ctx.device.create_command_encoder(&Default::default()),
+                    );
+                    let mut pool = GpuTensorPool::new(ctx.clone());
+                    let out = attn.attend(
+                        &mut enc, &q_gpu, &k_gpu, &v_gpu, &mask_gpu, position, keys, &mut pool,
+                    );
+                    ctx.queue.submit(Some(enc.finish()));
+                    let got = out.to_ndarray_3d::<f32>().await.unwrap();
+                    let worst = (&got - &want).iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                    println!(
+                        "heads {heads}, kv {kv_heads}, d {d}, {store:?}, tensor cores {tensor_cores}, fused {fused}: {worst:.2e}"
+                    );
+                    assert!(
+                        worst < tolerance,
+                        "{store:?}, tensor cores {tensor_cores}, fused {fused}, d {d}: differs by {worst:e}"
+                    );
+                }
             }
+        }
+        if ctx.tensor_cores && ctx.f16_kv_cache {
+            assert!(
+                tensor_cores_ran,
+                "a device with tensor cores ran without them"
+            );
         }
     }
 
@@ -1209,6 +1321,11 @@ mod tests {
         assert_eq!(prefill_block_queries(4, 8), Some(8));
         assert_eq!(prefill_block_queries(16, 256), None);
         assert_eq!(prefill_block_queries(4, 30), None);
+        // The tensor-core blocks are 32 rows: 8 queries of Qwen3.5 9B's 4 heads.
+        assert_eq!(tc_prefill_block_queries(4, 256), Some(8));
+        assert_eq!(tc_prefill_block_queries(1, 128), Some(32));
+        assert_eq!(tc_prefill_block_queries(4, 80), None);
+        assert_eq!(tc_prefill_block_queries(4, 512), None);
     }
 
     #[test]

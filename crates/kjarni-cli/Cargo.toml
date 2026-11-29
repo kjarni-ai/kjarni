@@ -42,7 +42,7 @@ reqwest = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 # `kjarni mcp` points stdout at stderr, keeping the real stdout for protocol
-# messages only.
+# messages only; text commands end quietly on a closed output pipe.
 libc = "0.2"
 
 [target.'cfg(windows)'.dependencies]

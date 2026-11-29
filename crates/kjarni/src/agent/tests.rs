@@ -577,11 +577,7 @@ async fn a_real_model_reads_a_file_and_answers_from_it() {
     let dir = std::env::temp_dir().join("kjarni-agent-reads-a-file");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("notes.txt"),
-        "The project code word is heron.\n",
-    )
-    .unwrap();
+    std::fs::write(dir.join("notes.txt"), "The project code word is heron.\n").unwrap();
     let chat = crate::chat::Chat::builder("qwen3.5-0.8b")
         .temperature(0.0)
         .max_tokens(200)

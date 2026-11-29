@@ -14,6 +14,20 @@ use kjarni_cli::{Cli, Commands, verbosity_to_log_level};
 async fn main() -> Result<()> {
     let cli = Cli::parse();
 
+    // A command whose output pipe closes early, as in `kjarni transcribe a.wav
+    // | head`, ends quietly as other Unix tools do. The servers stay up when
+    // one client goes away.
+    #[cfg(unix)]
+    if !matches!(
+        cli.command,
+        Commands::Serve { .. } | Commands::Daemon { .. } | Commands::Mcp
+    ) {
+        // SAFETY: called before any other thread starts writing.
+        unsafe {
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
+        }
+    }
+
     // CLI verbosity flag takes precedence, otherwise use RUST_LOG env var
     if cli.verbose > 0 {
         let log_level = verbosity_to_log_level(cli.verbose);

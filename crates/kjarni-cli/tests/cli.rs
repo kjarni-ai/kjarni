@@ -363,3 +363,22 @@ fn embed_with_a_path_ignores_an_unregistered_model_name() {
     let by_name = kjarni(&["embed", "--model", "minilm-l6-v2", "-q", text]);
     assert_eq!(stdout(&by_path), stdout(&by_name));
 }
+
+/// Output piped into a reader that closes early, as with `| head`: the command
+/// ends without an error message or a panic.
+#[cfg(unix)]
+#[test]
+fn a_closed_output_pipe_ends_the_command_quietly() {
+    use std::process::Stdio;
+    let mut child = Command::new(env!("CARGO_BIN_EXE_kjarni"))
+        .args(["model", "list"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("run kjarni");
+    drop(child.stdout.take());
+    let o = child.wait_with_output().unwrap();
+    let err = stderr(&o);
+    assert!(!err.contains("Broken pipe"), "{err}");
+    assert!(!err.contains("panicked"), "{err}");
+}

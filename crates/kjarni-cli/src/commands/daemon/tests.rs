@@ -1785,3 +1785,45 @@ fn settings_saved_before_thinking_existed_load_with_it_off() {
     assert_eq!(saved.model.as_deref(), Some("qwen3.5-9b"));
     assert!(!saved.thinking);
 }
+
+#[test]
+fn max_tokens_reaches_every_chat_model_the_daemon_loads() {
+    use clap::Parser;
+    let run = |args: &[&str]| {
+        let cli =
+            kjarni_cli::Cli::try_parse_from([&["kjarni", "daemon", "run"], args].concat()).unwrap();
+        let kjarni_cli::Commands::Daemon {
+            action: kjarni_cli::DaemonCommands::Run { max_tokens, .. },
+        } = cli.command
+        else {
+            panic!("not daemon run");
+        };
+        max_tokens
+    };
+    assert_eq!(run(&[]), kjarni_cli::DEFAULT_DAEMON_MAX_TOKENS);
+    assert_eq!(run(&["--max-tokens", "12000"]), 12_000);
+    assert!(
+        kjarni_cli::Cli::try_parse_from(["kjarni", "daemon", "run", "--max-tokens", "-1"]).is_err()
+    );
+
+    let options = super::RunOptions {
+        model: None,
+        model_path: None,
+        gpu: true,
+        full_precision: false,
+        think: false,
+        port: 7710,
+        listen: None,
+        allow_hosts: vec![],
+        dir: None,
+        yes: false,
+        no_memory: true,
+        max_steps: 16,
+        max_tokens: 12_000,
+        quiet: true,
+        background: false,
+    };
+    let chat = options.chat_options();
+    assert_eq!(chat.max_tokens, 12_000);
+    assert!(chat.gpu && !chat.full_precision);
+}

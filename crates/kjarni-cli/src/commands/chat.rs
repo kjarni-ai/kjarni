@@ -7,7 +7,7 @@ use std::io::{self, BufRead, Write};
 use colored::Colorize;
 use kjarni::chat::Chat;
 
-use crate::commands::reasoning::ReasoningSplit;
+use crate::commands::reasoning::{ReasoningSplit, Split};
 
 /// Slash commands available in chat mode
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -155,20 +155,14 @@ pub async fn run(
             }
         };
 
-        // Collect and print tokens; reasoning, when the model thinks, dimmed.
         let mut full_response = String::new();
-        let mut split = think.then(ReasoningSplit::default);
+        let mut printer = ReplyPrinter::new(think, max_tokens);
 
         while let Some(token_result) = stream.next().await {
             match token_result {
                 Ok(text) => {
-                    match &mut split {
-                        Some(split) => {
-                            let out = split.push(&text);
-                            print!("{}{}", out.reasoning.dimmed(), out.answer);
-                        }
-                        None => print!("{}", text),
-                    }
+                    let out = printer.push(&text);
+                    print!("{}{}", out.reasoning.dimmed(), out.answer);
                     stdout.flush()?;
                     full_response.push_str(&text);
                 }
@@ -177,6 +171,11 @@ pub async fn run(
                     break;
                 }
             }
+        }
+        let out = printer.finish();
+        print!("{}{}", out.reasoning.dimmed(), out.answer);
+        if let Some(notice) = printer.cut_off() {
+            eprint!("\n{}", notice.dimmed());
         }
 
         // Add the assistant response to history
@@ -192,6 +191,72 @@ pub async fn run(
     }
 
     Ok(())
+}
+
+/// One reply as the chat prints it. With `--think` the reasoning comes first,
+/// to be dimmed, and a blank line separates it from the answer.
+struct ReplyPrinter {
+    split: Option<ReasoningSplit>,
+    reasoned: bool,
+    answered: bool,
+    /// Pieces of the reply so far; the stream yields one per generated token.
+    pieces: usize,
+    max_tokens: usize,
+}
+
+impl ReplyPrinter {
+    fn new(think: bool, max_tokens: usize) -> Self {
+        Self {
+            split: think.then(ReasoningSplit::default),
+            reasoned: false,
+            answered: false,
+            pieces: 0,
+            max_tokens,
+        }
+    }
+
+    fn push(&mut self, text: &str) -> Split {
+        self.pieces += 1;
+        let out = match &mut self.split {
+            Some(split) => split.push(text),
+            None => Split {
+                reasoning: String::new(),
+                answer: text.to_string(),
+            },
+        };
+        self.shape(out)
+    }
+
+    /// What the splitter still held when the reply ended.
+    fn finish(&mut self) -> Split {
+        let out = self
+            .split
+            .as_mut()
+            .map(ReasoningSplit::finish)
+            .unwrap_or_default();
+        self.shape(out)
+    }
+
+    /// The notice for a reply that reached the token limit.
+    fn cut_off(&self) -> Option<String> {
+        (self.pieces >= self.max_tokens).then(|| {
+            format!(
+                "[reply cut off at {} tokens; raise --max-tokens]",
+                self.max_tokens
+            )
+        })
+    }
+
+    fn shape(&mut self, mut out: Split) -> Split {
+        self.reasoned |= !out.reasoning.is_empty();
+        if !out.answer.is_empty() && !self.answered {
+            self.answered = true;
+            if self.reasoned {
+                out.answer.insert_str(0, "\n\n");
+            }
+        }
+        out
+    }
 }
 
 /// The prompt before each message: `> ` when someone is typing, nothing when
@@ -324,6 +389,71 @@ Commands:
 
 #[cfg(test)]
 mod tests {
+    use super::ReplyPrinter;
+
+    fn print_all(printer: &mut ReplyPrinter, pieces: &[&str]) -> (String, String) {
+        let (mut reasoning, mut answer) = (String::new(), String::new());
+        for piece in pieces {
+            let out = printer.push(piece);
+            reasoning.push_str(&out.reasoning);
+            answer.push_str(&out.answer);
+        }
+        let out = printer.finish();
+        reasoning.push_str(&out.reasoning);
+        answer.push_str(&out.answer);
+        (reasoning, answer)
+    }
+
+    #[test]
+    fn a_blank_line_separates_the_reasoning_from_the_answer() {
+        let mut printer = ReplyPrinter::new(true, 100);
+        let (reasoning, answer) = print_all(
+            &mut printer,
+            &[
+                "<think>\n",
+                "Two",
+                " plus two.",
+                "\n</think>\n\n",
+                "Four",
+                ".",
+            ],
+        );
+        assert_eq!(reasoning, "Two plus two.");
+        assert_eq!(answer, "\n\nFour.");
+    }
+
+    #[test]
+    fn an_answer_without_reasoning_starts_at_once() {
+        let mut printer = ReplyPrinter::new(true, 100);
+        assert_eq!(print_all(&mut printer, &["Four", "."]).1, "Four.");
+        let mut printer = ReplyPrinter::new(false, 100);
+        assert_eq!(
+            print_all(&mut printer, &["<think>", "x", "</think>", "Four"]).1,
+            "<think>x</think>Four"
+        );
+    }
+
+    #[test]
+    fn reasoning_cut_off_before_its_end_is_still_printed() {
+        let mut printer = ReplyPrinter::new(true, 3);
+        let (reasoning, answer) = print_all(&mut printer, &["<think>", "Let me", " see\n"]);
+        assert_eq!(reasoning, "Let me see\n");
+        assert_eq!(answer, "");
+        assert_eq!(
+            printer.cut_off().as_deref(),
+            Some("[reply cut off at 3 tokens; raise --max-tokens]")
+        );
+    }
+
+    #[test]
+    fn a_reply_under_the_limit_has_no_notice() {
+        let mut printer = ReplyPrinter::new(false, 3);
+        print_all(&mut printer, &["Four", "."]);
+        assert_eq!(printer.cut_off(), None);
+        printer.push("!");
+        assert!(printer.cut_off().is_some());
+    }
+
     use super::*;
 
     #[test]

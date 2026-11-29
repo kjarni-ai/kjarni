@@ -362,7 +362,7 @@ fn tools() -> Value {
         {
             "name": "search_folder",
             "title": "Search a folder by meaning",
-            "description": "Find the passages in a folder of documents or code (txt, md, source code, json, yaml, html, ...) that best match a query, by meaning as well as by keyword. Runs locally. The first search of a folder indexes it, which takes seconds to minutes depending on its size; later searches reuse the index until files change, and a folder inside an indexed one uses that index. Build output, dependencies and hidden folders are skipped. A folder with more than 10,000 documents is refused with its largest subfolders, to search one of those instead.",
+            "description": "Find the passages in a folder of documents or code (txt, md, source code, json, yaml, html, ...) that best match a query, by meaning as well as by keyword. Runs locally. The first search of a folder indexes it, which takes seconds to minutes depending on its size; later searches reuse the index until files change, and a folder inside an indexed one uses that index. Build output, dependencies and hidden folders are skipped. A folder with more than 10,000 documents is refused with its largest subfolders, to search one of those instead. Returns the passages best first, each with its file and score. For photos use search_images; to order passages you already have, use rerank.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -379,7 +379,7 @@ fn tools() -> Value {
         {
             "name": "search_images",
             "title": "Find photos by description",
-            "description": "Find the photos in a folder that best match a description, such as \"a dog on a beach\" or \"receipt from a restaurant\", with CLIP, locally. Photos are never uploaded. JPEG and PNG, subfolders included; iPhone HEIC photos are not read. The first search of a folder embeds every photo, about 20 ms each on a desktop CPU; later searches reuse that until files change. Scores are only meaningful as a ranking.",
+            "description": "Find the photos in a folder that best match a description, such as \"a dog on a beach\" or \"receipt from a restaurant\", with CLIP, locally. Photos are never uploaded. JPEG and PNG, subfolders included; iPhone HEIC photos are not read. The first search of a folder embeds every photo, about 20 ms each on a desktop CPU; later searches reuse that until files change. Returns the photos' paths best first, with scores that are only meaningful as a ranking. For text in documents or code use search_folder.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -393,8 +393,8 @@ fn tools() -> Value {
         },
         {
             "name": "transcribe",
-            "title": "Transcribe audio or video",
-            "description": "Speech to text with Whisper, locally. Detects the language. Returns timestamped segments. Takes roughly a tenth of the recording's length on a desktop CPU.",
+            "title": "Transcribe audio",
+            "description": "Speech to text from an audio file, with Whisper (whisper-small), locally. Detects the language. Returns the language, the duration and the transcript as one line per segment, each starting with its time ([mm:ss]). Takes roughly a tenth of the recording's length on a desktop CPU; the model (1.5 GB) downloads on first use. For a video, extract its audio to one of the formats below first. The transcript is text, so classify, similarity and rerank take it from there.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -407,12 +407,12 @@ fn tools() -> Value {
         {
             "name": "classify",
             "title": "Classify text",
-            "description": "Sentiment, emotion or toxicity of a text, locally.",
+            "description": "Classify a text's sentiment, emotion or toxicity, locally, with a small model chosen by `model`. Returns the top label with its score from 0 to 1, then every label's score. Use it to label one text; to compare two texts use similarity, and to order passages by relevance use rerank. Each model downloads on first use (90-700 MB) and then answers in milliseconds.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "text": { "type": "string" },
-                    "model": { "type": "string", "enum": ["distilbert-sentiment", "roberta-sentiment", "roberta-emotions", "distilroberta-emotion", "toxic-bert", "bert-sentiment-multilingual"], "description": "Default distilbert-sentiment (positive/negative)." }
+                    "text": { "type": "string", "description": "The text to classify: a sentence to a few paragraphs. English, except for bert-sentiment-multilingual." },
+                    "model": { "type": "string", "enum": ["distilbert-sentiment", "roberta-sentiment", "roberta-emotions", "distilroberta-emotion", "toxic-bert", "bert-sentiment-multilingual"], "description": "Which classifier. distilbert-sentiment (default): positive or negative, fastest. roberta-sentiment: negative, neutral or positive, tuned on social media. distilroberta-emotion: 7 emotions (anger, disgust, fear, joy, neutral, sadness, surprise). roberta-emotions: 28 finer emotions, several can apply at once. toxic-bert: toxic, severe_toxic, obscene, threat, insult, identity_hate, each scored on its own. bert-sentiment-multilingual: 1 to 5 stars, for English, German, French, Spanish, Italian and Dutch." }
                 },
                 "required": ["text"]
             },
@@ -421,12 +421,12 @@ fn tools() -> Value {
         {
             "name": "rerank",
             "title": "Rank passages by relevance",
-            "description": "Order candidate passages by how well each answers a query, with a cross-encoder. Returns each passage's original index and a relevance from 0 to 1.",
+            "description": "Order passages you already have by how well each answers a query, with a cross-encoder, locally. Returns every passage best first, each with its original index in documents, a relevance from 0 to 1 and its start. Use it on search results or a shortlist of tens of passages; to find passages in files use search_folder, and to score just two texts use similarity. Slower per passage than similarity but more precise.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string" },
-                    "documents": { "type": "array", "items": { "type": "string" }, "minItems": 1 }
+                    "query": { "type": "string", "description": "The question or need the passages should answer." },
+                    "documents": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "The candidate passages, each a sentence to a few paragraphs; longer ones are cut off." }
                 },
                 "required": ["query", "documents"]
             },
@@ -435,10 +435,13 @@ fn tools() -> Value {
         {
             "name": "similarity",
             "title": "Compare two texts",
-            "description": "Semantic similarity of two texts as a cosine between -1 and 1; above about 0.6 usually means the same topic.",
+            "description": "Score how close two texts are in meaning, locally. Returns a cosine between -1 and 1; above about 0.6 usually means the same topic. The order of the two does not matter. Use it to check a pair, such as whether two notes say the same thing; to order many passages against a query use rerank, and to find passages in files use search_folder. Texts longer than a few paragraphs are cut off.",
             "inputSchema": {
                 "type": "object",
-                "properties": { "a": { "type": "string" }, "b": { "type": "string" } },
+                "properties": {
+                    "a": { "type": "string", "description": "The first text." },
+                    "b": { "type": "string", "description": "The second text." }
+                },
                 "required": ["a", "b"]
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
@@ -542,8 +545,25 @@ mod tests {
             ]
         );
         for tool in tools {
-            assert_eq!(tool["inputSchema"]["type"], "object", "{}", tool["name"]);
-            assert!(tool["description"].as_str().unwrap().len() > 20);
+            let name = &tool["name"];
+            assert_eq!(tool["inputSchema"]["type"], "object", "{name}");
+            let description = tool["description"].as_str().unwrap();
+            assert!(description.len() > 100, "{name}: describe it fully");
+            // Every tool says what it returns and points to the sibling to
+            // use instead, which is how agents choose between them.
+            assert!(description.contains("Returns"), "{name}: what it returns");
+            assert!(
+                names
+                    .iter()
+                    .any(|other| other != name && description.contains(other)),
+                "{name}: names another tool to use instead"
+            );
+            for (param, schema) in tool["inputSchema"]["properties"].as_object().unwrap() {
+                assert!(
+                    schema["description"].as_str().is_some_and(|d| d.len() > 10),
+                    "{name}.{param} has no description"
+                );
+            }
         }
     }
 

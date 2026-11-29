@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Clearer MCP tool descriptions.** Each tool of `kjarni mcp` says what it
+  returns and which tool to use instead, every parameter is described, and
+  `classify` explains its six models.
+
 ## 0.8.3
 
 - **Long prompts on the GPU.** Prompt attention no longer holds the full matrix

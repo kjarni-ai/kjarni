@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795961099850,
+  "lastUpdate": 1795963436645,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4056,6 +4056,66 @@ window.BENCHMARK_DATA = {
             "value": 53.94,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.016"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "280ac77ab934c2a21e62cd6cff9ea3737703da59",
+          "message": "PR checks: a comment on contributors' PRs with what CONTRIBUTING asks for (#228)\n\nA workflow on pull_request_target reads each contributor's PR through the API\nand keeps one comment up to date: a test when library or binding code changes,\na CHANGELOG line under Unreleased, a linked issue past 500 changed lines, a\nnote on A/B numbers for kernel changes, and a welcome on a first PR. It stays\nquiet when there is nothing to say, and skips maintainers and bots. The\nworkflow and script run from main; the PR's code is never checked out or run.\n\nThe script's tests run in CI.",
+          "timestamp": "2026-11-29T13:58:27Z",
+          "tree_id": "649a61e9f1bbaeffa8e605bcc0d8c657c941fea5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/280ac77ab934c2a21e62cd6cff9ea3737703da59"
+        },
+        "date": 1795963435983,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 496.75,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.45,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.994"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 1008.86,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 56.97,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 0.964"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 901.18,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.006"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 50.09,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.009"
           }
         ]
       }

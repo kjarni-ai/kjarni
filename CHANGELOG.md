@@ -59,6 +59,17 @@
   one for a tool call. The grammar engine is
   [llguidance](https://github.com/guidance-ai/llguidance).
 
+- **`kjarni daemon run --max-tokens`.** Sets the most tokens one reply may
+  use, 4,096 by default, for the starting model and every model it switches to.
+- **CLI fixes.** `kjarni chat --think` leaves a blank line between the
+  reasoning and the answer; a reply that reaches `--max-tokens` ends with a
+  notice; a command piped into `head` ends quietly instead of printing "Broken
+  pipe". `kjarni inspect` on a model whose download didn't finish says it isn't
+  downloaded instead of printing an empty listing.
+- **Go: a clear error on platforms without a library.** On linux/arm64 and
+  macOS the module returns "unsupported platform" when it loads, instead of
+  failing to load the x86-64 library.
+
 ## 0.8.2
 
 - **Longer prompts fit on the GPU.** Memory freed after a long prompt stayed

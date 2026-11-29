@@ -6,6 +6,10 @@
   `search_folder` has indexed, with passages, size, model and last update, and
   deletes a folder's index (never its files), for example after a move.
   `FolderSearch::indexes` and `FolderSearch::forget` do the same in Rust.
+- **Qwen3-ASR collapses loops.** When greedy decoding repeats a character or a
+  short phrase 20 times or more, as it can on long or noisy audio, the
+  transcript keeps one copy, as Qwen's reference implementation and
+  transformers do.
 - **Clearer MCP tool descriptions.** Each tool of `kjarni mcp` says what it
   returns and which tool to use instead, every parameter is described, and
   `classify` explains its six models.

@@ -205,6 +205,9 @@ impl Qwen3AsrModel {
         let raw = tokenizer
             .decode(&generated, true)
             .map_err(|e| anyhow!("decoding the transcript: {e}"))?;
+        // A loop greedy decoding fell into, collapsed as the reference does.
+        // The pieces already handed to `on_text` are as generated.
+        let raw = super::repetition::fix_repetitions(&raw);
         let mut out = match forced {
             Some(l) => AsrOutput {
                 language: Some(l.to_string()),

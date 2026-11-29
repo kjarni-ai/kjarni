@@ -24,6 +24,12 @@ pub async fn run(path: &str) -> Result<()> {
         if let Some(gguf) = first_gguf(&target)? {
             return inspect_gguf(&gguf);
         }
+        if !holds_weights(&target) {
+            return Err(anyhow!(
+                "no model weights in {}: expected .gguf or .safetensors files",
+                target.display()
+            ));
+        }
         return inspect_safetensors(&target);
     }
     if target.extension().and_then(|e| e.to_str()) == Some("safetensors") {
@@ -41,6 +47,11 @@ pub async fn run(path: &str) -> Result<()> {
 
 /// Accepts a path, or the name of something already in the local cache.
 fn resolve(path: &str) -> Result<PathBuf> {
+    resolve_in(path, &registry::cache_dir())
+}
+
+/// [`resolve`] with registry models looked up under `models`.
+fn resolve_in(path: &str, models: &Path) -> Result<PathBuf> {
     let direct = PathBuf::from(path);
     if direct.exists() {
         return Ok(direct);
@@ -58,8 +69,8 @@ fn resolve(path: &str) -> Result<PathBuf> {
     // prints, so without this the name shown to the user is the one name that
     // does not work here.
     if let Some(model_type) = ModelType::from_cli_name(path) {
-        let dir = model_type.cache_dir(&registry::cache_dir());
-        if dir.exists() {
+        let dir = model_type.cache_dir(models);
+        if holds_weights(&dir) {
             return Ok(dir);
         }
         return Err(anyhow!(
@@ -71,6 +82,19 @@ fn resolve(path: &str) -> Result<PathBuf> {
     Err(anyhow!(
         "'{path}' is not a path, a cached directory, or a known model name"
     ))
+}
+
+/// Whether `dir` holds weight files, not just a config or tokenizer left by a
+/// download that didn't finish.
+fn holds_weights(dir: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return false;
+    };
+    entries.filter_map(|e| e.ok()).any(|e| {
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        name.ends_with(".safetensors") || name.ends_with(".gguf")
+    })
 }
 
 fn first_gguf(dir: &Path) -> Result<Option<PathBuf>> {
@@ -272,5 +296,55 @@ fn print_tensors(infos: &BTreeMap<String, (DType, Vec<usize>)>) {
         for (name, (dtype, shape)) in singles {
             println!("    {name:<width$} {:<20} {dtype:?}", format!("{shape:?}"));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A fresh empty folder for one test.
+    fn folder(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("kjarni-inspect-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn a_folder_with_only_a_config_holds_no_weights() {
+        let dir = folder("config-only");
+        std::fs::write(dir.join("config.json"), "{}").unwrap();
+        std::fs::write(dir.join("tokenizer.json"), "{}").unwrap();
+        assert!(!holds_weights(&dir));
+        std::fs::write(dir.join("model.safetensors.part"), "").unwrap();
+        assert!(!holds_weights(&dir));
+        std::fs::write(dir.join("model.safetensors"), "").unwrap();
+        assert!(holds_weights(&dir));
+        assert!(!holds_weights(&dir.join("missing")));
+    }
+
+    #[test]
+    fn a_registry_model_with_an_empty_folder_is_not_downloaded() {
+        let models = folder("registry");
+        let model = ModelType::from_cli_name("qwen3.5-0.8b").unwrap();
+        let dir = model.cache_dir(&models);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), "{}").unwrap();
+        let err = resolve_in("qwen3.5-0.8b", &models).unwrap_err().to_string();
+        assert!(err.contains("is not downloaded"), "{err}");
+        assert!(err.contains("kjarni model download qwen3.5-0.8b"), "{err}");
+
+        std::fs::write(dir.join("model.gguf"), "").unwrap();
+        assert_eq!(resolve_in("qwen3.5-0.8b", &models).unwrap(), dir);
+    }
+
+    #[tokio::test]
+    async fn a_folder_without_weights_is_an_error_not_an_empty_listing() {
+        let dir = folder("no-weights");
+        std::fs::write(dir.join("config.json"), "{}").unwrap();
+        let err = run(dir.to_str().unwrap()).await.unwrap_err().to_string();
+        assert!(err.contains("no model weights in"), "{err}");
     }
 }

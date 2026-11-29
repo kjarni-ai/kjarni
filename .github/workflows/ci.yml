@@ -23,6 +23,16 @@ jobs:
   # `-D warnings` is what makes it real. Deliberate exemptions live in
   # `[workspace.lints.clippy]` in the root Cargo.toml, each with the reason it is
   # exempt, so an allow is a decision in the diff rather than an invisible default.
+  pr-checks-script:
+    name: PR checks script
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: node --test .github/scripts/pr-checks.test.js
+
   clippy:
     name: Clippy
     runs-on: ubuntu-latest

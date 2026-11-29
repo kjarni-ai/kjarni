@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.3
 
 - **Long prompts on the GPU.** Prompt attention no longer holds the full matrix
   of scores in GPU memory, so GPU memory no longer grows with the prompt, and

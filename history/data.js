@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795966571757,
+  "lastUpdate": 1795969169061,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4176,6 +4176,66 @@ window.BENCHMARK_DATA = {
             "value": 38.66,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ed109472b236b6a3f6864880068689725946b811",
+          "message": "Qwen3-ASR: collapse repetition loops as the reference does (#235)\n\ntransformers' Qwen3-ASR processor, after Qwen's own implementation, cleans\neach transcript with _detect_and_fix_repetitions: a character repeated more\nthan 20 times in a row, or a phrase of up to 20 characters repeated 20 times\nor more, is kept once. Kjarni returned the raw greedy output, so on long or\nnoisy audio a loop the model fell into stayed in the transcript.\n\nThe port works on characters, as Python strings do, and its tests are pinned\nto what transformers 5.24.1's function returns on 14 inputs, including CJK,\nIcelandic and the thresholds' edges. The test clips' transcripts are\nunchanged.\n\nFixes #199",
+          "timestamp": "2026-11-29T15:57:39Z",
+          "tree_id": "62e04f92c04deaba370bb67ad12c9374b11775a5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/ed109472b236b6a3f6864880068689725946b811"
+        },
+        "date": 1795969168463,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 648.67,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.004"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 28.97,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.006"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 388.7,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.020"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 21.6,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.015"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 472.15,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.74,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
           }
         ]
       }

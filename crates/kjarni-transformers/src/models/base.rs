@@ -258,6 +258,13 @@ pub trait LanguageModel: InferenceModel {
     /// Returns the maximum context size (sequence length) supported by the model.
     fn context_size(&self) -> usize;
 
+    /// Bytes the model's KV cache takes per token: keys and values over every
+    /// layer that keeps them, at the precision the cache stores. `None` when
+    /// the model does not say.
+    fn kv_bytes_per_token(&self) -> Option<usize> {
+        None
+    }
+
     /// Returns a reference to the tokenizer used by this model.
     fn tokenizer(&self) -> &Tokenizer;
 

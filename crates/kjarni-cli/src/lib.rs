@@ -603,6 +603,12 @@ pub enum Commands {
         #[arg(long, default_value_t = 16)]
         max_steps: usize,
 
+        /// Tokens of conversation to keep before earlier messages are
+        /// summarized. The default depends on the model, the device and its
+        /// free memory, and is printed at start
+        #[arg(long)]
+        context: Option<usize>,
+
         /// Let the model reason before it answers, for models that can, such
         /// as Qwen 3.5. The reasoning is shown dimmed.
         #[arg(long)]
@@ -665,6 +671,12 @@ pub enum Commands {
         /// tokens, so raise --max-tokens with it.
         #[arg(long)]
         think: bool,
+
+        /// Tokens of conversation to keep; older turns are left out of the
+        /// prompt past it. The default depends on the model, the device and
+        /// its free memory, and is printed at start
+        #[arg(long)]
+        context: Option<usize>,
     },
 
     /// Create or manage search indexes
@@ -810,6 +822,12 @@ pub enum DaemonCommands {
         /// counts toward it
         #[arg(long, default_value_t = DEFAULT_DAEMON_MAX_TOKENS)]
         max_tokens: usize,
+
+        /// Tokens of conversation to keep before earlier messages are
+        /// summarized. The default depends on the model, the device and its
+        /// free memory, and is printed at start
+        #[arg(long)]
+        context: Option<usize>,
 
         /// Don't log each request
         #[arg(short, long)]

@@ -49,6 +49,9 @@ pub struct ChatBuilder {
     pub(crate) draft_model: Option<String>,
     pub(crate) draft_tokens: usize,
     pub(crate) prefix_cache_tokens: Option<usize>,
+    pub(crate) prefix_cache_context: bool,
+    pub(crate) context_tokens: Option<usize>,
+    pub(crate) free_memory: Option<u64>,
 
     pub(crate) generation_overrides: GenerationOverrides,
 
@@ -74,6 +77,9 @@ impl ChatBuilder {
             draft_model: None,
             draft_tokens: 4,
             prefix_cache_tokens: None,
+            prefix_cache_context: false,
+            context_tokens: None,
+            free_memory: None,
             generation_overrides: GenerationOverrides::default(),
             quiet: false,
             allow_suboptimal: false,
@@ -197,6 +203,29 @@ impl ChatBuilder {
     /// cost scales with. Clamped to the model's context.
     pub fn prefix_cache_tokens(mut self, tokens: usize) -> Self {
         self.prefix_cache_tokens = Some(tokens.max(1));
+        self.prefix_cache_context = false;
+        self
+    }
+
+    /// Enables prefix reuse sized to the [context](Self::context_tokens) plus
+    /// the longest reply.
+    pub fn prefix_cache_for_context(mut self) -> Self {
+        self.prefix_cache_context = true;
+        self
+    }
+
+    /// The context to work within, in tokens, instead of the default chosen
+    /// from the model, the device and its memory (see [`crate::context`]).
+    /// [`Chat::context`] reports what was chosen.
+    pub fn context_tokens(mut self, tokens: usize) -> Self {
+        self.context_tokens = Some(tokens);
+        self
+    }
+
+    /// Free memory on the device before the model loads, in bytes, so the
+    /// default context fits its KV cache in what the weights leave.
+    pub fn free_memory(mut self, bytes: u64) -> Self {
+        self.free_memory = Some(bytes);
         self
     }
 

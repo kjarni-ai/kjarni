@@ -224,6 +224,22 @@ impl LanguageModel for Qwen3_5Model {
     fn pad_token_id(&self) -> Option<u32> {
         self.config.pad_token_id
     }
+    fn kv_bytes_per_token(&self) -> Option<usize> {
+        let meta = self.config.metadata();
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+        let element = self
+            .pipeline
+            .gpu_decoder()
+            .map_or(4, |d| d.kv_cache_dtype().size_of());
+        #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+        let element = 4;
+        Some(
+            2 * self.config.num_full_attention_layers()
+                * meta.num_kv_heads
+                * meta.head_dim
+                * element,
+        )
+    }
     fn context_size(&self) -> usize {
         self.config.max_position_embeddings
     }

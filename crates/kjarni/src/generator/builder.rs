@@ -59,6 +59,12 @@ pub struct GeneratorBuilder {
     // Prefix reuse: keep one KV cache alive across calls so a prompt that shares
     // a head with the last one prefills only the new tail. `None` is off.
     pub(crate) prefix_cache_tokens: Option<usize>,
+    /// Size the prefix cache to the context plus the longest reply.
+    pub(crate) prefix_cache_context: bool,
+
+    // The context to work within; `None` chooses one (see `crate::context`).
+    pub(crate) context_tokens: Option<usize>,
+    pub(crate) free_memory: Option<u64>,
 
     // Generation defaults
     pub(crate) generation_overrides: GenerationOverrides,
@@ -83,6 +89,9 @@ impl GeneratorBuilder {
             draft_tokens: 4,
             prompt_lookup: None,
             prefix_cache_tokens: None,
+            prefix_cache_context: false,
+            context_tokens: None,
+            free_memory: None,
             generation_overrides: GenerationOverrides::default(),
             quiet: false,
             allow_warnings: false,
@@ -198,6 +207,32 @@ impl GeneratorBuilder {
     /// on models with more layers or KV heads. Clamped to the model's context.
     pub fn prefix_cache_tokens(mut self, tokens: usize) -> Self {
         self.prefix_cache_tokens = Some(tokens.max(1));
+        self.prefix_cache_context = false;
+        self
+    }
+
+    /// Enables prefix reuse sized to the [context](Self::context_tokens) plus
+    /// the longest reply, so a conversation kept within its context reuses
+    /// everything it can.
+    pub fn prefix_cache_for_context(mut self) -> Self {
+        self.prefix_cache_context = true;
+        self
+    }
+
+    /// The context to work within, in tokens, instead of the default chosen
+    /// from the model, the device and its memory (see [`crate::context`]).
+    /// At most the model's own limit; [`Generator::context`] reports what was
+    /// chosen and whether it fits in memory.
+    pub fn context_tokens(mut self, tokens: usize) -> Self {
+        self.context_tokens = Some(tokens);
+        self
+    }
+
+    /// Free memory on the device before the model loads, in bytes. The
+    /// default context then fits its KV cache in what the weights leave. On
+    /// the GPU, wgpu cannot report this; `nvidia-smi` can.
+    pub fn free_memory(mut self, bytes: u64) -> Self {
+        self.free_memory = Some(bytes);
         self
     }
 

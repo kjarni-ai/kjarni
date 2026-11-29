@@ -367,10 +367,12 @@ async fn main() -> Result<()> {
             temperature,
             max_tokens,
             max_steps,
+            context,
             think,
             quiet,
         } => {
             commands::agent::run(commands::agent::AgentArgs {
+                context,
                 model,
                 model_path,
                 full_precision,
@@ -403,6 +405,7 @@ async fn main() -> Result<()> {
             draft,
             draft_tokens,
             think,
+            context,
         } => {
             commands::chat::run(
                 &model,
@@ -416,6 +419,7 @@ async fn main() -> Result<()> {
                 draft.as_deref(),
                 draft_tokens,
                 think,
+                context,
             )
             .await
         }

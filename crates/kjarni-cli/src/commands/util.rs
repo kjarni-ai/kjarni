@@ -168,6 +168,69 @@ fn weights_to_load(files: &[(String, u64)], prefer_gguf: bool) -> WeightsToLoad 
     }
 }
 
+/// Prints the context a chat or agent works within and what decided it, and
+/// warns when a requested size was cut to the model's limit or may not fit
+/// in free memory.
+pub(crate) fn report_context(
+    size: kjarni::context::ContextSize,
+    requested: Option<usize>,
+    quiet: bool,
+) {
+    use colored::Colorize;
+    for line in context_report(size, requested) {
+        match line {
+            ContextLine::Info(text) if !quiet => eprintln!("{}", text.dimmed()),
+            ContextLine::Warning(text) => eprintln!("{}", text.yellow()),
+            ContextLine::Info(_) => {}
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum ContextLine {
+    Info(String),
+    Warning(String),
+}
+
+pub(crate) fn context_report(
+    size: kjarni::context::ContextSize,
+    requested: Option<usize>,
+) -> Vec<ContextLine> {
+    use kjarni::context::ContextLimit;
+    let tokens = thousands(size.tokens);
+    let mut lines = Vec::new();
+    match (requested, size.limit) {
+        (Some(asked), ContextLimit::Model) => lines.push(ContextLine::Warning(format!(
+            "--context {} is past the model's limit; using {tokens} tokens.",
+            thousands(asked)
+        ))),
+        (Some(_), _) => lines.push(ContextLine::Info(format!("Context: {tokens} tokens."))),
+        (None, limit) => lines.push(ContextLine::Info(format!(
+            "Context: {tokens} tokens, {limit}. --context N to change."
+        ))),
+    }
+    if let Some(fits) = size.fits {
+        lines.push(ContextLine::Warning(format!(
+            "--context {tokens} may not fit in free GPU memory: about {} tokens do.",
+            thousands(fits)
+        )));
+    }
+    lines
+}
+
+/// `n` with commas between thousands.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Free VRAM in bytes, or `None` when it cannot be determined.
 pub(crate) fn free_vram_bytes() -> Option<u64> {
     let out = std::process::Command::new("nvidia-smi")
@@ -190,6 +253,45 @@ pub(crate) fn free_vram_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_context_is_reported_with_what_decided_it() {
+        use kjarni::context::{ContextLimit, ContextSize};
+        let size = |tokens, limit, fits| ContextSize {
+            tokens,
+            limit,
+            fits,
+        };
+        assert_eq!(
+            context_report(size(12_288, ContextLimit::PromptTime, None), None),
+            vec![ContextLine::Info(
+                "Context: 12,288 tokens, limited by prompt processing time. --context N to change."
+                    .into()
+            )]
+        );
+        assert_eq!(
+            context_report(size(8000, ContextLimit::Requested, None), Some(8000)),
+            vec![ContextLine::Info("Context: 8,000 tokens.".into())]
+        );
+        assert_eq!(
+            context_report(size(262_144, ContextLimit::Model, None), Some(1_000_000)),
+            vec![ContextLine::Warning(
+                "--context 1,000,000 is past the model's limit; using 262,144 tokens.".into()
+            )]
+        );
+        assert_eq!(
+            context_report(
+                size(65_536, ContextLimit::Requested, Some(9_600)),
+                Some(65_536)
+            )[1],
+            ContextLine::Warning(
+                "--context 65,536 may not fit in free GPU memory: about 9,600 tokens do.".into()
+            )
+        );
+        assert_eq!(thousands(0), "0");
+        assert_eq!(thousands(999), "999");
+        assert_eq!(thousands(1000), "1,000");
+    }
 
     /// The sizes of a cached DeepSeek-R1 8B holding both formats.
     fn both_formats() -> Vec<(String, u64)> {

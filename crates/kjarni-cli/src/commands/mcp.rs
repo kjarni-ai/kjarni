@@ -42,7 +42,7 @@ const IMAGE_MODEL: ModelType = media::IMAGE_MODEL;
 const INSTRUCTIONS: &str = "Kjarni runs AI models locally on the user's machine; nothing leaves it. \
 Use search_folder to find passages in a folder of documents or code by meaning, not just by \
 exact words; the first search of a folder builds an index, later ones reuse it until files \
-change. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio or video files, classify for sentiment, emotion or toxicity, \
+change; list_indexes shows those indexes and forget_folder deletes one. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio files, classify for sentiment, emotion or toxicity, \
 rerank to order candidate passages by relevance to a query, and similarity to compare two \
 texts. Models download once on first use.";
 
@@ -155,6 +155,8 @@ impl Server {
             "classify" => self.classify(&args).await,
             "rerank" => self.rerank(&args).await,
             "similarity" => self.similarity(&args).await,
+            "list_indexes" => self.list_indexes(),
+            "forget_folder" => self.forget_folder(&args).await,
             _ => Err(anyhow!("unknown tool: {name}")),
         };
         match outcome {
@@ -205,6 +207,58 @@ impl Server {
             ));
         }
         Ok(text.trim_end().to_string())
+    }
+
+    fn list_indexes(&self) -> Result<String> {
+        let indexes = self.folders.0.indexes()?;
+        if indexes.is_empty() {
+            return Ok("No folder has been indexed yet; search_folder indexes a folder on its first search.".into());
+        }
+        let lines: Vec<String> = indexes
+            .iter()
+            .enumerate()
+            .map(|(i, x)| {
+                let folder = x.folder.as_ref().map_or_else(
+                    || format!("(folder not recorded; index {})", x.index.display()),
+                    |f| {
+                        let gone = if f.is_dir() {
+                            ""
+                        } else {
+                            " (folder no longer exists)"
+                        };
+                        format!("{}{gone}", f.display())
+                    },
+                );
+                let updated = chrono::DateTime::from_timestamp(x.updated as i64, 0)
+                    .map_or_else(String::new, |t| t.format("%Y-%m-%d %H:%M UTC").to_string());
+                format!(
+                    "{}. {folder}\n   {} passages, {:.1} MB, {}, updated {updated}",
+                    i + 1,
+                    x.documents,
+                    x.bytes as f64 / 1e6,
+                    x.model
+                )
+            })
+            .collect();
+        Ok(lines.join("\n"))
+    }
+
+    async fn forget_folder(&mut self, args: &Value) -> Result<String> {
+        let folder = PathBuf::from(string(args, "path")?);
+        if !folder.is_absolute() {
+            bail!("path must be absolute: {}", folder.display());
+        }
+        Ok(if self.folders.0.forget(&folder).await? {
+            format!(
+                "Deleted the index of {}. Its files were not touched; the next search_folder there indexes it again.",
+                folder.display()
+            )
+        } else {
+            format!(
+                "{} has no index of its own. list_indexes shows the folders that do.",
+                folder.display()
+            )
+        })
     }
 
     async fn search_images(&mut self, args: &Value) -> Result<String> {
@@ -377,6 +431,26 @@ fn tools() -> Value {
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
         },
         {
+            "name": "list_indexes",
+            "title": "List folder indexes",
+            "description": "List the folders search_folder has indexed on this machine. Returns each folder with its passage count, size on disk, embedding model and when it was last updated, most recent first, and marks folders that no longer exist. Reads nothing but the index cache. To delete one use forget_folder; to search one use search_folder.",
+            "inputSchema": { "type": "object", "properties": {} },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false }
+        },
+        {
+            "name": "forget_folder",
+            "title": "Delete a folder's index",
+            "description": "Delete the search index search_folder built for a folder, for example after the folder was moved or renamed, or to free disk space. Only the index in Kjarni's cache is deleted; the folder and its files are never touched, and the next search_folder there indexes it again. Returns whether there was an index to delete. A folder searched through the index of a folder containing it has no index of its own: forget that containing folder, as list_indexes shows it.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path of the folder whose index to delete, as list_indexes shows it; it may no longer exist." }
+                },
+                "required": ["path"]
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false }
+        },
+        {
             "name": "search_images",
             "title": "Find photos by description",
             "description": "Find the photos in a folder that best match a description, such as \"a dog on a beach\" or \"receipt from a restaurant\", with CLIP, locally. Photos are never uploaded. JPEG and PNG, subfolders included; iPhone HEIC photos are not read. The first search of a folder embeds every photo, about 20 ms each on a desktop CPU; later searches reuse that until files change. Returns the photos' paths best first, with scores that are only meaningful as a ranking. For text in documents or code use search_folder.",
@@ -537,6 +611,8 @@ mod tests {
             names,
             [
                 "search_folder",
+                "list_indexes",
+                "forget_folder",
                 "search_images",
                 "transcribe",
                 "classify",
@@ -587,6 +663,74 @@ mod tests {
         )
         .await;
         assert_eq!(r["result"]["isError"], true);
+    }
+
+    /// A folder search_folder indexed is listed, then forgotten through the
+    /// tools, leaving its files alone.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn lists_and_forgets_folder_indexes() {
+        let cache = tempfile::tempdir().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let notes = dir.path().canonicalize().unwrap();
+        std::fs::write(
+            notes.join("boat.md"),
+            "The ferry leaves the harbour at nine.",
+        )
+        .unwrap();
+        let mut server = Server {
+            folders: Folders(FolderSearch::new().cache_dir(cache.path())),
+            ..Server::default()
+        };
+        let call = |name: &str, args: Value| json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":name,"arguments":args}});
+        let text = |r: &Value| {
+            r["result"]["content"][0]["text"]
+                .as_str()
+                .unwrap()
+                .to_string()
+        };
+
+        let empty = ask(&mut server, call("list_indexes", json!({}))).await;
+        assert!(
+            text(&empty).starts_with("No folder has been indexed"),
+            "{}",
+            text(&empty)
+        );
+
+        server
+            .search_folder(&json!({ "path": notes, "query": "ferry" }))
+            .await
+            .unwrap();
+        let listed = text(&ask(&mut server, call("list_indexes", json!({}))).await);
+        assert!(
+            listed.starts_with(&format!("1. {}\n", notes.display())),
+            "{listed}"
+        );
+        assert!(
+            listed.contains("1 passages") && listed.contains("minilm-l6-v2"),
+            "{listed}"
+        );
+
+        let forgot = ask(&mut server, call("forget_folder", json!({ "path": notes }))).await;
+        assert!(
+            text(&forgot).starts_with("Deleted the index of"),
+            "{}",
+            text(&forgot)
+        );
+        assert!(notes.join("boat.md").exists());
+        let again = ask(&mut server, call("forget_folder", json!({ "path": notes }))).await;
+        assert!(
+            text(&again).contains("has no index of its own"),
+            "{}",
+            text(&again)
+        );
+        let relative = ask(
+            &mut server,
+            call("forget_folder", json!({ "path": "notes" })),
+        )
+        .await;
+        assert_eq!(relative["result"]["isError"], true);
+        let after = text(&ask(&mut server, call("list_indexes", json!({}))).await);
+        assert!(after.starts_with("No folder has been indexed"), "{after}");
     }
 
     /// A second search after files change updates the index rather than

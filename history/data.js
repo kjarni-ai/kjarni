@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795917200541,
+  "lastUpdate": 1795951868150,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -3756,6 +3756,66 @@ window.BENCHMARK_DATA = {
             "value": 39.07,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5cbfc21127c586dc42b5c96cea285304b74777e1",
+          "message": "GPU: prompt attention on tensor cores over an F16 KV cache (#218)\n\nA new kernel, rope_prefill_tc.wgsl, attends a block of 32 rows (queries under\nthe heads sharing a KV head) on 16 x 16 x 16 f16 cooperative matrices with f32\naccumulators, as llama.cpp's tensor-core path rounds them. The accumulators\ncannot be rescaled one element at a time, so the keys are walked twice: once\nfor each row's largest score and sum of exponentials, once to add the final\nweights times the values.\n\nIt runs only over an F16 KV store, which the decoders use for quantised weights\noutside exact mode, on a device with tensor cores and 41 KB of workgroup\nmemory. Float weights and KJARNI_GPU_EXACT=1 keep the f32 kernel.\n\nThe many-query attention test runs every path over F32 and F16 stores; the\ntensor-core one is held to 1e-3 of the reference (2.8e-4 at head size 256)\nand fails with either pass broken.",
+          "timestamp": "2026-11-29T11:14:13Z",
+          "tree_id": "5e01f8d809347b6418608a99ad0abac1b6f70b39",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/5cbfc21127c586dc42b5c96cea285304b74777e1"
+        },
+        "date": 1795951867525,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 494.27,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.994"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.09,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.991"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 397.88,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.023"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 22.69,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.958"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 551.37,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 39.28,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.011"
           }
         ]
       }

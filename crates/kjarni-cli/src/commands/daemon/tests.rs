@@ -1787,7 +1787,7 @@ fn settings_saved_before_thinking_existed_load_with_it_off() {
 }
 
 #[test]
-fn max_tokens_reaches_every_chat_model_the_daemon_loads() {
+fn max_tokens_and_context_reach_every_chat_model_the_daemon_loads() {
     use clap::Parser;
     let run = |args: &[&str]| {
         let cli =
@@ -1820,10 +1820,27 @@ fn max_tokens_reaches_every_chat_model_the_daemon_loads() {
         no_memory: true,
         max_steps: 16,
         max_tokens: 12_000,
+        context: Some(8_000),
         quiet: true,
         background: false,
     };
     let chat = options.chat_options();
     assert_eq!(chat.max_tokens, 12_000);
+    assert_eq!(chat.context, Some(8_000));
     assert!(chat.gpu && !chat.full_precision);
+
+    let context = |args: &[&str]| {
+        let mut all = vec!["kjarni", "daemon", "run"];
+        all.extend_from_slice(args);
+        let cli = kjarni_cli::Cli::try_parse_from(all).unwrap();
+        let kjarni_cli::Commands::Daemon {
+            action: kjarni_cli::DaemonCommands::Run { context, .. },
+        } = cli.command
+        else {
+            panic!("not daemon run");
+        };
+        context
+    };
+    assert_eq!(context(&[]), None);
+    assert_eq!(context(&["--context", "32768"]), Some(32_768));
 }

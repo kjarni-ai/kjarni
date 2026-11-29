@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **A context size per model and device, and `--context`.** `kjarni agent`,
+  `kjarni chat` and `kjarni daemon run` work within a context chosen from the
+  model's limit, the KV cache that fits in free GPU memory, and how much the
+  device can process again within a minute (two on the CPU); never under 4,096
+  tokens. It is printed at start, for example 12,288 tokens for Qwen 3.5 9B on
+  an RTX A2000 and 4,096 on the CPU, where the agent used 16,384 everywhere.
+  `--context N` sets it, with a warning when it may not fit. `chat` leaves the
+  oldest turns out of the prompt past it. In Rust: `ChatBuilder::context_tokens`,
+  `Chat::context` and `kjarni::context`.
 - **Faster decoding at long context on the GPU.** Attention for each new token
   splits the keys into fewer, longer chunks as the context grows and keeps
   more memory reads in flight, about twice as fast at 8k to 32k tokens. Qwen

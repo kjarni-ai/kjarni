@@ -167,6 +167,15 @@ impl Chat {
         if let Some(tokens) = builder.prefix_cache_tokens {
             gen_builder = gen_builder.prefix_cache_tokens(tokens);
         }
+        if builder.prefix_cache_context {
+            gen_builder = gen_builder.prefix_cache_for_context();
+        }
+        if let Some(tokens) = builder.context_tokens {
+            gen_builder = gen_builder.context_tokens(tokens);
+        }
+        if let Some(bytes) = builder.free_memory {
+            gen_builder = gen_builder.free_memory(bytes);
+        }
 
         gen_builder = gen_builder.generation_config(mode_overrides.clone());
 
@@ -571,6 +580,12 @@ impl Chat {
     /// Get the context window size.
     pub fn context_size(&self) -> usize {
         self.generator.context_size()
+    }
+
+    /// The context this chat works within and what decided it; see
+    /// [`crate::context`].
+    pub fn context(&self) -> crate::context::ContextSize {
+        self.generator.context()
     }
 
     /// Get the system prompt.

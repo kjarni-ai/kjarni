@@ -86,6 +86,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
             no_memory,
             max_steps,
             max_tokens,
+            context,
             quiet,
             log_file,
         } => {
@@ -107,6 +108,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
                 no_memory,
                 max_steps,
                 max_tokens,
+                context,
                 quiet,
                 background: log_file.is_some(),
             })
@@ -170,6 +172,8 @@ struct RunOptions {
     max_steps: usize,
     /// `--max-tokens`: tokens in one model reply at most.
     max_tokens: usize,
+    /// Tokens of conversation to keep, instead of the default for the model.
+    context: Option<usize>,
     quiet: bool,
     /// Started by the startup entry, with no terminal to press Ctrl+C in.
     background: bool,
@@ -181,6 +185,7 @@ impl RunOptions {
             gpu: self.gpu,
             full_precision: self.full_precision,
             max_tokens: self.max_tokens,
+            context: self.context,
         }
     }
 }
@@ -218,7 +223,7 @@ impl AgentModel for SharedChat {
     }
 
     fn context_size(&self) -> usize {
-        self.chat().context_size()
+        self.chat().context().tokens
     }
 
     fn name(&self) -> String {
@@ -255,6 +260,8 @@ struct ChatOptions {
     full_precision: bool,
     /// Tokens in one reply at most.
     max_tokens: usize,
+    /// Tokens of conversation to keep, instead of the default for the model.
+    context: Option<usize>,
 }
 
 /// Loads `model` from the registry, or from `path` when given.
@@ -263,6 +270,7 @@ async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) 
         gpu,
         full_precision,
         max_tokens,
+        context,
     } = *options;
     if path.is_none() {
         let _ = crate::commands::util::resolve_model(model, Some("decoder"))?;
@@ -271,13 +279,19 @@ async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) 
         .temperature(0.7)
         .max_tokens(max_tokens)
         // The conversation the agent keeps before summarizing, plus the reply.
-        .prefix_cache_tokens(kjarni::agent::AgentConfig::default().context_budget + max_tokens)
+        .prefix_cache_for_context()
         .quiet();
+    if let Some(tokens) = context {
+        builder = builder.context_tokens(tokens);
+    }
     if gpu {
         if path.is_none()
             && let Some(mt) = kjarni::ModelType::from_cli_name(model)
         {
             crate::commands::util::check_gpu_capacity(mt, !full_precision)?;
+        }
+        if let Some(free) = crate::commands::util::free_vram_bytes() {
+            builder = builder.free_memory(free);
         }
         builder = builder.gpu();
     } else {
@@ -299,6 +313,7 @@ async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) 
             chat.model_name()
         );
     }
+    crate::commands::util::report_context(chat.context(), context, false);
     Ok(chat)
 }
 

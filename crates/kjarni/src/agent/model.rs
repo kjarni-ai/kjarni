@@ -24,7 +24,9 @@ pub trait AgentModel: Send + Sync {
     /// The number of tokens `text` encodes to.
     fn count_tokens(&self, text: &str) -> anyhow::Result<usize>;
 
-    /// The most tokens the model can attend to.
+    /// The tokens of conversation the model works within: for a [`Chat`],
+    /// its [context](Chat::context), which is at most the most it can attend
+    /// to.
     fn context_size(&self) -> usize;
 
     /// The model's name, for display.
@@ -47,7 +49,7 @@ impl AgentModel for Chat {
     }
 
     fn context_size(&self) -> usize {
-        Chat::context_size(self)
+        self.context().tokens
     }
 
     fn name(&self) -> String {

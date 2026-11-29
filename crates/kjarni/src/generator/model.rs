@@ -33,6 +33,7 @@ pub struct Generator {
     user_overrides: GenerationOverrides,
     device: Device,
     context: Option<Arc<WgpuContext>>,
+    context_size: crate::context::ContextSize,
 }
 
 impl Generator {
@@ -95,6 +96,15 @@ impl Generator {
             None
         };
 
+        // A quantized request is served from the GGUF, which the loader fetches;
+        // downloading the safetensors here first cost a model's full-precision
+        // size (2.5GB for Llama 3.2 1B) for weights that were never read.
+        let wants_gguf = load_config.use_gguf
+            || matches!(
+                load_config.target_dtype,
+                Some(DType::Q4_K) | Some(DType::Q6_K) | Some(DType::Q8_0)
+            );
+
         let (model, model_type, model_name): (Arc<dyn DecoderLanguageModel>, _, _) = match &builder
             .model_path
         {
@@ -124,14 +134,6 @@ impl Generator {
                     .ok_or_else(|| GeneratorError::UnknownModel(builder.model.clone()))?;
                 validate_for_generation(model_type)?;
 
-                // A quantized request is served from the GGUF, which the loader fetches;
-                // downloading the safetensors here first cost a model's full-precision
-                // size (2.5GB for Llama 3.2 1B) for weights that were never read.
-                let wants_gguf = load_config.use_gguf
-                    || matches!(
-                        load_config.target_dtype,
-                        Some(DType::Q4_K) | Some(DType::Q6_K) | Some(DType::Q8_0)
-                    );
                 let is_downloaded = wants_gguf || model_type.is_downloaded(&cache_dir);
 
                 if !is_downloaded {
@@ -214,10 +216,38 @@ impl Generator {
             None
         };
 
+        let weights = match (&builder.model_path, model_type) {
+            (Some(path), _) => crate::context::weight_bytes(path, load_config.use_gguf),
+            (None, Some(model_type)) => {
+                crate::context::weight_bytes(&model_type.cache_dir(&cache_dir), wants_gguf)
+            }
+            (None, None) => 0,
+        };
+        let facts = crate::context::ContextFacts {
+            model_limit: model.context_size(),
+            device,
+            weight_bytes: weights,
+            kv_bytes_per_token: model.kv_bytes_per_token(),
+            free_memory: builder
+                .free_memory
+                .map(|free| free.saturating_sub(weights + weights / 5)),
+        };
+        let context_size = crate::context::choose_context(&facts, builder.context_tokens);
+
         // Capacity caps the prefix that can be reused, and the KV cache behind it
         // is allocated eagerly, so this is a memory decision the caller makes
         // rather than the model's full context window.
-        if let Some(tokens) = builder.prefix_cache_tokens {
+        let prefix_tokens = if builder.prefix_cache_context {
+            let reply = builder
+                .generation_overrides
+                .max_new_tokens
+                .or(model.get_default_generation_config().max_new_tokens)
+                .unwrap_or(1024);
+            Some(context_size.tokens + reply)
+        } else {
+            builder.prefix_cache_tokens
+        };
+        if let Some(tokens) = prefix_tokens {
             decoder_inner
                 .enable_prefix_cache(tokens)
                 .map_err(|e| GeneratorError::LoadFailed {
@@ -244,6 +274,7 @@ impl Generator {
             user_overrides: builder.generation_overrides,
             device,
             context,
+            context_size,
         })
     }
 
@@ -478,6 +509,13 @@ impl Generator {
 
     pub fn context_size(&self) -> usize {
         self.decoder.model.context_size()
+    }
+
+    /// The context this generator works within: the size asked for with
+    /// [`GeneratorBuilder::context_tokens`], or one chosen from the model, the
+    /// device and its memory, and what decided it. See [`crate::context`].
+    pub fn context(&self) -> crate::context::ContextSize {
+        self.context_size
     }
 
     pub fn vocab_size(&self) -> usize {

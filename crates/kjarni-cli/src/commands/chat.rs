@@ -48,6 +48,7 @@ pub async fn run(
     draft: Option<&str>,
     draft_tokens: usize,
     think: bool,
+    context: Option<usize>,
 ) -> Result<()> {
     // Fail on an unknown model here, with suggestions, rather than letting the
     // builder report it without context. A folder is checked by loading it.
@@ -76,6 +77,9 @@ pub async fn run(
         {
             super::util::check_gpu_capacity(mt, gguf)?;
         }
+        if let Some(free) = super::util::free_vram_bytes() {
+            builder = builder.free_memory(free);
+        }
         builder = builder.gpu();
     } else {
         builder = builder.cpu();
@@ -96,11 +100,16 @@ pub async fn run(
     if let Some(system) = system_prompt {
         builder = builder.system(system);
     }
+    if let Some(tokens) = context {
+        builder = builder.context_tokens(tokens);
+    }
 
     let chat = builder
         .build()
         .await
         .map_err(|e| anyhow!("Failed to initialize chat: {}", e))?;
+
+    super::util::report_context(chat.context(), context, quiet);
 
     // Setup stateful conversation
     let mut convo = chat.conversation();

@@ -455,7 +455,8 @@ async fn compacting_summarizes_now_and_shrinks_the_prompt() {
         .unwrap();
     agent.send("Tell me more", &mut events).await.unwrap();
     let (before, budget) = agent.context_usage().unwrap();
-    assert_eq!(budget, AgentConfig::default().context_budget);
+    // The default budget is the model's context.
+    assert_eq!(budget, 1_000_000);
 
     assert!(agent.compact(&mut events).await.unwrap());
 

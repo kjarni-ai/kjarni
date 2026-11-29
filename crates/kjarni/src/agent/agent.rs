@@ -34,7 +34,9 @@ pub struct AgentConfig {
     pub max_steps: usize,
     /// Bytes of a tool's output the model sees at most.
     pub max_tool_output: usize,
-    /// Prompt tokens at which earlier messages are folded into a summary.
+    /// Prompt tokens at which earlier messages are folded into a summary, at
+    /// most the model's [context](AgentModel::context_size). The default
+    /// leaves it to the model's context.
     pub context_budget: usize,
     /// Messages kept word for word when folding.
     pub keep_recent: usize,
@@ -56,7 +58,7 @@ impl Default for AgentConfig {
             instructions: None,
             max_steps: 16,
             max_tool_output: 12_000,
-            context_budget: 16_384,
+            context_budget: usize::MAX,
             keep_recent: 6,
             facts_in_prompt: 20,
             workdir: None,

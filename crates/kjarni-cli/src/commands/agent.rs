@@ -35,6 +35,7 @@ pub struct AgentArgs {
     pub temperature: f32,
     pub max_tokens: usize,
     pub max_steps: usize,
+    pub context: Option<usize>,
     pub quiet: bool,
     pub list_sessions: bool,
     pub think: bool,
@@ -81,8 +82,11 @@ pub async fn run(args: AgentArgs) -> Result<()> {
     let mut builder = Chat::builder(&args.model)
         .temperature(args.temperature)
         .max_tokens(args.max_tokens)
-        .prefix_cache_tokens(config.context_budget + args.max_tokens)
+        .prefix_cache_for_context()
         .quiet();
+    if let Some(tokens) = args.context {
+        builder = builder.context_tokens(tokens);
+    }
     if args.gpu {
         // Refuse before the loader starts uploading; an out-of-VRAM upload loses
         // the device and takes the terminal with it.
@@ -90,6 +94,9 @@ pub async fn run(args: AgentArgs) -> Result<()> {
             && let Some(mt) = kjarni::ModelType::from_cli_name(&args.model)
         {
             crate::commands::util::check_gpu_capacity(mt, !args.full_precision)?;
+        }
+        if let Some(free) = crate::commands::util::free_vram_bytes() {
+            builder = builder.free_memory(free);
         }
         builder = builder.gpu();
     } else {
@@ -111,6 +118,7 @@ pub async fn run(args: AgentArgs) -> Result<()> {
             chat.model_name()
         ));
     }
+    crate::commands::util::report_context(chat.context(), args.context, args.quiet);
 
     let memory = if args.no_memory {
         None

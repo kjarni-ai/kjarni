@@ -232,6 +232,10 @@ impl History {
         &self.messages
     }
 
+    pub(crate) fn from_messages(messages: Vec<Message>) -> Self {
+        Self { messages }
+    }
+
     pub fn len(&self) -> usize {
         self.messages.len()
     }

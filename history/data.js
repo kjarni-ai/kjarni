@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795963436645,
+  "lastUpdate": 1795966571757,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4116,6 +4116,66 @@ window.BENCHMARK_DATA = {
             "value": 50.09,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.009"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "df4f6a04de68ec167c42a2726ee51d1d4d11205b",
+          "message": "MCP: list_indexes and forget_folder (#234)\n\nsearch_folder indexes a folder on its first search and keeps the index, but\nan agent couldn't see those indexes or remove one. list_indexes lists them\nwith the folder, passage count, size, model and last update, marking folders\nthat no longer exist; forget_folder deletes a folder's index, never its files,\nby its path even after the folder has moved.\n\nAn index's name is a hash of its folder's path, so the folder is now written\nbeside each index; an index from before that is listed as unrecorded. The\nlibrary side is FolderSearch::indexes and FolderSearch::forget.\n\nFixes #190",
+          "timestamp": "2026-11-29T15:20:21Z",
+          "tree_id": "14216aedd65dc92b06814831c916125940c19ed2",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/df4f6a04de68ec167c42a2726ee51d1d4d11205b"
+        },
+        "date": 1795966571018,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 388.28,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 0.989"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.94,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 0.998"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 665.53,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.071"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 43.56,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.885"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 562.31,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.66,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
           }
         ]
       }

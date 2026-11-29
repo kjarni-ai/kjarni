@@ -211,3 +211,75 @@ fn helpers() {
         "Updated the index of /n: 1 new, 2 changed, 3 removed"
     );
 }
+
+/// An index is listed with its folder, and forgetting the folder deletes the
+/// index but not the files; a forgotten folder is indexed afresh next time.
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_and_forgets_indexes() {
+    let cache = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().canonicalize().unwrap();
+    write(&notes, "boat.md", "The ferry leaves the harbour at nine.");
+    write(&notes, "bread.md", "Knead the dough and let it rise.");
+    let search = FolderSearch::new().cache_dir(cache.path());
+    assert_eq!(search.indexes().unwrap(), []);
+
+    search.search(&notes, "ferry", 1).await.unwrap();
+    let listed = search.indexes().unwrap();
+    assert_eq!(listed.len(), 1);
+    let only = &listed[0];
+    assert_eq!(only.folder.as_deref(), Some(notes.as_path()));
+    assert_eq!(only.index, search.index_path(&notes));
+    assert_eq!(only.documents, 2);
+    assert_eq!(only.model, DEFAULT_MODEL);
+    assert!(only.bytes > 0);
+    assert!(only.updated > 1_700_000_000);
+
+    // Another spelling of the same folder finds the same index.
+    assert!(search.forget(&notes.join(".")).await.unwrap());
+    assert_eq!(search.indexes().unwrap(), []);
+    assert!(notes.join("boat.md").exists(), "the files stay");
+    let leftovers: Vec<_> = std::fs::read_dir(cache.path()).unwrap().collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+    assert!(!search.forget(&notes).await.unwrap());
+
+    let again = search.search(&notes, "ferry", 1).await.unwrap();
+    assert_eq!(again.update, Some(IndexUpdate::Built { files: 2 }));
+}
+
+/// A folder that was moved away can still be forgotten by its old path.
+#[tokio::test(flavor = "multi_thread")]
+async fn forgets_a_folder_that_no_longer_exists() {
+    let cache = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let notes = dir.path().canonicalize().unwrap().join("notes");
+    write(&notes, "boat.md", "The ferry leaves the harbour at nine.");
+    let search = FolderSearch::new().cache_dir(cache.path());
+    search.search(&notes, "ferry", 1).await.unwrap();
+
+    std::fs::rename(&notes, notes.with_file_name("moved")).unwrap();
+    assert!(search.forget(&notes).await.unwrap());
+    assert_eq!(search.indexes().unwrap(), []);
+}
+
+/// An index from before folders were recorded is listed without one.
+#[test]
+fn an_index_without_its_folder_is_listed_without_one() {
+    let cache = tempfile::tempdir().unwrap();
+    let index = cache.path().join("0123456789abcdef");
+    std::fs::create_dir_all(&index).unwrap();
+    std::fs::write(
+        index.join("config.json"),
+        r#"{"embedding_model":"minilm-l6-v2"}"#,
+    )
+    .unwrap();
+    std::fs::create_dir_all(cache.path().join("not-an-index")).unwrap();
+    let listed = FolderSearch::new()
+        .cache_dir(cache.path())
+        .indexes()
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].folder, None);
+    assert_eq!(listed[0].model, "minilm-l6-v2");
+    assert_eq!(listed[0].documents, 0);
+}

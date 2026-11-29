@@ -93,6 +93,24 @@ pub struct FolderResults {
     pub update: Option<IndexUpdate>,
 }
 
+/// A folder's index, as [`FolderSearch::indexes`] lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IndexedFolder {
+    /// The folder indexed, or `None` for an index written before folders
+    /// were recorded.
+    pub folder: Option<PathBuf>,
+    /// Where the index is.
+    pub index: PathBuf,
+    /// Passages in the index.
+    pub documents: usize,
+    /// Bytes on disk.
+    pub bytes: u64,
+    /// The embedding model it was built with.
+    pub model: String,
+    /// When it was last brought up to date, in seconds since 1970.
+    pub updated: u64,
+}
+
 /// An index built or updated.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum IndexUpdate {
@@ -269,6 +287,10 @@ impl FolderSearch {
             Err(e) => return Err(e.into()),
         };
         std::fs::write(&stamp_file, &scan.stamp)?;
+        std::fs::write(
+            index.with_extension("folder"),
+            indexed.as_os_str().as_encoded_bytes(),
+        )?;
 
         let update = if !existed {
             Some(IndexUpdate::Built {
@@ -289,6 +311,67 @@ impl FolderSearch {
     /// Where the index of `folder` lives.
     pub fn index_path(&self, folder: &Path) -> PathBuf {
         self.cache_dir.join(folder_key(folder))
+    }
+
+    /// Every folder index in the cache, most recently updated first.
+    pub fn indexes(&self) -> anyhow::Result<Vec<IndexedFolder>> {
+        let Ok(entries) = std::fs::read_dir(&self.cache_dir) else {
+            return Ok(Vec::new());
+        };
+        let mut found = Vec::new();
+        for entry in entries.filter_map(Result::ok) {
+            let index = entry.path();
+            let Ok(config) = std::fs::read_to_string(index.join("config.json")) else {
+                continue;
+            };
+            let model = serde_json::from_str::<serde_json::Value>(&config)
+                .ok()
+                .and_then(|c| c["embedding_model"].as_str().map(str::to_string))
+                .unwrap_or_default();
+            let folder = std::fs::read(index.with_extension("folder"))
+                .ok()
+                .and_then(|b| String::from_utf8(b).ok())
+                .map(PathBuf::from);
+            let documents = kjarni_rag::IndexReader::open(&index)
+                .map(|r| r.len())
+                .unwrap_or(0);
+            let updated = std::fs::metadata(index.with_extension("stamp"))
+                .or_else(|_| std::fs::metadata(&index))
+                .and_then(|m| m.modified())
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_secs());
+            found.push(IndexedFolder {
+                folder,
+                bytes: dir_bytes(&index),
+                index,
+                documents,
+                model,
+                updated,
+            });
+        }
+        found.sort_by(|a, b| b.updated.cmp(&a.updated).then(a.index.cmp(&b.index)));
+        Ok(found)
+    }
+
+    /// Deletes the index of `folder`, which need not exist any more, as after
+    /// a move. The folder's files are not touched. Returns whether there was
+    /// an index to delete.
+    pub async fn forget(&self, folder: &Path) -> anyhow::Result<bool> {
+        let folder = folder
+            .canonicalize()
+            .unwrap_or_else(|_| folder.to_path_buf());
+        let index = self.index_path(&folder);
+        let _one_at_a_time = self.updating.lock().await;
+        let existed = index.exists();
+        if existed {
+            std::fs::remove_dir_all(&index)
+                .with_context(|| format!("removing {}", index.display()))?;
+        }
+        for extension in ["stamp", "folder"] {
+            let _ = std::fs::remove_file(index.with_extension(extension));
+        }
+        Ok(existed)
     }
 
     async fn indexer(&self) -> anyhow::Result<&Indexer> {
@@ -317,6 +400,20 @@ impl FolderSearch {
         })
         .await
     }
+}
+
+/// The bytes of the files under `dir`.
+fn dir_bytes(dir: &Path) -> u64 {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .filter_map(Result::ok)
+        .map(|e| match e.file_type() {
+            Ok(t) if t.is_dir() => dir_bytes(&e.path()),
+            _ => e.metadata().map_or(0, |m| m.len()),
+        })
+        .sum()
 }
 
 /// A stable name for a folder's index, the same across runs.

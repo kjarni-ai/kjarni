@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **MCP: `list_indexes` and `forget_folder`.** `kjarni mcp` lists the folders
+  `search_folder` has indexed, with passages, size, model and last update, and
+  deletes a folder's index (never its files), for example after a move.
+  `FolderSearch::indexes` and `FolderSearch::forget` do the same in Rust.
 - **Clearer MCP tool descriptions.** Each tool of `kjarni mcp` says what it
   returns and which tool to use instead, every parameter is described, and
   `classify` explains its six models.

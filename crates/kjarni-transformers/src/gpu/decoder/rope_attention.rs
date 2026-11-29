@@ -60,7 +60,8 @@ struct RoPEDecodeInfo {
     mask_rows: u32,
     chunks: u32,
     scale: f32,
-    _pad: u32,
+    /// Keys per chunk: a whole number of `DECODE_TILE`s.
+    chunk_keys: u32,
 }
 
 #[repr(C)]
@@ -106,8 +107,21 @@ fn prefill_block_queries(group: usize, head_dim: usize) -> Option<usize> {
     (head_dim.is_multiple_of(4) && group >= 1 && group <= rows).then(|| rows / group)
 }
 
-/// Keys per workgroup of the one-query attention, as in rope_decode_chunks.wgsl.
-const DECODE_CHUNK: usize = 32;
+/// Keys per tile of the one-query attention, as in rope_decode_chunks.wgsl.
+const DECODE_TILE: usize = 32;
+/// Workgroups the one-query attention aims for across chunks, KV heads and
+/// batch rows: enough to keep the GPU busy, few enough that the chunks'
+/// partial results stay a small part of the memory traffic.
+const DECODE_WORKGROUPS: usize = 256;
+/// Keys per chunk of the one-query attention over `keys` keys, for `rows` KV
+/// heads times batch rows: one tile per chunk while that gives at most
+/// [`DECODE_WORKGROUPS`] workgroups, else as many tiles per chunk as keep it
+/// there.
+fn decode_chunk_keys(keys: usize, rows: usize) -> usize {
+    let chunks = (DECODE_WORKGROUPS / rows.max(1)).max(1);
+    keys.div_ceil(DECODE_TILE).div_ceil(chunks).max(1) * DECODE_TILE
+}
+
 /// The largest head and query-head group the one-query attention takes.
 const DECODE_MAX_HEAD_DIM: usize = 256;
 const DECODE_MAX_GROUP: usize = 8;
@@ -597,7 +611,8 @@ impl GpuRoPEAttention {
         let kv_heads = self.ops.num_kv_heads() as usize;
         let head_dim = self.ops.head_dim() as usize;
         let mask_shape = attention_mask.shape();
-        let chunks = keys.div_ceil(DECODE_CHUNK);
+        let chunk_keys = decode_chunk_keys(keys, kv_heads * batch);
+        let chunks = keys.div_ceil(chunk_keys);
         let info = RoPEDecodeInfo {
             batch: batch as u32,
             heads: heads as u32,
@@ -610,7 +625,7 @@ impl GpuRoPEAttention {
             mask_rows: mask_shape[0] as u32,
             chunks: chunks as u32,
             scale: self.ops.scale_factor(),
-            _pad: 0,
+            chunk_keys: chunk_keys as u32,
         };
         let uniforms = self.context.uniform_buffer(&info);
         let stats = pool.get(vec![batch, heads, chunks, 2]);
@@ -1127,29 +1142,51 @@ mod tests {
         );
     }
 
-    /// One query over keys in several chunks: the chunks merged give the
-    /// softmax over every key it may see, with a padded first chunk in one
-    /// batch row, keys past the query's position and grouped KV heads.
-    #[tokio::test]
-    #[ignore = "GPU required"]
-    async fn one_query_attends_across_chunks_like_the_reference() {
-        let ctx = setup().await;
-        let (batch, heads, kv_heads, d) = (2usize, 8usize, 2usize, 64usize);
-        let (capacity, keys, position) = (320usize, 300usize, 290usize);
-        let attn = GpuRoPEAttention::new(&ctx, (heads * d) as u32, heads as u32, kv_heads as u32);
+    /// One query over cached keys, against a reference on the CPU: keys
+    /// beyond the query's position are not seen, and the second batch row's
+    /// mask hides its first 130 keys and every 7th key after them.
+    async fn one_query_case(
+        ctx: &Arc<WgpuContext>,
+        (heads, kv_heads, d): (usize, usize, usize),
+        (capacity, keys, position): (usize, usize, usize),
+        store: DType,
+    ) -> f32 {
+        let batch = 2usize;
+        let round = |x: f32| match store {
+            DType::F16 => half::f16::from_f32(x).to_f32(),
+            _ => x,
+        };
+        let attn = GpuRoPEAttention::new(ctx, (heads * d) as u32, heads as u32, kv_heads as u32);
         let q = random(batch * heads, d, 1);
-        let k = random(batch * kv_heads * capacity, d, 2);
-        let v = random(batch * kv_heads * capacity, d, 3);
+        let k = random(batch * kv_heads * capacity, d, 2).mapv(round);
+        let v = random(batch * kv_heads * capacity, d, 3).mapv(round);
         let mut mask = Array2::<f32>::ones((batch, keys));
         mask.slice_mut(s![1, ..130]).fill(0.0);
+        for key in (130..keys).step_by(7) {
+            mask[[1, key]] = 0.0;
+        }
 
         let gpu = |a: &Array2<f32>, shape: [usize; 4]| {
-            GpuTensor::from_ndarray(&ctx, &a.clone().into_shape_with_order(shape).unwrap()).unwrap()
+            GpuTensor::from_ndarray(ctx, &a.clone().into_shape_with_order(shape).unwrap()).unwrap()
+        };
+        let stored = |a: &Array2<f32>, shape: [usize; 4]| match store {
+            DType::F16 => {
+                let halves: Vec<half::f16> = a.iter().map(|&x| half::f16::from_f32(x)).collect();
+                let view = crate::tensor::raw_tensor::TensorView {
+                    name: "kv".into(),
+                    bytes: std::borrow::Cow::Owned(bytemuck::cast_slice(&halves).to_vec()),
+                    shape: shape.to_vec(),
+                    dtype: DType::F16,
+                };
+                GpuTensor::from_raw(ctx, &view, "kv").unwrap()
+            }
+            _ => gpu(a, shape),
         };
         let q_gpu = gpu(&q, [batch, heads, 1, d]);
-        let k_gpu = gpu(&k, [batch, kv_heads, capacity, d]);
-        let v_gpu = gpu(&v, [batch, kv_heads, capacity, d]);
-        let mask_gpu = GpuTensor::from_ndarray(&ctx, &mask).unwrap();
+        let k_gpu = stored(&k, [batch, kv_heads, capacity, d]);
+        let v_gpu = stored(&v, [batch, kv_heads, capacity, d]);
+        assert_eq!(k_gpu.dtype(), store);
+        let mask_gpu = GpuTensor::from_ndarray(ctx, &mask).unwrap();
         let mut enc = crate::gpu::GpuEncoder::from_encoder(
             ctx.device.create_command_encoder(&Default::default()),
         );
@@ -1185,7 +1222,62 @@ mod tests {
                 }
             }
         }
+        worst
+    }
+
+    /// Short contexts: one tile per chunk, several chunks.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn one_query_attends_across_chunks_like_the_reference() {
+        let ctx = setup().await;
+        let worst = one_query_case(&ctx, (8, 2, 64), (320, 300, 290), DType::F32).await;
         assert!(worst < 1e-5, "differs by {worst:e}");
+    }
+
+    /// Long contexts at Qwen 3.5 9B's shapes: chunks of several tiles, the last
+    /// one partial, keys masked inside chunks, over F32 and F16 stores.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn one_query_attends_across_long_chunks_like_the_reference() {
+        let ctx = setup().await;
+        let (capacity, keys, position) = (5200usize, 5000usize, 4990usize);
+        assert!(
+            decode_chunk_keys(keys, 2 * 4) > DECODE_TILE,
+            "several tiles per chunk"
+        );
+        for store in [DType::F32, DType::F16] {
+            if store == DType::F16 && !ctx.f16_kv_cache {
+                continue;
+            }
+            for shape in [(16, 4, 256), (8, 2, 64), (4, 4, 128)] {
+                let worst = one_query_case(&ctx, shape, (capacity, keys, position), store).await;
+                assert!(worst < 2e-5, "{shape:?} {store:?}: differs by {worst:e}");
+            }
+        }
+    }
+
+    #[test]
+    fn decode_chunks_grow_with_the_context() {
+        // Short contexts keep one tile per chunk.
+        assert_eq!(decode_chunk_keys(1, 4), 32);
+        assert_eq!(decode_chunk_keys(300, 4), 32);
+        assert_eq!(decode_chunk_keys(2048, 4), 32);
+        // Past 64 chunks of 4 KV heads, chunks take more tiles.
+        assert_eq!(decode_chunk_keys(2049, 4), 64);
+        assert_eq!(decode_chunk_keys(32_768, 4), 512);
+        assert_eq!(decode_chunk_keys(32_866, 4), 544);
+        // More KV heads or batch rows, fewer chunks each.
+        assert_eq!(decode_chunk_keys(32_768, 8), 1024);
+        assert_eq!(decode_chunk_keys(32_768, 512), 32_768);
+        assert_eq!(decode_chunk_keys(5, 0), 32);
+        for (keys, rows) in [(1, 4), (2049, 4), (32_866, 4), (131_072, 8), (5000, 8)] {
+            let chunk = decode_chunk_keys(keys, rows);
+            assert_eq!(chunk % DECODE_TILE, 0);
+            assert!(
+                keys.div_ceil(chunk) * rows <= DECODE_WORKGROUPS.max(rows),
+                "{keys} {rows}"
+            );
+        }
     }
 
     /// Many queries over cached keys, at the head sizes models use: several

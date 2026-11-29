@@ -14,7 +14,7 @@ struct Info {
     mask_rows: u32,
     chunks: u32,
     scale: f32,
-    _pad: u32,
+    chunk_keys: u32,
 }
 
 const MASKED: f32 = -1e30;

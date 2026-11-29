@@ -47,10 +47,6 @@ pub use conversations::{AgentSetup, Conversations};
 /// Embedding model for recalling memories by meaning.
 const MEMORY_MODEL: &str = "minilm-l6-v2";
 
-/// Tokens of conversation the agent keeps before summarizing, plus room for
-/// the reply; the prefix cache holds this much.
-const AGENT_MAX_TOKENS: usize = 4096;
-
 /// The daemon's own files: its token and, while it runs, where it listens.
 /// `$KJARNI_DAEMON_DIR`, or `kjarni/daemon` in the user's data folder.
 pub fn daemon_dir() -> PathBuf {
@@ -89,6 +85,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
             yes,
             no_memory,
             max_steps,
+            max_tokens,
             quiet,
             log_file,
         } => {
@@ -109,6 +106,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
                 yes,
                 no_memory,
                 max_steps,
+                max_tokens,
                 quiet,
                 background: log_file.is_some(),
             })
@@ -170,9 +168,21 @@ struct RunOptions {
     yes: bool,
     no_memory: bool,
     max_steps: usize,
+    /// `--max-tokens`: tokens in one model reply at most.
+    max_tokens: usize,
     quiet: bool,
     /// Started by the startup entry, with no terminal to press Ctrl+C in.
     background: bool,
+}
+
+impl RunOptions {
+    fn chat_options(&self) -> ChatOptions {
+        ChatOptions {
+            gpu: self.gpu,
+            full_precision: self.full_precision,
+            max_tokens: self.max_tokens,
+        }
+    }
 }
 
 /// The chat model the server loaded, as the agent uses it. A reply holds the
@@ -234,26 +244,34 @@ pub fn router(state: Arc<DaemonState>, serve_state: Arc<serve::AppState>, log: b
         .layer(axum::middleware::from_fn_with_state(guard, auth::guard))
 }
 
-async fn load_chat(model: &str, gpu: bool, full_precision: bool) -> Result<Chat> {
-    load_chat_from(model, None, gpu, full_precision).await
+async fn load_chat(model: &str, options: &ChatOptions) -> Result<Chat> {
+    load_chat_from(model, None, options).await
+}
+
+/// How the daemon loads every chat model.
+#[derive(Debug, Clone, Copy)]
+struct ChatOptions {
+    gpu: bool,
+    full_precision: bool,
+    /// Tokens in one reply at most.
+    max_tokens: usize,
 }
 
 /// Loads `model` from the registry, or from `path` when given.
-async fn load_chat_from(
-    model: &str,
-    path: Option<&str>,
-    gpu: bool,
-    full_precision: bool,
-) -> Result<Chat> {
+async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) -> Result<Chat> {
+    let ChatOptions {
+        gpu,
+        full_precision,
+        max_tokens,
+    } = *options;
     if path.is_none() {
         let _ = crate::commands::util::resolve_model(model, Some("decoder"))?;
     }
     let mut builder = Chat::builder(model)
         .temperature(0.7)
-        .max_tokens(AGENT_MAX_TOKENS)
-        .prefix_cache_tokens(
-            kjarni::agent::AgentConfig::default().context_budget + AGENT_MAX_TOKENS,
-        )
+        .max_tokens(max_tokens)
+        // The conversation the agent keeps before summarizing, plus the reply.
+        .prefix_cache_tokens(kjarni::agent::AgentConfig::default().context_budget + max_tokens)
         .quiet();
     if gpu {
         if path.is_none()
@@ -288,14 +306,17 @@ async fn load_chat_from(
 /// device and precision the daemon was started with.
 struct DaemonLoader {
     app: Arc<serve::AppState>,
-    gpu: bool,
-    full_precision: bool,
+    chat: ChatOptions,
 }
 
 #[async_trait]
 impl model::Loader for DaemonLoader {
     fn downloaded(&self, name: &str) -> bool {
-        is_cached_in(&kjarni::registry::cache_dir(), name, !self.full_precision)
+        is_cached_in(
+            &kjarni::registry::cache_dir(),
+            name,
+            !self.chat.full_precision,
+        )
     }
 
     fn bytes_on_disk(&self, name: &str) -> u64 {
@@ -305,7 +326,7 @@ impl model::Loader for DaemonLoader {
     }
 
     async fn download(&self, name: &str) -> Result<()> {
-        kjarni::registry::download_model(name, !self.full_precision, true).await
+        kjarni::registry::download_model(name, !self.chat.full_precision, true).await
     }
 
     async fn unload(&self, name: &str) {
@@ -315,7 +336,7 @@ impl model::Loader for DaemonLoader {
     }
 
     async fn load(&self, name: &str) -> Result<Arc<dyn AgentModel>> {
-        let chat = serve::compute(load_chat(name, self.gpu, self.full_precision)).await?;
+        let chat = serve::compute(load_chat(name, &self.chat)).await?;
         let decoder = self.app.models.insert_chat(name, chat);
         self.app.models.set_default_chat(name);
         Ok(Arc::new(SharedChat(decoder)))
@@ -356,6 +377,7 @@ fn working_folder(dir: Option<&str>) -> Result<PathBuf> {
 }
 
 async fn serve_daemon(options: RunOptions) -> Result<()> {
+    let chat_options = options.chat_options();
     let dir = daemon_dir();
     let token = auth::load_or_create_token(&dir.join("token"))?;
 
@@ -381,19 +403,13 @@ async fn serve_daemon(options: RunOptions) -> Result<()> {
                 download_missing(MEMORY_MODEL, false, false).await?;
             }
             eprintln!("Loading {path}...");
-            load_chat_from(
-                kjarni_cli::DEFAULT_AGENT_MODEL,
-                Some(path),
-                options.gpu,
-                options.full_precision,
-            )
-            .await?
+            load_chat_from(kjarni_cli::DEFAULT_AGENT_MODEL, Some(path), &chat_options).await?
         }
         None => {
             let model = model::starting_model(options.model.as_deref(), &saved);
             download_missing(&model, !options.full_precision, !options.no_memory).await?;
             eprintln!("Loading {model}...");
-            load_chat(&model, options.gpu, options.full_precision).await?
+            load_chat(&model, &chat_options).await?
         }
     };
     let model = chat.model_name().to_string();
@@ -413,8 +429,7 @@ async fn serve_daemon(options: RunOptions) -> Result<()> {
         slot.clone(),
         Arc::new(DaemonLoader {
             app: serve_state.clone(),
-            gpu: options.gpu,
-            full_precision: options.full_precision,
+            chat: chat_options,
         }),
         model.clone(),
         settings,

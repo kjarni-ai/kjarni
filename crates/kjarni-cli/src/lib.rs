@@ -745,6 +745,9 @@ pub enum Commands {
 /// The port the daemon listens on unless told otherwise.
 pub const DEFAULT_DAEMON_PORT: u16 = 7710;
 
+/// Tokens per model reply the daemon allows unless told otherwise.
+pub const DEFAULT_DAEMON_MAX_TOKENS: usize = 4096;
+
 #[derive(Subcommand, Debug, PartialEq)]
 pub enum DaemonCommands {
     /// Run the daemon in the foreground, until Ctrl+C
@@ -802,6 +805,11 @@ pub enum DaemonCommands {
         /// Model replies per message at most
         #[arg(long, default_value_t = 16)]
         max_steps: usize,
+
+        /// Tokens in one model reply at most. With thinking on, the reasoning
+        /// counts toward it
+        #[arg(long, default_value_t = DEFAULT_DAEMON_MAX_TOKENS)]
+        max_tokens: usize,
 
         /// Don't log each request
         #[arg(short, long)]

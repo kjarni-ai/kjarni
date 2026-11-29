@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795979216973,
+  "lastUpdate": 1795987901851,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4296,6 +4296,66 @@ window.BENCHMARK_DATA = {
             "value": 27.32,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.989"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "800dbdc2bb1d8dbc58e6e429ce9b6ac7a4b0f77f",
+          "message": "GPU decode attention: twice as fast at long context (#236)\n\nAttention for one new token walks chunks of several 32-key tiles with a\nrunning softmax, sized to keep about 256 workgroups, and issues four key\nor value loads before using them. About twice as fast at 8k to 32k keys;\nQwen3.5 9B at 32k decodes a token in 40 ms instead of 49 ms.\n\nFixes #223",
+          "timestamp": "2026-11-29T21:14:33Z",
+          "tree_id": "c150706d25add2d90a725a46e1e091989d36375f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/800dbdc2bb1d8dbc58e6e429ce9b6ac7a4b0f77f"
+        },
+        "date": 1795987901045,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 477.82,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 34.37,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.986"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 652.6,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.975"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 48.62,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.095"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 545.91,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.99,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
           }
         ]
       }

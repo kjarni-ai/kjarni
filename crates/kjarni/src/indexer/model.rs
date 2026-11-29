@@ -2009,7 +2009,7 @@ mod indexer_tests {
 
     #[tokio::test]
     #[ignore = "downloads minilm-l6-v2"]
-    async fn adding_an_edited_file_replaces_it_and_cancelling_changes_nothing() {
+    async fn adding_a_file_again_replaces_it_and_cancelling_changes_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let notes = dir.path().join("notes.md");
         let other = dir.path().join("other.md");
@@ -2036,6 +2036,29 @@ mod indexer_tests {
         assert!(reader.search_keywords("penguins", 5).is_empty());
         assert_eq!(reader.search_keywords("walruses", 5).len(), 1);
         assert_eq!(reader.search_keywords("zebras", 5).len(), 1);
+
+        // The same file again, unchanged or under another spelling of its path,
+        // still has one set of chunks.
+        fs::create_dir_all(dir.path().join("sub")).unwrap();
+        let spellings = [
+            notes.clone(),
+            dir.path().join(".").join("notes.md"),
+            dir.path().join("sub").join("..").join("notes.md"),
+        ];
+        for spelling in &spellings {
+            indexer
+                .add(index, &[spelling.to_str().unwrap()])
+                .await
+                .unwrap();
+            let reader = kjarni_rag::IndexReader::open(index).unwrap();
+            assert_eq!(reader.len(), 2, "{}", spelling.display());
+            assert_eq!(reader.search_keywords("walruses", 5).len(), 1);
+        }
+        indexer
+            .add(index, &[dir.path().to_str().unwrap()])
+            .await
+            .unwrap();
+        assert_eq!(kjarni_rag::IndexReader::open(index).unwrap().len(), 2);
 
         fs::write(&notes, "seals live everywhere").unwrap();
         let cancelled = indexer

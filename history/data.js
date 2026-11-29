@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795951868150,
+  "lastUpdate": 1795955802300,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -3816,6 +3816,66 @@ window.BENCHMARK_DATA = {
             "value": 39.28,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.011"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8eb1d0d2f05b8ff7113db046fa31dad3253d39a0",
+          "message": "Fixes before 0.8.3: CLI papercuts, inspect, Go platform error, daemon --max-tokens, flaky agent test (#219)\n\n* Agent test: the same folder name on every run\n\nThe real-model agent test put a random temporary folder in the prompt, so the\ngreedy reply changed between runs and the model sometimes answered without\nreading the file. A fixed folder makes the prompt, and the reply, repeat: six\npasses in six runs, against roughly two failures in five before.\n\nFixes #217\n\n* CLI: a line after the reasoning, quiet on a closed pipe, a notice at the token limit\n\n- `kjarni chat --think` prints a blank line between the dimmed reasoning and\n  the answer, and prints reasoning that was cut off before its end.\n- A text command whose output pipe closes early (`kjarni transcribe a.wav |\n  head`) ends quietly instead of printing \"Broken pipe\". `serve`, `daemon`\n  and `mcp` keep running when a client goes away.\n- A chat reply that reaches --max-tokens ends with a notice on stderr.\n\nFixes #166\n\n* inspect: a folder without weights is not downloaded\n\n`kjarni inspect <model>` on a registry model whose folder holds only a config\nor tokenizer, as an unfinished download leaves it, printed an empty\nsafetensors entry and then failed. It now says the model is not downloaded and\nhow to download it, and a folder path without weights is an error naming the\nfolder.\n\nFixes #162\n\n* Go: name the platform when no library ships for it\n\nThe module chose its embedded library by OS alone, so on linux/arm64 it\nwrote out the x86-64 library and failed with the loader's error. It now\nchooses by OS and CPU, and on a platform it has no library for returns\n\"unsupported platform: linux/arm64\" at load time.\n\nFixes #165\n\n* daemon run --max-tokens\n\nThe daemon capped every reply at 4,096 tokens, with no way to raise it, and\nwith thinking on the reasoning could use most of that. `kjarni daemon run\n--max-tokens N` sets the cap for the chat model it starts with and every one\nit switches to, and the prefix cache grows with it.\n\nFixes #167\n\n* Indexer test: a file added again keeps one set of chunks\n\nAdding a file that is already indexed, unchanged, under another spelling of\nits path (./, sub/..), or through its folder leaves one set of its chunks.\n\nRefs #164\n\n* CHANGELOG: daemon --max-tokens, CLI and Go fixes",
+          "timestamp": "2026-11-29T12:24:16Z",
+          "tree_id": "f338e6f7c1186478cdd81df7cfa9f448d7252e4f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/8eb1d0d2f05b8ff7113db046fa31dad3253d39a0"
+        },
+        "date": 1795955801372,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 482.67,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.66,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 410.01,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.005"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 24.73,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.064"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 471.62,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.25,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
           }
         ]
       }

@@ -1,6 +1,6 @@
 //! A GPU kernel for performing embedding lookups.
 //!
-//! Supports both F32 and BF16 embedding tables. Output is always F32.
+//! Supports F32, BF16 and packed Q4_K embedding tables. Output is always F32.
 
 use std::sync::Arc;
 
@@ -18,13 +18,13 @@ struct LookupUniforms {
     input_seq_len: u32,
     vocab_size: u32,
     hidden_size: u32,
-    is_bf16: u32, // 0 = F32, 1 = BF16
+    dtype: u32, // 0 = F32, 1 = BF16, 2 = Q4_K
     _padding: u32,
 }
 
 /// A GPU kernel for performing embedding lookups.
 ///
-/// Supports F32 and BF16 embedding tables. Output is always F32.
+/// Supports F32, BF16 and packed Q4_K embedding tables. Output is always F32.
 pub struct GpuLookup2 {
     pipeline: Arc<wgpu::ComputePipeline>,
     bind_group_layout: Arc<wgpu::BindGroupLayout>,
@@ -32,7 +32,7 @@ pub struct GpuLookup2 {
 }
 
 impl GpuLookup2 {
-    /// Creates a new `GpuLookup` module, compiling the lookup kernel.
+    /// Creates a new `GpuLookup2` module, compiling the lookup kernel.
     pub fn new(context: &Arc<WgpuContext>) -> Self {
         let (pipeline, bind_group_layout) = compile_lookup_pipeline(context);
         Self {
@@ -44,13 +44,14 @@ impl GpuLookup2 {
 
     /// Encodes the lookup operation.
     ///
-    /// Supports F32 and BF16 embedding tables. Output is always F32.
+    /// Supports F32, BF16 and packed Q4_K embedding tables (rows a whole number
+    /// of 256-weight blocks). Output is always F32.
     ///
     /// output[i, j, k] = embedding_table[input_ids[i, j], k]
     pub fn encode(
         &self,
         encoder: &mut crate::gpu::GpuEncoder,
-        embedding_table: &GpuTensor, // [vocab_size, hidden_size], F32 or BF16
+        embedding_table: &GpuTensor, // [vocab_size, hidden_size], F32, BF16 or Q4_K
         input_ids: &GpuTensor,       // [batch_size, seq_len], U32
         output: &GpuTensor,          // [batch_size, seq_len, hidden_size], F32
     ) {
@@ -76,12 +77,18 @@ impl GpuLookup2 {
             "Hidden size must match"
         );
 
-        // Determine if BF16
-        let is_bf16 = match embedding_table.dtype() {
-            DType::BF16 => 1u32,
+        let dtype = match embedding_table.dtype() {
             DType::F32 => 0u32,
+            DType::BF16 => 1u32,
+            DType::Q4_K => {
+                assert!(
+                    hidden_size.is_multiple_of(256),
+                    "a Q4_K embedding row of {hidden_size} is not whole 256-weight blocks"
+                );
+                2u32
+            }
             other => panic!(
-                "Unsupported embedding dtype: {:?}. Expected F32 or BF16.",
+                "Unsupported embedding dtype: {:?}. Expected F32, BF16 or Q4_K.",
                 other
             ),
         };
@@ -93,7 +100,7 @@ impl GpuLookup2 {
             input_seq_len: seq_len as u32,
             vocab_size: embedding_table.shape()[0] as u32,
             hidden_size: hidden_size as u32,
-            is_bf16,
+            dtype,
             _padding: 0,
         };
 
@@ -220,3 +227,6 @@ fn compile_lookup_pipeline(
 
     (pipeline, bind_group_layout)
 }
+
+#[cfg(test)]
+mod tests;

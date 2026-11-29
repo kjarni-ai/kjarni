@@ -27,18 +27,17 @@ impl GpuEmbeddingWeights {
         type_name: Option<&str>,
         target_dtype: Option<DType>,
     ) -> Result<Self> {
-        // The lookup shader reads embeddings as F32 or BF16 and cannot walk quantised
-        // blocks, so a quantised table has to be expanded whatever the caller asked
-        // for. Everything else quantised now stays packed by default, so without this
-        // an embedding table stored as Q4_K or Q6_K would reach the shader packed.
+        // The lookup shader reads F32, BF16 and Q4_K. A Q4_K table stays packed: for
+        // Qwen3.5 9B's 248,320 rows of 4,096 that is 0.57 GB of VRAM against 2.0 GB
+        // expanded. Any other quantised table is expanded to BF16 whatever the caller
+        // asked for, as the shader cannot walk its blocks.
+        let stored = weights.tensor_dtype(word_name).ok();
         let target_dtype = match target_dtype {
-            Some(dt) if dt.is_quantized() => Some(DType::BF16),
-            None if weights
-                .tensor_dtype(word_name)
-                .is_ok_and(|dt| dt.is_quantized()) =>
-            {
-                Some(DType::BF16)
+            _ if stored == Some(DType::Q4_K) && target_dtype.is_none_or(|dt| dt.is_quantized()) => {
+                Some(DType::Q4_K)
             }
+            Some(dt) if dt.is_quantized() => Some(DType::BF16),
+            None if stored.is_some_and(|dt| dt.is_quantized()) => Some(DType::BF16),
             other => other,
         };
 

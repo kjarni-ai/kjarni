@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795897441542,
+  "lastUpdate": 1795917200541,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -3696,6 +3696,66 @@ window.BENCHMARK_DATA = {
             "value": 26.9,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.985"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4b4399face93e173079fdfd50bc95b9f496bc462",
+          "message": "GPU: fused prompt attention and packed Q4_K embedding lookup (#214)\n\nPrompt attention on the GPU no longer writes the score matrix: a new kernel\n(rope_prefill.wgsl) takes a block of queries for every query head sharing a KV\nhead and walks the keys in tiles of 32 with a running softmax. The scores,\nsoftmax and values path stays for shapes the kernel does not take.\n\nQwen3.5 9B Q4_K_M on an RTX A2000 12 GB: 9,253 tokens reach the first token in\n43 s against 102 s, peak VRAM no longer grows with the prompt, and 17k, 33k and\n66k-token prompts that ran out of memory now run.\n\nThe embedding lookup reads Q4_K rows in place, so a Q4_K table stays packed on\nthe GPU: 0.57 GB against 2.0 GB as BF16 for Qwen3.5 9B, and the values are the\nCPU dequantise's exactly.\n\nTests: many-query attention against a CPU reference at head sizes 64, 128 and\n256 on both paths; lookup2's F32, BF16 and Q4_K tables against the CPU (its\ntests file was never compiled); a check that every source file under a crate's\nsrc is declared by a module. Removes the unused GpuLookup, a stale copy of the\nGPU classification head and an empty test file. The Qwen3.5 GPU profile can\ntime the last piece of a long prompt and pick its model.",
+          "timestamp": "2026-11-29T01:36:10Z",
+          "tree_id": "541eff804ba73a03392f5b56270ef3813c758995",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/4b4399face93e173079fdfd50bc95b9f496bc462"
+        },
+        "date": 1795917199849,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 483.02,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.991"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.17,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 1074.58,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.005"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 65.6,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.115"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 551.97,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 39.07,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
           }
         ]
       }

@@ -572,9 +572,13 @@ async fn saved_facts_appear_in_the_system_prompt() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "downloads qwen3.5-0.8b"]
 async fn a_real_model_reads_a_file_and_answers_from_it() {
-    let dir = tempfile::tempdir().unwrap();
+    // The folder appears in the prompt, so it has the same name on every run
+    // for the greedy reply to repeat.
+    let dir = std::env::temp_dir().join("kjarni-agent-reads-a-file");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
-        dir.path().join("notes.txt"),
+        dir.join("notes.txt"),
         "The project code word is heron.\n",
     )
     .unwrap();
@@ -590,9 +594,9 @@ async fn a_real_model_reads_a_file_and_answers_from_it() {
     assert!(chat.supports_tools());
     assert!(AgentModel::context_size(&chat) >= 32_768);
 
-    let workspace = Arc::new(tools::Workspace::new(dir.path()));
+    let workspace = Arc::new(tools::Workspace::new(&dir));
     let agent_config = AgentConfig {
-        workdir: Some(dir.path().display().to_string()),
+        workdir: Some(dir.display().to_string()),
         ..Default::default()
     };
     let mut agent = Agent::new(

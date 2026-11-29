@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Faster decoding at long context on the GPU.** Attention for each new token
+  splits the keys into fewer, longer chunks as the context grows and keeps
+  more memory reads in flight, about twice as fast at 8k to 32k tokens. Qwen
+  3.5 9B at 32k tokens generates a token in 40 ms instead of 49 ms.
 - **MCP: `list_indexes` and `forget_folder`.** `kjarni mcp` lists the folders
   `search_folder` has indexed, with passages, size, model and last update, and
   deletes a folder's index (never its files), for example after a move.

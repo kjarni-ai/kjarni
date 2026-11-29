@@ -8,7 +8,6 @@ pub mod bmm;
 pub mod broadcast;
 pub mod layout;
 pub mod linear;
-pub mod lookup;
 pub mod lookup2;
 pub mod matmul;
 pub mod repeat_kv;

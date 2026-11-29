@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Long prompts on the GPU.** Prompt attention no longer holds the full matrix
+  of scores in GPU memory, so GPU memory no longer grows with the prompt, and
+  prompts that ran out of memory before now run: Qwen 3.5 9B takes 66,000-token
+  prompts on a 12 GB card. A Q4_K embedding table stays packed on the GPU, which
+  saves 1.4 GB on Qwen 3.5 9B, and its rows are exactly those the CPU reads.
 - **Qwen3-ASR speech recognition.** `qwen3-asr-0.6b` and `qwen3-asr-1.7b`
   transcribe 30 languages and name the one they hear, through `Transcriber`,
   `kjarni transcribe -m qwen3-asr-0.6b`, `kjarni serve` and the bindings. On the

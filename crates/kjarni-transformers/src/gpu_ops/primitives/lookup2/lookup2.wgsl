@@ -1,4 +1,4 @@
-//! Token embedding lookup with BF16 support
+//! Token embedding lookup from an F32, BF16 or packed Q4_K table.
 
 /// Uniform parameters for embedding lookup.
 struct LookupUniforms {
@@ -14,14 +14,14 @@ struct LookupUniforms {
     vocab_size: u32,
     /// Hidden dimension size (needed for BF16 indexing).
     hidden_size: u32,
-    /// Data type: 0 = F32, 1 = BF16.
-    is_bf16: u32,
+    /// Data type: 0 = F32, 1 = BF16, 2 = Q4_K.
+    dtype: u32,
     /// Padding for 16-byte alignment.
     _padding: u32,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: LookupUniforms;
-@group(0) @binding(1) var<storage, read> embedding_table: array<u32>; // Polymorphic: F32 or packed BF16
+@group(0) @binding(1) var<storage, read> embedding_table: array<u32>; // F32, packed BF16 or Q4_K blocks
 @group(0) @binding(2) var<storage, read> input_ids: array<u32>;      // [batch, seq_len]
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;    // [batch, seq_len, hidden_size]
 
@@ -35,6 +35,54 @@ fn unpack_bf16_low(packed: u32) -> f32 {
 fn unpack_bf16_high(packed: u32) -> f32 {
     let bits = packed & 0xFFFF0000u;
     return bitcast<f32>(bits);
+}
+
+// A Q4_K block is 144 bytes, 36 words, covering 256 weights:
+//   word  0     : d (f16) in the low half, dmin (f16) in the high half
+//   words 1..3  : six-bit scales and mins of the 8 sub-blocks of 32
+//   words 4..35 : 128 bytes, two 4-bit weights each
+// Each group of 64 weights takes its low nibbles from sub-block 2g and its high
+// nibbles from 2g + 1, as `dequantize_q4_k_block` reads them.
+const Q4K_WORDS: u32 = 36u;
+
+fn q4k_byte(s0: u32, s1: u32, s2: u32, i: u32) -> u32 {
+    var w = s0;
+    if (i >= 8u) { w = s2; } else if (i >= 4u) { w = s1; }
+    return (w >> ((i & 3u) * 8u)) & 0xFFu;
+}
+
+/// Sub-block `j`'s scale and min, as `get_scale_min_k4`.
+fn q4k_scale_min(s0: u32, s1: u32, s2: u32, j: u32) -> vec2<f32> {
+    if (j < 4u) {
+        return vec2<f32>(
+            f32(q4k_byte(s0, s1, s2, j) & 63u),
+            f32(q4k_byte(s0, s1, s2, j + 4u) & 63u),
+        );
+    }
+    let sc = (q4k_byte(s0, s1, s2, j + 4u) & 0xFu)
+           | ((q4k_byte(s0, s1, s2, j - 4u) >> 6u) << 4u);
+    let m  = (q4k_byte(s0, s1, s2, j + 4u) >> 4u)
+           | ((q4k_byte(s0, s1, s2, j) >> 6u) << 4u);
+    return vec2<f32>(f32(sc), f32(m));
+}
+
+/// Weight `col` of row `row` of a Q4_K table.
+fn q4k_value(row: u32, col: u32) -> f32 {
+    let base = (row * (uniforms.hidden_size / 256u) + col / 256u) * Q4K_WORDS;
+    let e = col % 256u;
+    let group = e / 64u;
+    let high = (e % 64u) >= 32u;
+    let dd = unpack2x16float(embedding_table[base]);
+    let sm = q4k_scale_min(
+        embedding_table[base + 1u],
+        embedding_table[base + 2u],
+        embedding_table[base + 3u],
+        group * 2u + select(0u, 1u, high),
+    );
+    let byte = group * 32u + e % 32u;
+    let q = (embedding_table[base + 4u + byte / 4u] >> ((byte % 4u) * 8u)) & 0xFFu;
+    let n = select(q & 0xFu, q >> 4u, high);
+    return (dd.x * sm.x) * f32(n) - dd.y * sm.y;
 }
 
 @compute @workgroup_size(256)
@@ -66,7 +114,9 @@ fn main(
     }
 
     // Calculate source index and read value
-    if (uniforms.is_bf16 == 1u) {
+    if (uniforms.dtype == 2u) {
+        output[output_idx] = q4k_value(token_id, hidden_idx);
+    } else if (uniforms.dtype == 1u) {
         // BF16 path: 2 values packed per u32
         let element_idx = token_id * uniforms.hidden_size + hidden_idx;
         let u32_idx = element_idx / 2u;

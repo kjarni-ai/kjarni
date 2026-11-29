@@ -63,6 +63,37 @@ struct RoPEDecodeInfo {
     _pad: u32,
 }
 
+#[repr(C)]
+#[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
+struct RoPEPrefillInfo {
+    batch: u32,
+    seq: u32,
+    heads: u32,
+    kv_heads: u32,
+    head_dim: u32,
+    position_offset: u32,
+    key_stride: u32,
+    keys: u32,
+    mask_stride: u32,
+    mask_rows: u32,
+    block_queries: u32,
+    scale: f32,
+}
+
+/// Rows (a query under one query head) per workgroup of the many-query
+/// attention, and the elements of their queries, as in rope_prefill.wgsl.
+const PREFILL_MAX_ROWS: usize = 32;
+const PREFILL_MAX_QUERY_ELEMENTS: usize = 2048;
+/// The most workgroups a dispatch takes along one dimension.
+const MAX_WORKGROUPS: usize = 65_535;
+
+/// Queries per workgroup of the many-query attention for `group` query heads per
+/// KV head of `head_dim`, or None for shapes it does not take.
+fn prefill_block_queries(group: usize, head_dim: usize) -> Option<usize> {
+    let rows = PREFILL_MAX_ROWS.min(PREFILL_MAX_QUERY_ELEMENTS / head_dim.max(1));
+    (head_dim.is_multiple_of(4) && group >= 1 && group <= rows).then(|| rows / group)
+}
+
 /// Keys per workgroup of the one-query attention, as in rope_decode_chunks.wgsl.
 const DECODE_CHUNK: usize = 32;
 /// The largest head and query-head group the one-query attention takes.
@@ -119,6 +150,7 @@ struct StoreKernels {
     scores: Kernel,
     output: Kernel,
     decode_chunks: Kernel,
+    prefill: Kernel,
 }
 
 impl StoreKernels {
@@ -146,6 +178,11 @@ impl StoreKernels {
                 "RoPE decode chunks",
                 include_str!("./rope_decode_chunks.wgsl"),
                 &[true, true, true, true, false, false],
+            ),
+            prefill: make(
+                "RoPE prefill",
+                include_str!("./rope_prefill.wgsl"),
+                &[true, true, true, true, false],
             ),
         }
     }
@@ -175,6 +212,9 @@ pub struct GpuRoPEAttention {
     /// Bytes of scores per dispatch: the device's binding limit or
     /// `MAX_SCORE_BYTES`, whichever is smaller.
     score_budget: u64,
+    /// Attend many queries with rope_prefill.wgsl, which never writes the scores
+    /// out, where the shape allows; otherwise scores, softmax and values in turn.
+    fused_prefill: bool,
 }
 
 impl GpuRoPEAttention {
@@ -204,6 +244,7 @@ impl GpuRoPEAttention {
                 .limits()
                 .max_storage_buffer_binding_size
                 .min(MAX_SCORE_BYTES),
+            fused_prefill: true,
         }
     }
 
@@ -367,6 +408,23 @@ impl GpuRoPEAttention {
                 pool,
             );
         }
+        let group = heads / kv_heads;
+        if let Some(block) = prefill_block_queries(group, head_dim)
+            && self.fused_prefill
+            && seq.div_ceil(block) <= MAX_WORKGROUPS
+        {
+            return self.attend_fused(
+                encoder,
+                q_rotated,
+                k_store,
+                v_store,
+                attention_mask,
+                position_offset,
+                keys,
+                block,
+                pool,
+            );
+        }
         let mut info = RoPEAttendInfo {
             batch: batch as u32,
             seq: seq as u32,
@@ -409,6 +467,55 @@ impl GpuRoPEAttention {
                 rows * head_dim,
             );
         }
+        attended
+    }
+
+    /// `attend` for many queries: blocks of `block` queries over the keys in
+    /// tiles, the softmax kept running, no scores written out.
+    #[allow(clippy::too_many_arguments)]
+    fn attend_fused(
+        &self,
+        encoder: &mut crate::gpu::GpuEncoder,
+        q_rotated: &GpuTensor,
+        k_store: &GpuTensor,
+        v_store: &GpuTensor,
+        attention_mask: &GpuTensor,
+        position_offset: usize,
+        keys: usize,
+        block: usize,
+        pool: &mut GpuTensorPool,
+    ) -> GpuTensor {
+        let (batch, heads, seq) = (
+            q_rotated.shape()[0],
+            q_rotated.shape()[1],
+            q_rotated.shape()[2],
+        );
+        let kv_heads = self.ops.num_kv_heads() as usize;
+        let head_dim = self.ops.head_dim() as usize;
+        let mask_shape = attention_mask.shape();
+        let info = RoPEPrefillInfo {
+            batch: batch as u32,
+            seq: seq as u32,
+            heads: heads as u32,
+            kv_heads: kv_heads as u32,
+            head_dim: head_dim as u32,
+            position_offset: position_offset as u32,
+            key_stride: k_store.shape()[2] as u32,
+            keys: keys as u32,
+            mask_stride: mask_shape[mask_shape.len() - 1] as u32,
+            mask_rows: mask_shape[0] as u32,
+            block_queries: block as u32,
+            scale: self.ops.scale_factor(),
+        };
+        let uniforms = self.context.uniform_buffer(&info);
+        let attended = pool.get(vec![batch, seq, heads * head_dim]);
+        self.store_kernels(k_store).prefill.0.encode_workgroups(
+            &self.context,
+            encoder,
+            &uniforms,
+            &[q_rotated, k_store, v_store, attention_mask, &attended],
+            [seq.div_ceil(block) as u32, kv_heads as u32, batch as u32],
+        );
         attended
     }
 
@@ -863,6 +970,7 @@ mod tests {
         let mut sliced =
             GpuRoPEAttention::new(&ctx, hidden_size as u32, heads as u32, kv_heads as u32);
         sliced.score_budget = (2 * batch * heads * seq * 4) as u64;
+        sliced.fused_prefill = false;
 
         let run = |in_slices: bool, input: &Array3<f32>, offset: usize, cached: bool| {
             let attn = if in_slices { &sliced } else { &attn };
@@ -1018,6 +1126,89 @@ mod tests {
             }
         }
         assert!(worst < 1e-5, "differs by {worst:e}");
+    }
+
+    /// Many queries over cached keys, at the head sizes models use: several
+    /// blocks of queries, several tiles of keys, a padded batch row and grouped
+    /// KV heads, by the fused kernel and by scores, softmax and values in turn.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn many_queries_attend_like_the_reference() {
+        let ctx = setup().await;
+        for (heads, kv_heads, d) in [(8usize, 2usize, 64usize), (16, 4, 256), (4, 4, 128)] {
+            let (batch, capacity, seq, position) = (2usize, 128usize, 37usize, 70usize);
+            let keys = position + seq;
+            assert!(prefill_block_queries(heads / kv_heads, d).is_some());
+            let q = random(batch * heads * seq, d, 4);
+            let k = random(batch * kv_heads * capacity, d, 5);
+            let v = random(batch * kv_heads * capacity, d, 6);
+            let mut mask = Array2::<f32>::ones((batch, keys));
+            mask.slice_mut(s![1, ..20]).fill(0.0);
+
+            let gpu = |a: &Array2<f32>, shape: [usize; 4]| {
+                GpuTensor::from_ndarray(&ctx, &a.clone().into_shape_with_order(shape).unwrap())
+                    .unwrap()
+            };
+            let q_gpu = gpu(&q, [batch, heads, seq, d]);
+            let k_gpu = gpu(&k, [batch, kv_heads, capacity, d]);
+            let v_gpu = gpu(&v, [batch, kv_heads, capacity, d]);
+            let mask_gpu = GpuTensor::from_ndarray(&ctx, &mask).unwrap();
+
+            let mut want = Array3::<f32>::zeros((batch, seq, heads * d));
+            for b in 0..batch {
+                for h in 0..heads {
+                    let kv = h / (heads / kv_heads);
+                    let row = |key: usize| (b * kv_heads + kv) * capacity + key;
+                    for t in 0..seq {
+                        let qr = q.row((b * heads + h) * seq + t);
+                        let seen: Vec<usize> = (0..=position + t)
+                            .filter(|&key| mask[[b, key]] != 0.0)
+                            .collect();
+                        let scores: Vec<f32> = seen
+                            .iter()
+                            .map(|&key| qr.dot(&k.row(row(key))) / (d as f32).sqrt())
+                            .collect();
+                        let largest = scores.iter().cloned().fold(f32::MIN, f32::max);
+                        let total: f32 = scores.iter().map(|s| (s - largest).exp()).sum();
+                        for (&key, s) in seen.iter().zip(&scores) {
+                            let w = (s - largest).exp() / total;
+                            for i in 0..d {
+                                want[[b, t, h * d + i]] += w * v[[row(key), i]];
+                            }
+                        }
+                    }
+                }
+            }
+
+            for fused in [true, false] {
+                let mut attn =
+                    GpuRoPEAttention::new(&ctx, (heads * d) as u32, heads as u32, kv_heads as u32);
+                attn.fused_prefill = fused;
+                let mut enc = crate::gpu::GpuEncoder::from_encoder(
+                    ctx.device.create_command_encoder(&Default::default()),
+                );
+                let mut pool = GpuTensorPool::new(ctx.clone());
+                let out = attn.attend(
+                    &mut enc, &q_gpu, &k_gpu, &v_gpu, &mask_gpu, position, keys, &mut pool,
+                );
+                ctx.queue.submit(Some(enc.finish()));
+                let got = out.to_ndarray_3d::<f32>().await.unwrap();
+                let worst = (&got - &want).iter().fold(0.0f32, |m, x| m.max(x.abs()));
+                println!("heads {heads}, kv {kv_heads}, d {d}, fused {fused}: {worst:.2e}");
+                assert!(worst < 2e-5, "fused {fused}, d {d}: differs by {worst:e}");
+            }
+        }
+    }
+
+    #[test]
+    fn prefill_blocks_fit_the_workgroup() {
+        // Qwen3.5 9B: 4 query heads per KV head of 256, so two queries per block.
+        assert_eq!(prefill_block_queries(4, 256), Some(2));
+        assert_eq!(prefill_block_queries(8, 64), Some(4));
+        assert_eq!(prefill_block_queries(1, 128), Some(16));
+        assert_eq!(prefill_block_queries(4, 8), Some(8));
+        assert_eq!(prefill_block_queries(16, 256), None);
+        assert_eq!(prefill_block_queries(4, 30), None);
     }
 
     #[test]

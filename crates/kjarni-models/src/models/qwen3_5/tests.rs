@@ -760,10 +760,13 @@ mod gpu {
     /// Times every GPU kernel of a 512-token prefill and of four decode steps,
     /// totalled per kernel. A tool rather than a check: run it with
     /// `--features kjarni-transformers/profiling --release -- --nocapture`.
+    /// PROFILE_CONTEXT puts that prefill at the end of a longer prompt, whose
+    /// earlier pieces are not timed; PROFILE_MODEL names the GGUF's folder.
     #[tokio::test]
     #[ignore = "a profile: needs a GPU, the 4B GGUF and the profiling feature"]
     async fn profile_the_4b_on_the_gpu() {
-        let path = gguf("Qwen_Qwen3.5-4B").unwrap();
+        let folder = std::env::var("PROFILE_MODEL").unwrap_or("Qwen_Qwen3.5-4B".into());
+        let path = gguf(&folder).unwrap();
         let ctx = WgpuContext::new().await.unwrap();
         let m = Qwen3_5Model::from_pretrained(&path, Device::Wgpu, Some(ctx.clone()), None, None)
             .unwrap();
@@ -773,7 +776,8 @@ mod gpu {
         let context: usize = std::env::var("PROFILE_CONTEXT")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(512);
+            .unwrap_or(512)
+            .max(512);
         let ids: Vec<u32> = long_ids(&m).into_iter().cycle().take(context).collect();
         let prompt = |t: &[u32]| Array2::from_shape_vec((1, t.len()), t.to_vec()).unwrap();
         let report = |name: &str, totals: Vec<(String, f64, usize)>, wall: f64| {
@@ -799,15 +803,24 @@ mod gpu {
         flush(&ctx);
         ctx.profiler.totals(&ctx).await;
         let mut cache = m.new_cache(1, context + 8, 1).unwrap();
+        let before = context - 512;
+        if before > 0 {
+            backend
+                .prefill(&m, &prompt(&ids[..before]), cache.as_mut())
+                .await
+                .unwrap();
+            flush(&ctx);
+            ctx.profiler.totals(&ctx).await;
+        }
         let t = std::time::Instant::now();
         let l = backend
-            .prefill(&m, &prompt(&ids), cache.as_mut())
+            .prefill(&m, &prompt(&ids[before..]), cache.as_mut())
             .await
             .unwrap();
         let wall = t.elapsed().as_secs_f64() * 1e3;
         flush(&ctx);
         report(
-            &format!("prefill {context}"),
+            &format!("prefill of tokens {before}..{context}"),
             ctx.profiler.totals(&ctx).await,
             wall,
         );
@@ -818,7 +831,7 @@ mod gpu {
         for i in 0..4 {
             backend.update_decode_token(&mut tok, next).unwrap();
             let l = backend
-                .decode_one(&m, &tok, 513 + i, cache.as_mut())
+                .decode_one(&m, &tok, context + 1 + i, cache.as_mut())
                 .await
                 .unwrap();
             next = argmax(l.view());

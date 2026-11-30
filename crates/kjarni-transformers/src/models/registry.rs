@@ -1505,10 +1505,27 @@ fn is_permanent(e: &anyhow::Error) -> bool {
 
 /// Downloads `url` to `model_dir/filename` unless that file exists, resuming
 /// an interrupted download and retrying dropped connections. Sends `HF_TOKEN`
-/// as a bearer token when it is set. The folder `filename` lands in must exist.
+/// as a bearer token when it is set. A huggingface.co address goes to
+/// `HF_ENDPOINT` instead when that is set, such as `https://hf-mirror.com`.
+/// The folder `filename` lands in must exist.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn download_file(model_dir: &Path, filename: &str, url: &str, quiet: bool) -> Result<()> {
-    download_file_with(model_dir, filename, url, quiet, &RETRY).await
+    let url = on_endpoint(url, std::env::var("HF_ENDPOINT").ok().as_deref());
+    download_file_with(model_dir, filename, &url, quiet, &RETRY).await
+}
+
+/// `url` on `endpoint` when it is a huggingface.co address and `endpoint` is
+/// set, otherwise `url` unchanged.
+#[cfg(not(target_arch = "wasm32"))]
+fn on_endpoint(url: &str, endpoint: Option<&str>) -> String {
+    let endpoint = endpoint.map(|e| e.trim().trim_end_matches('/'));
+    let Some(endpoint) = endpoint.filter(|e| !e.is_empty()) else {
+        return url.to_string();
+    };
+    ["https://huggingface.co/", "https://hf.co/"]
+        .iter()
+        .find_map(|hub| url.strip_prefix(hub))
+        .map_or_else(|| url.to_string(), |path| format!("{endpoint}/{path}"))
 }
 
 /// As `download_file`, with the retry schedule supplied.
@@ -1819,6 +1836,32 @@ mod tests {
                 model.info().description
             );
         }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn hub_addresses_go_to_the_endpoint() {
+        let url = "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/config.json";
+        assert_eq!(
+            on_endpoint(url, Some("https://hf-mirror.com")),
+            "https://hf-mirror.com/Qwen/Qwen3.5-4B/resolve/main/config.json"
+        );
+        assert_eq!(
+            on_endpoint(url, Some(" http://127.0.0.1:8080/ ")),
+            "http://127.0.0.1:8080/Qwen/Qwen3.5-4B/resolve/main/config.json"
+        );
+        assert_eq!(
+            on_endpoint(
+                "https://hf.co/gpt2/resolve/main/config.json",
+                Some("https://hf-mirror.com")
+            ),
+            "https://hf-mirror.com/gpt2/resolve/main/config.json"
+        );
+        // Unset or empty: the Hub itself. Other hosts are never moved.
+        assert_eq!(on_endpoint(url, None), url);
+        assert_eq!(on_endpoint(url, Some("")), url);
+        let other = "https://github.com/org/repo/releases/download/v1/model.bin";
+        assert_eq!(on_endpoint(other, Some("https://hf-mirror.com")), other);
     }
 
     #[test]

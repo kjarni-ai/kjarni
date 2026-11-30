@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Registry downloads use `HF_ENDPOINT`.** Models named by their short name,
+  such as `qwen3.5-4b` or `whisper-small`, download from a Hugging Face mirror
+  when `HF_ENDPOINT` is set, for example `HF_ENDPOINT=https://hf-mirror.com`
+  where huggingface.co is blocked. Models fetched by Hub address already did.
 - **Allocation tracing is opt-in.** The tracing allocator is no longer
   installed by default; enable the `alloc-stats` feature for allocation counts.
 - **A context size per model and device, and `--context`.** `kjarni agent`,

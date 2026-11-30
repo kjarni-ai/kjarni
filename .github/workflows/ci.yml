@@ -374,7 +374,7 @@ jobs:
           node-version: "22"
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.24"
+          go-version-file: crates/kjarni-ffi/bindings/go/go.mod
       - uses: dtolnay/rust-toolchain@stable
       - run: ./scripts/gen-reference.sh target/reference
       - run: tar -czf kjarni-reference.tar.gz -C target/reference .
@@ -411,7 +411,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.21"
+          go-version-file: crates/kjarni-ffi/bindings/go/go.mod
 
       - name: Cache models
         uses: actions/cache@v6
@@ -783,7 +783,7 @@ jobs:
       # the binding against it here, since go-test only covers Linux.
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.21"
+          go-version-file: crates/kjarni-ffi/bindings/go/go.mod
       - name: Test the Go binding on Windows
         shell: bash
         env:
@@ -1140,7 +1140,7 @@ jobs:
 
       - uses: actions/setup-go@v7
         with:
-          go-version: "1.21"
+          go-version-file: crates/kjarni-ffi/bindings/go/go.mod
 
       # The same artifacts the release job published, taken directly from the
       # run rather than re-downloaded from the release.

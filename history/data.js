@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796038753608,
+  "lastUpdate": 1796043859623,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4476,6 +4476,66 @@ window.BENCHMARK_DATA = {
             "value": 27.93,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.993"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c63355f7d4fe449ce51e33a9a40d93f8cffcf251",
+          "message": "Registry downloads use HF_ENDPOINT (#243)\n\nModels named by their short name downloaded from huggingface.co even\nwith HF_ENDPOINT set, so the quickstart failed where huggingface.co is\nblocked and a mirror such as hf-mirror.com is used. Their huggingface.co\naddresses now go to HF_ENDPOINT, as Hub-address downloads already did.",
+          "timestamp": "2026-11-30T12:37:18Z",
+          "tree_id": "719642d34b35603ef18fcedf5cb3f44938885c8a",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/c63355f7d4fe449ce51e33a9a40d93f8cffcf251"
+        },
+        "date": 1796043859194,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 447.6,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.93,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 378.71,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.078"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 21.16,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.969"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 555.92,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 24.47,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.011"
           }
         ]
       }

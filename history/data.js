@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796081793609,
+  "lastUpdate": 1796082527805,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4836,6 +4836,66 @@ window.BENCHMARK_DATA = {
             "value": 51.88,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.979"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1e730183cda7882fb5e0b9488af0388487a1d109",
+          "message": "kjarni-wasm: start the worker when the wrapper is loaded from a CDN (#261)\n\nKjarni.load imported from jsDelivr, as the npm README shows, failed with\n\"Failed to construct 'Worker'\": the worker script is on the CDN's origin and\nbrowsers refuse cross-origin worker scripts. On that SecurityError the wrapper\nnow starts a module worker from a same-origin Blob that imports the script.\nThe new URL(...) form bundlers detect is kept for the first attempt.\n\ntests/browser/wrapper.mjs loads the wrapper from the page's origin and from a\nsecond origin with CORS, as a CDN serves it, and runs in the browser CI job.\nThe README's CDN examples pointed at 0.2; they now use 0.8.",
+          "timestamp": "2026-11-30T23:37:14Z",
+          "tree_id": "124fd2fa65f39397cc7dd05c270fa78014231e8d",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/1e730183cda7882fb5e0b9488af0388487a1d109"
+        },
+        "date": 1796082527111,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 439.71,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.994"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 43.98,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.993"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 463.77,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.855"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 39.21,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.943"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 1005.29,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.018"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 51.43,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
           }
         ]
       }

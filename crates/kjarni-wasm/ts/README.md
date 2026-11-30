@@ -19,7 +19,7 @@ Or without a bundler, straight from a CDN:
 
 ```html
 <script type="module">
-  import { Kjarni } from "https://cdn.jsdelivr.net/npm/kjarni-wasm@0.2/dist/index.js";
+  import { Kjarni } from "https://cdn.jsdelivr.net/npm/kjarni-wasm@0.8/dist/index.js";
 </script>
 ```
 
@@ -40,7 +40,7 @@ server will do.
 ```html
 <pre id="out">starting…</pre>
 <script type="module">
-  import init, { WasmModel } from "https://cdn.jsdelivr.net/npm/kjarni-wasm@0.2/pkg/kjarni_wasm.js";
+  import init, { WasmModel } from "https://cdn.jsdelivr.net/npm/kjarni-wasm@0.8/pkg/kjarni_wasm.js";
   await init();
 
   const url = "https://huggingface.co/olafuraron/all-MiniLM-L6-v2-q8/resolve/main/all-MiniLM-L6-v2-q8.kjq";

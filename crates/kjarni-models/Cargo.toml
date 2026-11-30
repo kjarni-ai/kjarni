@@ -84,3 +84,7 @@ image-io = ["dep:zune-jpeg", "dep:png"]
 [[bench]]
 name = "torch_comparison"
 harness = false
+
+[[test]]
+name = "encoder_benchmark"
+required-features = ["alloc-stats"]

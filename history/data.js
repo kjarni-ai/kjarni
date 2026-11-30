@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795987901851,
+  "lastUpdate": 1795997104262,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4356,6 +4356,66 @@ window.BENCHMARK_DATA = {
             "value": 38.99,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "da56ab6c36ce1f61e21ae62e0f0d856d461f397f",
+          "message": "A context size per model and device, and --context (#238)\n\nThe agent folded at 16,384 tokens everywhere. The context is now the\nsmallest of the model's limit, the KV cache that fits in free GPU memory\nand what the device can process again within 60 s (GPU) or 120 s (CPU),\nnever under 4,096 tokens, and is printed at start. --context N on agent,\nchat and daemon run sets it; chat leaves the oldest turns out of the\nprompt past it.\n\nFixes #168",
+          "timestamp": "2026-11-29T23:48:46Z",
+          "tree_id": "d19cc0d11926c752ee94d92198db9cd55fb83fd5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/da56ab6c36ce1f61e21ae62e0f0d856d461f397f"
+        },
+        "date": 1795997103703,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 516.39,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.000"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.68,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 532.83,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.867"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 41.09,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.006"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 554.22,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.78,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.012"
           }
         ]
       }

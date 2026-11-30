@@ -1,4 +1,6 @@
 use anyhow::{Result, anyhow};
+use std::collections::HashMap;
+use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
@@ -109,16 +111,18 @@ pub fn check_gpu_capacity(model_type: kjarni::ModelType, prefer_gguf: bool) -> a
         })
         .collect();
     let weights = weights_to_load(&files, prefer_gguf);
+    let gpu_weight_bytes = gpu_weight_bytes(&dir, &files, &weights);
 
-    if weights.bytes == 0 {
+    if gpu_weight_bytes == 0 {
         return Ok(());
     }
 
     // Weights are not the whole story: activations, the KV cache and the
-    // attention scores all live in VRAM too. A fifth is a rough allowance, and
-    // deliberately generous rather than exact, since the failure it prevents is
-    // a hard crash and the cost of a false refusal is one flag.
-    let needed = weights.bytes + weights.bytes / 5;
+    // attention scores all live in VRAM too. Keep a 50% working-set allowance
+    // above the representation that the loader will upload. This is a
+    // conservative preflight: refusing before a device upload is safer than
+    // losing the GPU context halfway through model construction.
+    let needed = gpu_weight_bytes + gpu_weight_bytes / 2;
     if needed <= free_bytes {
         return Ok(());
     }
@@ -138,7 +142,7 @@ pub fn check_gpu_capacity(model_type: kjarni::ModelType, prefer_gguf: bool) -> a
          memory) and only {:.1} GB is free.\n\n\
          {quantized_hint}Or run on the CPU by dropping --gpu.",
         gb(needed),
-        gb(weights.bytes),
+        gb(gpu_weight_bytes),
         gb(free_bytes)
     ))
 }
@@ -229,6 +233,73 @@ fn thousands(n: usize) -> String {
         out.push(c);
     }
     out
+}
+
+/// Estimate the bytes occupied by the selected weight representation on the GPU.
+///
+/// Safetensors files store the source dtype, while the loader may widen F16 to F32
+/// before uploading it. Read the small safetensors headers so the preflight is based
+/// on the tensor representation rather than only on the files' compressed-on-disk
+/// sizes. If a header cannot be read, keep the previous file-size estimate and let
+/// the working-set allowance provide the safety margin.
+fn gpu_weight_bytes(dir: &Path, files: &[(String, u64)], weights: &WeightsToLoad) -> u64 {
+    if weights.is_gguf {
+        return weights.bytes;
+    }
+
+    let mut total = 0u64;
+    let mut parsed_any = false;
+    for (name, _) in files
+        .iter()
+        .filter(|(name, _)| name.ends_with(".safetensors"))
+    {
+        let path = dir.join(name);
+        if let Some(bytes) = safetensors_gpu_bytes(&path) {
+            total = total.saturating_add(bytes);
+            parsed_any = true;
+        } else {
+            return weights.bytes;
+        }
+    }
+    if parsed_any { total } else { weights.bytes }
+}
+
+/// Read one safetensors header and calculate the loader's in-memory tensor bytes.
+fn safetensors_gpu_bytes(path: &Path) -> Option<u64> {
+    let mut file = File::open(path).ok()?;
+    let mut len_buf = [0u8; 8];
+    file.read_exact(&mut len_buf).ok()?;
+    let header_len = u64::from_le_bytes(len_buf);
+    let header_len = usize::try_from(header_len).ok()?;
+    if header_len > 64 * 1024 * 1024 {
+        return None;
+    }
+    let mut header = vec![0u8; header_len];
+    file.read_exact(&mut header).ok()?;
+    let tensors: HashMap<String, serde_json::Value> = serde_json::from_slice(&header).ok()?;
+
+    tensors.into_iter().try_fold(0u64, |total, (name, value)| {
+        if name == "__metadata__" {
+            return Some(total);
+        }
+        let dtype = value.get("dtype")?.as_str()?;
+        let shape = value.get("shape")?.as_array()?;
+        let elements = shape
+            .iter()
+            .try_fold(1u64, |count, dim| count.checked_mul(dim.as_u64()?))?;
+        let source_bytes = value.get("data_offsets")?.as_array()?.first()?.as_u64()?;
+        let end = value.get("data_offsets")?.as_array()?.get(1)?.as_u64()?;
+        let source_bytes = end.checked_sub(source_bytes)?;
+        // LinearLayerBuilder widens F16 to F32. Other supported floating
+        // dtypes keep their source width unless the caller requests a dtype.
+        let bytes = match dtype {
+            "F16" => elements.checked_mul(4)?,
+            "BF16" => elements.checked_mul(2)?,
+            "F32" => elements.checked_mul(4)?,
+            _ => source_bytes,
+        };
+        total.checked_add(bytes)
+    })
 }
 
 /// Free VRAM in bytes, or `None` when it cannot be determined.
@@ -347,6 +418,45 @@ mod tests {
             is_gguf: false,
         };
         assert_eq!(weights_to_load(&safetensors_only, true), expected);
+    }
+
+    #[test]
+    fn safetensors_header_accounts_for_loader_widening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.safetensors");
+        let header = serde_json::json!({
+            "bf": {"dtype": "BF16", "shape": [2, 4], "data_offsets": [0, 16]},
+            "f16": {"dtype": "F16", "shape": [2, 2], "data_offsets": [16, 24]},
+            "f32": {"dtype": "F32", "shape": [1, 2], "data_offsets": [24, 32]},
+            "__metadata__": {"format": "pt"}
+        });
+        let encoded = serde_json::to_vec(&header).unwrap();
+        std::fs::write(
+            &path,
+            [
+                &(encoded.len() as u64).to_le_bytes()[..],
+                &encoded,
+                &[0u8; 32],
+            ]
+            .concat(),
+        )
+        .unwrap();
+
+        // BF16 stays 2 bytes, F16 widens to F32 (4 bytes), and F32 stays 4 bytes.
+        assert_eq!(safetensors_gpu_bytes(&path), Some(16 + 16 + 8));
+    }
+
+    #[test]
+    fn gpu_weight_bytes_falls_back_to_file_size_when_header_is_invalid() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.safetensors");
+        std::fs::write(&path, b"not a safetensors file").unwrap();
+        let files = vec![("model.safetensors".to_string(), 23)];
+        let weights = WeightsToLoad {
+            bytes: 23,
+            is_gguf: false,
+        };
+        assert_eq!(gpu_weight_bytes(dir.path(), &files, &weights), 23);
     }
 
     #[test]

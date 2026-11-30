@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **T5 configs with both `feed_forward_proj` and `dense_act_fn` load.**
+  transformers writes both keys when it saves a T5 model, and such configs
+  failed with "duplicate field `feed_forward_proj`".
+- **Seq2seq `max_length` counts the decoder start token**, as in transformers.
+  Output that runs to the limit is one token shorter and matches transformers.
 - **Registry downloads use `HF_ENDPOINT`.** Models named by their short name,
   such as `qwen3.5-4b` or `whisper-small`, download from a Hugging Face mirror
   when `HF_ENDPOINT` is set, for example `HF_ENDPOINT=https://hf-mirror.com`

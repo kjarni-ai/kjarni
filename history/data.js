@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796043859623,
+  "lastUpdate": 1796068197844,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4536,6 +4536,66 @@ window.BENCHMARK_DATA = {
             "value": 24.47,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.011"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "41e7886d58c3de48b8338229185495b31e3bf909",
+          "message": "Quickstarts: browser page on 0.8 with visible errors, hello.cpp builds on GCC 12+, crate README on 0.8 (#248)\n\nThe browser quickstart imported kjarni-wasm 0.2 and showed an empty box when\na download failed. hello.cpp used <print>, which GCC 13 (Ubuntu 24.04's\ndefault) does not have; it now uses printf and builds with GCC 12, 13 and 14.\nThe crate README's dependency line said 0.2.",
+          "timestamp": "2026-11-30T19:32:17Z",
+          "tree_id": "bcaffb8076522c99a700078e725ff006bfadd1d5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/41e7886d58c3de48b8338229185495b31e3bf909"
+        },
+        "date": 1796068196833,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 683.22,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 60.65,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.994"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 403.39,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.822"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 30.44,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.162"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 559.39,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 37.68,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.973"
           }
         ]
       }

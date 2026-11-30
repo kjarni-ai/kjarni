@@ -3,7 +3,7 @@
 //! Mirrors `bench/encoder_bench.py` row for row so the two tables can be compared
 //! directly. Not an assertion of anything: it prints numbers.
 //!
-//!   cargo test --release --test encoder_benchmark -- --nocapture
+//!   cargo test --release -p kjarni-models --features alloc-stats --test encoder_benchmark -- --nocapture
 
 use std::time::Instant;
 

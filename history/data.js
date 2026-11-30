@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796070287285,
+  "lastUpdate": 1796072838295,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4656,6 +4656,66 @@ window.BENCHMARK_DATA = {
             "value": 25.35,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.031"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "49699333+dependabot[bot]@users.noreply.github.com",
+            "name": "dependabot[bot]",
+            "username": "dependabot[bot]"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "79036394c8b67660ce391dfc188dde211e8fd305",
+          "message": "Bump the npm group across 2 directories with 6 updates (#230)\n\nBumps the npm group with 5 updates in the /crates/kjarni-cli/web directory:\n\n| Package | From | To |\n| --- | --- | --- |\n| [dompurify](https://github.com/cure53/DOMPurify) | `3.4.17` | `3.5.0` |\n| [marked](https://github.com/markedjs/marked) | `18.1.2` | `18.3.0` |\n| [@sveltejs/vite-plugin-svelte](https://github.com/sveltejs/vite-plugin-svelte/tree/HEAD/packages/vite-plugin-svelte) | `5.1.1` | `7.3.2` |\n| [svelte](https://github.com/sveltejs/svelte/tree/HEAD/packages/svelte) | `5.57.3` | `5.59.2` |\n| [vite](https://github.com/vitejs/vite/tree/HEAD/packages/vite) | `6.4.5` | `8.4.0` |\n\nBumps the npm group with 1 update in the /crates/kjarni-wasm/ts directory: [typescript](https://github.com/microsoft/TypeScript).\n\n\nUpdates `dompurify` from 3.4.17 to 3.5.0\n- [Release notes](https://github.com/cure53/DOMPurify/releases)\n- [Commits](https://github.com/cure53/DOMPurify/compare/3.4.17...3.5.0)\n\nUpdates `marked` from 18.1.2 to 18.3.0\n- [Release notes](https://github.com/markedjs/marked/releases)\n- [Commits](https://github.com/markedjs/marked/compare/v18.1.2...v18.3.0)\n\nUpdates `@sveltejs/vite-plugin-svelte` from 5.1.1 to 7.3.2\n- [Release notes](https://github.com/sveltejs/vite-plugin-svelte/releases)\n- [Changelog](https://github.com/sveltejs/vite-plugin-svelte/blob/main/packages/vite-plugin-svelte/CHANGELOG.md)\n- [Commits](https://github.com/sveltejs/vite-plugin-svelte/commits/@sveltejs/vite-plugin-svelte@7.3.2/packages/vite-plugin-svelte)\n\nUpdates `svelte` from 5.57.3 to 5.59.2\n- [Release notes](https://github.com/sveltejs/svelte/releases)\n- [Changelog](https://github.com/sveltejs/svelte/blob/main/packages/svelte/CHANGELOG.md)\n- [Commits](https://github.com/sveltejs/svelte/commits/svelte@5.59.2/packages/svelte)\n\nUpdates `vite` from 6.4.5 to 8.4.0\n- [Release notes](https://github.com/vitejs/vite/releases)\n- [Changelog](https://github.com/vitejs/vite/blob/main/packages/vite/CHANGELOG.md)\n- [Commits](https://github.com/vitejs/vite/commits/v8.4.0/packages/vite)\n\nUpdates `typescript` from 5.9.3 to 7.0.2\n- [Release notes](https://github.com/microsoft/TypeScript/releases)\n- [Commits](https://github.com/microsoft/TypeScript/compare/v5.9.3...v7.0.2)\n\n---\nupdated-dependencies:\n- dependency-name: dompurify\n  dependency-version: 3.5.0\n  dependency-type: direct:production\n  update-type: version-update:semver-minor\n  dependency-group: npm\n- dependency-name: marked\n  dependency-version: 18.3.0\n  dependency-type: direct:production\n  update-type: version-update:semver-minor\n  dependency-group: npm\n- dependency-name: \"@sveltejs/vite-plugin-svelte\"\n  dependency-version: 7.3.2\n  dependency-type: direct:development\n  update-type: version-update:semver-major\n  dependency-group: npm\n- dependency-name: svelte\n  dependency-version: 5.59.2\n  dependency-type: direct:development\n  update-type: version-update:semver-minor\n  dependency-group: npm\n- dependency-name: vite\n  dependency-version: 8.4.0\n  dependency-type: direct:development\n  update-type: version-update:semver-major\n  dependency-group: npm\n- dependency-name: typescript\n  dependency-version: 7.0.2\n  dependency-type: direct:development\n  update-type: version-update:semver-major\n  dependency-group: npm\n...\n\nSigned-off-by: dependabot[bot] <support@github.com>\nCo-authored-by: dependabot[bot] <49699333+dependabot[bot]@users.noreply.github.com>",
+          "timestamp": "2026-11-30T20:19:41Z",
+          "tree_id": "e2425b04eaba72be1d9dc29d4c2256358334e80e",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/79036394c8b67660ce391dfc188dde211e8fd305"
+        },
+        "date": 1796072836856,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 443.24,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.83,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 301.09,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.957"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 18.37,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.048"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 547.5,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.986"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.03,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.006"
           }
         ]
       }

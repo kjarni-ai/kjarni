@@ -27,11 +27,11 @@ jobs:
     steps:
       # Check out the tag being published, not the default branch, so the
       # packed README and csproj match what that release was built from.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
 

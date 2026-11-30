@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1795997104262,
+  "lastUpdate": 1796038753608,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4416,6 +4416,66 @@ window.BENCHMARK_DATA = {
             "value": 38.78,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.012"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "wsj040303@gmail.com",
+            "name": "ledd",
+            "username": "wsj040303"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "69b51af046014d36fe939a2f1b26f8fda21770e3",
+          "message": "fix: make allocation tracing opt-in (#158)\n\n* fix: make allocation tracing opt-in\n\n* fix: address alloc stats review feedback\n\n* test: assert tracked RAM usage grows in alloc-stats test\n\n* test: require alloc-stats feature for encoder_benchmark\n\n---------\n\nCo-authored-by: wsj <279978307+wsj040303@users.noreply.github.com>",
+          "timestamp": "2026-11-30T11:14:43Z",
+          "tree_id": "cfce0b8706f0f2a2410a4d7b4271fe2623e2b8c1",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/69b51af046014d36fe939a2f1b26f8fda21770e3"
+        },
+        "date": 1796038753139,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 444.34,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.014"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.34,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.992"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 386.32,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.091"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 20.9,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.005"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 473.84,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.93,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.993"
           }
         ]
       }

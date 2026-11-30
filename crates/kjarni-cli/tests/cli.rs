@@ -199,6 +199,35 @@ fn fake_hub(
     (endpoint, asked)
 }
 
+/// A registry model downloads from `HF_ENDPOINT` when it is set, as in places
+/// where huggingface.co is blocked and a mirror such as hf-mirror.com is used.
+#[test]
+fn registry_downloads_use_hf_endpoint() {
+    let repo = "/sentence-transformers/all-MiniLM-L6-v2/resolve/main";
+    let routes = ["config.json", "tokenizer.json", "model.safetensors"]
+        .iter()
+        .map(|f| (format!("{repo}/{f}"), b"{}".to_vec()))
+        .collect();
+    let (endpoint, asked) = fake_hub(routes);
+    let cache = tempfile::tempdir().unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_kjarni"))
+        .args(["model", "download", "minilm-l6-v2", "--quiet"])
+        .env("KJARNI_CACHE_DIR", cache.path())
+        .env("HF_ENDPOINT", &endpoint)
+        .env("NO_PROXY", "127.0.0.1")
+        .env_remove("HF_TOKEN")
+        .output()
+        .unwrap();
+    let asked = asked.lock().unwrap().clone();
+    for f in ["config.json", "tokenizer.json", "model.safetensors"] {
+        assert!(
+            asked.contains(&format!("{repo}/{f}")),
+            "{f} was not fetched from the mirror: {asked:?}\n{}",
+            stderr(&out)
+        );
+    }
+}
+
 /// `--model org/name` downloads a Hugging Face repository, safetensors or GGUF,
 /// and generates exactly what `--model-path` on the same files does. A GGUF
 /// repository takes its tokenizer and config from its base model, and a repo

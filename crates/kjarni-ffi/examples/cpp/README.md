@@ -22,7 +22,7 @@ The tarball holds the shared library, both headers and the CLI, all at the top
 level. The model downloads on first run and is cached under `~/.cache/kjarni`.
 
 On macOS the library is `libkjarni_ffi.dylib` and the rpath flag becomes
-`-Wl,-rpath,@loader_path`. Needs a compiler with C++23 `<print>`: GCC 14+ or
+`-Wl,-rpath,@loader_path`. Needs a compiler with C++23 `std::expected`: GCC 12+ or
 Clang 17+.
 
 

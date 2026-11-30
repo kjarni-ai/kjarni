@@ -427,6 +427,24 @@ async fn search_step<B: EncoderDecoderGenerationBackend>(
     Ok(ctx.beams.iter().all(|b| b.score == f32::NEG_INFINITY))
 }
 
+/// How many tokens a search may generate. `max_length` counts the decoder
+/// start token, as in transformers.
+fn max_new_tokens(config: &GenerationConfig) -> usize {
+    config.max_length.saturating_sub(1)
+}
+
+/// Runs the search to the end and returns the best hypothesis's generated tokens.
+async fn search<B: EncoderDecoderGenerationBackend>(
+    ctx: &mut BeamContext<'_, B>,
+) -> Result<Vec<u32>> {
+    for step in 0..max_new_tokens(ctx.config) {
+        if search_step(ctx, step).await? {
+            break;
+        }
+    }
+    best_tokens(ctx)
+}
+
 /// The best hypothesis's generated tokens, once the search is over.
 fn best_tokens<B: EncoderDecoderGenerationBackend>(
     ctx: &mut BeamContext<'_, B>,
@@ -450,12 +468,7 @@ pub async fn run_beam_search<B: EncoderDecoderGenerationBackend>(
     config: &GenerationConfig,
 ) -> Result<String> {
     let mut ctx = BeamContext::new(model, backend, input_text, config).await?;
-    for step in 0..config.max_length {
-        if search_step(&mut ctx, step).await? {
-            break;
-        }
-    }
-    let tokens = best_tokens(&mut ctx)?;
+    let tokens = search(&mut ctx).await?;
     model
         .tokenizer()
         .decode(&tokens, true)
@@ -493,7 +506,7 @@ pub fn run_beam_search_stream<'a, B: EncoderDecoderGenerationBackend + 'a>(
         let mut sent = 0;
         let mut prev_text_len = 0;
 
-        for step in 0..config.max_length {
+        for step in 0..max_new_tokens(config) {
             let over = search_step(&mut ctx, step).await?;
             if over {
                 break;
@@ -1470,6 +1483,44 @@ mod tests {
         // Should have forced EOS token
         let last_token = ctx.beams[0].tokens.last().unwrap();
         assert_eq!(*last_token, forced_eos);
+    }
+
+    /// transformers' `max_length=5` is the decoder start token and four more.
+    #[tokio::test]
+    async fn test_search_stops_at_max_length() {
+        let model = MockModel {
+            vocab: 10,
+            eos: 1,
+            decoder_start: 0,
+        };
+        let mut logits = Array3::<f32>::zeros((1, 1, 10));
+        logits[[0, 0, 5]] = 10.0;
+        let backend = MockBackendWithLogits { logits };
+        let config = GenerationConfig {
+            max_length: 5,
+            ..Default::default()
+        };
+        let mut ctx = BeamContext {
+            model: &model,
+            backend: &backend,
+            config: &config,
+            cache: Box::new(MockCache { len: 0 }),
+            current_tokens_tensor: Array2::zeros((1, 1)),
+            encoder_state: Array2::zeros((1, 1)),
+            beams: vec![BeamHypothesis {
+                tokens: vec![0],
+                score: 0.0,
+            }],
+            finished: FinishedHypotheses::new(1, 1.0, 1),
+            num_beams: 1,
+            eos_token_id: 1,
+            decoder_start_token_id: 0,
+            forced_bos_token_id: None,
+            forced_eos_token_id: None,
+            early_stopping: false,
+        };
+
+        assert_eq!(search(&mut ctx).await.unwrap(), [5, 5, 5, 5]);
     }
 
     #[tokio::test]

@@ -50,23 +50,30 @@ pub struct T5Config {
     #[serde(default)]
     pub tie_word_embeddings: bool,
 
-    // This field determines if we use standard Relu FFN (T5) or Gated Gelu (Flan-T5)
-    #[serde(alias = "dense_act_fn", alias = "feed_forward_proj")]
+    /// The FFN kind: `"relu"` for T5, `"gated-gelu"` for Flan-T5 and ByT5.
     pub feed_forward_proj: Option<String>,
+
+    /// The activation alone, which transformers writes next to `feed_forward_proj`.
+    /// Read only when `feed_forward_proj` is missing.
+    #[serde(default)]
+    pub dense_act_fn: Option<String>,
 
     #[serde(default)]
     pub task_specific_params: Option<TaskSpecificParams>,
 }
 
 impl T5Config {
+    fn ffn_kind(&self) -> Option<&str> {
+        self.feed_forward_proj
+            .as_deref()
+            .or(self.dense_act_fn.as_deref())
+    }
+
     pub fn is_gated(&self) -> bool {
-        matches!(
-            self.feed_forward_proj.as_deref(),
-            Some("gated-gelu") | Some("gated-silu")
-        )
+        matches!(self.ffn_kind(), Some("gated-gelu") | Some("gated-silu"))
     }
     pub fn activation(&self) -> Activation {
-        match self.feed_forward_proj.as_deref() {
+        match self.ffn_kind() {
             Some("gated-gelu") | Some("gelu") => Activation::Gelu,
             _ => Activation::SilU, // Default for Flan-T5 is SiLU (Swish)
         }
@@ -81,7 +88,7 @@ impl ModelConfig for T5Config {
         self
     }
     fn metadata(&self) -> ModelMetadata {
-        let activation = match self.feed_forward_proj.as_deref() {
+        let activation = match self.ffn_kind() {
             Some("gated-gelu") => Activation::GeluNew,
             Some("gated-silu") | Some("gated-swish") => Activation::SilU,
             Some("relu") => Activation::Relu,
@@ -319,5 +326,39 @@ mod tests {
             "Standard T5 should NOT have a gate weight"
         );
         assert!(ffn.up_weight.contains(".wi.weight"));
+    }
+
+    /// transformers writes both keys when it saves a T5 config; `feed_forward_proj`
+    /// says whether the FFN is gated, `dense_act_fn` only names the activation.
+    #[test]
+    fn test_config_with_both_ffn_keys() {
+        let json = FLAN_T5_BASE_JSON.replace(
+            r#""feed_forward_proj": "gated-gelu","#,
+            r#""feed_forward_proj": "gated-gelu", "dense_act_fn": "gelu_new", "is_gated_act": true,"#,
+        );
+        let config: T5Config = serde_json::from_str(&json).unwrap();
+        assert!(config.is_gated());
+        assert_eq!(config.metadata().activation, Activation::GeluNew);
+        assert!(
+            config
+                .layout()
+                .encoder
+                .unwrap()
+                .layer
+                .ffn
+                .gate_weight
+                .is_some()
+        );
+    }
+
+    #[test]
+    fn test_config_with_only_dense_act_fn() {
+        let json = T5_BASE_JSON.replace(
+            r#""feed_forward_proj": null,"#,
+            r#""dense_act_fn": "gelu","#,
+        );
+        let config: T5Config = serde_json::from_str(&json).unwrap();
+        assert!(!config.is_gated());
+        assert_eq!(config.metadata().activation, Activation::Gelu);
     }
 }

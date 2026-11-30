@@ -41,7 +41,6 @@ async-stream = { workspace = true }
 bytemuck = { workspace = true }
 wgpu = { workspace = true }
 faer = { workspace = true }
-lru = "0.12.3"
 futures = "0.3.31"
 tempfile = "3.23.0"
 

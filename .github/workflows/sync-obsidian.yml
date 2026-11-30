@@ -27,8 +27,18 @@ jobs:
         with:
           key: wasm
 
+      # The installer downloads a GitHub release asset, which fails on runners
+      # now and then (HTTP 618). Three tries, then a build from crates.io.
       - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+        run: |
+          for attempt in 1 2 3; do
+            if curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh \
+               && command -v wasm-pack >/dev/null; then
+              exit 0
+            fi
+            sleep 15
+          done
+          cargo install wasm-pack --version 0.13.1 --locked
 
       - name: Build WASM
         run: |

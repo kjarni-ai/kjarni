@@ -577,8 +577,18 @@ jobs:
           path: ~/.cache/kjarni
           key: kjarni-models-browser-v3
 
+      # The installer downloads a GitHub release asset, which fails on runners
+      # now and then (HTTP 618). Three tries, then a build from crates.io.
       - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+        run: |
+          for attempt in 1 2 3; do
+            if curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh \
+               && command -v wasm-pack >/dev/null; then
+              exit 0
+            fi
+            sleep 15
+          done
+          cargo install wasm-pack --version 0.13.1 --locked
 
       # The same flags the release build uses, so this exercises the artifact
       # people actually download rather than a debug approximation of it.
@@ -828,8 +838,18 @@ jobs:
         with:
           key: wasm
 
+      # The installer downloads a GitHub release asset, which fails on runners
+      # now and then (HTTP 618). Three tries, then a build from crates.io.
       - name: Install wasm-pack
-        run: curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+        run: |
+          for attempt in 1 2 3; do
+            if curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh \
+               && command -v wasm-pack >/dev/null; then
+              exit 0
+            fi
+            sleep 15
+          done
+          cargo install wasm-pack --version 0.13.1 --locked
 
       - name: Build WASM
         run: |

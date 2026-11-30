@@ -37,6 +37,26 @@ FAIL  harness threw: page.evaluate: TypeError: window.__run is not a function
 The semantic assertions matter more than they look. Dimensions alone would pass on
 a bundle returning zeros.
 
+## The TypeScript wrapper
+
+`wrapper.mjs` loads `Kjarni` from `ts/dist`, the class the npm README tells people
+to import, and checks `Kjarni.load` and `similarity` twice: served from the page's
+own origin, as a bundler does, and from a second origin with CORS headers, as
+jsDelivr does. Build the wrapper first (`npm run build` in `ts/`), then:
+
+```bash
+KJARNI_KJQ_DIR=/tmp/kjq node wrapper.mjs
+```
+
+Before the wrapper handled the second case, it failed like this:
+
+```
+FAIL  Kjarni.load and similarity, from another origin, as a CDN serves it
+      (page.evaluate: SecurityError: Failed to construct 'Worker': Script at
+       'http://127.0.0.1:43443/dist/worker.js' cannot be accessed from origin
+       'http://127.0.0.1:34793'.)
+```
+
 ## Setup
 
 Needs `crates/kjarni-wasm/pkg` (from `wasm-pack build --target web`) and a

@@ -95,6 +95,25 @@ type PendingRequest = Request extends infer R
   : never;
 
 /**
+ * Starts the worker that runs the models.
+ *
+ * Bundlers find the worker through this exact `new Worker(new URL(...))` form and
+ * serve it from the page's origin. Imported from a CDN instead, the script is on
+ * another origin, which a browser refuses to start as a worker; a module worker
+ * from a same-origin Blob that imports it is allowed, given the CDN's CORS headers.
+ */
+function startWorker(): Worker {
+  try {
+    return new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
+  } catch (e) {
+    if (!(e instanceof DOMException && e.name === "SecurityError")) throw e;
+    const script = new URL("./worker.js", import.meta.url).href;
+    const shim = new Blob([`import ${JSON.stringify(script)};`], { type: "text/javascript" });
+    return new Worker(URL.createObjectURL(shim), { type: "module" });
+  }
+}
+
+/**
  * Models running in a Web Worker. Create one with {@link Kjarni.load}; every
  * method returns a promise, so the page stays responsive while a model works.
  *
@@ -131,8 +150,7 @@ export class Kjarni {
 
   /** Starts a worker and loads whichever models you name. */
   static async load(options: LoadOptions): Promise<Kjarni> {
-    const worker = new Worker(new URL("./worker.js", import.meta.url), { type: "module" });
-    const kjarni = new Kjarni(worker);
+    const kjarni = new Kjarni(startWorker());
 
     const capabilities: Capability[] = ["encoder", "classifier", "reranker", "chat"];
     for (const capability of capabilities) {

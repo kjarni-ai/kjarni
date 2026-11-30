@@ -625,6 +625,20 @@ jobs:
           KJARNI_KJQ_DIR: /tmp/kjq
         run: node run.mjs
 
+      # The TypeScript wrapper on top of the bundle, served from the page's own
+      # origin and from a second one, as jsDelivr serves it.
+      - name: Build the TypeScript wrapper
+        working-directory: crates/kjarni-wasm/ts
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+
+      - name: Run the wrapper
+        working-directory: crates/kjarni-wasm/tests/browser
+        env:
+          KJARNI_KJQ_DIR: /tmp/kjq
+        run: node wrapper.mjs
+
   # ─── Linux x86_64 ──────────────────────────────────────────────
   build-linux:
     name: Build (Linux x86_64)

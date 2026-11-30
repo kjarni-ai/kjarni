@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **kjarni-wasm loads from a CDN.** `Kjarni.load` imported from jsDelivr failed
+  with "Failed to construct 'Worker'", because browsers refuse a worker script
+  from another origin. The wrapper now starts it through a same-origin module
+  that imports it. Bundled builds are unchanged.
 - **T5 configs with both `feed_forward_proj` and `dense_act_fn` load.**
   transformers writes both keys when it saves a T5 model, and such configs
   failed with "duplicate field `feed_forward_proj`".

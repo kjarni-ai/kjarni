@@ -7,13 +7,13 @@
 //
 #include "kjarni.hpp"
 
-#include <print>
+#include <cstdio>
 
 int main() {
     // Downloaded once and cached under ~/.cache/kjarni, then loaded from disk.
     auto embedder = kjarni::Embedder::create({.model = "minilm-l6-v2"});
     if (!embedder) {
-        std::println("{}", embedder.error().message());
+        std::fprintf(stderr, "%s\n", embedder.error().message().c_str());
         return 1;
     }
 
@@ -22,6 +22,6 @@ int main() {
     auto unrelated = embedder->encode("The weather in Reykjavik is unpredictable.");
 
     // No shared words with the question, but the same meaning.
-    std::println("related:   {:.4f}", kjarni::cosine(*question, *related));
-    std::println("unrelated: {:.4f}", kjarni::cosine(*question, *unrelated));
+    std::printf("related:   %.4f\n", kjarni::cosine(*question, *related));
+    std::printf("unrelated: %.4f\n", kjarni::cosine(*question, *unrelated));
 }

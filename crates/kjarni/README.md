@@ -13,7 +13,7 @@ same engine ships for Python, C#, Go, C++ and the browser.
 
 ```toml
 [dependencies]
-kjarni = "0.2"
+kjarni = "0.8"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 

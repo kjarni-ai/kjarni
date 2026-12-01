@@ -6,9 +6,9 @@
 use std::path::{Path, PathBuf};
 
 use kjarni_models::models::qwen3_asr::{AsrOptions, AsrOutput, Qwen3AsrModel};
-use kjarni_transformers::Device;
 use kjarni_transformers::audio::{AudioLoaderConfig, load_audio};
 use kjarni_transformers::models::registry::ModelType;
+use kjarni_transformers::{Device, WgpuContext};
 
 fn fixture(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -29,9 +29,17 @@ fn samples(name: &str) -> Vec<f32> {
 }
 
 async fn model() -> Qwen3AsrModel {
-    Qwen3AsrModel::from_registry(ModelType::Qwen3Asr0_6B, None, Device::Cpu, None, None)
+    load(ModelType::Qwen3Asr0_6B, Device::Cpu).await
+}
+
+async fn load(model: ModelType, device: Device) -> Qwen3AsrModel {
+    let context = match device {
+        Device::Wgpu => Some(WgpuContext::new().await.expect("a GPU")),
+        _ => None,
+    };
+    Qwen3AsrModel::from_registry(model, None, device, context, None)
         .await
-        .expect("load qwen3-asr-0.6b")
+        .expect("load qwen3-asr")
 }
 
 fn english(text: &str) -> AsrOutput {
@@ -103,7 +111,18 @@ async fn prompt_and_audio_match_transformers() {
 #[tokio::test]
 #[ignore = "downloads qwen3-asr-0.6b"]
 async fn transcripts_match_transformers() {
-    let model = model().await;
+    the_0_6b_transcripts(&model().await);
+}
+
+/// The decoder on the GPU gives the CPU's transcripts. Four of them in one
+/// tokio task: more GPU lock takes than the task's cooperative budget holds.
+#[tokio::test]
+#[ignore = "downloads qwen3-asr-0.6b; needs a GPU"]
+async fn transcripts_on_the_gpu_match_transformers() {
+    the_0_6b_transcripts(&load(ModelType::Qwen3Asr0_6B, Device::Wgpu).await);
+}
+
+fn the_0_6b_transcripts(model: &Qwen3AsrModel) {
     let speech = samples("speech.wav");
     let auto = AsrOptions::default();
 
@@ -177,10 +196,16 @@ async fn silence_gives_no_text() {
 #[tokio::test]
 #[ignore = "downloads qwen3-asr-1.7b (4 GB)"]
 async fn the_1_7b_matches_transformers() {
-    let model =
-        Qwen3AsrModel::from_registry(ModelType::Qwen3Asr1_7B, None, Device::Cpu, None, None)
-            .await
-            .expect("load qwen3-asr-1.7b");
+    the_1_7b_transcripts(&load(ModelType::Qwen3Asr1_7B, Device::Cpu).await);
+}
+
+#[tokio::test]
+#[ignore = "downloads qwen3-asr-1.7b (4 GB); needs a GPU"]
+async fn the_1_7b_on_the_gpu_matches_transformers() {
+    the_1_7b_transcripts(&load(ModelType::Qwen3Asr1_7B, Device::Wgpu).await);
+}
+
+fn the_1_7b_transcripts(model: &Qwen3AsrModel) {
     let auto = AsrOptions::default();
     assert_eq!(
         model.transcribe(&samples("speech.wav"), &auto).unwrap(),

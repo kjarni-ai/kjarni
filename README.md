@@ -278,7 +278,7 @@ A request picks its model by Kjarni name, and each model loads on its first requ
 
 ## For AI agents (MCP)
 
-`kjarni mcp` serves Kjarni's capabilities to any MCP client (Claude Code, Cursor, Claude Desktop, VS Code) as tools that run on your machine: `search_folder` (semantic and hybrid search over a folder of documents or code, indexed on first use and kept up to date), `list_indexes` and `forget_folder` (see and delete those indexes), `search_images` (find photos in a folder by describing them, with CLIP), `transcribe`, `classify`, `rerank` and `similarity`.
+`kjarni mcp` serves Kjarni's capabilities to any MCP client (Claude Code, Cursor, Claude Desktop, VS Code) as tools that run on your machine: `search_folder` (semantic and hybrid search over a folder of documents or code, indexed on first use and kept up to date), `list_indexes` and `forget_folder` (see and delete those indexes), `search_images` (find photos in a folder by describing them, with CLIP), `transcribe`, `summarize` (a long text or file, split into parts when it is longer than the model reads), `classify`, `rerank` and `similarity`.
 
 ```bash
 claude mcp add kjarni -- kjarni mcp          # Claude Code
@@ -291,6 +291,10 @@ For Cursor, Claude Desktop and other clients, add it to the client's MCP configu
 ```
 
 Nothing leaves your machine, there is no API key, and models load once per session. Indexes are kept in Kjarni's cache, never in your folders; build output, dependencies and hidden folders are skipped.
+
+The server is listed in the [Glama MCP directory](https://glama.ai/mcp/servers/kjarni-ai/kjarni):
+
+[![kjarni-ai/kjarni MCP server](https://glama.ai/mcp/servers/kjarni-ai/kjarni/badges/card.svg)](https://glama.ai/mcp/servers/kjarni-ai/kjarni)
 
 ## Why Kjarni exists
 

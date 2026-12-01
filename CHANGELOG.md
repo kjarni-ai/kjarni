@@ -11,6 +11,11 @@
   any device error, so a model too large for the GPU took the program with it.
   Out-of-memory during a weight upload now returns an error suggesting a
   quantized model or the CPU, and the GPU stays usable.
+- **MCP: `summarize` tool.** `kjarni mcp` condenses a text or a text file
+  locally with distilbart-cnn or bart-large-cnn. A text longer than the model
+  reads is split at paragraph and sentence boundaries and summarised part by
+  part, up to 16 parts, and the result says so. `Summarizer` gains
+  `count_tokens` and `max_input_tokens`.
 - **Indexing progress shows the document total.** Embedding progress now
   reports `current/total` instead of `current/0`.
 - **kjarni-wasm loads from a CDN.** `Kjarni.load` imported from jsDelivr failed

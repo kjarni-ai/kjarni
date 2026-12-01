@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Indexing progress shows the document total.** Embedding progress now
+  reports `current/total` instead of `current/0`.
 - **kjarni-wasm loads from a CDN.** `Kjarni.load` imported from jsDelivr failed
   with "Failed to construct 'Worker'", because browsers refuse a worker script
   from another origin. The wrapper now starts it through a same-origin module

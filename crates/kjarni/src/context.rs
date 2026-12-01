@@ -41,6 +41,19 @@ pub const CPU_PROMPT_RATE: f64 = 1.6e11;
 /// weights and the KV cache.
 pub const GPU_WORKING_MEMORY: u64 = 768 * 1024 * 1024;
 
+/// VRAM the weights take once loaded, with the buffers that come with them:
+/// `weight_bytes` and a fifth more. The KV cache is sized from what is left.
+pub fn gpu_weights_footprint(weight_bytes: u64) -> u64 {
+    weight_bytes + weight_bytes / 5
+}
+
+/// The least free VRAM a model with `weight_bytes` of weights loads in: its
+/// [`gpu_weights_footprint`] plus [`GPU_WORKING_MEMORY`]. Above that, the
+/// context is sized to fit whatever memory remains.
+pub fn gpu_bytes_needed(weight_bytes: u64) -> u64 {
+    gpu_weights_footprint(weight_bytes) + GPU_WORKING_MEMORY
+}
+
 /// What decides a context size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextLimit {

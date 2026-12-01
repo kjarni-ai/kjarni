@@ -230,7 +230,7 @@ impl Generator {
             kv_bytes_per_token: model.kv_bytes_per_token(),
             free_memory: builder
                 .free_memory
-                .map(|free| free.saturating_sub(weights + weights / 5)),
+                .map(|free| free.saturating_sub(crate::context::gpu_weights_footprint(weights))),
         };
         let context_size = crate::context::choose_context(&facts, builder.context_tokens);
 

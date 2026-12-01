@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.4
 
 - **The CLI's VRAM check uses the loader's own rule.** It asked for the
   weights plus half again, which refused full-precision Qwen 3.5 4B on a 12 GB

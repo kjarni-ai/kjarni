@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Running out of VRAM while loading is an error.** wgpu ended the process on
+  any device error, so a model too large for the GPU took the program with it.
+  Out-of-memory during a weight upload now returns an error suggesting a
+  quantized model or the CPU, and the GPU stays usable.
 - **kjarni-wasm loads from a CDN.** `Kjarni.load` imported from jsDelivr failed
   with "Failed to construct 'Worker'", because browsers refuse a worker script
   from another origin. The wrapper now starts it through a same-origin module

@@ -17,6 +17,46 @@ pub const TEXT_EXTENSIONS: &[&str] = &[
     "clj", "hs",
 ];
 
+/// Documents read by extracting their text, rather than read as text. Native
+/// builds only: the browser build has no PDF reader.
+#[cfg(not(target_arch = "wasm32"))]
+pub const DOCUMENT_EXTENSIONS: &[&str] = &["pdf"];
+#[cfg(target_arch = "wasm32")]
+pub const DOCUMENT_EXTENSIONS: &[&str] = &[];
+
+/// The size a PDF may reach before it is skipped, whatever the limit for text
+/// files: a PDF's size is mostly fonts and images, not the text read from it.
+pub const MAX_PDF_BYTES: usize = 100 * 1024 * 1024;
+
+/// Whether files with this extension (lowercase, no dot) are read by default.
+pub fn is_readable(ext: &str) -> bool {
+    TEXT_EXTENSIONS.contains(&ext) || DOCUMENT_EXTENSIONS.contains(&ext)
+}
+
+/// The largest size `path` may have when text files may have `text_limit` bytes.
+pub fn size_limit(path: &Path, text_limit: usize) -> usize {
+    if is_pdf(path) {
+        text_limit.max(MAX_PDF_BYTES)
+    } else {
+        text_limit
+    }
+}
+
+/// A file's text: a PDF's pages joined by blank lines, anything else read as UTF-8.
+pub fn read_text(path: &Path) -> Result<String> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if is_pdf(path) {
+        return Ok(crate::pdf::pages(path)?.join("\n\n"));
+    }
+    Ok(fs::read_to_string(path)?)
+}
+
+fn is_pdf(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+}
+
 /// Image extensions the loader will index when `include_images` is set.
 ///
 /// Deliberately narrow. These are what a photo library is actually made of, and
@@ -160,6 +200,10 @@ impl DocumentLoader {
         if self.is_image(path) {
             return self.load_image(path);
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if is_pdf(path) {
+            return self.load_pdf(path);
+        }
         let content = fs::read_to_string(path)?;
         if !self.config.quiet {
             eprintln!(
@@ -198,6 +242,51 @@ impl DocumentLoader {
             .collect();
 
         Ok(chunks)
+    }
+
+    /// Chunks from a PDF's text, each page split on its own so every chunk has
+    /// the number of the page it is on.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn load_pdf(&self, path: &Path) -> Result<Vec<Chunk>> {
+        let pages = crate::pdf::pages(path)?;
+        let texts: Vec<(u32, String)> = pages
+            .iter()
+            .zip(1u32..)
+            .flat_map(|(page, n)| {
+                self.splitter
+                    .split_verbatim(page)
+                    .into_iter()
+                    .map(move |text| (n, text))
+            })
+            .collect();
+        if !self.config.quiet {
+            eprintln!(
+                "Read PDF: {} ({} pages, {} chunks)",
+                path.display(),
+                pages.len(),
+                texts.len()
+            );
+        }
+        let total = texts.len();
+        let file_identity = source_path(path);
+        Ok(texts
+            .into_iter()
+            .enumerate()
+            .map(|(i, (page, text))| {
+                let metadata = ChunkMetadata {
+                    source: Some(path.display().to_string()),
+                    chunk_index: Some(i),
+                    total_chunks: Some(total),
+                    page: Some(page),
+                    custom: std::collections::HashMap::from([(
+                        SOURCE_PATH_KEY.to_string(),
+                        file_identity.clone(),
+                    )]),
+                    ..Default::default()
+                };
+                Chunk::new(text).with_metadata(metadata)
+            })
+            .collect())
     }
 
     /// Load chunks from a directory
@@ -299,7 +388,7 @@ impl DocumentLoader {
             Some(ext) => {
                 let image = self.config.include_images && IMAGE_EXTENSIONS.contains(&ext.as_str());
                 if self.config.extensions.is_empty() {
-                    image || TEXT_EXTENSIONS.contains(&ext.as_str())
+                    image || is_readable(&ext)
                 } else {
                     image || self.config.extensions.iter().any(|e| e == &ext)
                 }
@@ -443,7 +532,8 @@ mod tests {
         assert!(loader.is_supported_extension(Path::new("file.rs")));
         assert!(loader.is_supported_extension(Path::new("file.py")));
 
-        assert!(!loader.is_supported_extension(Path::new("file.pdf")));
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(loader.is_supported_extension(Path::new("file.pdf")));
         assert!(!loader.is_supported_extension(Path::new("file.docx")));
         assert!(!loader.is_supported_extension(Path::new("file.exe")));
         assert!(!loader.is_supported_extension(Path::new("file")));
@@ -474,12 +564,13 @@ mod tests {
         // Create test files
         fs::write(dir.path().join("a.txt"), "Content A").unwrap();
         fs::write(dir.path().join("b.md"), "Content B").unwrap();
-        fs::write(dir.path().join("c.pdf"), "PDF content").unwrap(); // Should be skipped
+        // Not really a PDF: it fails to load, and the folder is read without it.
+        fs::write(dir.path().join("c.pdf"), "PDF content").unwrap();
 
         let loader = DocumentLoader::with_defaults();
         let chunks = loader.load_directory(dir.path()).unwrap();
 
-        // Should have chunks from a.txt and b.md, not c.pdf
+        // Chunks from a.txt and b.md, none from the broken c.pdf
         let sources: Vec<_> = chunks
             .iter()
             .filter_map(|c| c.metadata.source.as_ref())
@@ -606,5 +697,91 @@ mod image_loading_tests {
             .count();
         assert_eq!(images, 2, "both images indexed");
         assert_eq!(chunks.len() - images, 1, "markdown indexed, .bin skipped");
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod pdf_loading_tests {
+    use super::*;
+
+    fn fixture(name: &str) -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/pdf")
+            .join(name)
+    }
+
+    #[test]
+    fn a_pdf_becomes_chunks_that_carry_their_page() {
+        let chunks = DocumentLoader::with_defaults()
+            .load_file(&fixture("single.pdf"))
+            .unwrap();
+        let found: Vec<(Option<u32>, &str)> = chunks
+            .iter()
+            .map(|c| (c.metadata.page, c.text.as_str()))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                (
+                    Some(1),
+                    "The kitchen renovation budget is twelve thousand euros."
+                ),
+                (
+                    Some(2),
+                    "Page two is about the garden: plant the apple trees in April."
+                ),
+            ]
+        );
+        assert_eq!(chunks[1].metadata.chunk_index, Some(1));
+        assert_eq!(chunks[1].metadata.total_chunks, Some(2));
+        assert_eq!(
+            chunks[0]
+                .metadata
+                .to_hashmap()
+                .get("page")
+                .map(String::as_str),
+            Some("1")
+        );
+    }
+
+    #[test]
+    fn a_folder_reads_its_pdfs_and_skips_a_scanned_one() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["single.pdf", "scanned.pdf"] {
+            fs::copy(fixture(name), dir.path().join(name)).unwrap();
+        }
+        fs::write(dir.path().join("notes.txt"), "plain notes").unwrap();
+        let mut sources: Vec<String> = DocumentLoader::with_defaults()
+            .load_directory(dir.path())
+            .unwrap()
+            .into_iter()
+            .filter_map(|c| c.metadata.source)
+            .map(|s| {
+                Path::new(&s)
+                    .file_name()
+                    .unwrap()
+                    .to_string_lossy()
+                    .into_owned()
+            })
+            .collect();
+        sources.dedup();
+        assert_eq!(sources, ["notes.txt", "single.pdf"]);
+    }
+
+    #[test]
+    fn read_text_joins_a_pdfs_pages() {
+        assert_eq!(
+            read_text(&fixture("single.pdf")).unwrap(),
+            "The kitchen renovation budget is twelve thousand euros.\n\n\
+             Page two is about the garden: plant the apple trees in April."
+        );
+    }
+
+    #[test]
+    fn pdfs_may_be_larger_than_text_files() {
+        let limit = 10 * 1024 * 1024;
+        assert_eq!(size_limit(Path::new("a.txt"), limit), limit);
+        assert_eq!(size_limit(Path::new("a.PDF"), limit), MAX_PDF_BYTES);
+        assert_eq!(size_limit(Path::new("a.pdf"), usize::MAX), usize::MAX);
     }
 }

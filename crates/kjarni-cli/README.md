@@ -142,6 +142,7 @@ kjarni summarize article.txt
 
 ### From stdin
 ```bash
+kjarni summarize paper.pdf                     # PDFs with a text layer
 cat long_document.txt | kjarni summarize
 ```
 
@@ -264,7 +265,7 @@ kjarni rerank "query" docs/*.txt --format docs  # Just documents, for piping
 
 ### Create an index
 ```bash
-kjarni index create ./docs.idx ./documents/
+kjarni index create ./docs.idx ./documents/   # text, Markdown, code and PDFs
 ```
 
 ### Index multiple paths

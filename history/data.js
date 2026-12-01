@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796082527805,
+  "lastUpdate": 1796083712680,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -4896,6 +4896,66 @@ window.BENCHMARK_DATA = {
             "value": 51.43,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "348832990b9bb1a8b1d5a6dca8a99c6142e170ce",
+          "message": "Remove the unused lru dependency and kjarni-wasm's stale lockfile (#252)\n\nkjarni-models and kjarni-wasm declared lru without using it. kjarni-wasm's\nown Cargo.lock predates it joining the workspace; cargo uses the root lock,\nso only Dependabot read it. Both carried lru 0.12.5, which GHSA-rhfx-m35p-ff5j\ncovers.",
+          "timestamp": "2026-11-30T23:37:46Z",
+          "tree_id": "680013ddd5e16089dccea63ced586b247db38e6f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/348832990b9bb1a8b1d5a6dca8a99c6142e170ce"
+        },
+        "date": 1796083711994,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 493.13,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.66,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.010"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 326.41,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.999"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 16.97,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.720"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 566.21,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 39.11,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.010"
           }
         ]
       }

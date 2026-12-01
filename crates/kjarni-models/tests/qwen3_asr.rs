@@ -55,33 +55,7 @@ const KENNEDY: &str = "And so, my fellow Americans, ask not what your country ca
 #[ignore = "downloads qwen3-asr-0.6b"]
 async fn prompt_and_audio_match_transformers() {
     let model = model().await;
-    let audio = model.encode(&samples("speech.wav")).unwrap();
-    // 11 s of audio: 1100 mel frames, 143 positions.
-    assert_eq!(audio.dim(), (143, 1024));
-    let head = [
-        [
-            0.043_424_82,
-            -0.015_493_775,
-            -0.032_911_81,
-            0.023_787_787,
-            -0.001_013_773_7,
-        ],
-        [
-            0.005_759_754_7,
-            -0.019_762_877,
-            -0.035_420_913,
-            0.002_798_173_8,
-            -0.004_175_512_6,
-        ],
-    ];
-    for (r, row) in head.iter().enumerate() {
-        for (c, want) in row.iter().enumerate() {
-            let got = audio[[r, c]];
-            assert!((got - want).abs() < 1e-5, "[{r}, {c}] = {got}, not {want}");
-        }
-    }
-    let sum: f64 = audio.iter().map(|&x| x as f64).sum();
-    assert!((sum - 106.635_25).abs() < 1e-2, "sum {sum}");
+    audio_matches_transformers(&model, 1e-5);
 
     let (ids, start) = model.prompt(143, &AsrOptions::default()).unwrap();
     assert_eq!(ids.len(), 158);
@@ -106,6 +80,62 @@ async fn prompt_and_audio_match_transformers() {
     let (ids, _) = model.prompt(143, &forced).unwrap();
     assert_eq!(ids.len(), 161);
     assert_eq!(ids[ids.len() - 3..], [11528, 6364, 151704]);
+}
+
+/// The projected audio for speech.wav, within `tolerance` of transformers'.
+fn audio_matches_transformers(model: &Qwen3AsrModel, tolerance: f32) {
+    let audio = model.encode(&samples("speech.wav")).unwrap();
+    // 11 s of audio: 1100 mel frames, 143 positions.
+    assert_eq!(audio.dim(), (143, 1024));
+    let head = [
+        [
+            0.043_424_82,
+            -0.015_493_775,
+            -0.032_911_81,
+            0.023_787_787,
+            -0.001_013_773_7,
+        ],
+        [
+            0.005_759_754_7,
+            -0.019_762_877,
+            -0.035_420_913,
+            0.002_798_173_8,
+            -0.004_175_512_6,
+        ],
+    ];
+    for (r, row) in head.iter().enumerate() {
+        for (c, want) in row.iter().enumerate() {
+            let got = audio[[r, c]];
+            assert!(
+                (got - want).abs() < tolerance,
+                "[{r}, {c}] = {got}, not {want}"
+            );
+        }
+    }
+    let sum: f64 = audio.iter().map(|&x| x as f64).sum();
+    assert!((sum - 106.635_25).abs() < 1e-2, "sum {sum}");
+}
+
+/// The encoder on the GPU: convolutions as patch products, the windows as a
+/// batch with the last one padded.
+#[tokio::test]
+#[ignore = "downloads qwen3-asr-0.6b; needs a GPU"]
+async fn audio_on_the_gpu_matches_transformers() {
+    let model = load(ModelType::Qwen3Asr0_6B, Device::Wgpu).await;
+    audio_matches_transformers(&model, 1e-4);
+    // Under a second, and 7.3 s: one window, its rows short of a whole chunk.
+    for len in [12_000, 116_800] {
+        let speech = &samples("speech.wav")[..len];
+        let cpu = model_cpu_encode(speech).await;
+        let gpu = model.encode(speech).unwrap();
+        assert_eq!(gpu.dim(), cpu.dim());
+        let worst = (&gpu - &cpu).iter().fold(0f32, |m, x| m.max(x.abs()));
+        assert!(worst < 1e-4, "{len} samples: off by {worst}");
+    }
+}
+
+async fn model_cpu_encode(samples: &[f32]) -> ndarray::Array2<f32> {
+    model().await.encode(samples).unwrap()
 }
 
 #[tokio::test]

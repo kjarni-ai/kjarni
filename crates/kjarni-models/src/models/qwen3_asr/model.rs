@@ -88,9 +88,16 @@ pub struct AsrOutput {
     pub text: String,
 }
 
+/// The audio encoder on the device the model was loaded on.
+enum Encoder {
+    Cpu(Box<AudioEncoder>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Gpu(Box<super::gpu_encoder::GpuAudioEncoder>),
+}
+
 pub struct Qwen3AsrModel {
     decoder: Qwen3_5Model,
-    encoder: AudioEncoder,
+    encoder: Encoder,
     config: Qwen3AsrConfig,
     /// Runs the decoder when it was loaded on the GPU.
     #[cfg(not(target_arch = "wasm32"))]
@@ -116,8 +123,16 @@ impl Qwen3AsrModel {
         };
         let weights = ModelWeights::new(path)?;
         let config = Qwen3AsrConfig::from_json(weights.config_json())?;
-        let encoder = AudioEncoder::load(&weights, config.audio.clone())
-            .context("loading the audio encoder")?;
+        let encoder = match &context {
+            Some(context) if device.is_gpu() => Encoder::Gpu(Box::new(
+                super::gpu_encoder::GpuAudioEncoder::load(context, &weights, config.audio.clone())
+                    .context("loading the audio encoder")?,
+            )),
+            _ => Encoder::Cpu(Box::new(
+                AudioEncoder::load(&weights, config.audio.clone())
+                    .context("loading the audio encoder")?,
+            )),
+        };
         let decoder = Qwen3_5Model::from_pretrained(path, device, context, load_config, None)
             .context("loading the text decoder")?;
         Ok(Self {
@@ -238,7 +253,14 @@ impl Qwen3AsrModel {
             audio.resize(MIN_SAMPLES, 0.0);
         }
         let mel = whisper_log_mel_unpadded(&audio, self.config.audio.num_mel_bins)?;
-        self.encoder.forward(&mel.view())
+        match &self.encoder {
+            Encoder::Cpu(encoder) => encoder.forward(&mel.view()),
+            // Unconstrained for the reason `generate` gives.
+            #[cfg(not(target_arch = "wasm32"))]
+            Encoder::Gpu(encoder) => {
+                pollster::block_on(tokio::task::unconstrained(encoder.forward(&mel.view())))
+            }
+        }
     }
 
     /// The prompt for `n_audio` audio tokens, and where they start in it:

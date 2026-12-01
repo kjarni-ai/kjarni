@@ -8,13 +8,72 @@ use kjarni_transformers::{
     activations::gelu_scalar, linear_layer::LinearLayer, normalization::LayerNorm,
     weights::ModelWeights,
 };
-use ndarray::{Array2, ArrayView2, Axis, s};
+use ndarray::{Array1, Array2, ArrayView2, Axis, s};
 use rayon::prelude::*;
 
 use super::config::Qwen3AsrAudioConfig;
 
-const PREFIX: &str = "model.audio_tower.";
-const LAYER_NORM_EPS: f32 = 1e-5;
+pub(super) const PREFIX: &str = "model.audio_tower.";
+pub(super) const LAYER_NORM_EPS: f32 = 1e-5;
+
+/// A 3×3 convolution's weight as a matrix over channel-last patches,
+/// `[out, 3 * 3 * in]`, its bias, and its input channels.
+pub(super) fn conv_weight(
+    weights: &ModelWeights,
+    name: &str,
+) -> Result<(Array2<f32>, Array1<f32>, usize)> {
+    let w_name = format!("{PREFIX}{name}.weight");
+    let shape = weights.tensor_shape(&w_name)?;
+    ensure!(
+        shape.len() == 4 && shape[2] == 3 && shape[3] == 3,
+        "{w_name} is {shape:?}; expected a 3×3 kernel"
+    );
+    let (out, inp) = (shape[0], shape[1]);
+    let w = weights
+        .get_typed_tensor(&w_name)?
+        .to_array1_f32()?
+        .into_shape_with_order((out, inp, 3, 3))?
+        .permuted_axes([0, 2, 3, 1])
+        .as_standard_layout()
+        .into_shape_with_order((out, 9 * inp))?
+        .to_owned();
+    let bias = weights.get_array1(&format!("{PREFIX}{name}.bias"))?;
+    Ok((w, bias, inp))
+}
+
+/// `conv_out`'s weight with its columns ordered `f * channels + c`.
+///
+/// conv_out reads each time step's features ordered channel-major,
+/// `c * freq + f`; the activations here are frequency-major.
+pub(super) fn conv_out_weight(
+    weights: &ModelWeights,
+    config: &Qwen3AsrAudioConfig,
+) -> Result<Array2<f32>> {
+    let channels = config.downsample_hidden_size;
+    let freq = Qwen3AsrAudioConfig::positions_for(config.num_mel_bins);
+    let w = weights.get_array2(&format!("{PREFIX}conv_out.weight"))?;
+    ensure!(
+        w.dim() == (config.d_model, channels * freq),
+        "conv_out is {:?}; expected [{}, {}]",
+        w.dim(),
+        config.d_model,
+        channels * freq
+    );
+    Ok(w.into_shape_with_order((config.d_model, channels, freq))?
+        .permuted_axes([0, 2, 1])
+        .as_standard_layout()
+        .into_shape_with_order((config.d_model, freq * channels))?
+        .to_owned())
+}
+
+/// How many positions attend to each other, as transformers'
+/// `get_audio_cu_seqlens` splits them: the longest chunk's positions times
+/// the chunks per window. Windows start at 0 and only the last is shorter.
+pub(super) fn window_len(config: &Qwen3AsrAudioConfig, frames: usize) -> usize {
+    let chunk = config.chunk_frames();
+    let longest = Qwen3AsrAudioConfig::positions_for(frames.min(chunk));
+    (longest * (config.n_window_infer / chunk)).max(1)
+}
 
 /// A 3×3 convolution with stride 2 and padding 1, run as a matrix product
 /// over gathered patches. Activations are channel-last, `[height, width,
@@ -26,22 +85,7 @@ struct Conv {
 
 impl Conv {
     fn load(weights: &ModelWeights, name: &str) -> Result<Self> {
-        let w_name = format!("{PREFIX}{name}.weight");
-        let shape = weights.tensor_shape(&w_name)?;
-        ensure!(
-            shape.len() == 4 && shape[2] == 3 && shape[3] == 3,
-            "{w_name} is {shape:?}; expected a 3×3 kernel"
-        );
-        let (out, inp) = (shape[0], shape[1]);
-        let w = weights
-            .get_typed_tensor(&w_name)?
-            .to_array1_f32()?
-            .into_shape_with_order((out, inp, 3, 3))?
-            .permuted_axes([0, 2, 3, 1])
-            .as_standard_layout()
-            .into_shape_with_order((out, 9 * inp))?
-            .to_owned();
-        let bias = weights.get_array1(&format!("{PREFIX}{name}.bias"))?;
+        let (w, bias, inp) = conv_weight(weights, name)?;
         Ok(Self {
             linear: LinearLayer::new_f32(w, bias),
             in_channels: inp,
@@ -130,7 +174,7 @@ fn linear(weights: &ModelWeights, name: &str, bias: bool) -> Result<LinearLayer>
 
 /// transformers' `SinusoidsPositionEmbedding`: sines over the first half of
 /// the channels, cosines over the second.
-fn sinusoids(length: usize, channels: usize) -> Array2<f32> {
+pub(super) fn sinusoids(length: usize, channels: usize) -> Array2<f32> {
     let half = channels / 2;
     let increment = (10_000f64).ln() / (half - 1) as f64;
     let mut table = Array2::<f32>::zeros((length, channels));
@@ -163,25 +207,7 @@ impl AudioEncoder {
             })
             .collect::<Result<Vec<_>>>()?;
 
-        // conv_out reads each time step's features ordered channel-major,
-        // `c * freq + f`; the activations here are frequency-major, so its
-        // columns are reordered to `f * channels + c`.
-        let channels = config.downsample_hidden_size;
-        let freq = Qwen3AsrAudioConfig::positions_for(config.num_mel_bins);
-        let w = weights.get_array2(&format!("{PREFIX}conv_out.weight"))?;
-        ensure!(
-            w.dim() == (config.d_model, channels * freq),
-            "conv_out is {:?}; expected [{}, {}]",
-            w.dim(),
-            config.d_model,
-            channels * freq
-        );
-        let w = w
-            .into_shape_with_order((config.d_model, channels, freq))?
-            .permuted_axes([0, 2, 1])
-            .as_standard_layout()
-            .into_shape_with_order((config.d_model, freq * channels))?
-            .to_owned();
+        let w = conv_out_weight(weights, &config)?;
 
         Ok(Self {
             convs: [
@@ -275,16 +301,11 @@ impl AudioEncoder {
         Ok(self.proj2.matmul(&projected.view()))
     }
 
-    /// The ranges of positions that attend to each other, as transformers'
-    /// `get_audio_cu_seqlens` splits them: windows as long as the longest
-    /// chunk's positions times the chunks per window, the last one shorter.
+    /// The ranges of positions that attend to each other; see [`window_len`].
     fn windows(&self, frames: usize, positions: usize) -> Vec<(usize, usize)> {
-        let c = &self.config;
-        let chunk = c.chunk_frames();
-        let longest = Qwen3AsrAudioConfig::positions_for(frames.min(chunk));
-        let window = longest * (c.n_window_infer / chunk);
+        let window = window_len(&self.config, frames);
         (0..positions)
-            .step_by(window.max(1))
+            .step_by(window)
             .map(|start| (start, (start + window).min(positions)))
             .collect()
     }

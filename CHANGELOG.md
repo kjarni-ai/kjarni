@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Qwen3-ASR runs on the GPU.** `--gpu`, and `Device::Wgpu` in every
+  binding, now load both the audio encoder and the decoder on the GPU instead
+  of refusing. The transcripts are the CPU's on the test clips for 0.6B and
+  1.7B. A 40-second clip with 0.6B takes 1.8 s instead of 11 s on the machine
+  it was measured on.
 - **Summarizing a long text reads all of it.** `Summarizer::summarize`, and so
   `kjarni summarize` and every binding, cut the input at the model's 1,024
   tokens without saying so. A longer text is now split at paragraphs, then

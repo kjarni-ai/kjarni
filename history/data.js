@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796159434109,
+  "lastUpdate": 1796166980748,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -5472,6 +5472,66 @@ window.BENCHMARK_DATA = {
             "value": 27.85,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "66ca939794f839668817af437b5190ede0c80760",
+          "message": "MCP: subtitles from transcribe, and write_subtitles (#271)\n\ntranscribe takes format text, srt or vtt. write_subtitles writes the subtitles\nnext to the audio and returns only the path; it is not read-only, and refuses\nto replace a file unless overwrite is true.\n\nCloses #189",
+          "timestamp": "2026-12-01T22:52:43Z",
+          "tree_id": "1a260e06eb73542aa93adaa9dfd01ab5614aabfc",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/66ca939794f839668817af437b5190ede0c80760"
+        },
+        "date": 1796166979977,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 500.94,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.9,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 631.89,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.052"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 40.94,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.074"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 537.99,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 37.15,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.022"
           }
         ]
       }

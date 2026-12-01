@@ -169,6 +169,21 @@ impl Summarizer {
     pub fn generator(&self) -> &Seq2SeqGenerator {
         &self.generator
     }
+
+    /// Tokens `text` takes in the model's input, the T5 task prefix included.
+    pub fn count_tokens(&self, text: &str) -> usize {
+        self.generator
+            .encoder_decoder()
+            .model
+            .tokenizer()
+            .encode(self.format_prompt(text).as_str(), true)
+            .map_or(0, |e| e.len())
+    }
+
+    /// The most input tokens the model reads; anything after them is cut off.
+    pub fn max_input_tokens(&self) -> usize {
+        self.generator.encoder_decoder().model.context_size()
+    }
 }
 
 impl std::fmt::Debug for Summarizer {

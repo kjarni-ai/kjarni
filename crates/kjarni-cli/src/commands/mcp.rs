@@ -22,6 +22,7 @@ use kjarni::common::{DownloadPolicy, ensure_model_downloaded};
 use kjarni::embedder::Embedder;
 use kjarni::folder_search::FolderSearch;
 use kjarni::reranker::Reranker;
+use kjarni::summarizer::Summarizer;
 use kjarni::transcriber::Transcriber;
 use kjarni::{ImageIndex, ModelType, SearchMode};
 use serde_json::{Value, json};
@@ -37,12 +38,16 @@ const SEARCH_MODEL: &str = kjarni::folder_search::DEFAULT_MODEL;
 const RERANK_MODEL: &str = "minilm-l6-v2-cross-encoder";
 const TRANSCRIBE_MODEL: &str = media::TRANSCRIBE_MODEL;
 const CLASSIFY_MODEL: &str = "distilbert-sentiment";
+const SUMMARIZE_MODEL: &str = "distilbart-cnn";
+/// Parts of a long text `summarize` summarises in one call. About 16,000
+/// tokens, a minute or two on a desktop CPU.
+const MAX_SUMMARY_PARTS: usize = 16;
 const IMAGE_MODEL: ModelType = media::IMAGE_MODEL;
 
 const INSTRUCTIONS: &str = "Kjarni runs AI models locally on the user's machine; nothing leaves it. \
 Use search_folder to find passages in a folder of documents or code by meaning, not just by \
 exact words; the first search of a folder builds an index, later ones reuse it until files \
-change; list_indexes shows those indexes and forget_folder deletes one. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio files, classify for sentiment, emotion or toxicity, \
+change; list_indexes shows those indexes and forget_folder deletes one. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio files, summarize to condense a long text or file, classify for sentiment, emotion or toxicity, \
 rerank to order candidate passages by relevance to a query, and similarity to compare two \
 texts. Models download once on first use.";
 
@@ -103,6 +108,7 @@ struct Server {
     transcriber: Option<Transcriber>,
     images: Option<ImageIndex>,
     classifiers: HashMap<String, Classifier>,
+    summarizers: HashMap<String, Summarizer>,
 }
 
 /// `search_folder`'s searches, reranked on request.
@@ -152,6 +158,7 @@ impl Server {
             "search_folder" => self.search_folder(&args).await,
             "search_images" => self.search_images(&args).await,
             "transcribe" => self.transcribe(&args).await,
+            "summarize" => self.summarize(&args).await,
             "classify" => self.classify(&args).await,
             "rerank" => self.rerank(&args).await,
             "similarity" => self.similarity(&args).await,
@@ -308,6 +315,65 @@ impl Server {
         let result = tokio::task::block_in_place(|| transcriber.transcribe_file(&path))?;
 
         Ok(media::transcript_text(&result))
+    }
+
+    async fn summarize(&mut self, args: &Value) -> Result<String> {
+        let text = match (optional_string(args, "text"), optional_string(args, "path")) {
+            (Some(text), None) => text.to_string(),
+            (None, Some(path)) => {
+                let path = PathBuf::from(path);
+                if !path.is_file() {
+                    bail!("{} is not a file", path.display());
+                }
+                std::fs::read_to_string(&path).with_context(|| {
+                    format!(
+                        "cannot read {} as text; summarize reads UTF-8 text files such as txt, md or source code, not PDFs or Word documents",
+                        path.display()
+                    )
+                })?
+            }
+            (Some(_), Some(_)) => bail!("give text or path, not both"),
+            (None, None) => bail!("missing argument: text or path"),
+        };
+        if text.trim().is_empty() {
+            bail!("there is no text to summarize");
+        }
+        let model = optional_string(args, "model")
+            .unwrap_or(SUMMARIZE_MODEL)
+            .to_string();
+        if !self.summarizers.contains_key(&model) {
+            let summarizer = Summarizer::builder(&model).quiet().build().await?;
+            self.summarizers.insert(model.clone(), summarizer);
+        }
+        let summarizer = &self.summarizers[&model];
+
+        // Room for the special tokens the count already includes, and for
+        // tokenizing a part on its own coming out a little longer.
+        let budget = summarizer.max_input_tokens().saturating_sub(16).max(64);
+        let parts = split_for_model(&text, budget, |t| summarizer.count_tokens(t));
+        if parts.len() == 1 {
+            return Ok(summarizer.summarize(&parts[0]).await?.trim().to_string());
+        }
+
+        let done = parts.len().min(MAX_SUMMARY_PARTS);
+        let mut out = format!(
+            "The text is about {} tokens, more than {model} reads at once ({}), so it was split into {} parts and each was summarised on its own, in order.",
+            summarizer.count_tokens(&text),
+            summarizer.max_input_tokens(),
+            parts.len()
+        );
+        if done < parts.len() {
+            out.push_str(&format!(
+                " Only the first {done} were summarised; the rest, from \"{}\" on, were not. Pass that part as text to summarize it.",
+                clip(parts[done].trim(), 80)
+            ));
+        }
+        out.push('\n');
+        for (i, part) in parts[..done].iter().enumerate() {
+            let summary = summarizer.summarize(part).await?;
+            out.push_str(&format!("\n{}. {}", i + 1, summary.trim()));
+        }
+        Ok(out)
     }
 
     async fn classify(&mut self, args: &Value) -> Result<String> {
@@ -479,6 +545,20 @@ fn tools() -> Value {
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
         },
         {
+            "name": "summarize",
+            "title": "Summarize text",
+            "description": "Condense a long text or a text file into a few sentences, locally, with a BART model trained on news summaries, so the whole document need not go into the conversation. Give text or path, not both. The model reads about 1,000 tokens (some 700 words) at a time, so a longer text is split at paragraph and sentence boundaries and each part summarised in order; up to 16 parts, and the result says when it split or stopped. Returns the summary, or a numbered summary per part. The summary reuses the text's own sentences and can drop details: to find a specific passage use search_folder instead. The model downloads on first use (1.2 GB for distilbart-cnn) and takes seconds per part on a desktop CPU.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "description": "The text to summarize: paragraphs to a long document. English." },
+                    "path": { "type": "string", "description": "Absolute path of a UTF-8 text file to summarize instead of text: txt, md, source code and the like. PDFs and Word documents are not read." },
+                    "model": { "type": "string", "enum": ["distilbart-cnn", "bart-large-cnn"], "description": "distilbart-cnn (default): faster. bart-large-cnn: the full model, slower and a little more accurate." }
+                }
+            },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false }
+        },
+        {
             "name": "classify",
             "title": "Classify text",
             "description": "Classify a text's sentiment, emotion or toxicity, locally, with a small model chosen by `model`. Returns the top label with its score from 0 to 1, then every label's score. Use it to label one text; to compare two texts use similarity, and to order passages by relevance use rerank. Each model downloads on first use (90-700 MB) and then answers in milliseconds.",
@@ -535,6 +615,50 @@ fn optional_string<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key)
         .and_then(Value::as_str)
         .filter(|s| !s.is_empty())
+}
+
+/// `text` cut into parts of at most `budget` tokens as `count` measures them,
+/// at paragraph breaks where it can, then at sentence ends, then between words.
+fn split_for_model(text: &str, budget: usize, count: impl Fn(&str) -> usize) -> Vec<String> {
+    fn pieces(
+        text: &str,
+        budget: usize,
+        count: &dyn Fn(&str) -> usize,
+        level: usize,
+    ) -> Vec<String> {
+        if count(text) <= budget || level == 3 {
+            return vec![text.to_string()];
+        }
+        let units: Vec<String> = match level {
+            0 => text.split("\n\n").map(str::to_string).collect(),
+            1 => text
+                .split_inclusive(['.', '!', '?', '\n'])
+                .map(str::to_string)
+                .collect(),
+            _ => text.split_inclusive(' ').map(str::to_string).collect(),
+        };
+        let units: Vec<String> = units
+            .into_iter()
+            .flat_map(|u| pieces(&u, budget, count, level + 1))
+            .collect();
+        let joiner = if level == 0 { "\n\n" } else { "" };
+        let mut out: Vec<String> = Vec::new();
+        for unit in units {
+            if unit.trim().is_empty() {
+                continue;
+            }
+            if let Some(last) = out.last_mut() {
+                let joined = format!("{last}{joiner}{unit}");
+                if count(&joined) <= budget {
+                    *last = joined;
+                    continue;
+                }
+            }
+            out.push(unit);
+        }
+        out
+    }
+    pieces(text, budget, &count, 0)
 }
 
 fn clip(text: &str, max_chars: usize) -> String {
@@ -615,6 +739,7 @@ mod tests {
                 "forget_folder",
                 "search_images",
                 "transcribe",
+                "summarize",
                 "classify",
                 "rerank",
                 "similarity"
@@ -817,5 +942,79 @@ mod tests {
     #[test]
     fn helpers() {
         assert_eq!(clip("abcdef", 3), "abc…");
+    }
+
+    fn words(t: &str) -> usize {
+        t.split_whitespace().count()
+    }
+
+    #[test]
+    fn short_text_is_one_part() {
+        assert_eq!(
+            split_for_model("one two three", 10, words),
+            ["one two three"]
+        );
+    }
+
+    #[test]
+    fn long_text_splits_at_paragraphs_first() {
+        let text = "a b c d\n\ne f g\n\nh i j k l";
+        let parts = split_for_model(text, 7, words);
+        assert_eq!(parts, ["a b c d\n\ne f g", "h i j k l"]);
+    }
+
+    #[test]
+    fn a_long_paragraph_splits_at_sentences_then_words() {
+        let text = "One two three. Four five six. Seven eight nine ten eleven twelve thirteen.";
+        let parts = split_for_model(text, 6, words);
+        assert!(parts.iter().all(|p| words(p) <= 6), "{parts:?}");
+        assert_eq!(parts[0], "One two three. Four five six.");
+        // Nothing is lost or reordered.
+        assert_eq!(parts.iter().map(|p| words(p)).sum::<usize>(), words(text));
+        assert_eq!(parts.last().unwrap().trim(), "thirteen.");
+    }
+
+    fn summarizer_downloaded() -> bool {
+        ModelType::from_cli_name(SUMMARIZE_MODEL)
+            .is_some_and(|m| m.is_downloaded(&kjarni::registry::cache_dir()))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn summarize_reads_text_and_files_and_splits_long_ones() {
+        if !summarizer_downloaded() {
+            eprintln!("skipping: {SUMMARIZE_MODEL} is not downloaded");
+            return;
+        }
+        let mut server = Server::default();
+        let call = |args: Value| json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"summarize","arguments":args}});
+        let paragraph = "The Eiffel Tower is 324 metres tall, about the same height as an 81-storey building, and the tallest structure in Paris. Its base is square, measuring 125 metres on each side. During its construction, the Eiffel Tower surpassed the Washington Monument to become the tallest man-made structure in the world.";
+
+        let r = ask(&mut server, call(json!({"text": paragraph}))).await;
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(r["result"]["isError"].is_null(), "{text}");
+        assert!(
+            text.contains("Eiffel") && !text.contains("split into"),
+            "{text}"
+        );
+
+        // Thirty copies, about 2,000 tokens, as a file.
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("long.md");
+        std::fs::write(&file, vec![paragraph; 30].join("\n\n")).unwrap();
+        let r = ask(&mut server, call(json!({"path": file}))).await;
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(text.contains("split into 3 parts"), "{text}");
+        assert!(text.contains("\n1. ") && text.contains("\n3. "), "{text}");
+
+        for (args, error) in [
+            (json!({}), "missing argument: text or path"),
+            (json!({"text": "x", "path": "/tmp"}), "not both"),
+            (json!({"path": dir.path()}), "is not a file"),
+        ] {
+            let r = ask(&mut server, call(args)).await;
+            assert_eq!(r["result"]["isError"], true);
+            let text = r["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(error), "{text}");
+        }
     }
 }

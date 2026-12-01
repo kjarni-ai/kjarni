@@ -117,12 +117,11 @@ pub fn check_gpu_capacity(model_type: kjarni::ModelType, prefer_gguf: bool) -> a
         return Ok(());
     }
 
-    // Weights are not the whole story: activations, the KV cache and the
-    // attention scores all live in VRAM too. Keep a 50% working-set allowance
-    // above the representation that the loader will upload. This is a
-    // conservative preflight: refusing before a device upload is safer than
-    // losing the GPU context halfway through model construction.
-    let needed = gpu_weight_bytes + gpu_weight_bytes / 2;
+    // The loader's own rule: the weights, their buffers and a fixed working
+    // set. The KV cache is not counted, because the loader sizes the context to
+    // whatever is free after these. An estimate that turns out short ends in an
+    // out-of-memory error from the loader rather than a crash.
+    let needed = kjarni::context::gpu_bytes_needed(gpu_weight_bytes);
     if needed <= free_bytes {
         return Ok(());
     }
@@ -418,6 +417,17 @@ mod tests {
             is_gguf: false,
         };
         assert_eq!(weights_to_load(&safetensors_only, true), expected);
+    }
+
+    #[test]
+    fn full_precision_qwen35_4b_fits_a_12gb_card() {
+        // 9.32e9 bytes of BF16 weights load and generate on an RTX A2000 with
+        // 11.4 GiB free (#237), using 11.99e9 bytes at the peak.
+        let free = (11.4 * 1_073_741_824.0) as u64;
+        let needed = kjarni::context::gpu_bytes_needed(9_320_000_000);
+        assert!(needed <= free, "{needed} > {free}");
+        // The 9B's 17.9 GB do not.
+        assert!(kjarni::context::gpu_bytes_needed(17_900_000_000) > free);
     }
 
     #[test]

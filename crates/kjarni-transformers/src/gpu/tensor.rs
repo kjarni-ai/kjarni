@@ -336,7 +336,7 @@ impl GpuTensor {
             label,
             &raw.bytes,
             BufferUsages::STORAGE | BufferUsages::COPY_DST | BufferUsages::COPY_SRC,
-        );
+        )?;
 
         Ok(Self::new_allocation(
             Arc::new(buffer),
@@ -392,7 +392,7 @@ impl GpuTensor {
             label,
             bytes,
             BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
-        );
+        )?;
 
         Ok(Self::new_allocation(
             Arc::new(buffer),
@@ -485,7 +485,7 @@ impl GpuTensor {
             label,
             &zeros_data,
             BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
-        );
+        )?;
 
         Ok(Self::new_allocation(
             Arc::new(buffer),
@@ -582,7 +582,7 @@ impl GpuTensor {
                     .ok_or_else(|| anyhow!("failed to get slice from ndarray"))?,
             ),
             BufferUsages::STORAGE | BufferUsages::COPY_SRC | BufferUsages::COPY_DST,
-        );
+        )?;
 
         Ok(Self::new_allocation(
             Arc::new(buffer),

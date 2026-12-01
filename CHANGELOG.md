@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **The CLI's VRAM check uses the loader's own rule.** It asked for the
+  weights plus half again, which refused full-precision Qwen 3.5 4B on a 12 GB
+  card where it loads and runs. It now asks for what the loader reserves
+  (weights plus a fifth, plus its working memory); the context is sized to
+  whatever is left.
+- **Running out of VRAM while loading is an error.** wgpu ended the process on
+  any device error, so a model too large for the GPU took the program with it.
+  Out-of-memory during a weight upload now returns an error suggesting a
+  quantized model or the CPU, and the GPU stays usable.
 - **MCP: `summarize` tool.** `kjarni mcp` condenses a text or a text file
   locally with distilbart-cnn or bart-large-cnn. A text longer than the model
   reads is split at paragraph and sentence boundaries and summarised part by

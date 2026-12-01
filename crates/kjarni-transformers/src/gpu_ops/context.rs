@@ -57,6 +57,9 @@ pub struct WgpuContext {
     uniform_buffers: std::sync::Mutex<HashMap<Vec<u8>, wgpu::Buffer>>,
     /// Bytes uploaded through [`Self::upload_buffer`] since its staging was last drained.
     undrained_upload_bytes: AtomicUsize,
+    /// The last out-of-memory error the device reported, kept by
+    /// [`on_device_error`] until [`Self::upload_buffer`] reports it.
+    out_of_memory: Arc<std::sync::Mutex<Option<String>>>,
     /// Quantised GEMVs round their activations to int8 and multiply with
     /// dot4I8Packed. Off when [`GpuConfig::exact_quantized`] is set or the WGSL
     /// implementation lacks packed integer dot products.
@@ -141,19 +144,48 @@ impl WgpuContext {
     /// in VRAM when the device has host-visible VRAM. A model upload with no
     /// submission in between would hold a second copy of its weights there, so
     /// the staging is drained every [`UPLOAD_DRAIN_BYTES`].
+    ///
+    /// Fails when the device has no memory left for the buffer, or the buffer is
+    /// larger than the device allows. The device stays usable: dropping what was
+    /// loaded so far frees its memory.
     pub fn upload_buffer(
         &self,
         label: &str,
         contents: &[u8],
         usage: wgpu::BufferUsages,
-    ) -> wgpu::Buffer {
-        let buffer = self
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some(label),
-                contents,
-                usage,
-            });
+    ) -> Result<wgpu::Buffer> {
+        let max = self.device.limits().max_buffer_size;
+        if contents.len() as u64 > max {
+            return Err(anyhow!(
+                "'{label}' needs a {} buffer, and this GPU's largest is {}",
+                human_bytes(contents.len() as u64),
+                human_bytes(max)
+            ));
+        }
+        // What create_buffer_init does, except that it panics when the
+        // allocation fails, and here that is an error the caller can handle.
+        let align = wgpu::COPY_BUFFER_ALIGNMENT;
+        let size = ((contents.len() as u64 + align - 1) & !(align - 1)).max(align);
+        let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some(label),
+            size,
+            usage,
+            mapped_at_creation: !contents.is_empty(),
+        });
+        if !contents.is_empty() {
+            let Ok(mut mapped) = buffer.get_mapped_range_mut(..) else {
+                let cause = self.out_of_memory.lock().unwrap().take();
+                return Err(anyhow!(
+                    "out of GPU memory: could not allocate {} for '{label}'{}. \
+                     Use a quantized build of the model, or run it on the CPU",
+                    human_bytes(contents.len() as u64),
+                    cause.map(|c| format!(" ({c})")).unwrap_or_default()
+                ));
+            };
+            mapped.slice(..contents.len()).copy_from_slice(contents);
+            drop(mapped);
+            buffer.unmap();
+        }
         let undrained = self
             .undrained_upload_bytes
             .fetch_add(contents.len(), Ordering::Relaxed)
@@ -164,7 +196,7 @@ impl WgpuContext {
             // WebGPU cannot block here; the browser manages its staging itself.
             let _ = self.device.poll(wgpu::PollType::wait_indefinitely());
         }
-        buffer
+        Ok(buffer)
     }
 
     /// A uniform buffer holding `value`, shared with every other use of the same bytes.
@@ -314,6 +346,10 @@ impl WgpuContext {
             memory_info.max_storage_buffer_binding_size as f32 / 1_073_741_824.0
         );
 
+        let out_of_memory: Arc<std::sync::Mutex<Option<String>>> = Arc::default();
+        let slot = out_of_memory.clone();
+        device.on_uncaptured_error(Arc::new(move |e| on_device_error(&slot, e)));
+
         let device_arc = Arc::new(device.clone());
         let queue_arc = Arc::new(queue);
         let profiler = GpuProfiler::new(&device, 4096, timestamps);
@@ -330,6 +366,7 @@ impl WgpuContext {
             profiler,
             uniform_arena,
             uniform_buffers: std::sync::Mutex::new(HashMap::new()),
+            out_of_memory,
             int8_activations,
             f16_kv_cache,
             tensor_cores,
@@ -636,5 +673,108 @@ mod memory_tests {
             report.total_allocated_bytes / MB
         );
         drop(kept);
+    }
+}
+
+/// Handles an error the device reports outside any error scope.
+///
+/// wgpu's default ends the process on any such error. Running out of memory is
+/// one a caller can recover from, by loading a smaller model or using the CPU, so
+/// it is kept in `slot` for [`WgpuContext::upload_buffer`] to return. Anything
+/// else is a bug in a shader or in how it is driven, and still panics.
+fn on_device_error(slot: &std::sync::Mutex<Option<String>>, error: wgpu::Error) {
+    match error {
+        wgpu::Error::OutOfMemory { source } => {
+            log::error!("GPU out of memory: {source}");
+            *slot.lock().unwrap() = Some(source.to_string());
+        }
+        other => panic!("wgpu error: {other}"),
+    }
+}
+
+fn human_bytes(bytes: u64) -> String {
+    const GB: f64 = 1_073_741_824.0;
+    const MB: f64 = 1_048_576.0;
+    let b = bytes as f64;
+    if b >= GB {
+        format!("{:.2} GB", b / GB)
+    } else {
+        format!("{:.1} MB", b / MB)
+    }
+}
+
+#[cfg(test)]
+mod device_error_tests {
+    use super::*;
+
+    fn source(msg: &str) -> wgpu::ErrorSource {
+        Box::new(std::io::Error::other(msg.to_string()))
+    }
+
+    #[test]
+    fn out_of_memory_is_kept_not_fatal() {
+        let slot = std::sync::Mutex::new(None);
+        on_device_error(
+            &slot,
+            wgpu::Error::OutOfMemory {
+                source: source("vkAllocateMemory failed"),
+            },
+        );
+        assert_eq!(
+            slot.lock().unwrap().as_deref(),
+            Some("vkAllocateMemory failed")
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "wgpu error")]
+    fn validation_errors_still_panic() {
+        let slot = std::sync::Mutex::new(None);
+        on_device_error(
+            &slot,
+            wgpu::Error::Validation {
+                source: source("bad binding"),
+                description: "bad binding".into(),
+            },
+        );
+    }
+
+    #[test]
+    fn sizes_read_as_mb_or_gb() {
+        assert_eq!(human_bytes(512 * 1_048_576), "512.0 MB");
+        assert_eq!(human_bytes(3 * 1_073_741_824 / 2), "1.50 GB");
+    }
+
+    /// Fills the GPU with 1 GB uploads until one fails, then checks the failure
+    /// is an error rather than an abort and that the device still works once the
+    /// uploads are dropped. Needs a GPU, and takes all of its memory for a moment.
+    #[tokio::test]
+    #[ignore = "needs a GPU; fills its memory"]
+    async fn running_out_of_memory_is_an_error_and_the_device_recovers() {
+        let ctx = WgpuContext::new().await.unwrap();
+        let chunk = vec![1u8; (ctx.device.limits().max_buffer_size as usize).min(1 << 30)];
+        let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
+
+        let mut kept = Vec::new();
+        let error = loop {
+            match ctx.upload_buffer("fill", &chunk, usage) {
+                Ok(buffer) => kept.push(buffer),
+                Err(e) => break e,
+            }
+            assert!(kept.len() < 1024, "never ran out of memory");
+        };
+        let message = error.to_string();
+        assert!(
+            message.starts_with("out of GPU memory: could not allocate"),
+            "{message}"
+        );
+        assert!(message.contains("'fill'"), "{message}");
+
+        drop(kept);
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
+        let buffer = ctx
+            .upload_buffer("after", &chunk, usage)
+            .expect("device unusable after OOM");
+        assert_eq!(buffer.size(), chunk.len() as u64);
     }
 }

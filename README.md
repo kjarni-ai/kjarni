@@ -292,6 +292,10 @@ For Cursor, Claude Desktop and other clients, add it to the client's MCP configu
 
 Nothing leaves your machine, there is no API key, and models load once per session. Indexes are kept in Kjarni's cache, never in your folders; build output, dependencies and hidden folders are skipped.
 
+The server is listed in the [Glama MCP directory](https://glama.ai/mcp/servers/kjarni-ai/kjarni):
+
+[![kjarni-ai/kjarni MCP server](https://glama.ai/mcp/servers/kjarni-ai/kjarni/badges/card.svg)](https://glama.ai/mcp/servers/kjarni-ai/kjarni)
+
 ## Why Kjarni exists
 
 Adding semantic search or classification to a .NET or Go application usually means standing up a Python service, shipping a multi-gigabyte PyTorch image, or exporting models to ONNX and hand-writing the tokenization and pooling around them. If your data cannot leave the building — legal, healthcare, defense, finance — the hosted-API path is closed to you entirely.

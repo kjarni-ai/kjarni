@@ -47,7 +47,7 @@ const IMAGE_MODEL: ModelType = media::IMAGE_MODEL;
 const INSTRUCTIONS: &str = "Kjarni runs AI models locally on the user's machine; nothing leaves it. \
 Use search_folder to find passages in a folder of documents or code by meaning, not just by \
 exact words; the first search of a folder builds an index, later ones reuse it until files \
-change; list_indexes shows those indexes and forget_folder deletes one. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio files, summarize to condense a long text or file, classify for sentiment, emotion or toxicity, \
+change; list_indexes shows those indexes and forget_folder deletes one. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio files (as text or SRT/VTT subtitles) and write_subtitles to save subtitles next to the audio, summarize to condense a long text or file, classify for sentiment, emotion or toxicity, \
 rerank to order candidate passages by relevance to a query, and similarity to compare two \
 texts. Models download once on first use.";
 
@@ -158,6 +158,7 @@ impl Server {
             "search_folder" => self.search_folder(&args).await,
             "search_images" => self.search_images(&args).await,
             "transcribe" => self.transcribe(&args).await,
+            "write_subtitles" => self.write_subtitles(&args).await,
             "summarize" => self.summarize(&args).await,
             "classify" => self.classify(&args).await,
             "rerank" => self.rerank(&args).await,
@@ -297,7 +298,57 @@ impl Server {
     }
 
     async fn transcribe(&mut self, args: &Value) -> Result<String> {
+        let format = SubtitleFormat::from_args(args, "text")?;
         let path = PathBuf::from(string(args, "path")?);
+        let result = self.run_transcriber(&path).await?;
+        Ok(match format {
+            None => media::transcript_text(&result),
+            Some(format) => format.render(&result),
+        })
+    }
+
+    async fn write_subtitles(&mut self, args: &Value) -> Result<String> {
+        let format = SubtitleFormat::from_args(args, "srt")?.expect("srt by default");
+        let path = PathBuf::from(string(args, "path")?);
+        let output = match optional_string(args, "output_path") {
+            Some(output) => PathBuf::from(output),
+            None => path.with_extension(format.extension()),
+        };
+        if !output.is_absolute() {
+            bail!("output_path must be an absolute path");
+        }
+        if output == path {
+            bail!("output_path is the media file itself");
+        }
+        let overwrite = args.get("overwrite").and_then(Value::as_bool) == Some(true);
+        if output.exists() && !overwrite {
+            bail!(
+                "{} already exists; pass overwrite: true to replace it",
+                output.display()
+            );
+        }
+        match output.parent() {
+            Some(dir) if dir.is_dir() => {}
+            _ => bail!("the folder for {} does not exist", output.display()),
+        }
+        let result = self.run_transcriber(&path).await?;
+        let subtitles = format.render(&result);
+        std::fs::write(&output, &subtitles)
+            .with_context(|| format!("could not write {}", output.display()))?;
+        Ok(format!(
+            "Wrote {} subtitles to {}. Language: {}. Duration: {:.0} s.",
+            format.extension(),
+            output.display(),
+            result.language,
+            result.duration_secs
+        ))
+    }
+
+    /// Transcribes a file with the server's Whisper, loading it on first use.
+    async fn run_transcriber(
+        &mut self,
+        path: &std::path::Path,
+    ) -> Result<kjarni::transcriber::TranscriptionResult> {
         if !path.is_file() {
             bail!("{} is not a file", path.display());
         }
@@ -312,9 +363,9 @@ impl Server {
         let transcriber = self.transcriber.as_ref().expect("built above");
         // Minutes of work on the CPU: run it where it will not stall the
         // runtime's other threads.
-        let result = tokio::task::block_in_place(|| transcriber.transcribe_file(&path))?;
-
-        Ok(media::transcript_text(&result))
+        Ok(tokio::task::block_in_place(|| {
+            transcriber.transcribe_file(path)
+        })?)
     }
 
     async fn summarize(&mut self, args: &Value) -> Result<String> {
@@ -534,15 +585,32 @@ fn tools() -> Value {
         {
             "name": "transcribe",
             "title": "Transcribe audio",
-            "description": "Speech to text from an audio file, with Whisper (whisper-small), locally. Detects the language. Returns the language, the duration and the transcript as one line per segment, each starting with its time ([mm:ss]). Takes roughly a tenth of the recording's length on a desktop CPU; the model (1.5 GB) downloads on first use. For a video, extract its audio to one of the formats below first. The transcript is text, so classify, similarity and rerank take it from there.",
+            "description": "Speech to text from an audio file, with Whisper (whisper-small), locally. Detects the language. Returns the language, the duration and the transcript as one line per segment, each starting with its time ([mm:ss]). With format srt or vtt it returns subtitles instead. Takes roughly a tenth of the recording's length on a desktop CPU; the model (1.5 GB) downloads on first use. For a video, extract its audio to one of the formats below first. The transcript is text, so classify, similarity and rerank take it from there. To save subtitles to a file without returning them, use write_subtitles.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Absolute path of a wav, mp3, flac or ogg file." }
+                    "path": { "type": "string", "description": "Absolute path of a wav, mp3, flac or ogg file." },
+                    "format": { "type": "string", "enum": ["text", "srt", "vtt"], "description": "text (default): language, duration and one timed line per segment. srt or vtt: SubRip or WebVTT subtitles." }
                 },
                 "required": ["path"]
             },
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
+        },
+        {
+            "name": "write_subtitles",
+            "title": "Write subtitles for audio",
+            "description": "Transcribe an audio file with Whisper (whisper-small), locally, and write the subtitles to a file, by default next to the audio with the same name and a .srt or .vtt extension. The subtitles are not returned, so a long recording costs nothing in the conversation. Refuses to replace an existing file unless overwrite is true. Returns the path written, the detected language and the duration. Takes roughly a tenth of the recording's length on a desktop CPU. To read the transcript instead, use transcribe.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "path": { "type": "string", "description": "Absolute path of a wav, mp3, flac or ogg file." },
+                    "format": { "type": "string", "enum": ["srt", "vtt"], "description": "srt (default) or vtt." },
+                    "output_path": { "type": "string", "description": "Absolute path to write to. Default: the audio's path with .srt or .vtt." },
+                    "overwrite": { "type": "boolean", "description": "Replace output_path if it exists. Default false." }
+                },
+                "required": ["path"]
+            },
+            "annotations": { "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false }
         },
         {
             "name": "summarize",
@@ -601,6 +669,41 @@ fn tools() -> Value {
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
         }
     ])
+}
+
+/// Subtitles `transcribe` returns and `write_subtitles` writes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum SubtitleFormat {
+    Srt,
+    Vtt,
+}
+
+impl SubtitleFormat {
+    /// The `format` argument: `None` for plain text, which only `transcribe`
+    /// accepts (its default is "text"; `write_subtitles`' is "srt").
+    fn from_args(args: &Value, default: &str) -> Result<Option<Self>> {
+        match optional_string(args, "format").unwrap_or(default) {
+            "text" if default == "text" => Ok(None),
+            "srt" => Ok(Some(Self::Srt)),
+            "vtt" => Ok(Some(Self::Vtt)),
+            other if default == "text" => bail!("format must be text, srt or vtt, not '{other}'"),
+            other => bail!("format must be srt or vtt, not '{other}'"),
+        }
+    }
+
+    fn extension(self) -> &'static str {
+        match self {
+            Self::Srt => "srt",
+            Self::Vtt => "vtt",
+        }
+    }
+
+    fn render(self, result: &kjarni::transcriber::TranscriptionResult) -> String {
+        match self {
+            Self::Srt => result.to_srt(),
+            Self::Vtt => result.to_vtt(),
+        }
+    }
 }
 
 fn error_response(id: Value, code: i64, message: &str) -> Value {
@@ -739,6 +842,7 @@ mod tests {
                 "forget_folder",
                 "search_images",
                 "transcribe",
+                "write_subtitles",
                 "summarize",
                 "classify",
                 "rerank",
@@ -972,6 +1076,93 @@ mod tests {
         // Nothing is lost or reordered.
         assert_eq!(parts.iter().map(|p| words(p)).sum::<usize>(), words(text));
         assert_eq!(parts.last().unwrap().trim(), "thirteen.");
+    }
+
+    #[test]
+    fn subtitle_formats_follow_each_tools_default() {
+        let f = |v: Value, default| SubtitleFormat::from_args(&v, default);
+        assert_eq!(f(json!({}), "text").unwrap(), None);
+        assert_eq!(
+            f(json!({"format": "vtt"}), "text").unwrap(),
+            Some(SubtitleFormat::Vtt)
+        );
+        assert_eq!(f(json!({}), "srt").unwrap(), Some(SubtitleFormat::Srt));
+        assert!(f(json!({"format": "text"}), "srt").is_err());
+        assert!(f(json!({"format": "docx"}), "text").is_err());
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn write_subtitles_checks_where_it_writes_before_transcribing() {
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("talk.wav");
+        std::fs::write(&audio, b"not audio").unwrap();
+        std::fs::write(dir.path().join("talk.srt"), b"keep me").unwrap();
+        let mut server = Server::default();
+        for (args, error) in [
+            (json!({"path": audio}), "already exists; pass overwrite"),
+            (
+                json!({"path": audio, "output_path": "talk.srt"}),
+                "absolute path",
+            ),
+            (
+                json!({"path": audio, "output_path": audio}),
+                "the media file itself",
+            ),
+            (
+                json!({"path": audio, "output_path": dir.path().join("no/such/x.srt")}),
+                "does not exist",
+            ),
+            (json!({"path": audio, "format": "text"}), "srt or vtt"),
+        ] {
+            let r = ask(&mut server, json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"write_subtitles","arguments":args}})).await;
+            assert_eq!(r["result"]["isError"], true, "{args}");
+            let text = r["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(error), "{args}: {text}");
+        }
+        // Nothing was replaced.
+        assert_eq!(
+            std::fs::read(dir.path().join("talk.srt")).unwrap(),
+            b"keep me"
+        );
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn transcribe_returns_subtitles_and_write_subtitles_saves_them() {
+        let whisper = ModelType::from_cli_name(TRANSCRIBE_MODEL)
+            .is_some_and(|m| m.is_downloaded(&kjarni::registry::cache_dir()));
+        if !whisper {
+            eprintln!("skipping: {TRANSCRIBE_MODEL} is not downloaded");
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let audio = dir.path().join("speech.wav");
+        std::fs::copy(
+            concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../kjarni/tests/fixtures/speech.wav"
+            ),
+            &audio,
+        )
+        .unwrap();
+        let mut server = Server::default();
+        let call = |name: &str, args: Value| json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":name,"arguments":args}});
+
+        let r = ask(
+            &mut server,
+            call("transcribe", json!({"path": audio, "format": "vtt"})),
+        )
+        .await;
+        let vtt = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(vtt.starts_with("WEBVTT"), "{vtt}");
+        assert!(vtt.contains(" --> "), "{vtt}");
+
+        let r = ask(&mut server, call("write_subtitles", json!({"path": audio}))).await;
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        let srt_path = dir.path().join("speech.srt");
+        assert!(text.contains(&srt_path.display().to_string()), "{text}");
+        let srt = std::fs::read_to_string(&srt_path).unwrap();
+        assert!(srt.starts_with("1\n00:00:"), "{srt}");
+        assert!(srt.contains(" --> "), "{srt}");
     }
 
     fn summarizer_downloaded() -> bool {

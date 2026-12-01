@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **MCP: subtitles.** `transcribe` takes `format`: `text` (the default), `srt`
+  or `vtt`. A new `write_subtitles` tool writes the subtitles to a file, by
+  default next to the audio as `.srt` or `.vtt`, and returns only the path, so a
+  long recording costs nothing in the conversation. It refuses to replace an
+  existing file unless `overwrite` is true.
+
 ## 0.8.4
 
 - **The CLI's VRAM check uses the loader's own rule.** It asked for the

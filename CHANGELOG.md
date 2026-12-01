@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Summarizing a long text reads all of it.** `Summarizer::summarize`, and so
+  `kjarni summarize` and every binding, cut the input at the model's 1,024
+  tokens without saying so. A longer text is now split at paragraphs, then
+  sentences, and each part is summarised in order; the summaries are joined by
+  blank lines. `summarize_parts` returns them as a list and `split_input` the
+  parts. `stream` refuses a text it would have cut, with `InputTooLong`, and
+  `kjarni summarize` streams each part in turn and says how many there are.
+- **`kjarni summarize` and `kjarni translate` take their input positionally**,
+  as the README showed (`kjarni summarize article.txt`); `-i` still works.
 - **PDFs are read.** The indexer, `kjarni index`, the MCP `search_folder` and
   `summarize` tools, and the CLI commands that take a file, such as
   `kjarni summarize paper.pdf`, read the text layer of a PDF, page by page,

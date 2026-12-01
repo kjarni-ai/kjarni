@@ -50,6 +50,7 @@ fn error_code(e: &SummarizerError) -> KjarniErrorCode {
         SummarizerError::UnknownModel(_) => KjarniErrorCode::ModelNotFound,
         SummarizerError::IncompatibleModel { .. } => KjarniErrorCode::InvalidConfig,
         SummarizerError::SummarizationFailed(_) => KjarniErrorCode::InferenceFailed,
+        SummarizerError::InputTooLong { .. } => KjarniErrorCode::InferenceFailed,
         SummarizerError::Seq2Seq(e) => seq2seq_error_code(e),
     }
 }

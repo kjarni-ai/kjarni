@@ -125,7 +125,11 @@ pub enum Commands {
 
     /// Summarize text
     Summarize {
-        /// Input text (or read from stdin)
+        /// Text, or a file to read it from (a PDF's text layer too); stdin if neither
+        #[arg(value_name = "TEXT_OR_FILE", conflicts_with = "input")]
+        text: Option<String>,
+
+        /// The same as TEXT_OR_FILE
         #[arg(short, long)]
         input: Option<String>,
 
@@ -176,7 +180,11 @@ pub enum Commands {
 
     /// Translate text between languages
     Translate {
-        /// Input text (or read from stdin)
+        /// Text, or a file to read it from (a PDF's text layer too); stdin if neither
+        #[arg(value_name = "TEXT_OR_FILE", conflicts_with = "input")]
+        text: Option<String>,
+
+        /// The same as TEXT_OR_FILE
         #[arg(short, long)]
         input: Option<String>,
 
@@ -1976,6 +1984,25 @@ mod tests {
             }
             _ => panic!("Expected Rerank command"),
         }
+    }
+
+    #[test]
+    fn summarize_and_translate_take_their_input_positionally_or_with_i() {
+        let cases: [&[&str]; 4] = [
+            &["summarize", "article.txt"],
+            &["summarize", "-i", "article.txt"],
+            &["translate", "article.txt"],
+            &["translate", "-i", "article.txt"],
+        ];
+        for args in cases {
+            let found = match parse_args(args).unwrap().command {
+                Commands::Summarize { text, input, .. }
+                | Commands::Translate { text, input, .. } => text.or(input),
+                _ => panic!("{args:?}"),
+            };
+            assert_eq!(found.as_deref(), Some("article.txt"), "{args:?}");
+        }
+        assert!(parse_args(&["summarize", "a.txt", "-i", "b.txt"]).is_err());
     }
 
     #[test]

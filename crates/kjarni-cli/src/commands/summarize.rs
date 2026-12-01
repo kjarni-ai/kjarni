@@ -83,6 +83,18 @@ pub async fn run(
         eprintln!();
     }
 
+    let parts = summarizer.split_input(&text);
+    if parts.len() > 1 && !quiet {
+        eprintln!(
+            "The text is about {} tokens, more than {} reads at once ({}), so it is summarised in {} parts, in order.",
+            summarizer.count_tokens(&text),
+            summarizer.model_name(),
+            summarizer.max_input_tokens(),
+            parts.len()
+        );
+        eprintln!();
+    }
+
     // Summarize
     if no_stream {
         let summary = summarizer
@@ -91,25 +103,27 @@ pub async fn run(
             .map_err(|e| anyhow!("Summarization failed: {}", e))?;
         println!("{}", summary.trim());
     } else {
-        let stream = summarizer
-            .stream(&text)
-            .await
-            .map_err(|e| anyhow!("Summarization failed: {}", e))?;
-
-        pin_mut!(stream);
-
         let mut stdout = io::stdout();
-        let mut generated_any = false;
+        for (i, part) in parts.iter().enumerate() {
+            if i > 0 {
+                println!();
+            }
+            let stream = summarizer
+                .stream(part)
+                .await
+                .map_err(|e| anyhow!("Summarization failed: {}", e))?;
+            pin_mut!(stream);
 
-        while let Some(token_result) = stream.next().await {
-            let token = token_result.map_err(|e| anyhow!("Streaming error: {}", e))?;
-            print!("{}", token);
-            stdout.flush()?;
-            generated_any = true;
-        }
-
-        if generated_any {
-            println!();
+            let mut generated_any = false;
+            while let Some(token_result) = stream.next().await {
+                let token = token_result.map_err(|e| anyhow!("Streaming error: {}", e))?;
+                print!("{}", token);
+                stdout.flush()?;
+                generated_any = true;
+            }
+            if generated_any {
+                println!();
+            }
         }
     }
 

@@ -61,6 +61,10 @@ pub enum ModelArchitecture {
     /// Qwen3-ASR: an audio encoder feeding a dense Qwen 3 decoder.
     Qwen3Asr,
 
+    /// Kyutai streaming speech to text: Mimi audio frames into a causal
+    /// transformer that writes text a fixed delay behind.
+    KyutaiStt,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -89,6 +93,7 @@ impl ModelArchitecture {
             Self::GPT => "GPT",
             Self::Whisper => "Whisper (ASR)",
             Self::Qwen3Asr => "Qwen3-ASR",
+            Self::KyutaiStt => "Kyutai STT (streaming)",
         }
     }
 
@@ -104,9 +109,12 @@ impl ModelArchitecture {
             Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip => "encoder",
 
             // Seq2Seq
-            Self::T5 | Self::Bart | Self::Marian | Self::Whisper | Self::Qwen3Asr => {
-                "encoder-decoder"
-            }
+            Self::T5
+            | Self::Bart
+            | Self::Marian
+            | Self::Whisper
+            | Self::Qwen3Asr
+            | Self::KyutaiStt => "encoder-decoder",
         }
     }
 }
@@ -209,6 +217,7 @@ pub enum ModelType {
     WhisperLargeV3,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
+    KyutaiSttIsEn,
     DistilGpt2,
     Gpt2,
 
@@ -359,6 +368,7 @@ impl ModelType {
             Self::WhisperLargeV3 => "whisper-large-v3",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
+            Self::KyutaiSttIsEn => "kyutai-stt-is-en",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -1079,6 +1089,22 @@ impl ModelType {
                 params_millions: 2040,
             },
 
+            Self::KyutaiSttIsEn => ModelInfo {
+                architecture: ModelArchitecture::KyutaiStt,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/model/model-moshi-server.safetensors",
+                    tokenizer_url: None,
+                    // A Kyutai server config: the download fetches the files it names.
+                    config_url: "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/model/config-moshi-server.toml",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Miðeind's Kyutai STT 1B: Icelandic speech to English text, streamed word by word about 5 s behind the audio.",
+                size_mb: 2110,
+                params_millions: 1000,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
@@ -1237,6 +1263,9 @@ impl ModelType {
             "qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b-hf" => {
                 Some(Self::Qwen3Asr1_7B)
             }
+            "kyutai-stt-is-en" | "mideind/kyutai-stt-1b-is-en" | "kyutai-stt-1b-is-en" => {
+                Some(Self::KyutaiSttIsEn)
+            }
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -1348,6 +1377,10 @@ pub async fn download_model_files(
 ) -> Result<PathBuf> {
     tokio::fs::create_dir_all(model_dir).await?;
 
+    if paths.config_url.ends_with(".toml") {
+        return download_kyutai_files(model_dir, paths.config_url, quiet).await;
+    }
+
     // A vision encoder has no vocabulary, so this is absent rather than empty.
     if let Some(url) = paths.tokenizer_url {
         download_file(model_dir, "tokenizer.json", url, quiet).await?;
@@ -1381,6 +1414,45 @@ pub async fn download_model_files(
             Ok(model_dir.join("model.safetensors"))
         }
     }
+}
+
+/// A Kyutai model repo, laid out as its server reads it: the server config at
+/// `config_url`, and the files it names by paths relative to the repo root.
+/// Returns the folder the paths are relative to.
+#[cfg(not(target_arch = "wasm32"))]
+async fn download_kyutai_files(model_dir: &Path, config_url: &str, quiet: bool) -> Result<PathBuf> {
+    let root = config_url
+        .find("/resolve/main/")
+        .map(|i| &config_url[..i + "/resolve/main/".len()])
+        .ok_or_else(|| anyhow!("{config_url} is not a Hugging Face file address"))?;
+    let config_path = &config_url[root.len()..];
+    let fetch = |path: String| async move {
+        let target = model_dir.join(&path);
+        if let Some(parent) = target.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        download_file(model_dir, &path, &format!("{root}{path}"), quiet).await
+    };
+    fetch(config_path.to_string()).await?;
+    let config = tokio::fs::read_to_string(model_dir.join(config_path)).await?;
+    for key in [
+        "text_tokenizer_file",
+        "audio_tokenizer_file",
+        "lm_model_file",
+    ] {
+        let path = kyutai_config_path(&config, key)
+            .ok_or_else(|| anyhow!("{config_path} names no {key}"))?;
+        fetch(path).await?;
+    }
+    Ok(model_dir.to_path_buf())
+}
+
+/// The string value of `key = "..."` in a Kyutai server config.
+fn kyutai_config_path(config: &str, key: &str) -> Option<String> {
+    config.lines().find_map(|line| {
+        let (k, v) = line.split_once('=')?;
+        (k.trim() == key).then(|| v.trim().trim_matches('"').to_string())
+    })
 }
 
 /// Fetches `sentence_bert_config.json` beside the model config, if it exists.

@@ -60,6 +60,26 @@ impl ModelWeights {
             return Self::from_gguf_file(path);
         }
 
+        // One named safetensors file, as Kyutai ships Mimi and its LM side by
+        // side; a config.json beside it is read if there is one.
+        if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("safetensors") {
+            let loader =
+                Box::new(SafeTensorsLoader::new(path)?) as Box<dyn WeightLoader + Send + Sync>;
+            let config_json = path
+                .parent()
+                .and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok())
+                .unwrap_or_else(|| "{}".to_string());
+            return Ok(Self {
+                inner: Arc::new(ModelWeightsInner {
+                    loader,
+                    config_json,
+                    is_gguf: false,
+                    shared: Default::default(),
+                    conversions: Default::default(),
+                }),
+            });
+        }
+
         if path.is_dir() {
             if path.join("model.safetensors").exists()
                 || path.join("model.safetensors.index.json").exists()

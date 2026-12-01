@@ -349,6 +349,7 @@ mod tests {
             ModelArchitecture::Bart,
             ModelArchitecture::Whisper,
             ModelArchitecture::Qwen3Asr,
+            ModelArchitecture::KyutaiStt,
             ModelArchitecture::Clip,
         ];
 
@@ -368,6 +369,7 @@ mod tests {
                 | ModelArchitecture::Marian
                 | ModelArchitecture::Whisper
                 | ModelArchitecture::Qwen3Asr
+                | ModelArchitecture::KyutaiStt
                 | ModelArchitecture::Clip => false,
             };
 

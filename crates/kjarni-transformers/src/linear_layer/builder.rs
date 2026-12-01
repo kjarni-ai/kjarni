@@ -97,9 +97,13 @@ impl<'a> LinearLayerBuilder<'a> {
     }
 
     pub fn build(self) -> Result<LinearLayer> {
-        // A `name[start:end]` row range is already a full name.
+        // A `name[start:end]` row range is already a full name, and so is the
+        // name of a tensor that exists, such as PyTorch's `in_proj_weight`.
         let rows = crate::weights::parse_row_range(&self.weight_name).is_some();
-        let weight_name = if rows || self.weight_name.ends_with(".weight") {
+        let weight_name = if rows
+            || self.weight_name.ends_with(".weight")
+            || self.weights.contains(&self.weight_name)
+        {
             self.weight_name.clone().into_owned()
         } else {
             format!("{}.weight", self.weight_name)

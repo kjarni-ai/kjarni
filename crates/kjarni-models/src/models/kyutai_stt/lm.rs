@@ -1,0 +1,199 @@
+//! The Kyutai speech-to-text language model, one step per 80 ms: the audio
+//! frame and the previous text token are summed into one input, a causal
+//! transformer attends over the last `context` steps, and a linear head
+//! gives the next text token.
+//!
+//! The audio comes in as Mimi's continuous latent, normalised and projected
+//! by a small MLP: the input Miðeind's `kyutai-stt-1b-is-en` was trained with
+//! (`audio_input` in its config).
+
+use anyhow::{Result, anyhow, ensure};
+use kjarni_transformers::{
+    activations::gelu_scalar, linear_layer::LinearLayer, tensor::DType, weights::ModelWeights,
+};
+use ndarray::{Array1, Array2, s};
+
+use super::config::KyutaiConfig;
+use super::stream::{SlidingCache, rope_interleaved};
+
+const RMS_EPS: f32 = 1e-8;
+
+fn vector(weights: &ModelWeights, name: &str) -> Result<Array1<f32>> {
+    weights.get_typed_tensor(name)?.to_array1_f32()
+}
+
+fn rms_norm(x: &Array2<f32>, alpha: &Array1<f32>) -> Array2<f32> {
+    let mut out = x.clone();
+    for mut row in out.rows_mut() {
+        let mean_sq = row.iter().map(|v| v * v).sum::<f32>() / row.len() as f32;
+        let inv = 1.0 / (mean_sq + RMS_EPS).sqrt();
+        for (v, a) in row.iter_mut().zip(alpha) {
+            *v *= a * inv;
+        }
+    }
+    out
+}
+
+fn silu(x: f32) -> f32 {
+    x / (1.0 + (-x).exp())
+}
+
+struct Layer {
+    norm1: Array1<f32>,
+    in_proj: LinearLayer,
+    out_proj: LinearLayer,
+    norm2: Array1<f32>,
+    gate_in: LinearLayer,
+    gate_out: LinearLayer,
+}
+
+/// The continuous audio input.
+struct AudioInput {
+    mean: Array1<f32>,
+    std: Array1<f32>,
+    l0: LinearLayer,
+    l2: LinearLayer,
+    final_gelu: bool,
+    /// The audio vector of step 0, before any latent exists.
+    initial: Array1<f32>,
+}
+
+pub struct KyutaiLm {
+    config: KyutaiConfig,
+    layers: Vec<Layer>,
+    caches: Vec<SlidingCache>,
+    text_emb: Array2<f32>,
+    audio: AudioInput,
+    out_norm: Array1<f32>,
+    text_linear: LinearLayer,
+}
+
+impl KyutaiLm {
+    /// `dtype` stores the transformer's weights in another type, such as
+    /// `Q8_0` for half the memory traffic per step; `None` keeps the file's.
+    pub fn load(
+        weights: &ModelWeights,
+        config: KyutaiConfig,
+        dtype: Option<DType>,
+    ) -> Result<Self> {
+        let t = &config.transformer;
+        ensure!(
+            t.d_model.is_multiple_of(t.num_heads),
+            "d_model must split into heads"
+        );
+        let lin = |name: &str, bias: bool| {
+            let b = LinearLayer::builder(weights, name).with_target_dtype(dtype);
+            if bias {
+                b.with_bias(&name.replace(".weight", ".bias")).build()
+            } else {
+                b.without_bias().build()
+            }
+        };
+        let layers = (0..t.num_layers)
+            .map(|i| {
+                let l = format!("transformer.layers.{i}.");
+                Ok(Layer {
+                    norm1: vector(weights, &format!("{l}norm1.alpha"))?,
+                    in_proj: lin(&format!("{l}self_attn.in_proj_weight"), false)?,
+                    out_proj: lin(&format!("{l}self_attn.out_proj.weight"), false)?,
+                    norm2: vector(weights, &format!("{l}norm2.alpha"))?,
+                    gate_in: lin(&format!("{l}gating.linear_in.weight"), false)?,
+                    gate_out: lin(&format!("{l}gating.linear_out.weight"), false)?,
+                })
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let input = config
+            .audio_input
+            .as_ref()
+            .ok_or_else(|| anyhow!("only the continuous audio input is supported so far"))?;
+        let audio = AudioInput {
+            mean: vector(weights, "audio_in_mean")?,
+            std: vector(weights, "audio_in_std")?,
+            l0: lin("audio_in.0.weight", true)?,
+            l2: lin("audio_in.2.weight", input.bias)?,
+            final_gelu: input.final_act,
+            initial: vector(weights, "audio_initial")?,
+        };
+        Ok(Self {
+            caches: Self::fresh_caches(&config),
+            layers,
+            text_emb: weights.get_array2("text_emb.weight")?,
+            audio,
+            out_norm: vector(weights, "out_norm.alpha")?,
+            text_linear: lin("text_linear.weight", false)?,
+            config,
+        })
+    }
+
+    fn fresh_caches(config: &KyutaiConfig) -> Vec<SlidingCache> {
+        let t = &config.transformer;
+        (0..t.num_layers)
+            .map(|_| SlidingCache::new(t.context, t.d_model))
+            .collect()
+    }
+
+    pub fn reset(&mut self) {
+        self.caches = Self::fresh_caches(&self.config);
+    }
+
+    /// The token the first step reads.
+    pub fn text_start_token(&self) -> u32 {
+        self.config.text_in_vocab_size as u32 - 1
+    }
+
+    /// One step: `latent` is the audio frame this step reads, `None` at the
+    /// first step. Returns the text logits.
+    pub fn step(&mut self, text_token: u32, latent: Option<&[f32]>) -> Result<Vec<f32>> {
+        let t = &self.config.transformer;
+        let (d, heads) = (t.d_model, t.num_heads);
+        let a = &self.audio;
+        let audio = match latent {
+            None => a.initial.clone().insert_axis(ndarray::Axis(0)),
+            Some(latent) => {
+                let x: Vec<f32> = latent
+                    .iter()
+                    .zip(&a.mean)
+                    .zip(&a.std)
+                    .map(|((x, m), s)| (x - m) / s)
+                    .collect();
+                let x = Array2::from_shape_vec((1, x.len()), x)?;
+                let mut h = a.l0.matmul(&x.view());
+                h.mapv_inplace(gelu_scalar);
+                let mut h = a.l2.matmul(&h.view());
+                if a.final_gelu {
+                    h.mapv_inplace(gelu_scalar);
+                }
+                h
+            }
+        };
+        let mut h = audio;
+        h += &self.text_emb.row(text_token as usize);
+
+        for (layer, cache) in self.layers.iter().zip(&mut self.caches) {
+            let offset = cache.next_position();
+            let normed = rms_norm(&h, &layer.norm1);
+            let qkv = layer.in_proj.matmul(&normed.view());
+            let mut q = qkv.slice(s![.., ..d]).to_owned();
+            let mut k = qkv.slice(s![.., d..2 * d]).to_owned();
+            let v = qkv.slice(s![.., 2 * d..]).to_owned();
+            rope_interleaved(&mut q, heads, offset, t.max_period);
+            rope_interleaved(&mut k, heads, offset, t.max_period);
+            let attended = cache.attend(&q, &k, &v, heads);
+            h += &layer.out_proj.matmul(&attended.view());
+
+            let normed = rms_norm(&h, &layer.norm2);
+            let both = layer.gate_in.matmul(&normed.view());
+            let hidden = both.ncols() / 2;
+            let gated = ndarray::Zip::from(both.slice(s![.., ..hidden]))
+                .and(both.slice(s![.., hidden..]))
+                .map_collect(|g, u| silu(*g) * u);
+            h += &layer.gate_out.matmul(&gated.view());
+        }
+        let normed = rms_norm(&h, &self.out_norm);
+        Ok(self
+            .text_linear
+            .matmul(&normed.view())
+            .into_raw_vec_and_offset()
+            .0)
+    }
+}

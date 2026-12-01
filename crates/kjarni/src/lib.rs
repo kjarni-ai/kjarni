@@ -79,7 +79,7 @@ pub use kjarni_transformers::cpu::encoder::traits::EncoderLanguageModel;
 pub use kjarni_rag::{
     DocumentLoader, IndexBuild, IndexConfig, IndexReader, IndexWriter, LoaderConfig, Progress,
     ProgressCallback, ProgressStage, SOURCE_PATH_KEY, SearchIndex, SplitterConfig, TextSplitter,
-    is_index_dir, source_path,
+    is_index_dir, read_text, source_path,
 };
 
 pub use kjarni_rag::MetadataFilter;

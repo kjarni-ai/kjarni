@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **PDFs are read.** The indexer, `kjarni index`, the MCP `search_folder` and
+  `summarize` tools, and the CLI commands that take a file, such as
+  `kjarni summarize paper.pdf`, read the text layer of a PDF, page by page,
+  with the pure-Rust `pdf-extract`. Each chunk records its page, and search
+  results show it ("paper.pdf, page 12"). Words hyphenated across lines are
+  joined and ligatures spelled out. A scanned PDF with no text layer, a
+  password-protected one, or one whose fonts cannot be decoded is skipped with
+  a message saying which. PDFs may be up to 100 MB, whatever the limit for
+  text files. Native builds only; the WASM build is unchanged.
+
 ## 0.8.4
 
 - **The CLI's VRAM check uses the loader's own rule.** It asked for the

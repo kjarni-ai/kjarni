@@ -26,7 +26,6 @@ use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use anyhow::{Context, bail};
-use kjarni_rag::TEXT_EXTENSIONS;
 use tokio::sync::{Mutex, OnceCell};
 
 use crate::indexer::{Indexer, SyncStats};
@@ -79,6 +78,8 @@ pub struct FolderSearch {
 pub struct FolderHit {
     /// The file it came from, as an absolute path.
     pub source: PathBuf,
+    /// The page it is on, for a PDF.
+    pub page: Option<u32>,
     pub text: String,
     pub score: f32,
 }
@@ -234,6 +235,7 @@ impl FolderSearch {
             .into_iter()
             .map(|r| FolderHit {
                 source: PathBuf::from(r.metadata.get("source").cloned().unwrap_or_default()),
+                page: r.metadata.get("page").and_then(|p| p.parse().ok()),
                 text: r.text,
                 score: r.score,
             })
@@ -463,8 +465,9 @@ pub fn scan(folder: &Path, model: &str) -> Scan {
             .path()
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| TEXT_EXTENSIONS.contains(&e.to_lowercase().as_str()));
-        if text && meta.len() <= MAX_FILE_BYTES {
+            .is_some_and(|e| kjarni_rag::is_readable(&e.to_lowercase()));
+        let limit = kjarni_rag::size_limit(entry.path(), MAX_FILE_BYTES as usize) as u64;
+        if text && meta.len() <= limit {
             documents += 1;
             if entry.depth() > 1
                 && let Ok(rel) = entry.path().strip_prefix(folder)

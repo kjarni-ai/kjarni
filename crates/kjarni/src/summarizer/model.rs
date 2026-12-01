@@ -105,33 +105,65 @@ impl Summarizer {
     }
 
     /// Summarize text with default settings.
+    ///
+    /// A text longer than the model reads at once ([`Self::max_input_tokens`]) is
+    /// split at paragraphs, then sentences, and each part is summarised on its
+    /// own; the summaries come back in order, separated by blank lines.
     pub async fn summarize(&self, text: &str) -> SummarizerResult<String> {
-        let prompt = self.format_prompt(text);
-        self.generator
-            .generate(&prompt)
-            .await
-            .map_err(SummarizerError::from)
+        Ok(self.summarize_parts(text).await?.join("\n\n"))
     }
 
-    /// Summarize with custom generation overrides.
+    /// Summarize with custom generation overrides, splitting a long text as
+    /// [`Self::summarize`] does.
     pub async fn summarize_with_config(
         &self,
         text: &str,
         overrides: &Seq2SeqOverrides,
     ) -> SummarizerResult<String> {
-        let prompt = self.format_prompt(text);
-        self.generator
-            .generate_with_config(&prompt, overrides)
-            .await
-            .map_err(SummarizerError::from)
+        let mut summaries = Vec::new();
+        for part in self.split_input(text) {
+            let prompt = self.format_prompt(&part);
+            let summary = self
+                .generator
+                .generate_with_config(&prompt, overrides)
+                .await?;
+            summaries.push(summary);
+        }
+        Ok(summaries.join("\n\n"))
     }
 
-    /// Stream summarization.
+    /// The summary of each part of `text`, in order: one for a text the model
+    /// reads at once, more for a longer one. See [`Self::split_input`].
+    pub async fn summarize_parts(&self, text: &str) -> SummarizerResult<Vec<String>> {
+        let mut summaries = Vec::new();
+        for part in self.split_input(text) {
+            summaries.push(self.generator.generate(&self.format_prompt(&part)).await?);
+        }
+        Ok(summaries)
+    }
+
+    /// `text` cut into parts the model reads whole: at paragraph breaks where it
+    /// can, then at sentence ends, then between words. A text that fits is one part.
+    pub fn split_input(&self, text: &str) -> Vec<String> {
+        // Room for the special tokens the count already includes, and for a part
+        // tokenized on its own coming out a little longer.
+        let budget = self.max_input_tokens().saturating_sub(16).max(64);
+        super::split::split_for_model(text, budget, |t| self.count_tokens(t))
+    }
+
+    /// Stream the summary of a text the model reads at once. A longer text is an
+    /// [`SummarizerError::InputTooLong`] rather than cut short; stream each of
+    /// [`Self::split_input`]'s parts instead.
     pub async fn stream(
         &self,
         text: &str,
     ) -> SummarizerResult<std::pin::Pin<Box<dyn Stream<Item = SummarizerResult<String>> + Send>>>
     {
+        let tokens = self.count_tokens(text);
+        let max = self.max_input_tokens();
+        if tokens > max {
+            return Err(SummarizerError::InputTooLong { tokens, max });
+        }
         let prompt = self.format_prompt(text);
 
         let inner = self.generator.stream_text(&prompt).await?;

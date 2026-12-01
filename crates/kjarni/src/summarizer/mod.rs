@@ -28,6 +28,7 @@
 mod builder;
 mod model;
 pub mod presets;
+mod split;
 
 mod types;
 mod validation;

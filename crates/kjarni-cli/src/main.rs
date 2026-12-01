@@ -113,6 +113,7 @@ async fn main() -> Result<()> {
         }
 
         Commands::Summarize {
+            text,
             input,
             model,
             model_path,
@@ -127,7 +128,7 @@ async fn main() -> Result<()> {
             quiet,
         } => {
             commands::summarize::run(
-                input.as_deref(),
+                text.or(input).as_deref(),
                 &model,
                 model_path.as_deref(),
                 min_length,
@@ -144,6 +145,7 @@ async fn main() -> Result<()> {
         }
 
         Commands::Translate {
+            text,
             input,
             model,
             model_path,
@@ -159,7 +161,7 @@ async fn main() -> Result<()> {
             quiet,
         } => {
             commands::translate::run(
-                input.as_deref(),
+                text.or(input).as_deref(),
                 model.as_deref(),
                 model_path.as_deref(),
                 src.as_deref(),

@@ -720,3 +720,56 @@ mod convenience_function_tests {
         assert!(result.contains("Python"));
     }
 }
+
+mod long_input_tests {
+    use super::super::*;
+
+    fn downloaded() -> bool {
+        ModelType::from_cli_name("distilbart-cnn")
+            .is_some_and(|m| m.is_downloaded(&crate::registry::cache_dir()))
+    }
+
+    /// The end of a text past the model's 1,024 tokens used to be cut off without
+    /// a word: three topics in a row came back as a summary of the first.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_text_past_the_models_input_is_summarised_to_the_end() {
+        if !downloaded() {
+            eprintln!("skipping: distilbart-cnn is not downloaded");
+            return;
+        }
+        let topic = |p: &str| [p; 16].join("\n\n");
+        let text = [
+            topic("The Eiffel Tower is 324 metres tall and the tallest structure in Paris. It was built for the 1889 World's Fair and was at first criticised by artists."),
+            topic("The Amazon river carries more water than any other river on Earth. Its basin covers seven million square kilometres of rainforest in South America."),
+            topic("Honey bees communicate the direction of flowers with a waggle dance. A colony can hold fifty thousand bees, with one queen laying the eggs."),
+        ]
+        .join("\n\n");
+
+        let s = Summarizer::builder("distilbart-cnn")
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        assert_eq!(s.max_input_tokens(), 1024);
+        assert!(s.count_tokens(&text) > 1024);
+
+        let parts = s.split_input(&text);
+        assert!(parts.len() >= 2, "{} parts", parts.len());
+        assert!(parts.iter().all(|p| s.count_tokens(p) <= 1024));
+
+        let summary = s.summarize(&text).await.unwrap();
+        assert!(summary.contains("Eiffel"), "{summary}");
+        assert!(summary.to_lowercase().contains("bee"), "{summary}");
+        assert_eq!(summary.split("\n\n").count(), parts.len());
+
+        match s.stream(&text).await {
+            Err(SummarizerError::InputTooLong { tokens, max }) => {
+                assert_eq!(max, 1024);
+                assert!(tokens > 1024);
+            }
+            Err(e) => panic!("{e}"),
+            Ok(_) => panic!("streaming a text past the model's input must not cut it"),
+        }
+        assert!(s.stream(&parts[0]).await.is_ok());
+    }
+}

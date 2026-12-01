@@ -648,6 +648,7 @@ impl Indexer {
                     continue;
                 }
                 if let Some(max_size) = self.loader_config.max_file_size
+                    && let max_size = kjarni_rag::size_limit(&candidate, max_size)
                     && let Ok(metadata) = candidate.metadata()
                     && metadata.len() as usize > max_size
                 {
@@ -677,7 +678,7 @@ impl Indexer {
         match ext {
             Some(ext) => {
                 if self.loader_config.extensions.is_empty() {
-                    kjarni_rag::TEXT_EXTENSIONS.contains(&ext.as_str())
+                    kjarni_rag::is_readable(&ext)
                 } else {
                     self.loader_config.extensions.iter().any(|e| e == &ext)
                 }

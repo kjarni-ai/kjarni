@@ -10,7 +10,7 @@ use kjarni::ModelType;
 ///
 /// Rules:
 /// - If input is None, read from stdin
-/// - If input looks like a file path and exists, read the file
+/// - If input looks like a file path and exists, read the file (a PDF's text layer)
 /// - Otherwise, treat input as literal text
 pub fn resolve_input(input: Option<&str>) -> Result<String> {
     match input {
@@ -18,7 +18,7 @@ pub fn resolve_input(input: Option<&str>) -> Result<String> {
             // Check if it's a file path
             let path = Path::new(text);
             if path.exists() && path.is_file() {
-                std::fs::read_to_string(path)
+                kjarni::read_text(path)
                     .map_err(|e| anyhow!("Failed to read file '{}': {}", text, e))
             } else {
                 Ok(text.to_string())
@@ -323,6 +323,19 @@ pub(crate) fn free_vram_bytes() -> Option<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_pdf_given_as_input_is_read_as_its_text() {
+        let pdf = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../kjarni-rag/tests/fixtures/pdf/single.pdf"
+        );
+        assert_eq!(
+            resolve_input(Some(pdf)).unwrap(),
+            "The kitchen renovation budget is twelve thousand euros.\n\n\
+             Page two is about the garden: plant the apple trees in April."
+        );
+    }
 
     #[test]
     fn the_context_is_reported_with_what_decided_it() {

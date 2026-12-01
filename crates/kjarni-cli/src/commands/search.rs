@@ -227,9 +227,15 @@ fn format_results_pretty(results: &[SearchResult], query: &str) -> String {
             .map(|s| s.as_str())
             .unwrap_or("unknown");
 
+        let page = r
+            .metadata
+            .get("page")
+            .map(|p| format!(", page {p}"))
+            .unwrap_or_default();
+
         // Rank + title
         output.push_str(&format!(
-            "  {} {}\n",
+            "  {} {}{page}\n",
             display::rank_label(i + 1),
             source.white().bold()
         ));

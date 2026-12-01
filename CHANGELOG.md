@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **MCP: `summarize` tool.** `kjarni mcp` condenses a text or a text file
+  locally with distilbart-cnn or bart-large-cnn. A text longer than the model
+  reads is split at paragraph and sentence boundaries and summarised part by
+  part, up to 16 parts, and the result says so. `Summarizer` gains
+  `count_tokens` and `max_input_tokens`.
 - **kjarni-wasm loads from a CDN.** `Kjarni.load` imported from jsDelivr failed
   with "Failed to construct 'Worker'", because browsers refuse a worker script
   from another origin. The wrapper now starts it through a same-origin module

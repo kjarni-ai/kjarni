@@ -206,8 +206,9 @@ impl Server {
             text.push_str("No matching passages.");
         }
         for (i, hit) in found.results.iter().enumerate() {
+            let page = hit.page.map(|p| format!(", page {p}")).unwrap_or_default();
             text.push_str(&format!(
-                "{}. {}  (score {:.3})\n{}\n\n",
+                "{}. {}{page}  (score {:.3})\n{}\n\n",
                 i + 1,
                 hit.source.display(),
                 hit.score,
@@ -376,9 +377,9 @@ impl Server {
                 if !path.is_file() {
                     bail!("{} is not a file", path.display());
                 }
-                std::fs::read_to_string(&path).with_context(|| {
+                kjarni::read_text(&path).with_context(|| {
                     format!(
-                        "cannot read {} as text; summarize reads UTF-8 text files such as txt, md or source code, not PDFs or Word documents",
+                        "cannot read {}; summarize reads PDFs and UTF-8 text files such as txt, md or source code, not Word documents",
                         path.display()
                     )
                 })?
@@ -533,7 +534,7 @@ fn tools() -> Value {
         {
             "name": "search_folder",
             "title": "Search a folder by meaning",
-            "description": "Find the passages in a folder of documents or code (txt, md, source code, json, yaml, html, ...) that best match a query, by meaning as well as by keyword. Runs locally. The first search of a folder indexes it, which takes seconds to minutes depending on its size; later searches reuse the index until files change, and a folder inside an indexed one uses that index. Build output, dependencies and hidden folders are skipped. A folder with more than 10,000 documents is refused with its largest subfolders, to search one of those instead. Returns the passages best first, each with its file and score. For photos use search_images; to order passages you already have, use rerank.",
+            "description": "Find the passages in a folder of documents or code (PDF, txt, md, source code, json, yaml, html, ...) that best match a query, by meaning as well as by keyword. Runs locally. The first search of a folder indexes it, which takes seconds to minutes depending on its size; later searches reuse the index until files change, and a folder inside an indexed one uses that index. Build output, dependencies and hidden folders are skipped. A folder with more than 10,000 documents is refused with its largest subfolders, to search one of those instead. Returns the passages best first, each with its file, its page for a PDF, and score. PDFs are read from their text layer; scanned PDFs without one are skipped. For photos use search_images; to order passages you already have, use rerank.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -620,7 +621,7 @@ fn tools() -> Value {
                 "type": "object",
                 "properties": {
                     "text": { "type": "string", "description": "The text to summarize: paragraphs to a long document. English." },
-                    "path": { "type": "string", "description": "Absolute path of a UTF-8 text file to summarize instead of text: txt, md, source code and the like. PDFs and Word documents are not read." },
+                    "path": { "type": "string", "description": "Absolute path of a file to summarize instead of text: a PDF with a text layer, or a UTF-8 text file such as txt, md or source code. Word documents are not read." },
                     "model": { "type": "string", "enum": ["distilbart-cnn", "bart-large-cnn"], "description": "distilbart-cnn (default): faster. bart-large-cnn: the full model, slower and a little more accurate." }
                 }
             },

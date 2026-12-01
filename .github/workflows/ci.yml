@@ -1144,18 +1144,22 @@ jobs:
           echo "All four native libraries present."
 
       # Kjarni is pushed first: Kjarni.Extensions.AI depends on it, and NuGet
-      # rejects a package whose dependency is not yet indexed.
+      # rejects a package whose dependency is not yet indexed. The package holds
+      # a native library for every platform and took longer than the default
+      # five minutes to upload for 0.8.4.
       - name: Push to NuGet
         run: |
           cd crates/kjarni-ffi/bindings/csharp/Kjarni/nupkg
           dotnet nuget push *.nupkg \
             --api-key ${{ secrets.NUGET_API_KEY }} \
             --source https://api.nuget.org/v3/index.json \
+            --timeout 1800 \
             --skip-duplicate
           cd "$GITHUB_WORKSPACE/crates/kjarni-ffi/bindings/csharp/Kjarni.Extensions.AI/nupkg"
           dotnet nuget push *.nupkg \
             --api-key ${{ secrets.NUGET_API_KEY }} \
             --source https://api.nuget.org/v3/index.json \
+            --timeout 1800 \
             --skip-duplicate
 
   # ─── Go module (pushed to the kjarni-go repo) ────────────────────

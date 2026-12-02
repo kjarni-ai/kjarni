@@ -991,6 +991,16 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             out IntPtr result);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_transcription_srt(
+            ref KjarniTranscription transcription,
+            out IntPtr result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_transcription_vtt(
+            ref KjarniTranscription transcription,
+            out IntPtr result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniSummarizerConfig kjarni_summarizer_config_default();
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]

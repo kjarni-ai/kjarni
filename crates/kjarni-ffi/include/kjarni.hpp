@@ -978,6 +978,22 @@ inline Result<std::string> format_subtitles(std::span<const Segment> segments) {
     return adopt(out);
 }
 
+template <auto Fn>
+inline Result<std::string> format_transcript(const Transcript& t) {
+    std::vector<KjarniTranscriptionSegment> raw;
+    raw.reserve(t.segments.size());
+    for (const auto& s : t.segments) {
+        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str())});
+    }
+    const KjarniTranscription c{const_cast<char*>(t.text.c_str()), nullptr, t.duration_secs,
+                                raw.empty() ? nullptr : raw.data(), raw.size()};
+    char* out = nullptr;
+    if (auto e = check(Fn(&c, &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return adopt(out);
+}
+
 }  // namespace detail
 
 /// Formats timed segments as SubRip (`.srt`) subtitle text.
@@ -990,18 +1006,9 @@ inline Result<std::string> format_subtitles(std::span<const Segment> segments) {
 
 /// Formats a transcript as SubRip (`.srt`) subtitle text.
 ///
-/// Falls back to a single segment spanning `0.0..duration_secs` when
-/// `segments` is empty and `text` is non-empty.
+/// Without segments, the whole text is one cue from 0 to `duration_secs`.
 [[nodiscard]] inline Result<std::string> to_srt(const Transcript& transcript) {
-    if (transcript.segments.empty()) {
-        if (transcript.text.empty()) return to_srt(std::span<const Segment>{});
-        const float end = std::isfinite(transcript.duration_secs)
-                              ? std::max(0.f, transcript.duration_secs)
-                              : 0.f;
-        const Segment fallback{0.f, end, transcript.text};
-        return to_srt(std::span<const Segment>{&fallback, 1});
-    }
-    return to_srt(std::span<const Segment>{transcript.segments});
+    return detail::format_transcript<kjarni_transcription_srt>(transcript);
 }
 
 /// Formats timed segments as WebVTT (`.vtt`) subtitle text.
@@ -1015,18 +1022,9 @@ inline Result<std::string> format_subtitles(std::span<const Segment> segments) {
 
 /// Formats a transcript as WebVTT (`.vtt`) subtitle text.
 ///
-/// Falls back to a single segment spanning `0.0..duration_secs` when
-/// `segments` is empty and `text` is non-empty.
+/// Without segments, the whole text is one cue from 0 to `duration_secs`.
 [[nodiscard]] inline Result<std::string> to_vtt(const Transcript& transcript) {
-    if (transcript.segments.empty()) {
-        if (transcript.text.empty()) return to_vtt(std::span<const Segment>{});
-        const float end = std::isfinite(transcript.duration_secs)
-                              ? std::max(0.f, transcript.duration_secs)
-                              : 0.f;
-        const Segment fallback{0.f, end, transcript.text};
-        return to_vtt(std::span<const Segment>{&fallback, 1});
-    }
-    return to_vtt(std::span<const Segment>{transcript.segments});
+    return detail::format_transcript<kjarni_transcription_vtt>(transcript);
 }
 
 struct TranscriberOptions {

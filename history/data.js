@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796209786827,
+  "lastUpdate": 1796212625463,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -5712,6 +5712,66 @@ window.BENCHMARK_DATA = {
             "value": 38.63,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.986"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "00902dc410e1a84b87145196a12a698d8f52608c",
+          "message": "Release 0.8.5 (#281)",
+          "timestamp": "2026-12-02T11:35:17Z",
+          "tree_id": "a428223f51f81c7acd4de74cb411db8c81efda85",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/00902dc410e1a84b87145196a12a698d8f52608c"
+        },
+        "date": 1796212624567,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 528.59,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.99,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 374.34,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.915"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 24.26,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.829"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 439.63,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 29.17,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
           }
         ]
       }

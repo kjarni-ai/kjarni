@@ -7,6 +7,11 @@
   of refusing. The transcripts are the CPU's on the test clips for 0.6B and
   1.7B. A 40-second clip with 0.6B takes 1.8 s instead of 11 s on the machine
   it was measured on.
+- **MCP: subtitles.** `transcribe` takes `format`: `text` (the default), `srt`
+  or `vtt`. A new `write_subtitles` tool writes the subtitles to a file, by
+  default next to the audio as `.srt` or `.vtt`, and returns only the path, so a
+  long recording costs nothing in the conversation. It refuses to replace an
+  existing file unless `overwrite` is true.
 - **Summarizing a long text reads all of it.** `Summarizer::summarize`, and so
   `kjarni summarize` and every binding, cut the input at the model's 1,024
   tokens without saying so. A longer text is now split at paragraphs, then

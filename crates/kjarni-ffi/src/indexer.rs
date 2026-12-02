@@ -774,6 +774,58 @@ pub unsafe extern "C" fn kjarni_index_delete(index_path: *const c_char) -> Kjarn
     )
 }
 
+/// Remove every chunk that came from the given files or folders, which need
+/// not still exist, from an index. Needs no embedding model.
+///
+/// # Safety
+///
+/// - `index_path` must be null, or a valid pointer to a nul-terminated C string.
+/// - `paths` must point to `num_paths` readable pointers, each null or a valid
+///   nul-terminated C string that stays valid for the call.
+/// - `chunks_removed` must be null, or a valid, writable pointer to a `usize`. On
+///   `KJARNI_OK` it receives how many chunks were removed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_index_remove(
+    index_path: *const c_char,
+    paths: *const *const c_char,
+    num_paths: usize,
+    chunks_removed: *mut usize,
+) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_index_remove",
+        KjarniErrorCode::Panic,
+        || -> KjarniErrorCode {
+            unsafe {
+                if index_path.is_null() || chunks_removed.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                *chunks_removed = 0;
+                if num_paths > 0 && paths.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                let index_path = match CStr::from_ptr(index_path).to_str() {
+                    Ok(s) => s,
+                    Err(_) => return KjarniErrorCode::InvalidUtf8,
+                };
+                let paths = match parse_inputs(paths, num_paths) {
+                    Ok(v) => v,
+                    Err(e) => return e,
+                };
+                match Indexer::remove(index_path, &paths) {
+                    Ok(count) => {
+                        *chunks_removed = count;
+                        KjarniErrorCode::Ok
+                    }
+                    Err(e) => {
+                        set_last_error(e.to_string());
+                        indexer_error_to_code(&e)
+                    }
+                }
+            }
+        },
+    )
+}
+
 /// Get the embedding model name used by the indexer.
 ///
 /// # Safety

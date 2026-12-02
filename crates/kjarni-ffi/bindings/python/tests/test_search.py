@@ -49,6 +49,13 @@ class IndexAndSearchTest(unittest.TestCase):
             with self.assertRaises(KjarniException):
                 searcher.search(str(docs / "nope"), "x")
 
+            self.assertEqual(Indexer.remove(index, [str(docs / "bread.txt")]), 1)
+            self.assertFalse(searcher.search(index, "sourdough", mode=SearchMode.KEYWORD))
+            self.assertTrue(searcher.search(index, "purr", mode=SearchMode.KEYWORD))
+            self.assertEqual(Indexer.remove(index, [str(docs / "bread.txt")]), 0)
+            with self.assertRaises(KjarniException):
+                Indexer.remove(str(docs / "nope"), [str(docs / "cats.txt")])
+
 
 if __name__ == "__main__":
     unittest.main()

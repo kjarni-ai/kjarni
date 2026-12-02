@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **Remove files from an index through the bindings.** `kjarni_index_remove`
+  in the C API, `Indexer.remove(index_path, paths)` in Python,
+  `Indexer.Remove` in C# and `kjarni::Indexer::remove` in C++ drop the chunks
+  of the given files, or of every file under the given folders, and return how
+  many. The files need not still exist, and no model is loaded.
+
 ## 0.8.5
 
 - **Qwen3-ASR and Qwen 2.5 download from the kjarni-ai organisation.**

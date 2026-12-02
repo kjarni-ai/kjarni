@@ -818,6 +818,22 @@ public:
         return added;
     }
 
+    /// Removes every chunk from `paths` (files, or folders and all under them)
+    /// from the index; the files need not still exist. Needs no model.
+    /// Returns how many chunks were removed.
+    [[nodiscard]] static Result<std::size_t> remove(std::string_view index_path,
+                                                    std::span<const std::string> paths) {
+        const std::string path{index_path};
+        detail::CStrings ptrs{paths};
+        std::size_t removed = 0;
+        if (auto e = detail::check(
+                kjarni_index_remove(path.c_str(), ptrs.data(), ptrs.size(), &removed));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return removed;
+    }
+
 private:
     explicit Indexer(KjarniIndexer* raw) noexcept : handle_(raw) {}
 

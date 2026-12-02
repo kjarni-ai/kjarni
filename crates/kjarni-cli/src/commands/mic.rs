@@ -250,7 +250,7 @@ mod platform {
 mod platform {
     use anyhow::{Result, anyhow};
     use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-    use cpal::{FromSample, SampleFormat, SizedSample};
+    use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 
     use super::Sink;
 

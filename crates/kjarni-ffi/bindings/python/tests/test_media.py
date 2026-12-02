@@ -1,10 +1,12 @@
 import array
 import unittest
+import wave
 
 from _support import PHOTOS, SPEECH_WAV, TempDir, heavy
 from kjarni import (
     ImageIndex,
     KjarniException,
+    LiveWord,
     Segment,
     Transcriber,
     Transcript,
@@ -154,11 +156,60 @@ class TranscriberTest(unittest.TestCase):
         from_buffer = self.transcriber.transcribe(array.array("f", [0.0] * 8000), 8000)
         self.assertEqual(from_list.text, from_buffer.text)
 
+    def test_live_needs_a_streaming_model(self):
+        with self.assertRaises(KjarniException) as caught:
+            self.transcriber.live(16000)
+        self.assertIn("kyutai-stt-1b-en-fr", str(caught.exception))
+
     def test_bad_input(self):
         with self.assertRaises(ValueError):
             self.transcriber.transcribe([0.0] * 100, 0)
         with self.assertRaises(KjarniException):
             self.transcriber.transcribe_file("/no/such/file.wav")
+
+
+KENNEDY = ("And so, my fellow Americans, ask not what your country can do for you. "
+           "Ask what you can do for your country.")
+
+
+def _wav_samples(path):
+    """A 16-bit mono WAV as floats in -1..1, and its rate."""
+    with wave.open(str(path)) as w:
+        pcm = array.array("h", w.readframes(w.getnframes()))
+        return [s / 32768.0 for s in pcm], w.getframerate()
+
+
+@heavy
+class LiveTranscriptionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.transcriber = Transcriber("kyutai-stt-1b-en-fr", quiet=True)
+
+    def test_pushed_audio_gives_words_as_it_goes(self):
+        samples, rate = _wav_samples(SPEECH_WAV)
+        block = rate // 50
+        words, pushes_with_words = [], 0
+        with self.transcriber.live(rate) as live:
+            for i in range(0, len(samples), block):
+                got = live.push(array.array("f", samples[i:i + block]))
+                pushes_with_words += bool(got)
+                words += got
+            words += live.finish()
+            with self.assertRaises(KjarniException):
+                live.push([0.0] * 10)
+        self.assertEqual(" ".join(w.text for w in words), KENNEDY)
+        self.assertIsInstance(words[0], LiveWord)
+        self.assertGreater(pushes_with_words, 5)
+        self.assertEqual([w.start for w in words], sorted(w.start for w in words))
+
+    def test_closed_and_bad_input(self):
+        with self.assertRaises(ValueError):
+            self.transcriber.live(0)
+        live = self.transcriber.live(16000)
+        live.close()
+        live.close()
+        with self.assertRaises(ValueError):
+            live.push([0.0])
 
 
 @heavy

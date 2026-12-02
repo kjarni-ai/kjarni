@@ -990,6 +990,44 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             UIntPtr len,
             out IntPtr result);
 
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniLiveWord
+        {
+            public float Start;
+            public IntPtr Text;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniLiveWords
+        {
+            public IntPtr Words;
+            public UIntPtr Len;
+        }
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_transcriber_live(
+            IntPtr transcriber,
+            uint sampleRate,
+            out IntPtr live);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern unsafe KjarniErrorCode kjarni_live_push(
+            IntPtr live,
+            float* samples,
+            UIntPtr len,
+            out KjarniLiveWords words);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_live_finish(
+            IntPtr live,
+            out KjarniLiveWords words);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_live_free(IntPtr live);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_live_words_free(KjarniLiveWords words);
+
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_transcription_srt(
             ref KjarniTranscription transcription,

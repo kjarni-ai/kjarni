@@ -1027,6 +1027,53 @@ inline Result<std::string> format_transcript(const Transcript& t) {
     return detail::format_transcript<kjarni_transcription_vtt>(transcript);
 }
 
+/// A word heard live, and when it was spoken, in seconds from the session's start.
+struct LiveWord {
+    std::string text;
+    float start{};
+};
+
+/// A transcription fed audio as it is recorded, from `Transcriber::live`.
+class LiveTranscription {
+public:
+    /// Adds mono samples in -1..1 at the session's sample rate, any number at a
+    /// time, and returns the words they complete, possibly none.
+    [[nodiscard]] Result<std::vector<LiveWord>> push(std::span<const float> samples) {
+        detail::Owning<KjarniLiveWords, kjarni_live_words_free> out;
+        if (auto e = detail::check(
+                kjarni_live_push(handle_.get(), samples.data(), samples.size(), out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return words(out.raw());
+    }
+
+    /// Ends the session and returns the words still to come. Pushing afterwards
+    /// is an error.
+    [[nodiscard]] Result<std::vector<LiveWord>> finish() {
+        detail::Owning<KjarniLiveWords, kjarni_live_words_free> out;
+        if (auto e = detail::check(kjarni_live_finish(handle_.get(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return words(out.raw());
+    }
+
+private:
+    friend class Transcriber;
+    explicit LiveTranscription(KjarniLiveTranscription* raw) noexcept : handle_(raw) {}
+
+    static std::vector<LiveWord> words(const KjarniLiveWords& raw) {
+        std::vector<LiveWord> out;
+        out.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            out.push_back({raw.words[i].text ? raw.words[i].text : "", raw.words[i].start});
+        }
+        return out;
+    }
+
+    detail::Handle<KjarniLiveTranscription, kjarni_live_free> handle_;
+};
+
 struct TranscriberOptions {
     std::string model = "whisper-small";
     /// ISO code such as "en" or "is"; empty detects it from the audio.
@@ -1079,6 +1126,17 @@ public:
             return std::unexpected(e.error());
         }
         return transcript(out.raw());
+    }
+
+    /// Starts transcribing audio as it is recorded, such as from a microphone:
+    /// push mono samples at `sample_rate` as they arrive. Needs a streaming
+    /// model, "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
+    [[nodiscard]] Result<LiveTranscription> live(std::uint32_t sample_rate) const {
+        KjarniLiveTranscription* raw = nullptr;
+        if (auto e = detail::check(kjarni_transcriber_live(handle_.get(), sample_rate, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return LiveTranscription{raw};
     }
 
 private:

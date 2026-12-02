@@ -19,10 +19,13 @@
 #include <cctype>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -64,6 +67,7 @@ static_assert(std::is_move_constructible_v<kjarni::Embedding>);
 static_assert(std::is_move_constructible_v<kjarni::Indexer>);
 static_assert(std::is_move_constructible_v<kjarni::Searcher>);
 static_assert(std::is_move_constructible_v<kjarni::Transcriber>);
+static_assert(std::is_move_constructible_v<kjarni::LiveTranscription>);
 static_assert(std::is_move_constructible_v<kjarni::Summarizer>);
 static_assert(std::is_move_constructible_v<kjarni::Translator>);
 static_assert(std::is_move_constructible_v<kjarni::ImageIndex>);
@@ -77,6 +81,7 @@ static_assert(!std::is_copy_constructible_v<kjarni::Embedding>);
 static_assert(!std::is_copy_constructible_v<kjarni::Indexer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Searcher>);
 static_assert(!std::is_copy_constructible_v<kjarni::Transcriber>);
+static_assert(!std::is_copy_constructible_v<kjarni::LiveTranscription>);
 static_assert(!std::is_copy_constructible_v<kjarni::Summarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Translator>);
 static_assert(!std::is_copy_constructible_v<kjarni::ImageIndex>);
@@ -471,6 +476,79 @@ void test_transcriber() {
     ok(t->transcribe(silence, 8000).has_value(), "PCM at another sample rate is accepted");
     ok(!t->transcribe(silence, 0).has_value(), "a zero sample rate is rejected");
     ok(!t->transcribe_file("/no/such/file.wav").has_value(), "a missing file is an error");
+
+    auto refused = t->live(16000);
+    ok(!refused && refused.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "Whisper cannot run live");
+}
+
+/// The fixture, a 16-bit mono WAV, as floats in -1..1, and its rate.
+static std::pair<std::vector<float>, std::uint32_t> read_wav(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto u32 = [&](std::size_t at) {
+        std::uint32_t v = 0;
+        std::memcpy(&v, bytes.data() + at, 4);
+        return v;
+    };
+    std::uint32_t rate = 0;
+    for (std::size_t pos = 12; pos + 8 <= bytes.size();) {
+        const std::string id(bytes.data() + pos, 4);
+        const std::uint32_t size = u32(pos + 4);
+        if (id == "fmt ") rate = u32(pos + 12);
+        if (id == "data") {
+            std::vector<float> samples(size / 2);
+            for (std::size_t i = 0; i < samples.size(); ++i) {
+                std::int16_t v = 0;
+                std::memcpy(&v, bytes.data() + pos + 8 + 2 * i, 2);
+                samples[i] = static_cast<float>(v) / 32768.f;
+            }
+            return {samples, rate};
+        }
+        pos += 8 + size;
+    }
+    return {{}, 0};
+}
+
+// Kyutai's model is 2.4 GB, more than CI's model cache can hold beside the
+// others, so this runs when KJARNI_TEST_KYUTAI is set.
+void test_live_transcription() {
+    if (!std::getenv("KJARNI_TEST_KYUTAI")) return;
+    section("live transcription");
+
+    auto t = kjarni::Transcriber::create({.model = "kyutai-stt-1b-en-fr"});
+    if (!t) { ok(false, "kyutai loads"); return; }
+    auto [samples, rate] = read_wav(repo_root() / "crates/kjarni/tests/fixtures/speech.wav");
+    ok(!samples.empty(), "the fixture is read");
+
+    auto live = t->live(rate);
+    if (!live) { ok(false, "a live session starts"); return; }
+    std::vector<kjarni::LiveWord> words;
+    int pushes_with_words = 0;
+    bool pushed = true;
+    const std::size_t block = rate / 50;
+    for (std::size_t i = 0; i < samples.size(); i += block) {
+        const auto n = std::min(block, samples.size() - i);
+        auto got = live->push(std::span<const float>(samples).subspan(i, n));
+        pushed = pushed && got.has_value();
+        if (got && !got->empty()) {
+            ++pushes_with_words;
+            words.insert(words.end(), got->begin(), got->end());
+        }
+    }
+    ok(pushed, "every push succeeds");
+    auto rest = live->finish();
+    ok(rest.has_value(), "the session finishes");
+    if (rest) words.insert(words.end(), rest->begin(), rest->end());
+
+    std::string text;
+    for (const auto& w : words) text += (text.empty() ? "" : " ") + w.text;
+    ok(text == "And so, my fellow Americans, ask not what your country can do for you. "
+               "Ask what you can do for your country.",
+       "pushed audio gives the reference transcript");
+    ok(pushes_with_words > 5, "words arrive while the audio does");
+    ok(!live->push(std::vector<float>(10, 0.f)).has_value(), "a finished session refuses pushes");
+    ok(!t->live(0).has_value(), "a zero sample rate is rejected");
 }
 
 void test_subtitles() {
@@ -739,6 +817,7 @@ int main() {
     test_ownership();
     test_index_and_search();
     test_transcriber();
+    test_live_transcription();
     test_subtitles();
     test_summarizer();
     test_translator();

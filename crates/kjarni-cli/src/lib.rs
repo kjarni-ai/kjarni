@@ -422,6 +422,35 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Transcribe the microphone live, word by word, until Ctrl-C
+    Listen {
+        /// A streaming speech model
+        #[arg(short, long, default_value = "kyutai-stt-1b-en-fr")]
+        model: String,
+
+        /// Load a Kyutai STT model from a folder instead of the registry
+        #[arg(long, value_name = "DIR")]
+        model_path: Option<String>,
+
+        /// Language code, one of the model's (en or fr). Omit to hear either.
+        #[arg(short, long)]
+        language: Option<String>,
+
+        /// Microphone to use. On Linux an ALSA device such as default or
+        /// plughw:1,0 (list them with arecord -L); on macOS and Windows part
+        /// of its name. Omit for the system's default input.
+        #[arg(long)]
+        device: Option<String>,
+
+        /// Use GPU acceleration
+        #[arg(long)]
+        gpu: bool,
+
+        /// Suppress progress output
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Classify text using a classification model
     Classify {
         /// Input text(s) to classify. Use - for stdin.
@@ -2181,6 +2210,26 @@ mod tests {
                 assert_eq!(format, "vtt");
             }
             _ => panic!("Expected Transcribe command"),
+        }
+    }
+
+    #[test]
+    fn test_listen_defaults_to_the_streaming_model() {
+        let cli = parse_args(&["listen", "--gpu", "--device", "plughw:1,0"]).unwrap();
+        match cli.command {
+            Commands::Listen {
+                model,
+                device,
+                gpu,
+                language,
+                ..
+            } => {
+                assert_eq!(model, "kyutai-stt-1b-en-fr");
+                assert_eq!(device.as_deref(), Some("plughw:1,0"));
+                assert!(gpu);
+                assert!(language.is_none());
+            }
+            _ => panic!("Expected Listen command"),
         }
     }
 }

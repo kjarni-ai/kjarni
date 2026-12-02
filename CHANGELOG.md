@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+- **Live speech to text from the microphone.** `kjarni listen` transcribes the
+  microphone with `kyutai-stt-1b-en-fr`, printing each word about half a
+  second after it is spoken and a sentence to a line, until Ctrl-C. `--gpu`,
+  `--language` and `--device` work as elsewhere; on the CPU it says so if it
+  falls behind the speech. On Linux it records through ALSA's `default`
+  device, which PipeWire and PulseAudio serve, loading `libasound` only when
+  it starts, so the binary still needs no audio libraries; on macOS and
+  Windows it uses CoreAudio and WASAPI. In Rust, `Transcriber::live(rate)`
+  returns a `LiveTranscription`: `push` mono samples at any rate, any number
+  at a time, and get the words they complete, each with its start time; then
+  `finish`. Whisper and Qwen3-ASR, which hear a whole piece before writing,
+  are refused with a message naming the streaming model.
+- **Live transcription in C, Python, C#, C++ and Go.** The host records the
+  microphone and pushes samples; words come back as they are heard.
+  `kjarni_transcriber_live` starts a session at the host's sample rate,
+  `kjarni_live_push` and `kjarni_live_finish` return `KjarniLiveWords` (text
+  and start time), freed with `kjarni_live_words_free`. Python
+  `Transcriber.live(rate)` gives a `LiveTranscription` with `push` and
+  `finish`, usable with `with`; C# `Transcriber.Live(rate)` with
+  `Push(ReadOnlySpan<float>)`; C++ `Transcriber::live(rate)`; Go
+  `Transcriber.Live(rate)`. A session keeps the model, so the transcriber can
+  be closed first.
 - **Remove files from an index through the bindings.** `kjarni_index_remove`
   in the C API, `Indexer.remove(index_path, paths)` in Python,
   `Indexer.Remove` in C# and `kjarni::Indexer::remove` in C++ drop the chunks

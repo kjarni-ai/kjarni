@@ -591,6 +591,110 @@ mod tests {
         assert_eq!(got, [(0.5, 2.0, "Hello there."), (2.0, 4.0, "How are you")]);
     }
 
+    /// The fixture's audio, as a microphone would give it: mono at `rate`.
+    fn fixture_at(rate: u32) -> Vec<f32> {
+        let config = kjarni_transformers::audio::AudioLoaderConfig {
+            target_sample_rate: rate,
+            normalize: false,
+            ..Default::default()
+        };
+        kjarni_transformers::audio::load_audio(speech_fixture(), &config)
+            .unwrap()
+            .samples
+    }
+
+    /// Pushed 20 ms at a time, at the fixture's rate and at a microphone's
+    /// 48 kHz, the live session writes Kyutai's reference transcript, each
+    /// word as the audio completes it.
+    #[tokio::test]
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+    async fn kyutai_live_transcribes_audio_pushed_in_pieces() {
+        let transcriber = kyutai(false).await;
+        for rate in [24_000, 48_000] {
+            let audio = fixture_at(rate);
+            let mut live = transcriber.live(rate).unwrap();
+            let mut words = Vec::new();
+            let mut pushes_with_words = 0;
+            for piece in audio.chunks(rate as usize / 50) {
+                let got = live.push(piece).unwrap();
+                pushes_with_words += usize::from(!got.is_empty());
+                words.extend(got);
+            }
+            assert!((live.duration_secs() - audio.len() as f32 / rate as f32).abs() < 1e-3);
+            words.extend(live.finish().unwrap());
+            let text: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+            assert_eq!(text.join(" "), KYUTAI_KENNEDY, "{rate} Hz");
+            // Words arrive while the audio does, not all at the end.
+            assert!(
+                pushes_with_words > 5,
+                "{pushes_with_words} pushes gave words"
+            );
+            assert!((words[0].start - 0.56).abs() < 0.1, "{}", words[0].start);
+            assert!(words.windows(2).all(|w| w[0].start <= w[1].start));
+        }
+    }
+
+    /// Another job on the model ends a live session, and says so, rather
+    /// than the session carrying on from the other job's state.
+    #[tokio::test]
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+    async fn kyutai_live_session_ends_when_the_model_is_used_elsewhere() {
+        let transcriber = kyutai(false).await;
+        let audio = fixture_at(24_000);
+        let mut live = transcriber.live(24_000).unwrap();
+        live.push(&audio[..24_000]).unwrap();
+        transcriber.transcribe_audio(&audio, 24_000).unwrap();
+        let error = live.push(&audio[24_000..48_000]).unwrap_err();
+        assert!(error.to_string().contains("start a new one"), "{error}");
+        assert!(transcriber.live(0).is_err());
+    }
+
+    /// Whisper and Qwen3-ASR hear whole pieces, so they cannot run live.
+    #[tokio::test]
+    #[ignore = "downloads qwen3-asr-0.6b (1.6 GB)"]
+    async fn live_needs_a_streaming_model() {
+        let qwen = Transcriber::builder("qwen3-asr-0.6b")
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let error = qwen.live(16_000).err().expect("refused");
+        assert!(error.to_string().contains("kyutai-stt-1b-en-fr"), "{error}");
+    }
+
+    /// Resampled in pieces of any size, a stream is what resampling it whole
+    /// gives.
+    #[test]
+    fn stream_resampling_matches_resampling_the_whole() {
+        let input: Vec<f32> = (0..10_007).map(|i| ((i as f32) * 0.013).sin()).collect();
+        for (from, to) in [
+            (48_000, 24_000),
+            (44_100, 24_000),
+            (16_000, 24_000),
+            (24_000, 24_000),
+        ] {
+            let whole = super::super::model::resample_linear(&input, from, to);
+            for piece in [1, 7, 160, 441, 4_096] {
+                let mut resampler = super::super::live::StreamResampler::new(from, to);
+                let mut streamed = Vec::new();
+                for chunk in input.chunks(piece) {
+                    streamed.extend(resampler.push(chunk));
+                }
+                streamed.extend(resampler.finish());
+                assert_eq!(streamed.len(), whole.len(), "{from}->{to} by {piece}");
+                let worst = streamed
+                    .iter()
+                    .zip(&whole)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0, f32::max);
+                assert!(worst < 1e-5, "{from}->{to} by {piece}: {worst}");
+            }
+        }
+        let mut resampler = super::super::live::StreamResampler::new(48_000, 24_000);
+        assert!(resampler.push(&[]).is_empty());
+        assert!(resampler.finish().is_empty());
+    }
+
     /// Transcriptions running at once on one model on the GPU each finish
     /// with the transcript one alone gives. Two at once used to fail in wgpu,
     /// both copying their logits into one staging buffer while it was mapped.

@@ -47,7 +47,7 @@ pub extern "C" fn kjarni_transcriber_config_default() -> KjarniTranscriberConfig
 
 /// Opaque handle to a Transcriber.
 pub struct KjarniTranscriber {
-    inner: Transcriber,
+    pub(crate) inner: Transcriber,
 }
 
 /// One timed piece of a transcript. `text` is owned by the enclosing
@@ -361,7 +361,7 @@ pub unsafe extern "C" fn kjarni_transcription_to_vtt(
     }
 }
 
-fn error_code(e: &TranscriberError) -> KjarniErrorCode {
+pub(crate) fn error_code(e: &TranscriberError) -> KjarniErrorCode {
     match e {
         TranscriberError::ModelLoadFailed(_) => KjarniErrorCode::LoadFailed,
         TranscriberError::InvalidAudioPath(_)

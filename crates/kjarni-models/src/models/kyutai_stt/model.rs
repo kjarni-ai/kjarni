@@ -41,6 +41,9 @@ pub struct KyutaiStt {
     last_stop: f64,
     /// Seconds of silence fed before the caller's audio.
     lead_in: f64,
+    /// Counts the streams started, so a caller can tell its stream is still
+    /// the one in progress.
+    session: u64,
 }
 
 /// How to load a Kyutai model.
@@ -99,6 +102,7 @@ impl KyutaiStt {
             word: Vec::new(),
             last_stop: 0.0,
             lead_in: 0.0,
+            session: 0,
         };
         stt.reset()?;
         Ok(stt)
@@ -142,10 +146,16 @@ impl KyutaiStt {
         self.word.clear();
         self.last_stop = 0.0;
         self.lead_in = 0.0;
+        self.session += 1;
         let lead_in = (self.lead_in_secs * SAMPLE_RATE as f64).round() as usize;
         self.push(&vec![0.0; lead_in])?;
         self.lead_in = self.lead_in_secs;
         Ok(())
+    }
+
+    /// Which stream is in progress: it changes with every [`reset`](Self::reset).
+    pub fn session(&self) -> u64 {
+        self.session
     }
 
     /// The languages the model hears, as codes, when its files say.

@@ -7,6 +7,13 @@
   `Indexer.Remove` in C# and `kjarni::Indexer::remove` in C++ drop the chunks
   of the given files, or of every file under the given folders, and return how
   many. The files need not still exist, and no model is loaded.
+- **Parallel transcriptions on the GPU no longer crash.** Two transcriptions
+  at once on one Qwen3-ASR or Whisper model on the GPU, such as two requests
+  to `kjarni serve --gpu`, failed in wgpu: both copied their logits into one
+  staging buffer while it was mapped. The buffer is now held from the copy
+  until it is read back, so the jobs take turns at that point and each gets
+  the transcript it would alone. On an RTX A2000, Qwen3-ASR-0.6B transcribes
+  at the same 16 to 17 times real time with one job or eight.
 - **Subtitles from a whole transcript in the C API.**
   `kjarni_transcription_srt` and `kjarni_transcription_vtt` take a
   `KjarniTranscription` and format it, making one cue from the whole text when

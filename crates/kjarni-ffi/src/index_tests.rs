@@ -79,6 +79,19 @@ fn null_arguments_are_refused_before_any_model_is_needed() {
             kjarni_index_delete(ptr::null()),
             KjarniErrorCode::NullPointer
         );
+        let mut removed = 0usize;
+        assert_eq!(
+            kjarni_index_remove(ptr::null(), inputs.as_ptr(), 1, &mut removed),
+            KjarniErrorCode::NullPointer
+        );
+        assert_eq!(
+            kjarni_index_remove(path.as_ptr(), ptr::null(), 1, &mut removed),
+            KjarniErrorCode::NullPointer
+        );
+        assert_eq!(
+            kjarni_index_remove(path.as_ptr(), inputs.as_ptr(), 1, ptr::null_mut()),
+            KjarniErrorCode::NullPointer
+        );
         assert_eq!(kjarni_indexer_dimension(ptr::null()), 0);
         assert!(!kjarni_searcher_has_reranker(ptr::null()));
         kjarni_indexer_free(ptr::null_mut());
@@ -282,6 +295,109 @@ fn index_a_folder_add_to_it_search_it_and_delete_it() {
         let mut info = std::mem::zeroed::<KjarniIndexInfo>();
         assert_ne!(
             kjarni_index_info(index.as_ptr(), &mut info),
+            KjarniErrorCode::Ok
+        );
+    }
+}
+
+/// Builds an index by hand, with made-up vectors, so removing needs no model.
+#[test]
+fn remove_drops_one_files_chunks_and_keeps_the_rest() {
+    use kjarni::{IndexConfig, IndexWriter};
+    use std::collections::HashMap;
+
+    let docs = tempfile::tempdir().unwrap();
+    let refunds = docs.path().join("refunds.txt");
+    let shipping = docs.path().join("shipping.txt");
+    std::fs::write(&refunds, "x").unwrap();
+    std::fs::write(&shipping, "x").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let index_dir = home.path().join("index");
+
+    let config = IndexConfig {
+        dimension: 4,
+        ..IndexConfig::default()
+    };
+    let mut writer = IndexWriter::open(&index_dir, config).unwrap();
+    for (file, text) in [
+        (&refunds, "Refunds take thirty days."),
+        (&refunds, "Refunds need the receipt."),
+        (&shipping, "Shipping is free over fifty euros."),
+    ] {
+        let meta = HashMap::from([(
+            "source_path".to_string(),
+            file.canonicalize().unwrap().display().to_string(),
+        )]);
+        writer
+            .add(text, &[1.0, 0.0, 0.0, 0.0], Some(&meta))
+            .unwrap();
+    }
+    writer.commit().unwrap();
+
+    let index = c(index_dir.to_str().unwrap());
+    let refunds_path = c(refunds.to_str().unwrap());
+    unsafe {
+        let mut removed = usize::MAX;
+        assert_eq!(
+            kjarni_index_remove(
+                index.as_ptr(),
+                [refunds_path.as_ptr()].as_ptr(),
+                1,
+                &mut removed
+            ),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(removed, 2);
+
+        let mut info = std::mem::zeroed::<KjarniIndexInfo>();
+        assert_eq!(
+            kjarni_index_info(index.as_ptr(), &mut info),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(info.document_count, 1);
+        kjarni_index_info_free(info);
+
+        let mut results = KjarniSearchResults::empty();
+        let word = c("refunds");
+        assert_eq!(
+            kjarni_search_keywords(index.as_ptr(), word.as_ptr(), 3, &mut results),
+            KjarniErrorCode::Ok
+        );
+        assert!(texts(results).is_empty());
+        let word = c("shipping");
+        let mut results = KjarniSearchResults::empty();
+        assert_eq!(
+            kjarni_search_keywords(index.as_ptr(), word.as_ptr(), 3, &mut results),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(texts(results), ["Shipping is free over fifty euros."]);
+
+        // A file the index never held, and one already gone from disk, remove nothing.
+        std::fs::remove_file(&refunds).unwrap();
+        assert_eq!(
+            kjarni_index_remove(
+                index.as_ptr(),
+                [refunds_path.as_ptr()].as_ptr(),
+                1,
+                &mut removed
+            ),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(removed, 0);
+        assert_eq!(
+            kjarni_index_remove(index.as_ptr(), ptr::null(), 0, &mut removed),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(removed, 0);
+
+        let nowhere = c(home.path().join("nope").to_str().unwrap());
+        assert_ne!(
+            kjarni_index_remove(
+                nowhere.as_ptr(),
+                [refunds_path.as_ptr()].as_ptr(),
+                1,
+                &mut removed
+            ),
             KjarniErrorCode::Ok
         );
     }

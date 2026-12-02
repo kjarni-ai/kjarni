@@ -444,6 +444,35 @@ class Indexer:
         err = _lib.kjarni_index_delete(index_path.encode("utf-8"))
         check_error(err)
 
+    @staticmethod
+    def remove(index_path: str, paths: Sequence[str]) -> int:
+        """Remove files from an index without rebuilding it.
+
+        Drops every chunk that came from the given files, or from any file under
+        the given folders. The files need not still exist. Needs no embedding
+        model, so no Indexer instance.
+
+        Args:
+            index_path: Path to the index
+            paths: Files or folders whose chunks to remove
+
+        Returns:
+            How many chunks were removed
+
+        Raises:
+            KjarniException: If the index doesn't exist
+
+        Example:
+            >>> Indexer.remove("my_index", ["docs/old.txt"])
+        """
+        if isinstance(paths, str):
+            paths = [paths]
+        c_paths = (c_char_p * len(paths))(*(p.encode("utf-8") for p in paths))
+        removed = c_size_t(0)
+        err = _lib.kjarni_index_remove(index_path.encode("utf-8"), c_paths, len(paths), byref(removed))
+        check_error(err)
+        return removed.value
+
     @property
     def model_name(self) -> str:
         """Get the embedding model name used by this indexer."""

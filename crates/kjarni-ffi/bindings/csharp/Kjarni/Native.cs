@@ -624,6 +624,13 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             [MarshalAs(UnmanagedType.LPUTF8Str)] string indexPath);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_index_remove(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string indexPath,
+            IntPtr[] paths,
+            UIntPtr numPaths,
+            out UIntPtr chunksRemoved);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern UIntPtr kjarni_indexer_model_name(IntPtr handle, IntPtr buf, UIntPtr buf_len);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]

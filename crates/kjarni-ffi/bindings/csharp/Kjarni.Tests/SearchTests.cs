@@ -61,6 +61,13 @@ namespace Kjarni.Tests
             Assert.All(filtered, r => Assert.True(FromFile(r, "rust.md")));
 
             Assert.Throws<KjarniException>(() => searcher.Search(Path.Combine(_docs.Path, "nope"), "x"));
+
+            var bread = Path.Combine(_docs.Path, "bread.txt");
+            Assert.Equal(1, Indexer.Remove(_index, new[] { bread }));
+            Assert.Empty(searcher.Search(_index, "sourdough", mode: SearchMode.Keyword));
+            Assert.NotEmpty(searcher.Search(_index, "purr", mode: SearchMode.Keyword));
+            Assert.Equal(0, Indexer.Remove(_index, new[] { bread }));
+            Assert.Throws<KjarniException>(() => Indexer.Remove(Path.Combine(_docs.Path, "nope"), new[] { bread }));
         }
     }
 }

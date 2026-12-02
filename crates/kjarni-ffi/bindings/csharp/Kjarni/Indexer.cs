@@ -417,6 +417,26 @@ namespace Kjarni
         }
 
         /// <summary>
+        /// Remove files from an index without rebuilding it: drops every chunk
+        /// that came from the given files, or from any file under the given
+        /// folders. The files need not still exist. Needs no embedding model.
+        /// </summary>
+        /// <param name="indexPath">Path to the index</param>
+        /// <param name="paths">Files or folders whose chunks to remove</param>
+        /// <returns>How many chunks were removed</returns>
+        public static int Remove(string indexPath, IEnumerable<string> paths)
+        {
+            using var utf8Paths = new Utf8StringArray(paths);
+            var err = Native.kjarni_index_remove(
+                indexPath,
+                utf8Paths.Pointers,
+                (UIntPtr)utf8Paths.Length,
+                out var removed);
+            Native.CheckError(err);
+            return (int)removed;
+        }
+
+        /// <summary>
         /// Get the embedding model name used by this indexer.
         /// </summary>
         public string ModelName

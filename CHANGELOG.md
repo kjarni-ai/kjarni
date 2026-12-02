@@ -12,6 +12,11 @@
   or fed in pieces. The language model runs at about 5x real time on the GPU;
   on the CPU it reads Q8_0 weights, about 2x real time. A folder with a
   `config-moshi-server.toml` loads with `model_path`.
+- **MCP: subtitles.** `transcribe` takes `format`: `text` (the default), `srt`
+  or `vtt`. A new `write_subtitles` tool writes the subtitles to a file, by
+  default next to the audio as `.srt` or `.vtt`, and returns only the path, so a
+  long recording costs nothing in the conversation. It refuses to replace an
+  existing file unless `overwrite` is true.
 - **Summarizing a long text reads all of it.** `Summarizer::summarize`, and so
   `kjarni summarize` and every binding, cut the input at the model's 1,024
   tokens without saying so. A longer text is now split at paragraphs, then

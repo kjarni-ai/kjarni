@@ -229,6 +229,21 @@ namespace Kjarni
             return Take(raw);
         }
 
+        /// <summary>
+        /// Start transcribing audio as it is recorded, such as from a microphone: push mono
+        /// samples at <paramref name="sampleRate"/> as they arrive and get back the words they
+        /// complete, about half a second behind the speech. Needs a streaming model,
+        /// "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR throw.
+        /// </summary>
+        public LiveTranscription Live(int sampleRate)
+        {
+            ThrowIfDisposed();
+            if (sampleRate <= 0)
+                throw new ArgumentOutOfRangeException(nameof(sampleRate), "sample rate must be positive");
+            Native.CheckError(Native.kjarni_transcriber_live(_handle, (uint)sampleRate, out var live));
+            return new LiveTranscription(live);
+        }
+
         private static Transcript Take(Native.KjarniTranscription raw)
         {
             try
@@ -277,6 +292,95 @@ namespace Kjarni
         {
             if (_disposed)
                 throw new ObjectDisposedException(nameof(Transcriber));
+        }
+    }
+
+    /// <summary>
+    /// A word heard live, and when it was spoken, in seconds from the session's start.
+    /// </summary>
+    public record LiveWord(string Text, float Start);
+
+    /// <summary>
+    /// A transcription fed audio as it is recorded, from <see cref="Transcriber.Live"/>.
+    /// Dispose it when done; call <see cref="Finish"/> first for the words after the last
+    /// of the audio.
+    /// </summary>
+    public sealed class LiveTranscription : IDisposable
+    {
+        private IntPtr _handle;
+
+        internal LiveTranscription(IntPtr handle)
+        {
+            _handle = handle;
+        }
+
+        /// <summary>
+        /// Add mono samples in -1..1 at the session's sample rate, any number at a time, and
+        /// get the words they complete, possibly none.
+        /// </summary>
+        public unsafe IReadOnlyList<LiveWord> Push(ReadOnlySpan<float> samples)
+        {
+            ThrowIfDisposed();
+            Native.KjarniLiveWords raw;
+            fixed (float* ptr = samples)
+            {
+                Native.CheckError(Native.kjarni_live_push(_handle, ptr, (UIntPtr)samples.Length, out raw));
+            }
+            return Take(raw);
+        }
+
+        /// <summary>
+        /// End the session and get the words still to come. Pushing afterwards throws.
+        /// </summary>
+        public IReadOnlyList<LiveWord> Finish()
+        {
+            ThrowIfDisposed();
+            Native.CheckError(Native.kjarni_live_finish(_handle, out var raw));
+            return Take(raw);
+        }
+
+        private static IReadOnlyList<LiveWord> Take(Native.KjarniLiveWords raw)
+        {
+            try
+            {
+                var len = (int)raw.Len;
+                var words = new LiveWord[len];
+                var size = Marshal.SizeOf<Native.KjarniLiveWord>();
+                for (int i = 0; i < len; i++)
+                {
+                    var w = Marshal.PtrToStructure<Native.KjarniLiveWord>(IntPtr.Add(raw.Words, i * size));
+                    words[i] = new LiveWord(
+                        w.Text == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(w.Text) ?? "", w.Start);
+                }
+                return words;
+            }
+            finally
+            {
+                Native.kjarni_live_words_free(raw);
+            }
+        }
+
+        /// <summary>Releases the session.</summary>
+        public void Dispose()
+        {
+            if (_handle != IntPtr.Zero)
+            {
+                Native.kjarni_live_free(_handle);
+                _handle = IntPtr.Zero;
+            }
+            GC.SuppressFinalize(this);
+        }
+
+        /// <summary>Releases the session if <see cref="Dispose"/> was not called.</summary>
+        ~LiveTranscription()
+        {
+            Dispose();
+        }
+
+        private void ThrowIfDisposed()
+        {
+            if (_handle == IntPtr.Zero)
+                throw new ObjectDisposedException(nameof(LiveTranscription));
         }
     }
 }

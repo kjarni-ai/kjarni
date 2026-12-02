@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Xunit;
 
 namespace Kjarni.Tests
@@ -45,6 +47,76 @@ namespace Kjarni.Tests
             var t = new Transcriber(language: "en", quiet: true);
             t.Dispose();
             Assert.Throws<ObjectDisposedException>(() => t.TranscribeFile(Fixtures.SpeechWav));
+        }
+
+        [SkippableFact]
+        public void LiveNeedsAStreamingModel()
+        {
+            Heavy.SkipIfSet();
+            var e = Assert.Throws<KjarniException>(() => _transcriber.Live(16000));
+            Assert.Contains("kyutai-stt-1b-en-fr", e.Message);
+        }
+
+        private static readonly Lazy<Transcriber> Kyutai =
+            new Lazy<Transcriber>(() => new Transcriber("kyutai-stt-1b-en-fr", quiet: true));
+
+        /// <summary>The fixture, a 16-bit mono WAV, as floats in -1..1.</summary>
+        private static (float[] Samples, int Rate) ReadWav(string path)
+        {
+            var bytes = System.IO.File.ReadAllBytes(path);
+            int pos = 12, rate = 0;
+            while (pos + 8 <= bytes.Length)
+            {
+                var id = System.Text.Encoding.ASCII.GetString(bytes, pos, 4);
+                var size = BitConverter.ToInt32(bytes, pos + 4);
+                if (id == "fmt ") rate = BitConverter.ToInt32(bytes, pos + 12);
+                if (id == "data")
+                {
+                    var samples = new float[size / 2];
+                    for (int i = 0; i < samples.Length; i++)
+                        samples[i] = BitConverter.ToInt16(bytes, pos + 8 + 2 * i) / 32768f;
+                    return (samples, rate);
+                }
+                pos += 8 + size;
+            }
+            throw new InvalidOperationException("no data chunk");
+        }
+
+        [SkippableFact]
+        public void LivePushedAudioGivesWordsAsItGoes()
+        {
+            Heavy.SkipIfSet();
+            var (samples, rate) = ReadWav(Fixtures.SpeechWav);
+            var words = new List<LiveWord>();
+            int pushesWithWords = 0;
+            using (var live = Kyutai.Value.Live(rate))
+            {
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    var got = live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    if (got.Count > 0) pushesWithWords++;
+                    words.AddRange(got);
+                }
+                words.AddRange(live.Finish());
+                Assert.Throws<KjarniException>(() => live.Push(new float[10]));
+            }
+            Assert.Equal(
+                "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+                string.Join(" ", words.Select(w => w.Text)));
+            Assert.True(pushesWithWords > 5, $"{pushesWithWords} pushes gave words");
+            Assert.Equal(words.Select(w => w.Start).OrderBy(s => s), words.Select(w => w.Start));
+        }
+
+        [SkippableFact]
+        public void LiveRejectsBadInputAndUseAfterDispose()
+        {
+            Heavy.SkipIfSet();
+            Assert.Throws<ArgumentOutOfRangeException>(() => Kyutai.Value.Live(0));
+            var live = Kyutai.Value.Live(16000);
+            live.Dispose();
+            live.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => live.Push(new float[1]));
         }
 
         [Fact]

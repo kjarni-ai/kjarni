@@ -9,6 +9,7 @@ mod image_index;
 #[cfg(test)]
 mod index_tests;
 mod indexer;
+mod live;
 mod ner;
 mod panic;
 mod reranker;
@@ -23,6 +24,7 @@ pub use embedder::*;
 pub use error::*;
 pub use indexer::*;
 use kjarni::cosine_similarity;
+pub use live::*;
 pub use ner::*;
 pub use reranker::*;
 pub use searcher::*;

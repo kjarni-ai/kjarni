@@ -169,6 +169,11 @@ typedef struct KjarniImageIndex KjarniImageIndex;
 typedef struct KjarniIndexer KjarniIndexer;
 
 /**
+ * Opaque handle to a live transcription. Free with [`kjarni_live_free`].
+ */
+typedef struct KjarniLiveTranscription KjarniLiveTranscription;
+
+/**
  * Opaque handle to an entity recognizer.
  */
 typedef struct KjarniNer KjarniNer;
@@ -550,6 +555,26 @@ typedef struct KjarniProgress {
  * Generic callback function pointer type for progress
  */
 typedef void (*KjarniProgressCallbackFn)(struct KjarniProgress progress, void *user_data);
+
+/**
+ * A word heard. `text` is owned by the enclosing [`KjarniLiveWords`].
+ */
+typedef struct KjarniLiveWord {
+  /**
+   * When it was spoken, in seconds from the start of the session.
+   */
+  float start;
+  char *text;
+} KjarniLiveWord;
+
+/**
+ * The words a push or finish completed, possibly none. Free with
+ * [`kjarni_live_words_free`].
+ */
+typedef struct KjarniLiveWords {
+  struct KjarniLiveWord *words;
+  uintptr_t len;
+} KjarniLiveWords;
 
 /**
  * One entity found in a text.
@@ -1588,6 +1613,75 @@ uintptr_t kjarni_indexer_dimension(const struct KjarniIndexer *indexer);
  *   been freed.
  */
 uintptr_t kjarni_indexer_chunk_size(const struct KjarniIndexer *indexer);
+
+/**
+ * Free the words from a push or finish, and every string in them.
+ *
+ * # Safety
+ *
+ * - `words` must be a value written by `kjarni_live_push` or
+ *   `kjarni_live_finish`, passed here exactly once.
+ */
+void kjarni_live_words_free(struct KjarniLiveWords words);
+
+/**
+ * Start a live transcription: mono samples at `sample_rate`, pushed as they
+ * are recorded. The model must be a streaming one (`kyutai-stt-1b-en-fr`);
+ * Whisper and Qwen3-ASR are `KJARNI_ERROR_CODE_INVALID_CONFIG`.
+ *
+ * The session keeps the model loaded, so the transcriber may be freed first.
+ * Another transcription on the same transcriber during the session ends it:
+ * its next push is an error.
+ *
+ * # Safety
+ *
+ * - `transcriber` must be a live handle.
+ * - `out` must be a valid, writable pointer. It receives a handle on success
+ *   and null on failure.
+ */
+enum KjarniErrorCode kjarni_transcriber_live(const struct KjarniTranscriber *transcriber,
+                                             uint32_t sample_rate,
+                                             struct KjarniLiveTranscription **out);
+
+/**
+ * Push mono samples in -1..1 at the session's sample rate, any number at a
+ * time, and get the words they complete.
+ *
+ * # Safety
+ *
+ * - `live` must be a live handle.
+ * - `samples` must point to `len` readable floats (it may be null when `len`
+ *   is 0).
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_live_words_free` either way.
+ */
+enum KjarniErrorCode kjarni_live_push(struct KjarniLiveTranscription *live,
+                                      const float *samples,
+                                      uintptr_t len,
+                                      struct KjarniLiveWords *out);
+
+/**
+ * End the session and get the words still to come after the last of the
+ * audio. The handle stays valid until freed; pushing to it again is an error.
+ *
+ * # Safety
+ *
+ * - `live` must be a live handle.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_live_words_free` either way.
+ */
+enum KjarniErrorCode kjarni_live_finish(struct KjarniLiveTranscription *live,
+                                        struct KjarniLiveWords *out);
+
+/**
+ * Free a live transcription, finished or not.
+ *
+ * # Safety
+ *
+ * - `live` must be null, or a handle from `kjarni_transcriber_live` not
+ *   already freed.
+ */
+void kjarni_live_free(struct KjarniLiveTranscription *live);
 
 /**
  * Free the entities `kjarni_ner_recognize` returned.

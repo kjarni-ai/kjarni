@@ -60,10 +60,42 @@ _lib.kjarni_transcription_to_vtt.restype = c_int
 _lib.kjarni_transcription_to_vtt.argtypes = [
     POINTER(KjarniTranscriptionSegment), c_size_t, POINTER(c_void_p)
 ]
+
+
+class KjarniLiveWord(Structure):
+    _fields_ = [
+        ("start", c_float),
+        ("text", c_char_p),
+    ]
+
+
+class KjarniLiveWords(Structure):
+    _fields_ = [
+        ("words", POINTER(KjarniLiveWord)),
+        ("len", c_size_t),
+    ]
+
+
+_lib.kjarni_transcriber_live.restype = c_int
+_lib.kjarni_transcriber_live.argtypes = [c_void_p, c_uint32, POINTER(c_void_p)]
+_lib.kjarni_live_push.restype = c_int
+_lib.kjarni_live_push.argtypes = [c_void_p, POINTER(c_float), c_size_t, POINTER(KjarniLiveWords)]
+_lib.kjarni_live_finish.restype = c_int
+_lib.kjarni_live_finish.argtypes = [c_void_p, POINTER(KjarniLiveWords)]
+_lib.kjarni_live_free.restype = None
+_lib.kjarni_live_free.argtypes = [c_void_p]
+_lib.kjarni_live_words_free.restype = None
+_lib.kjarni_live_words_free.argtypes = [KjarniLiveWords]
 _lib.kjarni_transcription_srt.restype = c_int
 _lib.kjarni_transcription_srt.argtypes = [POINTER(KjarniTranscription), POINTER(c_void_p)]
 _lib.kjarni_transcription_vtt.restype = c_int
 _lib.kjarni_transcription_vtt.argtypes = [POINTER(KjarniTranscription), POINTER(c_void_p)]
+
+
+class LiveWord(NamedTuple):
+    """A word heard live, and when it was spoken, in seconds from the session's start."""
+    text: str
+    start: float
 
 
 class Segment(NamedTuple):
@@ -224,6 +256,26 @@ class Transcriber:
             self._handle, buf, len(buf), sample_rate, byref(raw)))
         return self._take(raw)
 
+    def live(self, sample_rate: int) -> "LiveTranscription":
+        """Start transcribing audio as it is recorded, such as from a microphone.
+
+        Push mono samples at `sample_rate` as they arrive and get back the words
+        they complete, about half a second behind the speech. Needs a streaming
+        model, "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR raise.
+
+        Example:
+            >>> transcriber = Transcriber("kyutai-stt-1b-en-fr")
+            >>> with transcriber.live(48000) as live:
+            ...     for block in microphone_blocks():
+            ...         for word in live.push(block):
+            ...             print(word.text, end=" ", flush=True)
+        """
+        if sample_rate <= 0:
+            raise ValueError("sample_rate must be positive")
+        handle = c_void_p()
+        check_error(_lib.kjarni_transcriber_live(self._handle, sample_rate, byref(handle)))
+        return LiveTranscription(handle)
+
     @staticmethod
     def _take(raw: KjarniTranscription) -> Transcript:
         try:
@@ -253,3 +305,63 @@ def _float_buffer(samples):
         return (c_float * len(samples))(*samples)
     array_type = c_float * (view.nbytes // 4)
     return array_type.from_buffer_copy(view) if view.readonly else array_type.from_buffer(view)
+
+
+class LiveTranscription:
+    """A transcription fed audio as it is recorded, from `Transcriber.live`.
+
+    Usable as a context manager: leaving the block frees it. Call `finish` for
+    the words after the last of the audio.
+    """
+
+    def __init__(self, handle: c_void_p):
+        self._handle = handle
+
+    def push(self, samples: Sequence[float]) -> List[LiveWord]:
+        """Add mono samples in -1..1 at the session's sample rate, any number at a
+        time, and return the words they complete, possibly none.
+
+        Accepts a list or any buffer of float32, such as a NumPy array.
+        """
+        self._check_open()
+        buf = _float_buffer(samples)
+        raw = KjarniLiveWords()
+        try:
+            check_error(_lib.kjarni_live_push(self._handle, buf, len(buf), byref(raw)))
+            return _live_words(raw)
+        finally:
+            _lib.kjarni_live_words_free(raw)
+
+    def finish(self) -> List[LiveWord]:
+        """End the session and return the words still to come. Pushing after this
+        raises."""
+        self._check_open()
+        raw = KjarniLiveWords()
+        try:
+            check_error(_lib.kjarni_live_finish(self._handle, byref(raw)))
+            return _live_words(raw)
+        finally:
+            _lib.kjarni_live_words_free(raw)
+
+    def close(self) -> None:
+        """Free the session. Safe to call more than once."""
+        if getattr(self, "_handle", None):
+            _lib.kjarni_live_free(self._handle)
+            self._handle = None
+
+    def _check_open(self) -> None:
+        if not self._handle:
+            raise ValueError("this live transcription is closed")
+
+    def __enter__(self) -> "LiveTranscription":
+        return self
+
+    def __exit__(self, *exc) -> None:
+        self.close()
+
+    def __del__(self):
+        self.close()
+
+
+def _live_words(raw: KjarniLiveWords) -> List[LiveWord]:
+    return [LiveWord(_decode(raw.words[i].text), raw.words[i].start) for i in range(raw.len)]

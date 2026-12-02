@@ -14,6 +14,16 @@
   at a time, and get the words they complete, each with its start time; then
   `finish`. Whisper and Qwen3-ASR, which hear a whole piece before writing,
   are refused with a message naming the streaming model.
+- **Live transcription in C, Python, C#, C++ and Go.** The host records the
+  microphone and pushes samples; words come back as they are heard.
+  `kjarni_transcriber_live` starts a session at the host's sample rate,
+  `kjarni_live_push` and `kjarni_live_finish` return `KjarniLiveWords` (text
+  and start time), freed with `kjarni_live_words_free`. Python
+  `Transcriber.live(rate)` gives a `LiveTranscription` with `push` and
+  `finish`, usable with `with`; C# `Transcriber.Live(rate)` with
+  `Push(ReadOnlySpan<float>)`; C++ `Transcriber::live(rate)`; Go
+  `Transcriber.Live(rate)`. A session keeps the model, so the transcriber can
+  be closed first.
 - **Subtitles from a whole transcript in the C API.**
   `kjarni_transcription_srt` and `kjarni_transcription_vtt` take a
   `KjarniTranscription` and format it, making one cue from the whole text when

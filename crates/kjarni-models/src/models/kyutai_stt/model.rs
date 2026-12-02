@@ -4,20 +4,16 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result, anyhow};
+use anyhow::{Context, Result};
 use kjarni_transformers::{tensor::DType, tokenizer::sentencepiece_pieces, weights::ModelWeights};
 
-use super::config::KyutaiFiles;
-use super::lm::KyutaiLm;
-use super::mimi::{FRAME, MimiEncoder, SAMPLE_RATE};
+use super::config::{FRAME_RATE, KyutaiFiles};
+use super::lm::{AudioFrame, KyutaiLm};
+use super::mimi::{MimiEncoder, MimiQuantizer, SAMPLE_RATE};
 
 /// The text tokens that end a word: padding, and the end-of-word marker.
 const PAD: u32 = 0;
 const WORD_END: u32 = 3;
-/// Steps per second.
-const FRAME_RATE: f64 = 12.5;
-/// Silence before the audio, as Kyutai's clients send it.
-const LEAD_IN_SECS: usize = 1;
 
 /// A word and when it was spoken, in seconds from the start of the audio.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,9 +24,15 @@ pub struct KyutaiWord {
 
 pub struct KyutaiStt {
     mimi: MimiEncoder,
+    /// Present when the model reads codes.
+    quantizer: Option<MimiQuantizer>,
     lm: KyutaiLm,
     pieces: Vec<String>,
     delay: usize,
+    lead_in_secs: f64,
+    tail_secs: f64,
+    frame_lag: usize,
+    languages: Vec<String>,
     // Stream state.
     step: usize,
     text_token: u32,
@@ -52,23 +54,26 @@ pub struct KyutaiOptions {
 }
 
 impl KyutaiStt {
-    /// Loads a model folder as Kyutai ships one: `config-moshi-server.toml`
-    /// in it or in its `model/`, with paths relative to the folder.
+    /// Loads a model folder: Kyutai's `config.json` with the files beside
+    /// it, as on Hugging Face, or a `config-moshi-server.toml` in it or in its
+    /// `model/`, with paths relative to the folder.
     pub fn from_folder(dir: &Path) -> Result<Self> {
         Self::from_folder_with(dir, &KyutaiOptions::default())
     }
 
     /// [`Self::from_folder`] with a weight type or a GPU.
     pub fn from_folder_with(dir: &Path, options: &KyutaiOptions) -> Result<Self> {
-        let config = [
-            dir.join("model/config-moshi-server.toml"),
-            dir.join("config-moshi-server.toml"),
-        ]
-        .into_iter()
-        .find(|p| p.is_file())
-        .ok_or_else(|| anyhow!("no config-moshi-server.toml in {}", dir.display()))?;
-        let files = KyutaiFiles::read(&config, dir)?;
-        let mimi = MimiEncoder::load(&ModelWeights::new(&files.mimi)?).context("loading Mimi")?;
+        let files = KyutaiFiles::find(dir)?;
+        let mimi_weights = ModelWeights::new(&files.mimi)?;
+        let mimi = MimiEncoder::load(&mimi_weights).context("loading Mimi")?;
+        let quantizer = if files.model.audio_input.is_none() {
+            Some(
+                MimiQuantizer::load(&mimi_weights, files.model.audio_codebooks)
+                    .context("loading Mimi's quantizer")?,
+            )
+        } else {
+            None
+        };
         let lm = KyutaiLm::load(
             &ModelWeights::new(&files.lm)?,
             files.model.clone(),
@@ -80,9 +85,14 @@ impl KyutaiStt {
             .with_context(|| format!("reading {}", files.tokenizer.display()))?;
         let mut stt = Self {
             mimi,
+            quantizer,
             lm,
             pieces: sentencepiece_pieces(&tokenizer)?,
             delay: files.delay,
+            lead_in_secs: files.lead_in_secs,
+            tail_secs: files.tail_secs,
+            frame_lag: files.frame_lag,
+            languages: files.languages,
             step: 0,
             text_token: 0,
             previous_latent: None,
@@ -122,7 +132,7 @@ impl KyutaiStt {
         Self::from_folder_with(&dir, options)
     }
 
-    /// Starts a new stream with a second of silence, as the model expects.
+    /// Starts a new stream, with the silence the model expects first.
     pub fn reset(&mut self) -> Result<()> {
         self.mimi.reset()?;
         self.lm.reset();
@@ -132,9 +142,15 @@ impl KyutaiStt {
         self.word.clear();
         self.last_stop = 0.0;
         self.lead_in = 0.0;
-        self.push(&vec![0.0; LEAD_IN_SECS * SAMPLE_RATE])?;
-        self.lead_in = LEAD_IN_SECS as f64;
+        let lead_in = (self.lead_in_secs * SAMPLE_RATE as f64).round() as usize;
+        self.push(&vec![0.0; lead_in])?;
+        self.lead_in = self.lead_in_secs;
         Ok(())
+    }
+
+    /// The languages the model hears, as codes, when its files say.
+    pub fn languages(&self) -> &[String] {
+        &self.languages
     }
 
     /// The text trails the audio by this many seconds.
@@ -147,9 +163,24 @@ impl KyutaiStt {
         let latents = self.mimi.push(pcm)?;
         let mut words = Vec::new();
         for latent in latents.rows() {
-            let logits = self
-                .lm
-                .step(self.text_token, self.previous_latent.as_deref())?;
+            // Step 0 reads the start frame. After it, step k reads frame
+            // k - frame_lag: the latent before it for the continuous input,
+            // its own frame's codes for Kyutai's.
+            let logits = if self.step == 0 {
+                self.lm.step(self.text_token, AudioFrame::Start)?
+            } else if let Some(q) = &self.quantizer {
+                let codes = q.encode(latent);
+                self.lm.step(self.text_token, AudioFrame::Codes(&codes))?
+            } else if self.frame_lag == 1 {
+                let previous = self.previous_latent.as_deref().unwrap_or_default();
+                self.lm
+                    .step(self.text_token, AudioFrame::Latent(previous))?
+            } else {
+                self.lm.step(
+                    self.text_token,
+                    AudioFrame::Latent(latent.as_slice().unwrap_or_default()),
+                )?
+            };
             self.previous_latent = Some(latent.to_vec());
             let token = argmax(&logits);
             self.text_token = token;
@@ -175,7 +206,8 @@ impl KyutaiStt {
     /// returns the remaining words.
     pub fn finish(&mut self) -> Result<Vec<KyutaiWord>> {
         // The silence also completes any part of a frame still pending.
-        let mut words = self.push(&vec![0.0; self.delay * FRAME])?;
+        let tail = (self.tail_secs * SAMPLE_RATE as f64).round() as usize;
+        let mut words = self.push(&vec![0.0; tail])?;
         words.extend(self.take_word());
         Ok(words)
     }

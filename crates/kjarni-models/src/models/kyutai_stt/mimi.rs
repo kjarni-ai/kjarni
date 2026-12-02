@@ -7,7 +7,7 @@ use anyhow::{Result, ensure};
 use kjarni_transformers::{
     activations::gelu_scalar, linear_layer::LinearLayer, weights::ModelWeights,
 };
-use ndarray::{Array1, Array2, ArrayView2, Axis, s};
+use ndarray::{Array1, Array2, ArrayView1, ArrayView2, Axis, s};
 
 use super::stream::{SlidingCache, StreamingConv, elu, rope_interleaved};
 
@@ -218,5 +218,86 @@ impl MimiEncoder {
             h += &f;
         }
         Ok(p.downsample.forward(h.view()))
+    }
+}
+
+/// One residual vector quantizer: a projection to the codebook width, then
+/// each layer picks the nearest code and passes on what is left.
+struct Rvq {
+    /// `[width, D_MODEL]`.
+    proj: Array2<f32>,
+    /// `[codes, width]` each.
+    codebooks: Vec<Array2<f32>>,
+    /// Each code's squared length.
+    norms: Vec<Array1<f32>>,
+}
+
+/// Mimi's split quantizer, as moshi's `SplitResidualVectorQuantizer` encodes:
+/// the first codebook from its own projection of the latent, the rest from
+/// another, each a residual quantizer.
+pub struct MimiQuantizer {
+    first: Rvq,
+    rest: Rvq,
+}
+
+/// moshi's `EuclideanCodebook` divides by the usage clamped to this.
+const CODEBOOK_EPS: f32 = 1e-5;
+
+impl Rvq {
+    fn load(weights: &ModelWeights, name: &str, layers: usize) -> Result<Self> {
+        let proj = weights.get_array3(&format!("{name}.input_proj.weight"))?;
+        let (out, inp, _) = proj.dim();
+        let proj = proj.into_shape_with_order((out, inp))?;
+        let mut codebooks = Vec::with_capacity(layers);
+        let mut norms = Vec::with_capacity(layers);
+        for i in 0..layers {
+            let c = format!("{name}.vq.layers.{i}._codebook");
+            let sum = weights.get_array2(&format!("{c}.embedding_sum"))?;
+            let usage = weights.get_array1(&format!("{c}.cluster_usage"))?;
+            let book = &sum / &usage.mapv(|u| u.max(CODEBOOK_EPS)).insert_axis(Axis(1));
+            norms.push(book.rows().into_iter().map(|r| r.dot(&r)).collect());
+            codebooks.push(book);
+        }
+        Ok(Self {
+            proj,
+            codebooks,
+            norms,
+        })
+    }
+
+    fn encode(&self, latent: ArrayView1<f32>, codes: &mut Vec<u32>) {
+        let mut residual = self.proj.dot(&latent);
+        for (book, norms) in self.codebooks.iter().zip(&self.norms) {
+            // |x - e|^2 = |x|^2 - 2 x.e + |e|^2; |x|^2 is the same for every code.
+            let scores = book.dot(&residual);
+            let (best, _) = scores.iter().zip(norms).enumerate().fold(
+                (0, f32::INFINITY),
+                |(bi, bd), (i, (s, n))| {
+                    let d = n - 2.0 * s;
+                    if d < bd { (i, d) } else { (bi, bd) }
+                },
+            );
+            residual -= &book.row(best);
+            codes.push(best as u32);
+        }
+    }
+}
+
+impl MimiQuantizer {
+    /// The first `codebooks` codebooks: one semantic, the rest acoustic.
+    pub fn load(weights: &ModelWeights, codebooks: usize) -> Result<Self> {
+        ensure!(codebooks >= 1, "at least one codebook");
+        Ok(Self {
+            first: Rvq::load(weights, "quantizer.rvq_first", 1)?,
+            rest: Rvq::load(weights, "quantizer.rvq_rest", codebooks - 1)?,
+        })
+    }
+
+    /// The codes of one latent frame, `[D_MODEL]`.
+    pub fn encode(&self, latent: ArrayView1<f32>) -> Vec<u32> {
+        let mut codes = Vec::with_capacity(1 + self.rest.codebooks.len());
+        self.first.encode(latent, &mut codes);
+        self.rest.encode(latent, &mut codes);
+        codes
     }
 }

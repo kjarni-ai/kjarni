@@ -231,6 +231,7 @@ impl TranscriberBuilder {
             (None, None) => unreachable!("a registry model was resolved above"),
         };
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
+        model.check(self.language.as_deref(), self.task)?;
 
         Ok(Transcriber::new(
             model,
@@ -249,7 +250,8 @@ impl TranscriberBuilder {
 /// A folder that is not a speech model is reported as such, rather than as
 /// a tensor the loader could not find.
 fn check_speech_folder(path: &std::path::Path) -> TranscriberResult<ModelKind> {
-    // Kyutai ships a server config rather than a config.json.
+    // Kyutai's server config, which some Kyutai models ship in place of a
+    // config.json.
     if path.join("model/config-moshi-server.toml").is_file()
         || path.join("config-moshi-server.toml").is_file()
     {
@@ -265,6 +267,7 @@ fn check_speech_folder(path: &std::path::Path) -> TranscriberResult<ModelKind> {
     match config["model_type"].as_str() {
         Some("whisper") => Ok(ModelKind::Whisper),
         Some("qwen3_asr") => Ok(ModelKind::Qwen3Asr),
+        Some("stt") => Ok(ModelKind::Kyutai),
         other => Err(TranscriberError::InvalidConfig(format!(
             "{} is not a Whisper, Qwen3-ASR or Kyutai model: its config.json has model_type {}",
             path.display(),

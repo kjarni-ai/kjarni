@@ -468,46 +468,31 @@ mod tests {
         assert_eq!(on_cpu.text, on_gpu.text);
     }
 
-    const KYUTAI_SAMPLE: &str = "Therefore she often sees icons with her eyes on a plate.";
-
-    /// The Icelandic sample in Miðeind's model repo.
-    async fn kyutai_sample() -> std::path::PathBuf {
-        let dir = kjarni_transformers::ModelType::KyutaiSttIsEn
-            .cache_dir(&kjarni_transformers::models::registry::get_default_cache_dir());
-        std::fs::create_dir_all(&dir).unwrap();
-        kjarni_transformers::models::registry::download_file(
-            &dir,
-            "sample.wav",
-            "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/sample.wav",
-            true,
-        )
-        .await
-        .unwrap();
-        dir.join("sample.wav")
-    }
+    const KYUTAI_KENNEDY: &str = "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.";
 
     async fn kyutai(gpu: bool) -> Transcriber {
-        let builder = Transcriber::builder("kyutai-stt-is-en")
+        let builder = Transcriber::builder("kyutai-stt-1b-en-fr")
             .timestamps(true)
             .quiet();
         let builder = if gpu { builder.gpu() } else { builder.cpu() };
         builder.build().await.expect("Failed to build transcriber")
     }
 
-    /// The reference transcript, timed from the first word, on each device,
-    /// whole and streamed.
+    /// Kyutai's reference transcript of the fixture, timed from the first
+    /// word, on each device, whole and streamed.
     #[tokio::test]
-    #[ignore = "downloads kyutai-stt-1b-is-en (2 GB) and needs a GPU"]
-    async fn kyutai_transcribes_icelandic_to_english() {
-        let sample = kyutai_sample().await;
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB) and needs a GPU"]
+    async fn kyutai_transcribes_english() {
+        let sample = speech_fixture();
         for gpu in [false, true] {
             let transcriber = kyutai(gpu).await;
             let result = transcriber.transcribe_file(&sample).unwrap();
-            assert_eq!(result.text, KYUTAI_SAMPLE, "gpu {gpu}");
-            assert_eq!(result.language, "is");
-            assert_eq!(result.segments.len(), 1);
-            assert!((result.segments[0].start - 0.68).abs() < 1e-3);
-            assert!((result.segments[0].end - result.duration_secs).abs() < 1e-3);
+            assert_eq!(result.text, KYUTAI_KENNEDY, "gpu {gpu}");
+            // The model does not say which of its two languages it heard.
+            assert_eq!(result.language, "");
+            assert_eq!(result.segments.len(), 2);
+            assert!((result.segments[0].start - 0.56).abs() < 1e-3);
+            assert!((result.segments[1].end - result.duration_secs).abs() < 1e-3);
 
             let stream = transcriber.stream_file(&sample).await.unwrap();
             futures::pin_mut!(stream);
@@ -515,21 +500,73 @@ mod tests {
             while let Some(token) = futures::StreamExt::next(&mut stream).await {
                 text.push_str(&token.unwrap().text);
             }
-            assert_eq!(text, KYUTAI_SAMPLE, "gpu {gpu}");
+            assert_eq!(text, KYUTAI_KENNEDY, "gpu {gpu}");
         }
     }
 
     #[tokio::test]
-    #[ignore = "downloads kyutai-stt-1b-is-en (2 GB)"]
-    async fn kyutai_refuses_other_languages() {
-        let error = Transcriber::builder("kyutai-stt-is-en")
-            .language("de")
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+    async fn kyutai_takes_its_languages_and_refuses_others() {
+        let french = Transcriber::builder("kyutai-stt-1b-en-fr")
+            .language("fr")
             .quiet()
             .build()
             .await
+            .expect("French is one of its languages");
+        let result = french.transcribe_file(speech_fixture()).unwrap();
+        assert_eq!(result.language, "fr");
+
+        let error = french
+            .with_settings(Some("de"), Task::Transcribe, false)
             .err()
             .expect("German refused");
-        assert!(error.to_string().contains("Icelandic"), "{error}");
+        assert!(error.to_string().contains("en and fr"), "{error}");
+        let error = french
+            .with_settings(None, Task::Translate, false)
+            .err()
+            .expect("translation refused");
+        assert!(error.to_string().contains("does not translate"), "{error}");
+    }
+
+    /// Miðeind's model is not in the registry; it loads from its folder,
+    /// laid out as Kyutai's server reads it.
+    #[tokio::test]
+    #[ignore = "downloads mideind/kyutai-stt-1b-is-en (2 GB)"]
+    async fn kyutai_loads_a_server_config_folder() {
+        let dir = kjarni_transformers::models::registry::get_default_cache_dir()
+            .join("mideind_kyutai-stt-1b-is-en");
+        let base = "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/";
+        std::fs::create_dir_all(dir.join("model")).unwrap();
+        for file in [
+            "model/config-moshi-server.toml",
+            "model/model-moshi-server.safetensors",
+            "model/mimi.safetensors",
+            "model/tokenizer.model",
+            "sample.wav",
+        ] {
+            kjarni_transformers::models::registry::download_file(
+                &dir,
+                file,
+                &format!("{base}{file}"),
+                true,
+            )
+            .await
+            .unwrap();
+        }
+        let transcriber = Transcriber::builder("kyutai")
+            .model_path(&dir)
+            .timestamps(true)
+            .cpu()
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let result = transcriber.transcribe_file(dir.join("sample.wav")).unwrap();
+        assert_eq!(
+            result.text,
+            "Therefore she often sees icons with her eyes on a plate."
+        );
+        assert!((result.segments[0].start - 0.68).abs() < 1e-3);
     }
 
     #[test]

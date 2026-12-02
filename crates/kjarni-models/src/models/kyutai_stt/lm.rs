@@ -3,8 +3,9 @@
 //! transformer attends over the last `context` steps, and a linear head
 //! gives the next text token.
 //!
-//! The audio comes in as Mimi's continuous latent, normalised and projected
-//! by a small MLP: the input Miðeind's `kyutai-stt-1b-is-en` was trained with
+//! The audio comes in one of two ways. Kyutai's own models read Mimi's codes,
+//! one embedding per codebook, summed. Miðeind's `kyutai-stt-1b-is-en` reads
+//! Mimi's continuous latent, normalised and projected by a small MLP
 //! (`audio_input` in its config).
 
 use std::sync::Arc;
@@ -51,6 +52,23 @@ struct Layer {
     gate_out: LinearLayer,
 }
 
+/// What one step hears.
+#[derive(Clone, Copy)]
+pub enum AudioFrame<'a> {
+    /// The first step, before any audio.
+    Start,
+    /// Mimi's latent, for the continuous input.
+    Latent(&'a [f32]),
+    /// Mimi's codes, one per codebook.
+    Codes(&'a [u32]),
+}
+
+enum Audio {
+    Continuous(Box<AudioInput>),
+    /// `[card + 1, d_model]` per codebook; row `card` is the start token.
+    Codes(Vec<Array2<f32>>),
+}
+
 /// The continuous audio input.
 struct AudioInput {
     mean: Array1<f32>,
@@ -67,7 +85,7 @@ pub struct KyutaiLm {
     layers: Vec<Layer>,
     caches: Vec<SlidingCache>,
     text_emb: Array2<f32>,
-    audio: AudioInput,
+    audio: Audio,
     out_norm: Array1<f32>,
     text_linear: Option<LinearLayer>,
     /// The transformer and head on the GPU, in place of `layers`.
@@ -114,17 +132,28 @@ impl KyutaiLm {
                 })
             })
             .collect::<Result<Vec<_>>>()?;
-        let input = config
-            .audio_input
-            .as_ref()
-            .ok_or_else(|| anyhow!("only the continuous audio input is supported so far"))?;
-        let audio = AudioInput {
-            mean: vector(weights, "audio_in_mean")?,
-            std: vector(weights, "audio_in_std")?,
-            l0: lin("audio_in.0.weight", true)?,
-            l2: lin("audio_in.2.weight", input.bias)?,
-            final_gelu: input.final_act,
-            initial: vector(weights, "audio_initial")?,
+        let audio = match &config.audio_input {
+            Some(input) => Audio::Continuous(Box::new(AudioInput {
+                mean: vector(weights, "audio_in_mean")?,
+                std: vector(weights, "audio_in_std")?,
+                l0: lin("audio_in.0.weight", true)?,
+                l2: lin("audio_in.2.weight", input.bias)?,
+                final_gelu: input.final_act,
+                initial: vector(weights, "audio_initial")?,
+            })),
+            None => {
+                let embs = (0..config.audio_codebooks)
+                    .map(|i| weights.get_array2(&format!("emb.{i}.weight")))
+                    .collect::<Result<Vec<_>>>()?;
+                for e in &embs {
+                    ensure!(
+                        e.dim() == (config.audio_card + 1, t.d_model),
+                        "audio embedding of shape {:?}",
+                        e.dim()
+                    );
+                }
+                Audio::Codes(embs)
+            }
         };
         Ok(Self {
             caches: if gpu.is_some() {
@@ -167,15 +196,43 @@ impl KyutaiLm {
         self.config.text_in_vocab_size as u32 - 1
     }
 
-    /// One step: `latent` is the audio frame this step reads, `None` at the
-    /// first step. Returns the text logits.
-    pub fn step(&mut self, text_token: u32, latent: Option<&[f32]>) -> Result<Vec<f32>> {
-        let t = &self.config.transformer;
-        let (d, heads) = (t.d_model, t.num_heads);
-        let a = &self.audio;
-        let audio = match latent {
-            None => a.initial.clone().insert_axis(ndarray::Axis(0)),
-            Some(latent) => {
+    /// Whether the model reads Mimi's codes rather than its latent.
+    pub fn reads_codes(&self) -> bool {
+        matches!(self.audio, Audio::Codes(_))
+    }
+
+    /// The input row for one step's audio.
+    fn audio_row(&self, frame: AudioFrame) -> Result<Array2<f32>> {
+        let d = self.config.transformer.d_model;
+        match (&self.audio, frame) {
+            (Audio::Codes(embs), AudioFrame::Start) => {
+                let mut h = Array1::<f32>::zeros(d);
+                for e in embs {
+                    h += &e.row(self.config.audio_card);
+                }
+                Ok(h.insert_axis(ndarray::Axis(0)))
+            }
+            (Audio::Codes(embs), AudioFrame::Codes(codes)) => {
+                ensure!(
+                    codes.len() == embs.len(),
+                    "{} codes for {} codebooks",
+                    codes.len(),
+                    embs.len()
+                );
+                let mut h = Array1::<f32>::zeros(d);
+                for (e, &c) in embs.iter().zip(codes) {
+                    ensure!(
+                        (c as usize) < self.config.audio_card,
+                        "code {c} out of range"
+                    );
+                    h += &e.row(c as usize);
+                }
+                Ok(h.insert_axis(ndarray::Axis(0)))
+            }
+            (Audio::Continuous(a), AudioFrame::Start) => {
+                Ok(a.initial.clone().insert_axis(ndarray::Axis(0)))
+            }
+            (Audio::Continuous(a), AudioFrame::Latent(latent)) => {
                 let x: Vec<f32> = latent
                     .iter()
                     .zip(&a.mean)
@@ -189,10 +246,25 @@ impl KyutaiLm {
                 if a.final_gelu {
                     h.mapv_inplace(gelu_scalar);
                 }
-                h
+                Ok(h)
             }
-        };
-        let mut h = audio;
+            _ => Err(anyhow!(
+                "this model reads Mimi's {}",
+                if self.reads_codes() {
+                    "codes"
+                } else {
+                    "latent"
+                }
+            )),
+        }
+    }
+
+    /// One step: the audio this step reads and the previous text token.
+    /// Returns the text logits.
+    pub fn step(&mut self, text_token: u32, frame: AudioFrame) -> Result<Vec<f32>> {
+        let mut h = self.audio_row(frame)?;
+        let t = &self.config.transformer;
+        let (d, heads) = (t.d_model, t.num_heads);
         h += &self.text_emb.row(text_token as usize);
         if let Some(gpu) = &mut self.gpu {
             return gpu.step(&h);

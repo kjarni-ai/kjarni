@@ -217,7 +217,7 @@ pub enum ModelType {
     WhisperLargeV3,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
-    KyutaiSttIsEn,
+    KyutaiStt1bEnFr,
     DistilGpt2,
     Gpt2,
 
@@ -368,7 +368,7 @@ impl ModelType {
             Self::WhisperLargeV3 => "whisper-large-v3",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
-            Self::KyutaiSttIsEn => "kyutai-stt-is-en",
+            Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -1089,19 +1089,19 @@ impl ModelType {
                 params_millions: 2040,
             },
 
-            Self::KyutaiSttIsEn => ModelInfo {
+            Self::KyutaiStt1bEnFr => ModelInfo {
                 architecture: ModelArchitecture::KyutaiStt,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/model/model-moshi-server.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/stt-1b-en_fr/resolve/main/model.safetensors",
+                    // config.json names the tokenizer and Mimi; the download fetches them.
                     tokenizer_url: None,
-                    // A Kyutai server config: the download fetches the files it names.
-                    config_url: "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/model/config-moshi-server.toml",
+                    config_url: "https://huggingface.co/kjarni-ai/stt-1b-en_fr/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
-                description: "Miðeind's Kyutai STT 1B: Icelandic speech to English text, streamed word by word about 5 s behind the audio.",
-                size_mb: 2110,
+                description: "Kyutai STT 1B: English and French speech to text, streamed word by word half a second behind the audio, with word times.",
+                size_mb: 2360,
                 params_millions: 1000,
             },
 
@@ -1263,9 +1263,10 @@ impl ModelType {
             "qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b-hf" => {
                 Some(Self::Qwen3Asr1_7B)
             }
-            "kyutai-stt-is-en" | "mideind/kyutai-stt-1b-is-en" | "kyutai-stt-1b-is-en" => {
-                Some(Self::KyutaiSttIsEn)
-            }
+            "kyutai-stt-1b-en-fr"
+            | "kyutai-stt-1b-en_fr"
+            | "kyutai/stt-1b-en_fr"
+            | "stt-1b-en_fr" => Some(Self::KyutaiStt1bEnFr),
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -1377,16 +1378,13 @@ pub async fn download_model_files(
 ) -> Result<PathBuf> {
     tokio::fs::create_dir_all(model_dir).await?;
 
-    if paths.config_url.ends_with(".toml") {
-        return download_kyutai_files(model_dir, paths.config_url, quiet).await;
-    }
-
     // A vision encoder has no vocabulary, so this is absent rather than empty.
     if let Some(url) = paths.tokenizer_url {
         download_file(model_dir, "tokenizer.json", url, quiet).await?;
     }
     download_file(model_dir, "config.json", paths.config_url, quiet).await?;
     download_sentence_bert_config(model_dir, paths.config_url).await;
+    download_files_named_by_config(model_dir, paths.config_url, quiet).await?;
 
     // Image models carry their resize, crop, mean and std here. Fetched eagerly
     // because the loader cannot guess them and a wrong guess degrades retrieval
@@ -1416,43 +1414,32 @@ pub async fn download_model_files(
     }
 }
 
-/// A Kyutai model repo, laid out as its server reads it: the server config at
-/// `config_url`, and the files it names by paths relative to the repo root.
-/// Returns the folder the paths are relative to.
+/// Kyutai's `config.json` names its other files, which sit beside it: the
+/// Mimi audio codec and the SentencePiece tokenizer.
 #[cfg(not(target_arch = "wasm32"))]
-async fn download_kyutai_files(model_dir: &Path, config_url: &str, quiet: bool) -> Result<PathBuf> {
-    let root = config_url
-        .find("/resolve/main/")
-        .map(|i| &config_url[..i + "/resolve/main/".len()])
-        .ok_or_else(|| anyhow!("{config_url} is not a Hugging Face file address"))?;
-    let config_path = &config_url[root.len()..];
-    let fetch = |path: String| async move {
-        let target = model_dir.join(&path);
-        if let Some(parent) = target.parent() {
-            tokio::fs::create_dir_all(parent).await?;
-        }
-        download_file(model_dir, &path, &format!("{root}{path}"), quiet).await
-    };
-    fetch(config_path.to_string()).await?;
-    let config = tokio::fs::read_to_string(model_dir.join(config_path)).await?;
-    for key in [
-        "text_tokenizer_file",
-        "audio_tokenizer_file",
-        "lm_model_file",
-    ] {
-        let path = kyutai_config_path(&config, key)
-            .ok_or_else(|| anyhow!("{config_path} names no {key}"))?;
-        fetch(path).await?;
-    }
-    Ok(model_dir.to_path_buf())
-}
+const FILES_NAMED_BY_CONFIG: [&str; 2] = ["mimi_name", "tokenizer_name"];
 
-/// The string value of `key = "..."` in a Kyutai server config.
-fn kyutai_config_path(config: &str, key: &str) -> Option<String> {
-    config.lines().find_map(|line| {
-        let (k, v) = line.split_once('=')?;
-        (k.trim() == key).then(|| v.trim().trim_matches('"').to_string())
-    })
+/// Fetches the files `config.json` names by [`FILES_NAMED_BY_CONFIG`] from beside
+/// `config_url`. Most configs name none.
+#[cfg(not(target_arch = "wasm32"))]
+async fn download_files_named_by_config(
+    model_dir: &Path,
+    config_url: &str,
+    quiet: bool,
+) -> Result<()> {
+    let config: serde_json::Value =
+        serde_json::from_str(&tokio::fs::read_to_string(model_dir.join("config.json")).await?)?;
+    let base = config_url.strip_suffix("config.json").unwrap_or(config_url);
+    for key in FILES_NAMED_BY_CONFIG {
+        let Some(name) = config.get(key).and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if name.is_empty() || name.contains('/') || name.contains("..") {
+            return Err(anyhow!("config.json names an unusable {key}: {name}"));
+        }
+        download_file(model_dir, name, &format!("{base}{name}"), quiet).await?;
+    }
+    Ok(())
 }
 
 /// Fetches `sentence_bert_config.json` beside the model config, if it exists.
@@ -2126,6 +2113,7 @@ mod tests {
             ("whisper-large-v3", "openai_whisper-large-v3"),
             ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
+            ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),
@@ -2163,7 +2151,10 @@ mod tests {
     fn only_image_models_may_omit_a_tokenizer() {
         for m in ModelType::all() {
             let info = m.info();
-            if info.paths.tokenizer_url.is_none() {
+            // A Kyutai config.json names its tokenizer, fetched beside it.
+            if info.paths.tokenizer_url.is_none()
+                && info.architecture != ModelArchitecture::KyutaiStt
+            {
                 assert_eq!(
                     info.task,
                     ModelTask::ImageEmbedding,

@@ -68,7 +68,13 @@ pub(crate) enum ModelKind {
 
 impl Engine {
     pub(crate) fn check(&self, language: Option<&str>, task: Task) -> TranscriberResult<()> {
-        check_settings(self.kind(), language, task)
+        match self {
+            Engine::Kyutai(m) => {
+                let stt = m.lock().unwrap_or_else(|e| e.into_inner());
+                check_kyutai(stt.languages(), language, task)
+            }
+            _ => check_settings(self.kind(), language, task),
+        }
     }
 
     fn kind(&self) -> ModelKind {
@@ -88,6 +94,34 @@ impl Engine {
     }
 }
 
+/// A Kyutai model hears the languages its files name, and writes what it
+/// hears. A model whose files name none, such as one from a server config,
+/// takes any setting, as nothing says what it would refuse.
+pub(crate) fn check_kyutai(
+    languages: &[String],
+    language: Option<&str>,
+    task: Task,
+) -> TranscriberResult<()> {
+    if languages.is_empty() {
+        return Ok(());
+    }
+    if task == Task::Translate {
+        return Err(TranscriberError::InvalidConfig(
+            "Kyutai STT transcribes but does not translate; use a Whisper model to translate"
+                .into(),
+        ));
+    }
+    match language {
+        Some(l) if !languages.iter().any(|k| k == l) => {
+            Err(TranscriberError::InvalidConfig(format!(
+                "this Kyutai model hears {}, not '{l}'",
+                languages.join(" and ")
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Refuses settings the model cannot honour, rather than quietly ignoring
 /// them. Whisper takes them all.
 pub(crate) fn check_settings(
@@ -97,16 +131,9 @@ pub(crate) fn check_settings(
 ) -> TranscriberResult<()> {
     match kind {
         ModelKind::Whisper => return Ok(()),
-        // Miðeind's model hears Icelandic and writes English, whichever task
-        // is asked for.
-        ModelKind::Kyutai => {
-            return match language {
-                None | Some("is") => Ok(()),
-                Some(l) => Err(TranscriberError::InvalidConfig(format!(
-                    "kyutai-stt-is-en hears Icelandic, not '{l}'"
-                ))),
-            };
-        }
+        // Which languages a Kyutai model hears is in its files, so it is
+        // checked once the model is loaded, by `check_kyutai`.
+        ModelKind::Kyutai => return Ok(()),
         ModelKind::Qwen3Asr => {}
     }
     if task == Task::Translate {
@@ -249,6 +276,13 @@ impl Transcriber {
         duration_secs: f32,
     ) -> TranscriberResult<TranscriptionResult> {
         let mut stt = model.lock().unwrap_or_else(|e| e.into_inner());
+        // The model does not say which language it heard: the one asked for,
+        // or the only one it knows.
+        let language = match (&self.language, stt.languages()) {
+            (Some(l), _) => l.clone(),
+            (None, [only]) => only.clone(),
+            _ => String::new(),
+        };
         let failed = TranscriberError::TranscriptionFailed;
         stt.reset().map_err(failed)?;
         let piece = 10 * KYUTAI_SAMPLE_RATE;
@@ -284,7 +318,7 @@ impl Transcriber {
         Ok(TranscriptionResult {
             text,
             segments,
-            language: "is".to_string(),
+            language,
             duration_secs,
         })
     }

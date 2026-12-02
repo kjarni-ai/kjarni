@@ -69,6 +69,20 @@ impl AudioLoaderConfig {
 }
 
 /// Load audio from file
+/// File extensions the loader decodes. MP4, M4A, M4B and MOV are read for
+/// their AAC audio track, and `.aac` is a raw ADTS stream; AAC-LC only.
+pub const AUDIO_EXTENSIONS: &[&str] = &[
+    "wav", "mp3", "flac", "ogg", "m4a", "mp4", "m4b", "mov", "aac",
+];
+
+fn unsupported(format: &str) -> anyhow::Error {
+    anyhow!(
+        "Unsupported audio format: '{}'. Use {}.",
+        format,
+        AUDIO_EXTENSIONS.join(", ")
+    )
+}
+
 pub fn load_audio<P: AsRef<Path>>(path: P, config: &AudioLoaderConfig) -> Result<AudioData> {
     let path = path.as_ref();
 
@@ -80,16 +94,13 @@ pub fn load_audio<P: AsRef<Path>>(path: P, config: &AudioLoaderConfig) -> Result
 
     match extension.as_str() {
         "wav" => load_wav(path, config),
-        "mp3" | "flac" | "ogg" => {
+        e if AUDIO_EXTENSIONS.contains(&e) => {
             let file = std::fs::File::open(path)
                 .map_err(|e| anyhow!("Failed to open {}: {}", path.display(), e))?;
             let (samples, sample_rate, channels) = decode_compressed(Box::new(file), &extension)?;
             finish_samples(samples, sample_rate, channels, config)
         }
-        _ => Err(anyhow!(
-            "Unsupported audio format: '{}'. Use wav, mp3, flac or ogg.",
-            extension
-        )),
+        _ => Err(unsupported(&extension)),
     }
 }
 
@@ -102,19 +113,16 @@ pub fn load_audio_bytes(
     let format = format.to_lowercase();
     match format.as_str() {
         "wav" => load_wav_bytes(bytes, config),
-        "mp3" | "flac" | "ogg" => {
+        f if AUDIO_EXTENSIONS.contains(&f) => {
             let source = std::io::Cursor::new(bytes.to_vec());
             let (samples, sample_rate, channels) = decode_compressed(Box::new(source), &format)?;
             finish_samples(samples, sample_rate, channels, config)
         }
-        _ => Err(anyhow!(
-            "Unsupported audio format: '{}'. Use wav, mp3, flac or ogg.",
-            format
-        )),
+        _ => Err(unsupported(&format)),
     }
 }
 
-/// Decodes MP3, FLAC or Ogg Vorbis to interleaved samples in [-1, 1], with the
+/// Decodes MP3, FLAC, Ogg Vorbis or AAC to interleaved samples in [-1, 1], with the
 /// stream's sample rate and channel count.
 fn decode_compressed(
     source: Box<dyn symphonia::core::io::MediaSource>,
@@ -450,7 +458,8 @@ mod tests {
     }
 
     /// The test clips are one quiet 0.5 s, 440 Hz sine, 44.1 kHz stereo,
-    /// written by ffmpeg as WAV, FLAC, MP3 (64 kb/s) and Ogg Vorbis.
+    /// written by ffmpeg as WAV, FLAC, MP3 (64 kb/s), Ogg Vorbis, and AAC-LC
+    /// (64 kb/s) in M4A, MP4 and a raw ADTS stream.
     fn testdata(name: &str) -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src/audio/testdata")
@@ -507,12 +516,33 @@ mod tests {
         }
     }
 
+    /// AAC keeps the encoder's lead-in: 8545 samples at 16 kHz where the WAV
+    /// has 8000, the extra being silence at the start and the last frame's
+    /// padding. MP4 files mark the lead-in for trimming, which this decoder
+    /// does not apply, so timestamps from an AAC file run about 23 ms late.
+    #[test]
+    fn aac_decodes_to_the_same_tone_as_wav() {
+        for name in ["tone.m4a", "tone.mp4", "tone.aac"] {
+            let audio = load_audio(testdata(name), &whisper_input()).unwrap();
+            assert_eq!(audio.original_sample_rate, 44100, "{name}");
+            assert_eq!(audio.channels, 1, "{name}");
+            assert_eq!(audio.samples.len(), 8545, "{name}");
+            assert!((rms(&audio.samples) - 0.03009).abs() < 1e-4, "{name}");
+            assert!(
+                (frequency(&audio.samples, 16000) - 440.0).abs() < 5.0,
+                "{name}"
+            );
+        }
+    }
+
     #[test]
     fn compressed_bytes_decode_like_files() {
         for (name, format) in [
             ("tone.mp3", "MP3"),
             ("tone.flac", "flac"),
             ("tone.ogg", "ogg"),
+            ("tone.m4a", "m4a"),
+            ("tone.aac", "AAC"),
         ] {
             let from_file = load_audio(testdata(name), &whisper_input()).unwrap();
             let bytes = std::fs::read(testdata(name)).unwrap();
@@ -523,10 +553,10 @@ mod tests {
 
     #[test]
     fn unsupported_formats_name_the_supported_ones() {
-        let err = load_audio(testdata("tone.aac"), &whisper_input()).unwrap_err();
+        let err = load_audio(testdata("tone.opus"), &whisper_input()).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "Unsupported audio format: 'aac'. Use wav, mp3, flac or ogg."
+            "Unsupported audio format: 'opus'. Use wav, mp3, flac, ogg, m4a, mp4, m4b, mov, aac."
         );
         // A WAV renamed to .mp3 is not MP3 data and fails rather than decoding noise.
         let wav = std::fs::read(testdata("tone.wav")).unwrap();

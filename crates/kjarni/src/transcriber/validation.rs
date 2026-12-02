@@ -4,8 +4,7 @@ use std::path::Path;
 
 use super::types::{TranscriberError, TranscriberResult};
 
-/// Supported audio file extensions.
-const SUPPORTED_EXTENSIONS: &[&str] = &["wav", "mp3", "flac", "ogg"];
+use kjarni_transformers::audio::AUDIO_EXTENSIONS as SUPPORTED_EXTENSIONS;
 
 /// Validate that a path points to a readable audio file with a supported format.
 pub fn validate_audio_path(path: &Path) -> TranscriberResult<()> {

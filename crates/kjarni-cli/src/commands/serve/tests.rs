@@ -161,6 +161,35 @@ mod sampling {
         sampling.overrides().map_err(|e| e.message)
     }
 
+    /// Requests arrive as text and the sampling fields are flattened into
+    /// the request, so decimals must survive serde_json's
+    /// `arbitrary_precision`, which a dependency turns on.
+    #[test]
+    fn decimal_sampling_values_parse_in_a_request() {
+        let body = r#"{"messages": [], "temperature": 0.1, "top_p": 0.95,
+                       "min_p": 0.05, "repetition_penalty": 1.1, "top_k": 40}"#;
+        let request: super::super::generation::ChatRequest = serde_json::from_str(body).unwrap();
+        let o = request.sampling.overrides().unwrap();
+        assert_eq!(o.temperature, Some(0.1));
+        assert_eq!(o.top_p, Some(0.95));
+        assert_eq!(o.min_p, Some(0.05));
+        assert_eq!(o.repetition_penalty, Some(1.1));
+        assert_eq!(o.top_k, Some(40));
+
+        let body = r#"{"prompt": "Hi", "temperature": 0.7, "top_p": 0.5}"#;
+        let request: super::super::generation::CompletionRequest =
+            serde_json::from_str(body).unwrap();
+        let o = request.sampling.overrides().unwrap();
+        assert_eq!(o.temperature, Some(0.7));
+        assert_eq!(o.top_p, Some(0.5));
+    }
+
+    #[test]
+    fn a_sampling_value_that_is_not_a_number_is_refused() {
+        let body = r#"{"messages": [], "temperature": "hot"}"#;
+        assert!(serde_json::from_str::<super::super::generation::ChatRequest>(body).is_err());
+    }
+
     #[test]
     fn temperature_zero_is_greedy() {
         let o = overrides(json!({ "temperature": 0 })).unwrap();

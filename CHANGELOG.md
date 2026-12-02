@@ -12,6 +12,11 @@
   or fed in pieces. The language model runs at about 5x real time on the GPU;
   on the CPU it reads Q8_0 weights, about 2x real time. A folder with a
   `config-moshi-server.toml` loads with `model_path`.
+- **Qwen3-ASR runs on the GPU.** `--gpu`, and `Device::Wgpu` in every
+  binding, now load both the audio encoder and the decoder on the GPU instead
+  of refusing. The transcripts are the CPU's on the test clips for 0.6B and
+  1.7B. A 40-second clip with 0.6B takes 1.8 s instead of 11 s on the machine
+  it was measured on.
 - **MCP: subtitles.** `transcribe` takes `format`: `text` (the default), `srt`
   or `vtt`. A new `write_subtitles` tool writes the subtitles to a file, by
   default next to the audio as `.srt` or `.vtt`, and returns only the path, so a

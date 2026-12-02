@@ -128,6 +128,32 @@ impl GpuDecoderBackend {
         self.read_logits_from_staging(&staging).await
     }
 
+    /// Runs `hidden`, `[1, rows, hidden]` rows that take the place of token
+    /// embeddings (audio or image features spliced into a prompt), through the
+    /// decoder after whatever the cache already holds, and returns the logits
+    /// after its last row. In pieces, as [`DecoderGenerationBackend::prefill`]
+    /// runs a long prompt.
+    pub async fn prefill_hidden(
+        &self,
+        model: &dyn DecoderLanguageModel,
+        hidden: ndarray::ArrayView3<'_, f32>,
+        cache: &mut dyn Cache,
+    ) -> Result<Array1<f32>> {
+        let rows = hidden.shape()[1];
+        if rows == 0 {
+            return Err(anyhow!("cannot prefill with no rows"));
+        }
+        let mut logits = None;
+        let mut start = 0;
+        while start < rows {
+            let end = (start + PREFILL_PIECE).min(rows);
+            let piece = ModelInput::HiddenCpu(hidden.slice(s![.., start..end, ..]));
+            logits = Some(self.forward_and_project(model, piece, cache).await?);
+            start = end;
+        }
+        Ok(logits.expect("at least one row"))
+    }
+
     async fn forward_all_positions(
         &self,
         model: &dyn DecoderLanguageModel,

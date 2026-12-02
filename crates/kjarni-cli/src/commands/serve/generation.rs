@@ -51,18 +51,39 @@ pub struct StreamOptions {
 /// The sampling fields chat and completion requests share. `top_k`, `min_p`
 /// and `repetition_penalty` are not OpenAI's, but vLLM and llama.cpp accept
 /// them too.
+///
+/// The struct is flattened into the requests, so serde buffers its fields
+/// first. With serde_json's `arbitrary_precision`, which a dependency turns
+/// on, a buffered decimal is no longer a float, so the float fields are read
+/// through `serde_json::Number`.
 #[derive(Debug, Default, Deserialize)]
 pub struct Sampling {
+    #[serde(default, deserialize_with = "decimal")]
     pub temperature: Option<f32>,
+    #[serde(default, deserialize_with = "decimal")]
     pub top_p: Option<f32>,
     pub top_k: Option<usize>,
+    #[serde(default, deserialize_with = "decimal")]
     pub min_p: Option<f32>,
+    #[serde(default, deserialize_with = "decimal")]
     pub repetition_penalty: Option<f32>,
     pub max_tokens: Option<usize>,
     pub max_completion_tokens: Option<usize>,
     pub n: Option<usize>,
     pub logprobs: Option<Value>,
     pub top_logprobs: Option<Value>,
+}
+
+/// An optional number as `f32`, whether or not serde buffered it.
+fn decimal<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Option<f32>, D::Error> {
+    let number: Option<serde_json::Number> = Option::deserialize(deserializer)?;
+    number
+        .map(|n| {
+            n.as_f64()
+                .map(|v| v as f32)
+                .ok_or_else(|| serde::de::Error::custom(format!("{n} is not a number")))
+        })
+        .transpose()
 }
 
 impl Sampling {

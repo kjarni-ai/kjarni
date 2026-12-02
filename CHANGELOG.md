@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.5
 
 - **Qwen3-ASR and Qwen 2.5 download from the kjarni-ai organisation.**
   `qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `qwen2.5-0.5b-instruct` and

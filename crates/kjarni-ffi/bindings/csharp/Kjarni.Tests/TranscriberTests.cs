@@ -179,6 +179,14 @@ namespace Kjarni.Tests
             var empty = new Transcript("   ", "en", 1.0f, Array.Empty<TranscriptSegment>());
             Assert.Equal("", empty.ToSrt());
             Assert.Equal("WEBVTT\n\n", empty.ToVtt());
+
+            foreach (var bad in new[] { float.NaN, float.PositiveInfinity, -2f })
+            {
+                var t = new Transcript("Hi.", "en", bad, Array.Empty<TranscriptSegment>());
+                Assert.Equal("1\n00:00:00,000 --> 00:00:00,000\nHi.\n\n", t.ToSrt());
+            }
+            var timed = new Transcript("ignored", "en", 9f, new[] { new TranscriptSegment(0f, 1f, "One.") });
+            Assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n", timed.ToSrt());
         }
     }
 }

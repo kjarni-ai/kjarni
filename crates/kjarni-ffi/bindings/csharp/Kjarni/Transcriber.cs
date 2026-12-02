@@ -21,35 +21,17 @@ namespace Kjarni
     {
         /// <summary>
         /// Format this transcript as SubRip (<c>.srt</c>) subtitle text.
+        /// Without segments, the whole text is one cue from 0 to the duration.
         /// </summary>
         /// <returns>The formatted SRT subtitles, or an empty string if there is no speech.</returns>
-        public string ToSrt()
-        {
-            if (Segments == null || Segments.Length == 0)
-            {
-                if (string.IsNullOrEmpty(Text))
-                    return ToSrt(Array.Empty<TranscriptSegment>());
-                var end = IsFinite(DurationSecs) ? Math.Max(0f, DurationSecs) : 0f;
-                return ToSrt(new[] { new TranscriptSegment(0f, end, Text) });
-            }
-            return ToSrt(Segments);
-        }
+        public string ToSrt() => FormatTranscript(isVtt: false);
 
         /// <summary>
         /// Format this transcript as WebVTT (<c>.vtt</c>) subtitle text.
+        /// Without segments, the whole text is one cue from 0 to the duration.
         /// </summary>
         /// <returns>The formatted WebVTT subtitles, beginning with <c>WEBVTT</c>.</returns>
-        public string ToVtt()
-        {
-            if (Segments == null || Segments.Length == 0)
-            {
-                if (string.IsNullOrEmpty(Text))
-                    return ToVtt(Array.Empty<TranscriptSegment>());
-                var end = IsFinite(DurationSecs) ? Math.Max(0f, DurationSecs) : 0f;
-                return ToVtt(new[] { new TranscriptSegment(0f, end, Text) });
-            }
-            return ToVtt(Segments);
-        }
+        public string ToVtt() => FormatTranscript(isVtt: true);
 
         /// <summary>
         /// Format timed segments as SubRip (<c>.srt</c>) subtitle text, wrapping long
@@ -75,7 +57,42 @@ namespace Kjarni
             return FormatSubtitles(segments, isVtt: true);
         }
 
-        private static bool IsFinite(float v) => !float.IsNaN(v) && !float.IsInfinity(v);
+        private static IntPtr AllocUtf8(string? text)
+        {
+            if (string.IsNullOrEmpty(text)) return IntPtr.Zero;
+            var byteCount = Encoding.UTF8.GetByteCount(text);
+            var bytes = new byte[byteCount + 1];
+            Encoding.UTF8.GetBytes(text, 0, text.Length, bytes, 0);
+            var ptr = Marshal.AllocHGlobal(bytes.Length);
+            Marshal.Copy(bytes, 0, ptr, bytes.Length);
+            return ptr;
+        }
+
+        /// <summary>The segments as native structs; their texts are in <paramref name="textPtrs"/>, to free.</summary>
+        private static Native.KjarniTranscriptionSegment[] NativeSegments(
+            IReadOnlyList<TranscriptSegment> segments, List<IntPtr> textPtrs)
+        {
+            var nativeSegs = new Native.KjarniTranscriptionSegment[segments.Count];
+            for (int i = 0; i < segments.Count; i++)
+            {
+                var seg = segments[i];
+                var text = AllocUtf8(seg.Text);
+                textPtrs.Add(text);
+                nativeSegs[i] = new Native.KjarniTranscriptionSegment
+                {
+                    Start = seg.Start,
+                    End = seg.End,
+                    Text = text,
+                };
+            }
+            return nativeSegs;
+        }
+
+        private static void FreeAll(List<IntPtr> ptrs)
+        {
+            foreach (var p in ptrs)
+                if (p != IntPtr.Zero) Marshal.FreeHGlobal(p);
+        }
 
         private static string FormatSubtitles(IReadOnlyList<TranscriptSegment> segments, bool isVtt)
         {
@@ -87,31 +104,10 @@ namespace Kjarni
                 return Native.TakeString(emptyPtr);
             }
 
-            var nativeSegs = new Native.KjarniTranscriptionSegment[segments.Count];
-            var textPtrs = new IntPtr[segments.Count];
+            var owned = new List<IntPtr>();
             try
             {
-                for (int i = 0; i < segments.Count; i++)
-                {
-                    var seg = segments[i];
-                    if (!string.IsNullOrEmpty(seg.Text))
-                    {
-                        var byteCount = Encoding.UTF8.GetByteCount(seg.Text);
-                        var bytes = new byte[byteCount + 1];
-                        Encoding.UTF8.GetBytes(seg.Text, 0, seg.Text.Length, bytes, 0);
-                        bytes[byteCount] = 0;
-                        var ptr = Marshal.AllocHGlobal(bytes.Length);
-                        textPtrs[i] = ptr;
-                        Marshal.Copy(bytes, 0, ptr, bytes.Length);
-                    }
-                    nativeSegs[i] = new Native.KjarniTranscriptionSegment
-                    {
-                        Start = seg.Start,
-                        End = seg.End,
-                        Text = textPtrs[i],
-                    };
-                }
-
+                var nativeSegs = NativeSegments(segments, owned);
                 Native.CheckError(isVtt
                     ? Native.kjarni_transcription_to_vtt(nativeSegs, (UIntPtr)nativeSegs.Length, out var resultPtr)
                     : Native.kjarni_transcription_to_srt(nativeSegs, (UIntPtr)nativeSegs.Length, out resultPtr));
@@ -119,11 +115,38 @@ namespace Kjarni
             }
             finally
             {
-                for (int i = 0; i < textPtrs.Length; i++)
+                FreeAll(owned);
+            }
+        }
+
+        private string FormatTranscript(bool isVtt)
+        {
+            var segments = Segments ?? Array.Empty<TranscriptSegment>();
+            var owned = new List<IntPtr>();
+            var pin = default(GCHandle);
+            try
+            {
+                var nativeSegs = NativeSegments(segments, owned);
+                pin = GCHandle.Alloc(nativeSegs, GCHandleType.Pinned);
+                var text = AllocUtf8(Text);
+                owned.Add(text);
+                var transcription = new Native.KjarniTranscription
                 {
-                    if (textPtrs[i] != IntPtr.Zero)
-                        Marshal.FreeHGlobal(textPtrs[i]);
-                }
+                    Text = text,
+                    Language = IntPtr.Zero,
+                    DurationSecs = DurationSecs,
+                    Segments = nativeSegs.Length == 0 ? IntPtr.Zero : pin.AddrOfPinnedObject(),
+                    Len = (UIntPtr)nativeSegs.Length,
+                };
+                Native.CheckError(isVtt
+                    ? Native.kjarni_transcription_vtt(ref transcription, out var resultPtr)
+                    : Native.kjarni_transcription_srt(ref transcription, out resultPtr));
+                return Native.TakeString(resultPtr);
+            }
+            finally
+            {
+                if (pin.IsAllocated) pin.Free();
+                FreeAll(owned);
             }
         }
     }

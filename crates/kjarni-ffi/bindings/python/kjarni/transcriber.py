@@ -1,6 +1,5 @@
 """High-level Transcriber API."""
 
-import math
 import os
 from typing import List, NamedTuple, Optional, Sequence, Union
 from ctypes import (
@@ -61,6 +60,10 @@ _lib.kjarni_transcription_to_vtt.restype = c_int
 _lib.kjarni_transcription_to_vtt.argtypes = [
     POINTER(KjarniTranscriptionSegment), c_size_t, POINTER(c_void_p)
 ]
+_lib.kjarni_transcription_srt.restype = c_int
+_lib.kjarni_transcription_srt.argtypes = [POINTER(KjarniTranscription), POINTER(c_void_p)]
+_lib.kjarni_transcription_vtt.restype = c_int
+_lib.kjarni_transcription_vtt.argtypes = [POINTER(KjarniTranscription), POINTER(c_void_p)]
 
 
 class Segment(NamedTuple):
@@ -79,22 +82,18 @@ class Transcript(NamedTuple):
     segments: List[Segment]
 
     def to_srt(self) -> str:
-        """Format this transcript as SubRip (.srt) subtitle text."""
-        if not self.segments:
-            if not self.text:
-                return segments_to_srt([])
-            end = max(0.0, self.duration_secs) if math.isfinite(self.duration_secs) else 0.0
-            return segments_to_srt([Segment(0.0, end, self.text)])
-        return segments_to_srt(self.segments)
+        """Format this transcript as SubRip (.srt) subtitle text.
+
+        Without segments, the whole text is one cue from 0 to the duration.
+        """
+        return _format_transcript(self, _lib.kjarni_transcription_srt)
 
     def to_vtt(self) -> str:
-        """Format this transcript as WebVTT (.vtt) subtitle text."""
-        if not self.segments:
-            if not self.text:
-                return segments_to_vtt([])
-            end = max(0.0, self.duration_secs) if math.isfinite(self.duration_secs) else 0.0
-            return segments_to_vtt([Segment(0.0, end, self.text)])
-        return segments_to_vtt(self.segments)
+        """Format this transcript as WebVTT (.vtt) subtitle text.
+
+        Without segments, the whole text is one cue from 0 to the duration.
+        """
+        return _format_transcript(self, _lib.kjarni_transcription_vtt)
 
 
 def segments_to_srt(segments: Sequence[Segment]) -> str:
@@ -116,22 +115,42 @@ def segments_to_vtt(segments: Sequence[Segment]) -> str:
     return _format_subtitles(segments, _lib.kjarni_transcription_to_vtt)
 
 
+def _c_segments(segments: Sequence[Segment]):
+    """The segments as a C array, and the encoded texts it points into, which
+    must stay alive for the call."""
+    encoded = [("" if seg.text is None else seg.text).encode("utf-8") for seg in segments]
+    c_segments = (KjarniTranscriptionSegment * len(segments))()
+    for i, (seg, text_bytes) in enumerate(zip(segments, encoded)):
+        c_segments[i].start = seg.start
+        c_segments[i].end = seg.end
+        c_segments[i].text = text_bytes
+    return c_segments, encoded
+
+
 def _format_subtitles(segments: Sequence[Segment], c_fn) -> str:
     seg_list = list(segments)
     out = c_void_p()
     if not seg_list:
         check_error(c_fn(None, 0, byref(out)))
         return take_string(out)
-
-    # Keep encoded UTF-8 byte buffers alive for the duration of the FFI call.
-    encoded = [("" if seg.text is None else seg.text).encode("utf-8") for seg in seg_list]
-    c_segments = (KjarniTranscriptionSegment * len(seg_list))()
-    for i, (seg, text_bytes) in enumerate(zip(seg_list, encoded)):
-        c_segments[i].start = seg.start
-        c_segments[i].end = seg.end
-        c_segments[i].text = text_bytes
-
+    c_segments, _keep = _c_segments(seg_list)
     check_error(c_fn(c_segments, len(seg_list), byref(out)))
+    return take_string(out)
+
+
+def _format_transcript(transcript: "Transcript", c_fn) -> str:
+    seg_list = list(transcript.segments)
+    c_segments, _keep = _c_segments(seg_list)
+    text = (transcript.text or "").encode("utf-8")
+    c_transcript = KjarniTranscription(
+        text=text,
+        language=None,
+        duration_secs=transcript.duration_secs,
+        segments=c_segments if seg_list else None,
+        len=len(seg_list),
+    )
+    out = c_void_p()
+    check_error(c_fn(byref(c_transcript), byref(out)))
     return take_string(out)
 
 

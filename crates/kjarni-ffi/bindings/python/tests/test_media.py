@@ -123,6 +123,13 @@ class SubtitleFormattingTest(unittest.TestCase):
         empty = Transcript("   ", "en", 1.0, [])
         self.assertEqual(empty.to_srt(), "")
         self.assertEqual(empty.to_vtt(), "WEBVTT\n\n")
+        for bad in (float("nan"), float("inf"), -2.0):
+            self.assertEqual(
+                Transcript("Hi.", "en", bad, []).to_srt(),
+                "1\n00:00:00,000 --> 00:00:00,000\nHi.\n\n",
+            )
+        timed = Transcript("ignored", "en", 9.0, [Segment(0.0, 1.0, "One.")])
+        self.assertEqual(timed.to_srt(), "1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n")
 
 
 @heavy

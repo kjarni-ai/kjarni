@@ -7,13 +7,17 @@
 //! by a small MLP: the input Miðeind's `kyutai-stt-1b-is-en` was trained with
 //! (`audio_input` in its config).
 
+use std::sync::Arc;
+
 use anyhow::{Result, anyhow, ensure};
 use kjarni_transformers::{
-    activations::gelu_scalar, linear_layer::LinearLayer, tensor::DType, weights::ModelWeights,
+    WgpuContext, activations::gelu_scalar, linear_layer::LinearLayer, tensor::DType,
+    weights::ModelWeights,
 };
 use ndarray::{Array1, Array2, s};
 
 use super::config::KyutaiConfig;
+use super::gpu::GpuTrunk;
 use super::stream::{SlidingCache, rope_interleaved};
 
 const RMS_EPS: f32 = 1e-8;
@@ -65,16 +69,20 @@ pub struct KyutaiLm {
     text_emb: Array2<f32>,
     audio: AudioInput,
     out_norm: Array1<f32>,
-    text_linear: LinearLayer,
+    text_linear: Option<LinearLayer>,
+    /// The transformer and head on the GPU, in place of `layers`.
+    gpu: Option<GpuTrunk>,
 }
 
 impl KyutaiLm {
     /// `dtype` stores the transformer's weights in another type, such as
     /// `Q8_0` for half the memory traffic per step; `None` keeps the file's.
+    /// With `gpu` the transformer and the text head run there.
     pub fn load(
         weights: &ModelWeights,
         config: KyutaiConfig,
         dtype: Option<DType>,
+        gpu: Option<&Arc<WgpuContext>>,
     ) -> Result<Self> {
         let t = &config.transformer;
         ensure!(
@@ -89,7 +97,11 @@ impl KyutaiLm {
                 b.without_bias().build()
             }
         };
-        let layers = (0..t.num_layers)
+        let gpu = gpu
+            .map(|ctx| GpuTrunk::load(ctx, weights, t, dtype))
+            .transpose()?;
+        let cpu_layers = if gpu.is_some() { 0 } else { t.num_layers };
+        let layers = (0..cpu_layers)
             .map(|i| {
                 let l = format!("transformer.layers.{i}.");
                 Ok(Layer {
@@ -115,12 +127,21 @@ impl KyutaiLm {
             initial: vector(weights, "audio_initial")?,
         };
         Ok(Self {
-            caches: Self::fresh_caches(&config),
+            caches: if gpu.is_some() {
+                Vec::new()
+            } else {
+                Self::fresh_caches(&config)
+            },
             layers,
             text_emb: weights.get_array2("text_emb.weight")?,
             audio,
             out_norm: vector(weights, "out_norm.alpha")?,
-            text_linear: lin("text_linear.weight", false)?,
+            text_linear: if gpu.is_some() {
+                None
+            } else {
+                Some(lin("text_linear.weight", false)?)
+            },
+            gpu,
             config,
         })
     }
@@ -133,7 +154,12 @@ impl KyutaiLm {
     }
 
     pub fn reset(&mut self) {
-        self.caches = Self::fresh_caches(&self.config);
+        if self.gpu.is_none() {
+            self.caches = Self::fresh_caches(&self.config);
+        }
+        if let Some(gpu) = &mut self.gpu {
+            gpu.reset();
+        }
     }
 
     /// The token the first step reads.
@@ -168,6 +194,9 @@ impl KyutaiLm {
         };
         let mut h = audio;
         h += &self.text_emb.row(text_token as usize);
+        if let Some(gpu) = &mut self.gpu {
+            return gpu.step(&h);
+        }
 
         for (layer, cache) in self.layers.iter().zip(&mut self.caches) {
             let offset = cache.next_position();
@@ -190,10 +219,7 @@ impl KyutaiLm {
             h += &layer.gate_out.matmul(&gated.view());
         }
         let normed = rms_norm(&h, &self.out_norm);
-        Ok(self
-            .text_linear
-            .matmul(&normed.view())
-            .into_raw_vec_and_offset()
-            .0)
+        let head = self.text_linear.as_ref().expect("the CPU head");
+        Ok(head.matmul(&normed.view()).into_raw_vec_and_offset().0)
     }
 }

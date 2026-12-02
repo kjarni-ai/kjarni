@@ -41,17 +41,25 @@ pub struct KyutaiStt {
     lead_in: f64,
 }
 
+/// How to load a Kyutai model.
+#[derive(Default, Clone)]
+pub struct KyutaiOptions {
+    /// The language model's weights stored as this type: `Q8_0` halves what
+    /// each step reads. `None` keeps the file's.
+    pub lm_dtype: Option<DType>,
+    /// Runs the language model's transformer on this GPU.
+    pub gpu: Option<std::sync::Arc<kjarni_transformers::WgpuContext>>,
+}
+
 impl KyutaiStt {
     /// Loads a model folder as Kyutai ships one: `config-moshi-server.toml`
     /// in it or in its `model/`, with paths relative to the folder.
     pub fn from_folder(dir: &Path) -> Result<Self> {
-        Self::from_folder_with(dir, None)
+        Self::from_folder_with(dir, &KyutaiOptions::default())
     }
 
-    /// [`Self::from_folder`] with the language model's weights stored as
-    /// `lm_dtype`: `Q8_0` halves what each step reads, at a small cost in
-    /// agreement with the reference.
-    pub fn from_folder_with(dir: &Path, lm_dtype: Option<DType>) -> Result<Self> {
+    /// [`Self::from_folder`] with a weight type or a GPU.
+    pub fn from_folder_with(dir: &Path, options: &KyutaiOptions) -> Result<Self> {
         let config = [
             dir.join("model/config-moshi-server.toml"),
             dir.join("config-moshi-server.toml"),
@@ -64,7 +72,8 @@ impl KyutaiStt {
         let lm = KyutaiLm::load(
             &ModelWeights::new(&files.lm)?,
             files.model.clone(),
-            lm_dtype,
+            options.lm_dtype,
+            options.gpu.as_ref(),
         )
         .context("loading the language model")?;
         let tokenizer = std::fs::read(&files.tokenizer)
@@ -91,7 +100,7 @@ impl KyutaiStt {
     pub async fn from_registry(
         model_type: kjarni_transformers::models::registry::ModelType,
         cache_dir: Option<std::path::PathBuf>,
-        lm_dtype: Option<DType>,
+        options: &KyutaiOptions,
         quiet: bool,
     ) -> Result<Self> {
         use kjarni_transformers::models::registry::{
@@ -110,7 +119,7 @@ impl KyutaiStt {
             quiet,
         )
         .await?;
-        Self::from_folder_with(&dir, lm_dtype)
+        Self::from_folder_with(&dir, options)
     }
 
     /// Starts a new stream with a second of silence, as the model expects.

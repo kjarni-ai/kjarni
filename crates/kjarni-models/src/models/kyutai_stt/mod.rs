@@ -4,10 +4,11 @@
 //! whose language model reads Mimi's continuous latent.
 
 pub mod config;
+pub mod gpu;
 pub mod lm;
 pub mod mimi;
 pub mod model;
 pub mod stream;
 
 pub use config::{KyutaiConfig, KyutaiFiles};
-pub use model::{KyutaiStt, KyutaiWord};
+pub use model::{KyutaiOptions, KyutaiStt, KyutaiWord};

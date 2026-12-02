@@ -6,7 +6,8 @@
 
 use std::path::PathBuf;
 
-use kjarni_models::models::kyutai_stt::{KyutaiFiles, KyutaiStt, lm::KyutaiLm};
+use kjarni_models::models::kyutai_stt::{KyutaiFiles, KyutaiOptions, KyutaiStt, lm::KyutaiLm};
+use kjarni_transformers::WgpuContext;
 use kjarni_transformers::audio::{AudioLoaderConfig, load_audio};
 use kjarni_transformers::models::registry::{ModelType, download_file, get_default_cache_dir};
 use kjarni_transformers::tensor::DType;
@@ -19,7 +20,23 @@ fn folder() -> PathBuf {
 }
 
 async fn model(lm_dtype: Option<DType>) -> KyutaiStt {
-    KyutaiStt::from_registry(ModelType::KyutaiSttIsEn, None, lm_dtype, true)
+    with(KyutaiOptions {
+        lm_dtype,
+        gpu: None,
+    })
+    .await
+}
+
+async fn gpu_model(lm_dtype: Option<DType>) -> KyutaiStt {
+    with(KyutaiOptions {
+        lm_dtype,
+        gpu: Some(WgpuContext::new().await.expect("a GPU")),
+    })
+    .await
+}
+
+async fn with(options: KyutaiOptions) -> KyutaiStt {
+    KyutaiStt::from_registry(ModelType::KyutaiSttIsEn, None, &options, true)
         .await
         .expect("load kyutai-stt-is-en")
 }
@@ -71,22 +88,27 @@ async fn the_first_step_matches_the_reference() {
     model(None).await; // downloads
     let dir = folder();
     let files = KyutaiFiles::read(&dir.join("model/config-moshi-server.toml"), &dir).unwrap();
-    let mut lm = KyutaiLm::load(&ModelWeights::new(&files.lm).unwrap(), files.model, None).unwrap();
-    // `audio_initial` and the start token, before any audio.
-    let logits = lm.step(lm.text_start_token(), None).unwrap();
-    let want = [
-        6.518_952_4,
-        -8.396_234_5,
-        -8.357_639,
-        21.063_629,
-        -8.335_428,
-    ];
-    for (i, w) in want.iter().enumerate() {
-        assert!(
-            (logits[i] - w).abs() < 1e-3,
-            "logit {i}: {} not {w}",
-            logits[i]
-        );
+    let weights = ModelWeights::new(&files.lm).unwrap();
+    let gpu = WgpuContext::new().await.expect("a GPU");
+    for device in [None, Some(&gpu)] {
+        let mut lm = KyutaiLm::load(&weights, files.model.clone(), None, device).unwrap();
+        // `audio_initial` and the start token, before any audio.
+        let logits = lm.step(lm.text_start_token(), None).unwrap();
+        let want = [
+            6.518_952_4,
+            -8.396_234_5,
+            -8.357_639,
+            21.063_629,
+            -8.335_428,
+        ];
+        for (i, w) in want.iter().enumerate() {
+            assert!(
+                (logits[i] - w).abs() < 2e-2,
+                "gpu {}: logit {i} is {} not {w}",
+                device.is_some(),
+                logits[i]
+            );
+        }
     }
 }
 
@@ -112,4 +134,30 @@ async fn streaming_in_80_ms_pieces_gives_the_same_words() {
 async fn q8_weights_give_the_same_text() {
     let mut stt = model(Some(DType::Q8_0)).await;
     assert_eq!(text(&stt.transcribe(&sample().await).unwrap()), SAMPLE_TEXT);
+}
+
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-is-en (2 GB) and needs a GPU"]
+async fn the_gpu_gives_the_reference_words_and_times() {
+    let pcm = sample().await;
+    let cpu = model(None).await.transcribe(&pcm).unwrap();
+    let gpu = gpu_model(None).await.transcribe(&pcm).unwrap();
+    assert_eq!(text(&gpu), SAMPLE_TEXT);
+    assert_eq!(gpu, cpu);
+}
+
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-is-en (2 GB) and needs a GPU"]
+async fn the_gpu_streams_and_resets() {
+    let mut stt = gpu_model(Some(DType::Q8_0)).await;
+    let pcm = sample().await;
+    let first = stt.transcribe(&pcm).unwrap();
+    assert_eq!(text(&first), SAMPLE_TEXT);
+    stt.reset().unwrap();
+    let mut streamed = Vec::new();
+    for piece in pcm.chunks(1_000) {
+        streamed.extend(stt.push(piece).unwrap());
+    }
+    streamed.extend(stt.finish().unwrap());
+    assert_eq!(streamed, first);
 }

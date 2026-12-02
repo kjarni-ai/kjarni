@@ -432,6 +432,18 @@ void test_index_and_search() {
 
     auto missing = searcher->search((docs.path / "nope").string(), "x");
     ok(!missing.has_value(), "searching a missing index fails");
+
+    const std::vector<std::string> bread{(docs.path / "bread.txt").string()};
+    auto removed = kjarni::Indexer::remove(index, bread);
+    ok(removed.has_value() && *removed == 1, "a file's chunks can be removed");
+    auto gone = searcher->search(index, "sourdough", {.mode = kjarni::SearchMode::keyword});
+    ok(gone.has_value() && gone->empty(), "a removed file is no longer found");
+    auto kept = searcher->search(index, "purr", {.mode = kjarni::SearchMode::keyword});
+    ok(kept.has_value() && !kept->empty(), "the other files stay");
+    auto twice = kjarni::Indexer::remove(index, bread);
+    ok(twice.has_value() && *twice == 0, "removing it again removes nothing");
+    ok(!kjarni::Indexer::remove((docs.path / "nope").string(), bread).has_value(),
+       "removing from a missing index fails");
 }
 
 // ─── Transcriber ─────────────────────────────────────────────────

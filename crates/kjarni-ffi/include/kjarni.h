@@ -1581,6 +1581,23 @@ enum KjarniErrorCode kjarni_index_info(const char *index_path, struct KjarniInde
 enum KjarniErrorCode kjarni_index_delete(const char *index_path);
 
 /**
+ * Remove every chunk that came from the given files or folders, which need
+ * not still exist, from an index. Needs no embedding model.
+ *
+ * # Safety
+ *
+ * - `index_path` must be null, or a valid pointer to a nul-terminated C string.
+ * - `paths` must point to `num_paths` readable pointers, each null or a valid
+ *   nul-terminated C string that stays valid for the call.
+ * - `chunks_removed` must be null, or a valid, writable pointer to a `usize`. On
+ *   `KJARNI_OK` it receives how many chunks were removed.
+ */
+enum KjarniErrorCode kjarni_index_remove(const char *index_path,
+                                         const char *const *paths,
+                                         uintptr_t num_paths,
+                                         uintptr_t *chunks_removed);
+
+/**
  * Get the embedding model name used by the indexer.
  *
  * # Safety

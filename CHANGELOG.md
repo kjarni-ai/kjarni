@@ -24,6 +24,11 @@
   `Push(ReadOnlySpan<float>)`; C++ `Transcriber::live(rate)`; Go
   `Transcriber.Live(rate)`. A session keeps the model, so the transcriber can
   be closed first.
+- **Remove files from an index through the bindings.** `kjarni_index_remove`
+  in the C API, `Indexer.remove(index_path, paths)` in Python,
+  `Indexer.Remove` in C# and `kjarni::Indexer::remove` in C++ drop the chunks
+  of the given files, or of every file under the given folders, and return how
+  many. The files need not still exist, and no model is loaded.
 - **Parallel transcriptions on the GPU no longer crash.** Two transcriptions
   at once on one Qwen3-ASR or Whisper model on the GPU, such as two requests
   to `kjarni serve --gpu`, failed in wgpu: both copied their logits into one

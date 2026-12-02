@@ -563,6 +563,17 @@ void test_subtitles() {
     ok(empty_tr_srt && empty_tr_srt->empty(), "empty Transcript to_srt is empty");
     auto empty_tr_vtt = kjarni::to_vtt(empty);
     ok(empty_tr_vtt && *empty_tr_vtt == "WEBVTT\n\n", "empty Transcript to_vtt is WEBVTT header");
+    for (const float bad : {std::numeric_limits<float>::quiet_NaN(),
+                            std::numeric_limits<float>::infinity(), -2.f}) {
+        const kjarni::Transcript t{"Hi.", "en", bad, {}};
+        auto srt = kjarni::to_srt(t);
+        ok(srt && *srt == "1\n00:00:00,000 --> 00:00:00,000\nHi.\n\n",
+           "a non-finite or negative duration makes the fallback cue end at 0");
+    }
+    const kjarni::Transcript timed{"ignored", "en", 9.f, {{0.f, 1.f, "One."}}};
+    auto timed_srt = kjarni::to_srt(timed);
+    ok(timed_srt && *timed_srt == "1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n",
+       "a Transcript with segments uses them, not its text");
 }
 
 // ─── Summarizer and translator ───────────────────────────────────

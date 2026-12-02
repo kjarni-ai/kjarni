@@ -147,6 +147,37 @@ pub unsafe extern "C" fn kjarni_transcription_free(transcription: KjarniTranscri
     })
 }
 
+/// Reads `len` C segments into Rust ones. `segments` may be null when `len` is 0.
+unsafe fn read_segments(
+    segments: *const KjarniTranscriptionSegment,
+    len: usize,
+) -> Result<Vec<TranscriptionSegment>, KjarniErrorCode> {
+    if len == 0 {
+        return Ok(Vec::new());
+    }
+    if segments.is_null() {
+        return Err(KjarniErrorCode::NullPointer);
+    }
+    let raw_segments = unsafe { std::slice::from_raw_parts(segments, len) };
+    let mut rust_segments = Vec::with_capacity(len);
+    for raw in raw_segments {
+        let text = if raw.text.is_null() {
+            String::new()
+        } else {
+            match unsafe { CStr::from_ptr(raw.text) }.to_str() {
+                Ok(s) => s.to_string(),
+                Err(_) => return Err(KjarniErrorCode::InvalidUtf8),
+            }
+        };
+        rust_segments.push(TranscriptionSegment {
+            start: raw.start,
+            end: raw.end,
+            text,
+        });
+    }
+    Ok(rust_segments)
+}
+
 unsafe fn format_subtitles(
     fn_name: &'static str,
     segments: *const KjarniTranscriptionSegment,
@@ -160,34 +191,115 @@ unsafe fn format_subtitles(
                 return KjarniErrorCode::NullPointer;
             }
             *out = ptr::null_mut();
-            if len == 0 {
-                *out = crate::owned_c_string(&format(&[]));
-                return KjarniErrorCode::Ok;
+            match read_segments(segments, len) {
+                Ok(segments) => {
+                    *out = crate::owned_c_string(&format(&segments));
+                    KjarniErrorCode::Ok
+                }
+                Err(code) => code,
             }
-            if segments.is_null() {
+        }
+    })
+}
+
+unsafe fn format_transcription(
+    fn_name: &'static str,
+    transcription: *const KjarniTranscription,
+    out: *mut *mut c_char,
+    format: fn(&TranscriptionResult) -> String,
+) -> KjarniErrorCode {
+    crate::panic::guard(fn_name, KjarniErrorCode::Panic, || -> KjarniErrorCode {
+        unsafe {
+            if out.is_null() {
                 return KjarniErrorCode::NullPointer;
             }
-            let raw_segments = std::slice::from_raw_parts(segments, len);
-            let mut rust_segments = Vec::with_capacity(len);
-            for raw in raw_segments {
-                let text = if raw.text.is_null() {
-                    String::new()
-                } else {
-                    match CStr::from_ptr(raw.text).to_str() {
-                        Ok(s) => s.to_string(),
-                        Err(_) => return KjarniErrorCode::InvalidUtf8,
-                    }
-                };
-                rust_segments.push(TranscriptionSegment {
-                    start: raw.start,
-                    end: raw.end,
-                    text,
-                });
+            *out = ptr::null_mut();
+            if transcription.is_null() {
+                return KjarniErrorCode::NullPointer;
             }
-            *out = crate::owned_c_string(&format(&rust_segments));
+            let t = &*transcription;
+            let text = if t.text.is_null() {
+                String::new()
+            } else {
+                match CStr::from_ptr(t.text).to_str() {
+                    Ok(s) => s.to_string(),
+                    Err(_) => return KjarniErrorCode::InvalidUtf8,
+                }
+            };
+            let segments = match read_segments(t.segments, t.len) {
+                Ok(segments) => segments,
+                Err(code) => return code,
+            };
+            let result = TranscriptionResult {
+                text,
+                segments,
+                language: String::new(),
+                duration_secs: t.duration_secs,
+            };
+            *out = crate::owned_c_string(&format(&result));
             KjarniErrorCode::Ok
         }
     })
+}
+
+/// Format a whole transcription as SubRip (`.srt`) subtitle text.
+///
+/// Uses its segments, as `kjarni_transcription_to_srt` does. A transcription
+/// with no segments but some text becomes one cue from 0 to `duration_secs`
+/// (0 when the duration is negative or not finite); one with no text gives an
+/// empty string.
+///
+/// # Safety
+///
+/// - `transcription` must point to a valid `KjarniTranscription`, such as one
+///   filled by `kjarni_transcriber_transcribe_file`. Its `segments` must point to
+///   `len` readable segments (null when `len` is 0), and every non-null string
+///   must be nul-terminated UTF-8.
+/// - `out` must be a valid, writable pointer. On success it receives a string
+///   the caller frees with `kjarni_string_free`; on failure it is set to null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_transcription_srt(
+    transcription: *const KjarniTranscription,
+    out: *mut *mut c_char,
+) -> KjarniErrorCode {
+    unsafe {
+        format_transcription(
+            "kjarni_transcription_srt",
+            transcription,
+            out,
+            TranscriptionResult::to_srt,
+        )
+    }
+}
+
+/// Format a whole transcription as WebVTT (`.vtt`) subtitle text.
+///
+/// Uses its segments, as `kjarni_transcription_to_vtt` does. A transcription
+/// with no segments but some text becomes one cue from 0 to `duration_secs`
+/// (0 when the duration is negative or not finite); one with no text gives
+/// just the `WEBVTT` header.
+///
+/// # Safety
+///
+/// - `transcription` must point to a valid `KjarniTranscription`, such as one
+///   filled by `kjarni_transcriber_transcribe_file`. Its `segments` must point to
+///   `len` readable segments (null when `len` is 0), and every non-null string
+///   must be nul-terminated UTF-8.
+/// - `out` must be a valid, writable pointer. On success it receives a string
+///   the caller frees with `kjarni_string_free`; on failure it is set to null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_transcription_vtt(
+    transcription: *const KjarniTranscription,
+    out: *mut *mut c_char,
+) -> KjarniErrorCode {
+    unsafe {
+        format_transcription(
+            "kjarni_transcription_vtt",
+            transcription,
+            out,
+            TranscriptionResult::to_vtt,
+        )
+    }
 }
 
 /// Format transcription segments as SubRip (`.srt`) subtitle text.
@@ -667,6 +779,117 @@ mod tests {
                 KjarniErrorCode::InvalidUtf8
             );
             assert!(err_out.is_null());
+        }
+    }
+
+    /// Formats a hand-built transcription with the whole-result functions.
+    fn whole(text: Option<&str>, duration: f32, segments: &[(f32, f32, &str)]) -> (String, String) {
+        let text = text.map(|t| CString::new(t).unwrap());
+        let seg_texts: Vec<CString> = segments
+            .iter()
+            .map(|(_, _, t)| CString::new(*t).unwrap())
+            .collect();
+        let mut segs: Vec<KjarniTranscriptionSegment> = segments
+            .iter()
+            .zip(&seg_texts)
+            .map(|((start, end, _), t)| KjarniTranscriptionSegment {
+                start: *start,
+                end: *end,
+                text: t.as_ptr() as *mut c_char,
+            })
+            .collect();
+        let t = KjarniTranscription {
+            text: text
+                .as_ref()
+                .map_or(ptr::null_mut(), |t| t.as_ptr() as *mut c_char),
+            language: ptr::null_mut(),
+            duration_secs: duration,
+            segments: if segs.is_empty() {
+                ptr::null_mut()
+            } else {
+                segs.as_mut_ptr()
+            },
+            len: segs.len(),
+        };
+        unsafe {
+            let mut srt = ptr::null_mut();
+            let mut vtt = ptr::null_mut();
+            assert_eq!(kjarni_transcription_srt(&t, &mut srt), KjarniErrorCode::Ok);
+            assert_eq!(kjarni_transcription_vtt(&t, &mut vtt), KjarniErrorCode::Ok);
+            let out = (
+                CStr::from_ptr(srt).to_str().unwrap().to_string(),
+                CStr::from_ptr(vtt).to_str().unwrap().to_string(),
+            );
+            crate::kjarni_string_free(srt);
+            crate::kjarni_string_free(vtt);
+            out
+        }
+    }
+
+    #[test]
+    fn a_transcription_without_segments_is_one_cue_over_its_duration() {
+        let (srt, vtt) = whole(Some("Hello there."), 3.5, &[]);
+        assert_eq!(srt, "1\n00:00:00,000 --> 00:00:03,500\nHello there.\n\n");
+        assert_eq!(
+            vtt,
+            "WEBVTT\n\n00:00:00.000 --> 00:00:03.500\nHello there.\n\n"
+        );
+
+        for bad in [f32::NAN, f32::INFINITY, -2.0] {
+            let (srt, vtt) = whole(Some("Hi."), bad, &[]);
+            assert_eq!(srt, "1\n00:00:00,000 --> 00:00:00,000\nHi.\n\n", "{bad}");
+            assert_eq!(
+                vtt, "WEBVTT\n\n00:00:00.000 --> 00:00:00.000\nHi.\n\n",
+                "{bad}"
+            );
+        }
+
+        for empty in [None, Some(""), Some("  ")] {
+            assert_eq!(
+                whole(empty, 3.5, &[]),
+                (String::new(), "WEBVTT\n\n".to_string())
+            );
+        }
+    }
+
+    #[test]
+    fn a_transcription_with_segments_uses_them_not_its_text() {
+        let segments = [(0.0, 1.0, "One."), (1.0, 2.25, "Two.")];
+        let (srt, vtt) = whole(Some("ignored"), 9.0, &segments);
+        assert_eq!(
+            srt,
+            "1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n2\n00:00:01,000 --> 00:00:02,250\nTwo.\n\n"
+        );
+        assert!(vtt.starts_with("WEBVTT\n\n00:00:00.000 --> 00:00:01.000\nOne.\n\n"));
+        assert!(!srt.contains("ignored") && !vtt.contains("ignored"));
+    }
+
+    #[test]
+    fn whole_transcription_formatting_refuses_null_arguments() {
+        unsafe {
+            let mut out: *mut c_char = ptr::dangling_mut();
+            assert_eq!(
+                kjarni_transcription_srt(ptr::null(), &mut out),
+                KjarniErrorCode::NullPointer
+            );
+            assert!(out.is_null());
+            assert_eq!(
+                kjarni_transcription_vtt(ptr::null(), &mut out),
+                KjarniErrorCode::NullPointer
+            );
+            let t = KjarniTranscription::empty();
+            assert_eq!(
+                kjarni_transcription_srt(&t, ptr::null_mut()),
+                KjarniErrorCode::NullPointer
+            );
+            let broken = KjarniTranscription {
+                len: 2,
+                ..KjarniTranscription::empty()
+            };
+            assert_eq!(
+                kjarni_transcription_vtt(&broken, &mut out),
+                KjarniErrorCode::NullPointer
+            );
         }
     }
 }

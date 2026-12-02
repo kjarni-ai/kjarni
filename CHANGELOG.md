@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Subtitles from a whole transcript in the C API.**
+  `kjarni_transcription_srt` and `kjarni_transcription_vtt` take a
+  `KjarniTranscription` and format it, making one cue from the whole text when
+  it has no segments. `to_srt`/`to_vtt` on a transcript in Python, C# and C++
+  call them instead of each keeping its own copy of that fallback, so the
+  bindings can't drift apart. The segment-list functions stay.
 - **`kjarni serve` takes decimal sampling values.** A chat or completion
   request with `temperature`, `top_p`, `min_p` or `repetition_penalty` set to
   a decimal such as `0.1` was refused with 400, "invalid type: map, expected

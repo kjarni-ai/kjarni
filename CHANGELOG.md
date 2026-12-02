@@ -2,19 +2,16 @@
 
 ## Unreleased
 
-<<<<<<< HEAD
 - **Remove files from an index through the bindings.** `kjarni_index_remove`
   in the C API, `Indexer.remove(index_path, paths)` in Python,
   `Indexer.Remove` in C# and `kjarni::Indexer::remove` in C++ drop the chunks
   of the given files, or of every file under the given folders, and return how
   many. The files need not still exist, and no model is loaded.
-=======
 - **`kjarni serve` takes decimal sampling values.** A chat or completion
   request with `temperature`, `top_p`, `min_p` or `repetition_penalty` set to
   a decimal such as `0.1` was refused with 400, "invalid type: map, expected
   f32"; only whole numbers got through. They are read as numbers now, with or
   without a schema.
->>>>>>> origin/main
 
 ## 0.8.5
 

@@ -17,6 +17,7 @@ use kjarni_transformers::Device;
 use kjarni_transformers::audio::{AudioLoaderConfig, compute_mel_spectrogram, load_audio};
 
 use super::builder::TranscriberBuilder;
+use super::live::LiveTranscription;
 use super::types::*;
 use super::validation;
 
@@ -233,6 +234,21 @@ impl Transcriber {
             quiet: self.quiet,
             progress_callback: None,
         })
+    }
+
+    /// Starts transcribing audio as it arrives, such as from a microphone:
+    /// mono samples at `sample_rate`, pushed a piece at a time. Needs a
+    /// streaming model, `kyutai-stt-1b-en-fr`; Whisper and Qwen3-ASR hear a
+    /// whole piece of audio before they write anything.
+    pub fn live(&self, sample_rate: u32) -> TranscriberResult<LiveTranscription> {
+        match &self.model {
+            Engine::Kyutai(m) => LiveTranscription::start(m.clone(), sample_rate),
+            _ => Err(TranscriberError::InvalidConfig(format!(
+                "live transcription needs a streaming model such as kyutai-stt-1b-en-fr; \
+                 {} hears a whole piece of audio before it writes",
+                self.model_name
+            ))),
+        }
     }
 
     /// Human-readable model name.
@@ -808,7 +824,7 @@ impl Transcriber {
 }
 
 /// Resample audio via linear interpolation.
-fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
+pub(super) fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
     if from_rate == to_rate || samples.is_empty() {
         return samples.to_vec();
     }

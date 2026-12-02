@@ -275,6 +275,25 @@ async fn main() -> Result<()> {
             .await
         }
 
+        Commands::Listen {
+            model,
+            model_path,
+            language,
+            device,
+            gpu,
+            quiet,
+        } => {
+            commands::listen::run(
+                &model,
+                model_path.as_deref(),
+                language.as_deref(),
+                device.as_deref(),
+                gpu,
+                quiet,
+            )
+            .await
+        }
+
         Commands::Ner {
             input,
             model,

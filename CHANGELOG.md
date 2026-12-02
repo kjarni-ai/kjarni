@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Live speech to text from the microphone.** `kjarni listen` transcribes the
+  microphone with `kyutai-stt-1b-en-fr`, printing each word about half a
+  second after it is spoken and a sentence to a line, until Ctrl-C. `--gpu`,
+  `--language` and `--device` work as elsewhere; on the CPU it says so if it
+  falls behind the speech. On Linux it records through ALSA's `default`
+  device, which PipeWire and PulseAudio serve, loading `libasound` only when
+  it starts, so the binary still needs no audio libraries; on macOS and
+  Windows it uses CoreAudio and WASAPI. In Rust, `Transcriber::live(rate)`
+  returns a `LiveTranscription`: `push` mono samples at any rate, any number
+  at a time, and get the words they complete, each with its start time; then
+  `finish`. Whisper and Qwen3-ASR, which hear a whole piece before writing,
+  are refused with a message naming the streaming model.
 - **Subtitles from a whole transcript in the C API.**
   `kjarni_transcription_srt` and `kjarni_transcription_vtt` take a
   `KjarniTranscription` and format it, making one cue from the whole text when

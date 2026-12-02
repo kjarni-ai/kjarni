@@ -15,6 +15,7 @@
 //! ```
 
 mod builder;
+mod live;
 mod model;
 mod presets;
 mod subtitle;
@@ -26,6 +27,7 @@ mod tests;
 
 // Re-exports
 pub use builder::TranscriberBuilder;
+pub use live::{LiveTranscription, LiveWord};
 pub use model::Transcriber;
 pub use presets::TranscriberPreset;
 pub use subtitle::{DEFAULT_MAX_LINE_CHARS, DEFAULT_MAX_LINES, segments_to_srt, segments_to_vtt};

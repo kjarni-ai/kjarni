@@ -501,7 +501,7 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Speech-to-text | `whisper-large-v3` | `openai/whisper-large-v3` | 3.1 GB |
 | Speech-to-text (30 languages) | `qwen3-asr-0.6b` | `Qwen/Qwen3-ASR-0.6B-hf` | 1.6 GB |
 | Speech-to-text (30 languages) | `qwen3-asr-1.7b` | `Qwen/Qwen3-ASR-1.7B-hf` | 4.1 GB |
-| Speech-to-text (English, French), streaming | `kyutai-stt-1b-en-fr` | `kyutai/stt-1b-en_fr` | 2.4 GB |
+| Speech-to-text (English, French), streaming; live from the microphone with `kjarni listen` | `kyutai-stt-1b-en-fr` | `kyutai/stt-1b-en_fr` | 2.4 GB |
 | Summarization | `distilbart-cnn` | `sshleifer/distilbart-cnn-12-6` \* | 306 MB |
 | Summarization | `bart-large-cnn` | `facebook/bart-large-cnn` | 406 MB |
 | Translation (English to German) | `opus-mt-en-de` | `Helsinki-NLP/opus-mt-en-de` \* | 285 MB |

@@ -61,3 +61,11 @@ image-io = ["kjarni/image-io"]
 
 [dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }
+
+# The microphone for `kjarni listen`: ALSA is loaded when used, so Linux builds
+# need no audio libraries; macOS and Windows use their own audio APIs.
+[target.'cfg(target_os = "linux")'.dependencies]
+libloading = "0.8"
+
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
+cpal = "0.18"

@@ -233,7 +233,7 @@ same input gives byte-identical output in all of them, which the tests check.
 | Reranking | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Indexing and hybrid search | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
 | Chat and streaming | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| Speech to text (Whisper, Qwen3-ASR) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| Speech to text (Whisper, Qwen3-ASR, Kyutai) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Summarization | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Translation | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Image search by description (CLIP) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
@@ -501,6 +501,7 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Speech-to-text | `whisper-large-v3` | `openai/whisper-large-v3` | 3.1 GB |
 | Speech-to-text (30 languages, CPU) | `qwen3-asr-0.6b` | `Qwen/Qwen3-ASR-0.6B-hf` | 1.6 GB |
 | Speech-to-text (30 languages, CPU) | `qwen3-asr-1.7b` | `Qwen/Qwen3-ASR-1.7B-hf` | 4.1 GB |
+| Icelandic speech to English text, streaming | `kyutai-stt-is-en` | `mideind/kyutai-stt-1b-is-en` | 2.1 GB |
 | Summarization | `distilbart-cnn` | `sshleifer/distilbart-cnn-12-6` \* | 306 MB |
 | Summarization | `bart-large-cnn` | `facebook/bart-large-cnn` | 406 MB |
 | Translation (English to German) | `opus-mt-en-de` | `Helsinki-NLP/opus-mt-en-de` \* | 285 MB |
@@ -514,7 +515,7 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 
 ### Models from the Hugging Face Hub
 
-Any folder in the Hugging Face layout loads with `--model-path` in the CLI, `model_path` in Rust, Python and C, `modelPath` in C# and `WithModelPath` in Go: sentence encoders and classifiers (BERT, RoBERTa, XLM-RoBERTa, DistilBERT, MPNet), cross-encoders, token classifiers for named entities, decoder chat models (Llama, Qwen2, Qwen 3.5, Mistral, Phi-3, GPT-2), BART and T5 for summarization, Marian (`Helsinki-NLP/opus-mt-*`) and T5 for translation, and Whisper or Qwen3-ASR for speech. Weights can be safetensors or `pytorch_model.bin`, and the tokenizer can be `tokenizer.json` or the files the Python tokenizer reads (`vocab.txt`, `vocab.json` with `merges.txt`, or a SentencePiece model).
+Any folder in the Hugging Face layout loads with `--model-path` in the CLI, `model_path` in Rust, Python and C, `modelPath` in C# and `WithModelPath` in Go: sentence encoders and classifiers (BERT, RoBERTa, XLM-RoBERTa, DistilBERT, MPNet), cross-encoders, token classifiers for named entities, decoder chat models (Llama, Qwen2, Qwen 3.5, Mistral, Phi-3, GPT-2), BART and T5 for summarization, Marian (`Helsinki-NLP/opus-mt-*`) and T5 for translation, Whisper or Qwen3-ASR for speech, and a Kyutai STT folder as its server reads it (`config-moshi-server.toml`). Weights can be safetensors or `pytorch_model.bin`, and the tokenizer can be `tokenizer.json` or the files the Python tokenizer reads (`vocab.txt`, `vocab.json` with `merges.txt`, or a SentencePiece model).
 
 ```bash
 kjarni translate --model-path ./opus-mt-is-en --src is --dst en -i "Veðrið er gott í dag."

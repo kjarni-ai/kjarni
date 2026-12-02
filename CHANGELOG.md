@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Kyutai streaming speech to text.** `kyutai-stt-is-en`, Miðeind's
+  `kyutai-stt-1b-is-en`, hears Icelandic and writes English, word by word
+  about 5 seconds behind the audio, each word timed. Through `Transcriber`,
+  `kjarni transcribe -m kyutai-stt-is-en`, `kjarni serve` and the bindings, on
+  the CPU or the GPU. Mimi's encoder and Kyutai's language model are
+  implemented as Kyutai's `moshi` runs them: on the model's sample the latents
+  match to 1e-4 and the transcript and word times are the reference's, whole
+  or fed in pieces. The language model runs at about 5x real time on the GPU;
+  on the CPU it reads Q8_0 weights, about 2x real time. A folder with a
+  `config-moshi-server.toml` loads with `model_path`.
 - **Summarizing a long text reads all of it.** `Summarizer::summarize`, and so
   `kjarni summarize` and every binding, cut the input at the model's 1,024
   tokens without saying so. A longer text is now split at paragraphs, then

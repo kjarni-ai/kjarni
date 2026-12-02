@@ -467,4 +467,90 @@ mod tests {
         assert!(!on_cpu.text.trim().is_empty());
         assert_eq!(on_cpu.text, on_gpu.text);
     }
+
+    const KYUTAI_SAMPLE: &str = "Therefore she often sees icons with her eyes on a plate.";
+
+    /// The Icelandic sample in Miðeind's model repo.
+    async fn kyutai_sample() -> std::path::PathBuf {
+        let dir = kjarni_transformers::ModelType::KyutaiSttIsEn
+            .cache_dir(&kjarni_transformers::models::registry::get_default_cache_dir());
+        std::fs::create_dir_all(&dir).unwrap();
+        kjarni_transformers::models::registry::download_file(
+            &dir,
+            "sample.wav",
+            "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/sample.wav",
+            true,
+        )
+        .await
+        .unwrap();
+        dir.join("sample.wav")
+    }
+
+    async fn kyutai(gpu: bool) -> Transcriber {
+        let builder = Transcriber::builder("kyutai-stt-is-en")
+            .timestamps(true)
+            .quiet();
+        let builder = if gpu { builder.gpu() } else { builder.cpu() };
+        builder.build().await.expect("Failed to build transcriber")
+    }
+
+    /// The reference transcript, timed from the first word, on each device,
+    /// whole and streamed.
+    #[tokio::test]
+    #[ignore = "downloads kyutai-stt-1b-is-en (2 GB) and needs a GPU"]
+    async fn kyutai_transcribes_icelandic_to_english() {
+        let sample = kyutai_sample().await;
+        for gpu in [false, true] {
+            let transcriber = kyutai(gpu).await;
+            let result = transcriber.transcribe_file(&sample).unwrap();
+            assert_eq!(result.text, KYUTAI_SAMPLE, "gpu {gpu}");
+            assert_eq!(result.language, "is");
+            assert_eq!(result.segments.len(), 1);
+            assert!((result.segments[0].start - 0.68).abs() < 1e-3);
+            assert!((result.segments[0].end - result.duration_secs).abs() < 1e-3);
+
+            let stream = transcriber.stream_file(&sample).await.unwrap();
+            futures::pin_mut!(stream);
+            let mut text = String::new();
+            while let Some(token) = futures::StreamExt::next(&mut stream).await {
+                text.push_str(&token.unwrap().text);
+            }
+            assert_eq!(text, KYUTAI_SAMPLE, "gpu {gpu}");
+        }
+    }
+
+    #[tokio::test]
+    #[ignore = "downloads kyutai-stt-1b-is-en (2 GB)"]
+    async fn kyutai_refuses_other_languages() {
+        let error = Transcriber::builder("kyutai-stt-is-en")
+            .language("de")
+            .quiet()
+            .build()
+            .await
+            .err()
+            .expect("German refused");
+        assert!(error.to_string().contains("Icelandic"), "{error}");
+    }
+
+    #[test]
+    fn kyutai_segments_end_at_sentences_and_run_to_the_next() {
+        use kjarni_models::models::kyutai_stt::KyutaiWord;
+        let word = |text: &str, start: f64| KyutaiWord {
+            text: text.to_string(),
+            start,
+        };
+        let words = [
+            word("Hello", 0.5),
+            word("there.", 0.9),
+            word("How", 2.0),
+            word("are", 2.2),
+            word("you", 2.4),
+        ];
+        let segments = super::super::model::kyutai_segments(&words, 4.0);
+        let got: Vec<(f32, f32, &str)> = segments
+            .iter()
+            .map(|s| (s.start, s.end, s.text.as_str()))
+            .collect();
+        assert_eq!(got, [(0.5, 2.0, "Hello there."), (2.0, 4.0, "How are you")]);
+    }
 }

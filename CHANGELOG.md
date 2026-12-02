@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Qwen3-ASR and Qwen 2.5 download from the kjarni-ai organisation.**
+  `qwen3-asr-0.6b`, `qwen3-asr-1.7b`, `qwen2.5-0.5b-instruct` and
+  `qwen2.5-1.5b-instruct` come from unchanged copies under
+  huggingface.co/kjarni-ai, with cards showing each binding; the 2.5 models'
+  GGUF sits beside the safetensors in one repo. Models already downloaded stay
+  where they are and are not fetched again.
 - **Kyutai streaming speech to text.** `kyutai-stt-1b-en-fr`, Kyutai's
   `stt-1b-en_fr`, hears English and French and writes each word half a second
   after it is spoken, with the time it started. Through `Transcriber`,

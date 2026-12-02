@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Kyutai streaming speech to text.** `kyutai-stt-1b-en-fr`, Kyutai's
+  `stt-1b-en_fr`, hears English and French and writes each word half a second
+  after it is spoken, with the time it started. Through `Transcriber`,
+  `kjarni transcribe -m kyutai-stt-1b-en-fr`, `kjarni serve` and the bindings,
+  on the CPU or the GPU. Mimi's encoder, its quantizer and Kyutai's language
+  model are implemented as Kyutai's `moshi` runs them: on the Kennedy clip the
+  transcript is moshi's word for word, every frame's semantic code is moshi's,
+  and the first step's logits match. The model downloads from
+  `kjarni-ai/stt-1b-en_fr`, Kyutai's files unchanged. Kyutai models that read
+  Mimi's continuous latent, such as Miðeind's `kyutai-stt-1b-is-en`
+  (Icelandic speech to English text), load from a folder with `model_path`,
+  laid out as Kyutai's server reads it (`config-moshi-server.toml`); a folder
+  with Kyutai's `config.json` loads the same way. `language` takes one of the
+  languages the model's files name, and translation is refused.
 - **Qwen3-ASR runs on the GPU.** `--gpu`, and `Device::Wgpu` in every
   binding, now load both the audio encoder and the decoder on the GPU instead
   of refusing. The transcripts are the CPU's on the test clips for 0.6B and

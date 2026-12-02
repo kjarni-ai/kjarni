@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use kjarni_models::models::kyutai_stt::{KyutaiOptions, KyutaiStt};
 use kjarni_models::models::qwen3_asr::Qwen3AsrModel;
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::{Device, ModelArchitecture, ModelType, WgpuContext};
 
-use super::model::{Engine, Transcriber};
+use super::model::{Engine, ModelKind, Transcriber};
 use super::types::{Task, TranscriberError, TranscriberResult, TranscriptionProgressCallback};
 use super::validation;
 
@@ -147,14 +148,19 @@ impl TranscriberBuilder {
             Some(path) => Some(check_speech_folder(path)?),
             None => None,
         };
-        let qwen = match (folder_kind, model_type) {
-            (Some(kind), _) => kind == FolderKind::Qwen3Asr,
-            (None, Some(mt)) => mt.architecture() == ModelArchitecture::Qwen3Asr,
-            (None, None) => false,
+        let kind = match (folder_kind, model_type) {
+            (Some(kind), _) => kind,
+            (None, Some(mt)) => match mt.architecture() {
+                ModelArchitecture::Qwen3Asr => ModelKind::Qwen3Asr,
+                ModelArchitecture::KyutaiStt => ModelKind::Kyutai,
+                _ => ModelKind::Whisper,
+            },
+            (None, None) => ModelKind::Whisper,
         };
+        let qwen = kind == ModelKind::Qwen3Asr;
 
         validation::validate_config(self.language.as_deref(), self.max_tokens_per_chunk)?;
-        super::model::check_settings(qwen, self.language.as_deref(), self.task)?;
+        super::model::check_settings(kind, self.language.as_deref(), self.task)?;
 
         let context = if self.device == Device::Wgpu {
             if let Some(ctx) = self.context {
@@ -174,7 +180,26 @@ impl TranscriberBuilder {
             quiet: self.quiet,
             ..Default::default()
         };
+        // On the CPU Kyutai's language model reads Q8_0 weights, which keeps
+        // it ahead of real time; the GPU is faster with the file's bf16.
+        let kyutai = KyutaiOptions {
+            lm_dtype: context
+                .is_none()
+                .then_some(kjarni_transformers::tensor::DType::Q8_0),
+            gpu: context.clone(),
+        };
+        let kyutai_engine = |m: KyutaiStt| Engine::Kyutai(Arc::new(std::sync::Mutex::new(m)));
         let (model, model_name) = match (&self.model_path, model_type) {
+            (Some(path), _) if kind == ModelKind::Kyutai => (
+                KyutaiStt::from_folder_with(path, &kyutai).map(kyutai_engine),
+                crate::common::folder_name(path),
+            ),
+            (None, Some(mt)) if kind == ModelKind::Kyutai => (
+                KyutaiStt::from_registry(mt, None, &kyutai, self.quiet)
+                    .await
+                    .map(kyutai_engine),
+                mt.cli_name().to_string(),
+            ),
             (Some(path), _) if qwen => (
                 Qwen3AsrModel::from_pretrained(path, self.device, context, Some(quiet_load))
                     .map(|m| Engine::Qwen3Asr(Arc::new(m))),
@@ -206,6 +231,7 @@ impl TranscriberBuilder {
             (None, None) => unreachable!("a registry model was resolved above"),
         };
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
+        model.check(self.language.as_deref(), self.task)?;
 
         Ok(Transcriber::new(
             model,
@@ -221,15 +247,16 @@ impl TranscriberBuilder {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum FolderKind {
-    Whisper,
-    Qwen3Asr,
-}
-
 /// A folder that is not a speech model is reported as such, rather than as
 /// a tensor the loader could not find.
-fn check_speech_folder(path: &std::path::Path) -> TranscriberResult<FolderKind> {
+fn check_speech_folder(path: &std::path::Path) -> TranscriberResult<ModelKind> {
+    // Kyutai's server config, which some Kyutai models ship in place of a
+    // config.json.
+    if path.join("model/config-moshi-server.toml").is_file()
+        || path.join("config-moshi-server.toml").is_file()
+    {
+        return Ok(ModelKind::Kyutai);
+    }
     let file = path.join("config.json");
     let text = std::fs::read_to_string(&file).map_err(|e| {
         TranscriberError::InvalidConfig(format!("cannot read {}: {e}", file.display()))
@@ -238,10 +265,11 @@ fn check_speech_folder(path: &std::path::Path) -> TranscriberResult<FolderKind> 
         TranscriberError::InvalidConfig(format!("cannot parse {}: {e}", file.display()))
     })?;
     match config["model_type"].as_str() {
-        Some("whisper") => Ok(FolderKind::Whisper),
-        Some("qwen3_asr") => Ok(FolderKind::Qwen3Asr),
+        Some("whisper") => Ok(ModelKind::Whisper),
+        Some("qwen3_asr") => Ok(ModelKind::Qwen3Asr),
+        Some("stt") => Ok(ModelKind::Kyutai),
         other => Err(TranscriberError::InvalidConfig(format!(
-            "{} is not a Whisper or Qwen3-ASR model: its config.json has model_type {}",
+            "{} is not a Whisper, Qwen3-ASR or Kyutai model: its config.json has model_type {}",
             path.display(),
             other.map_or("missing".to_string(), |t| format!("'{t}'"))
         ))),
@@ -254,7 +282,11 @@ fn resolve_model_type(id: &str) -> Option<ModelType> {
         "whisper-large-v3" | "whisper_large_v3" | "large-v3" | "large" => {
             Some(ModelType::WhisperLargeV3)
         }
-        other => ModelType::from_cli_name(other)
-            .filter(|m| m.architecture() == ModelArchitecture::Qwen3Asr),
+        other => ModelType::from_cli_name(other).filter(|m| {
+            matches!(
+                m.architecture(),
+                ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt
+            )
+        }),
     }
 }

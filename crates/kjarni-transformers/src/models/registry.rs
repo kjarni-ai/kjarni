@@ -61,6 +61,10 @@ pub enum ModelArchitecture {
     /// Qwen3-ASR: an audio encoder feeding a dense Qwen 3 decoder.
     Qwen3Asr,
 
+    /// Kyutai streaming speech to text: Mimi audio frames into a causal
+    /// transformer that writes text a fixed delay behind.
+    KyutaiStt,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -89,6 +93,7 @@ impl ModelArchitecture {
             Self::GPT => "GPT",
             Self::Whisper => "Whisper (ASR)",
             Self::Qwen3Asr => "Qwen3-ASR",
+            Self::KyutaiStt => "Kyutai STT (streaming)",
         }
     }
 
@@ -104,9 +109,12 @@ impl ModelArchitecture {
             Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip => "encoder",
 
             // Seq2Seq
-            Self::T5 | Self::Bart | Self::Marian | Self::Whisper | Self::Qwen3Asr => {
-                "encoder-decoder"
-            }
+            Self::T5
+            | Self::Bart
+            | Self::Marian
+            | Self::Whisper
+            | Self::Qwen3Asr
+            | Self::KyutaiStt => "encoder-decoder",
         }
     }
 }
@@ -209,6 +217,7 @@ pub enum ModelType {
     WhisperLargeV3,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
+    KyutaiStt1bEnFr,
     DistilGpt2,
     Gpt2,
 
@@ -359,6 +368,7 @@ impl ModelType {
             Self::WhisperLargeV3 => "whisper-large-v3",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
+            Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -1079,6 +1089,22 @@ impl ModelType {
                 params_millions: 2040,
             },
 
+            Self::KyutaiStt1bEnFr => ModelInfo {
+                architecture: ModelArchitecture::KyutaiStt,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/stt-1b-en_fr/resolve/main/model.safetensors",
+                    // config.json names the tokenizer and Mimi; the download fetches them.
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/stt-1b-en_fr/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Kyutai STT 1B: English and French speech to text, streamed word by word half a second behind the audio, with word times.",
+                size_mb: 2360,
+                params_millions: 1000,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
@@ -1237,6 +1263,10 @@ impl ModelType {
             "qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b-hf" => {
                 Some(Self::Qwen3Asr1_7B)
             }
+            "kyutai-stt-1b-en-fr"
+            | "kyutai-stt-1b-en_fr"
+            | "kyutai/stt-1b-en_fr"
+            | "stt-1b-en_fr" => Some(Self::KyutaiStt1bEnFr),
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -1354,6 +1384,7 @@ pub async fn download_model_files(
     }
     download_file(model_dir, "config.json", paths.config_url, quiet).await?;
     download_sentence_bert_config(model_dir, paths.config_url).await;
+    download_files_named_by_config(model_dir, paths.config_url, quiet).await?;
 
     // Image models carry their resize, crop, mean and std here. Fetched eagerly
     // because the loader cannot guess them and a wrong guess degrades retrieval
@@ -1381,6 +1412,34 @@ pub async fn download_model_files(
             Ok(model_dir.join("model.safetensors"))
         }
     }
+}
+
+/// Kyutai's `config.json` names its other files, which sit beside it: the
+/// Mimi audio codec and the SentencePiece tokenizer.
+#[cfg(not(target_arch = "wasm32"))]
+const FILES_NAMED_BY_CONFIG: [&str; 2] = ["mimi_name", "tokenizer_name"];
+
+/// Fetches the files `config.json` names by [`FILES_NAMED_BY_CONFIG`] from beside
+/// `config_url`. Most configs name none.
+#[cfg(not(target_arch = "wasm32"))]
+async fn download_files_named_by_config(
+    model_dir: &Path,
+    config_url: &str,
+    quiet: bool,
+) -> Result<()> {
+    let config: serde_json::Value =
+        serde_json::from_str(&tokio::fs::read_to_string(model_dir.join("config.json")).await?)?;
+    let base = config_url.strip_suffix("config.json").unwrap_or(config_url);
+    for key in FILES_NAMED_BY_CONFIG {
+        let Some(name) = config.get(key).and_then(|v| v.as_str()) else {
+            continue;
+        };
+        if name.is_empty() || name.contains('/') || name.contains("..") {
+            return Err(anyhow!("config.json names an unusable {key}: {name}"));
+        }
+        download_file(model_dir, name, &format!("{base}{name}"), quiet).await?;
+    }
+    Ok(())
 }
 
 /// Fetches `sentence_bert_config.json` beside the model config, if it exists.
@@ -2054,6 +2113,7 @@ mod tests {
             ("whisper-large-v3", "openai_whisper-large-v3"),
             ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
+            ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),
@@ -2091,7 +2151,10 @@ mod tests {
     fn only_image_models_may_omit_a_tokenizer() {
         for m in ModelType::all() {
             let info = m.info();
-            if info.paths.tokenizer_url.is_none() {
+            // A Kyutai config.json names its tokenizer, fetched beside it.
+            if info.paths.tokenizer_url.is_none()
+                && info.architecture != ModelArchitecture::KyutaiStt
+            {
                 assert_eq!(
                     info.task,
                     ModelTask::ImageEmbedding,

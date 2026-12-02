@@ -25,8 +25,10 @@ const PREFILL_PIECE: usize = 512;
 pub struct GpuDecoderBackend {
     context: Arc<WgpuContext>,
     last_token_slicer: GpuLastTokenSlice,
-    staging_buffer: std::sync::Mutex<Option<Buffer>>,
-    staging_buffer_size: std::sync::Mutex<usize>,
+    /// The buffer logits are read back through, reused while its size fits.
+    /// Held from the copy into it until it is read and unmapped: a second job
+    /// on the same model copying into it while mapped is a wgpu error.
+    staging: tokio::sync::Mutex<Option<Buffer>>,
     timeout_config: GpuTimeoutConfig,
 }
 
@@ -35,8 +37,7 @@ impl GpuDecoderBackend {
         Ok(Self {
             last_token_slicer: GpuLastTokenSlice::new(&context),
             context,
-            staging_buffer: std::sync::Mutex::new(None),
-            staging_buffer_size: std::sync::Mutex::new(0),
+            staging: tokio::sync::Mutex::new(None),
             timeout_config: GpuTimeoutConfig::default(),
         })
     }
@@ -48,8 +49,7 @@ impl GpuDecoderBackend {
         Ok(Self {
             last_token_slicer: GpuLastTokenSlice::new(&context),
             context,
-            staging_buffer: std::sync::Mutex::new(None),
-            staging_buffer_size: std::sync::Mutex::new(0),
+            staging: tokio::sync::Mutex::new(None),
             timeout_config,
         })
     }
@@ -116,7 +116,7 @@ impl GpuDecoderBackend {
         let logits = ops.project_to_logits(&mut frame, &last_hidden)?;
 
         let size = logits.buffer().size();
-        let staging = self.get_or_create_staging_buffer(size as usize);
+        let staging = self.lock_staging_buffer(size as usize).await;
 
         let (encoder, _pool) = frame.resources();
         encoder.copy_buffer_to_buffer(logits.buffer(), 0, &staging, 0, size);
@@ -201,7 +201,7 @@ impl GpuDecoderBackend {
 
         // A pooled buffer can be larger than the tensor it holds.
         let size = (tokens.len() * vocab * std::mem::size_of::<f32>()) as u64;
-        let staging = self.get_or_create_staging_buffer(size as usize);
+        let staging = self.lock_staging_buffer(size as usize).await;
 
         let (encoder, _pool) = frame.resources();
         encoder.copy_buffer_to_buffer(logits.buffer(), 0, &staging, 0, size);
@@ -267,26 +267,25 @@ impl GpuDecoderBackend {
         Ok(())
     }
 
-    fn get_or_create_staging_buffer(&self, required_bytes: usize) -> Buffer {
-        let mut buffer_guard = self.staging_buffer.lock().unwrap();
-        let mut size_guard = self.staging_buffer_size.lock().unwrap();
-
-        if buffer_guard.is_some() && *size_guard == required_bytes {
-            return buffer_guard.as_ref().unwrap().clone();
+    /// The staging buffer, `required_bytes` long, locked until the guard is
+    /// dropped. A buffer of another size is replaced.
+    async fn lock_staging_buffer(
+        &self,
+        required_bytes: usize,
+    ) -> tokio::sync::MappedMutexGuard<'_, Buffer> {
+        let mut guard = self.staging.lock().await;
+        if guard
+            .as_ref()
+            .is_none_or(|b| b.size() != required_bytes as u64)
+        {
+            *guard = Some(self.context.device.create_buffer(&BufferDescriptor {
+                label: Some("logits staging buffer"),
+                size: required_bytes as u64,
+                usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
+                mapped_at_creation: false,
+            }));
         }
-
-        let _ = buffer_guard.take();
-
-        let new_buffer = self.context.device.create_buffer(&BufferDescriptor {
-            label: Some("logits staging buffer"),
-            size: required_bytes as u64,
-            usage: BufferUsages::COPY_DST | BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-
-        *buffer_guard = Some(new_buffer.clone());
-        *size_guard = required_bytes;
-        new_buffer
+        tokio::sync::MutexGuard::map(guard, |b| b.as_mut().expect("just set"))
     }
 
     async fn read_logits_from_staging(&self, buffer: &Buffer) -> Result<Array1<f32>> {
@@ -576,59 +575,46 @@ mod tests {
     }
     #[tokio::test]
     #[ignore = "GPU required"]
-    async fn test_get_or_create_staging_buffer_creates_new() {
+    async fn staging_buffer_is_reused_at_one_size_and_replaced_at_another() {
         let ctx = get_test_context().await;
         let backend = GpuDecoderBackend::new(ctx).unwrap();
 
-        let buffer = backend.get_or_create_staging_buffer(1024);
-
-        assert_eq!(buffer.size(), 1024);
+        let first = backend.lock_staging_buffer(1024).await.clone();
+        assert_eq!(first.size(), 1024);
+        let again = backend.lock_staging_buffer(1024).await.clone();
+        assert!(again == first, "the same buffer is reused");
+        let bigger = backend.lock_staging_buffer(2048).await.clone();
+        assert_eq!(bigger.size(), 2048);
+        assert!(bigger != first, "a new buffer replaces it");
     }
 
+    /// While one job holds the staging buffer, from its copy until its
+    /// readback, another waits for it rather than copying into it mapped.
     #[tokio::test]
     #[ignore = "GPU required"]
-    async fn test_get_or_create_staging_buffer_reuses_same_size() {
+    async fn staging_buffer_is_held_until_released() {
         let ctx = get_test_context().await;
         let backend = GpuDecoderBackend::new(ctx).unwrap();
 
-        let buffer1 = backend.get_or_create_staging_buffer(1024);
-        let buffer2 = backend.get_or_create_staging_buffer(1024);
-
-        // Should reuse the same buffer (same size)
-        assert_eq!(buffer1.size(), buffer2.size());
+        let held = backend.lock_staging_buffer(1024).await;
+        let waiting = tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            backend.lock_staging_buffer(1024),
+        )
+        .await;
+        assert!(
+            waiting.is_err(),
+            "a second job got the buffer while it was held"
+        );
+        drop(held);
+        let free = tokio::time::timeout(
+            std::time::Duration::from_millis(50),
+            backend.lock_staging_buffer(1024),
+        )
+        .await;
+        assert!(free.is_ok());
     }
 
-    #[tokio::test]
-    #[ignore = "GPU required"]
-    async fn test_get_or_create_staging_buffer_recreates_different_size() {
-        let ctx = get_test_context().await;
-        let backend = GpuDecoderBackend::new(ctx).unwrap();
-
-        let buffer1 = backend.get_or_create_staging_buffer(1024);
-        assert_eq!(buffer1.size(), 1024);
-
-        let buffer2 = backend.get_or_create_staging_buffer(2048);
-        assert_eq!(buffer2.size(), 2048);
-    }
-
-    #[tokio::test]
-    #[ignore = "GPU required"]
-    async fn test_get_or_create_staging_buffer_size_tracking() {
-        let ctx = get_test_context().await;
-        let backend = GpuDecoderBackend::new(ctx).unwrap();
-
-        {
-            let size_guard = backend.staging_buffer_size.lock().unwrap();
-            assert_eq!(*size_guard, 0);
-        }
-
-        backend.get_or_create_staging_buffer(512);
-
-        {
-            let size_guard = backend.staging_buffer_size.lock().unwrap();
-            assert_eq!(*size_guard, 512);
-        }
-    }
     #[test]
     fn test_model_input_size_extraction_tokens_cpu() {
         let tokens = Array2::from_shape_vec((1, 5), vec![1u32, 2, 3, 4, 5]).unwrap();
@@ -745,7 +731,7 @@ mod tests {
         let ctx = get_test_context().await;
         let backend = GpuDecoderBackend::new(ctx).unwrap();
 
-        let buffer = backend.get_or_create_staging_buffer(4);
+        let buffer = backend.lock_staging_buffer(4).await;
         assert_eq!(buffer.size(), 4);
     }
 
@@ -755,7 +741,7 @@ mod tests {
         let ctx = get_test_context().await;
         let backend = GpuDecoderBackend::new(ctx).unwrap();
 
-        let buffer = backend.get_or_create_staging_buffer(1024 * 1024);
+        let buffer = backend.lock_staging_buffer(1024 * 1024).await;
         assert_eq!(buffer.size(), 1024 * 1024);
     }
 
@@ -767,15 +753,11 @@ mod tests {
         let backend1 = GpuDecoderBackend::new(ctx.clone()).unwrap();
         let backend2 = GpuDecoderBackend::new(ctx.clone()).unwrap();
 
-        backend1.get_or_create_staging_buffer(1024);
-        backend2.get_or_create_staging_buffer(2048);
-
-        {
-            let size1 = backend1.staging_buffer_size.lock().unwrap();
-            let size2 = backend2.staging_buffer_size.lock().unwrap();
-            assert_eq!(*size1, 1024);
-            assert_eq!(*size2, 2048);
-        }
+        // Each has its own buffer: holding one does not block the other.
+        let held1 = backend1.lock_staging_buffer(1024).await;
+        let held2 = backend2.lock_staging_buffer(2048).await;
+        assert_eq!(held1.size(), 1024);
+        assert_eq!(held2.size(), 2048);
     }
 
     #[tokio::test]

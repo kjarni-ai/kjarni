@@ -24,6 +24,13 @@
   `Push(ReadOnlySpan<float>)`; C++ `Transcriber::live(rate)`; Go
   `Transcriber.Live(rate)`. A session keeps the model, so the transcriber can
   be closed first.
+- **Parallel transcriptions on the GPU no longer crash.** Two transcriptions
+  at once on one Qwen3-ASR or Whisper model on the GPU, such as two requests
+  to `kjarni serve --gpu`, failed in wgpu: both copied their logits into one
+  staging buffer while it was mapped. The buffer is now held from the copy
+  until it is read back, so the jobs take turns at that point and each gets
+  the transcript it would alone. On an RTX A2000, Qwen3-ASR-0.6B transcribes
+  at the same 16 to 17 times real time with one job or eight.
 - **Subtitles from a whole transcript in the C API.**
   `kjarni_transcription_srt` and `kjarni_transcription_vtt` take a
   `KjarniTranscription` and format it, making one cue from the whole text when

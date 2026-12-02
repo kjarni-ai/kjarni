@@ -694,4 +694,36 @@ mod tests {
         assert!(resampler.push(&[]).is_empty());
         assert!(resampler.finish().is_empty());
     }
+
+    /// Transcriptions running at once on one model on the GPU each finish
+    /// with the transcript one alone gives. Two at once used to fail in wgpu,
+    /// both copying their logits into one staging buffer while it was mapped.
+    #[tokio::test]
+    #[ignore = "downloads qwen3-asr-0.6b (1.6 GB) and needs a GPU"]
+    async fn parallel_gpu_transcriptions_share_a_model() {
+        let transcriber = std::sync::Arc::new(
+            Transcriber::builder("qwen3-asr-0.6b")
+                .gpu()
+                .quiet()
+                .build()
+                .await
+                .expect("Failed to build transcriber"),
+        );
+        let alone = transcriber.transcribe_file(speech_fixture()).unwrap().text;
+        let jobs: Vec<_> = (0..4)
+            .map(|_| {
+                let transcriber = transcriber.clone();
+                std::thread::spawn(move || {
+                    (0..2)
+                        .map(|_| transcriber.transcribe_file(speech_fixture()).unwrap().text)
+                        .collect::<Vec<_>>()
+                })
+            })
+            .collect();
+        for job in jobs {
+            for text in job.join().expect("a parallel transcription panicked") {
+                assert_eq!(text, alone);
+            }
+        }
+    }
 }

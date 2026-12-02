@@ -3,6 +3,9 @@ use std::sync::Arc;
 
 use futures::Stream;
 
+use kjarni_models::models::kyutai_stt::{
+    KyutaiStt, KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE,
+};
 use kjarni_models::models::qwen3_asr::{
     AsrOptions, LANGUAGES, Qwen3AsrModel, language_name, split_at_pauses,
 };
@@ -41,28 +44,97 @@ fn qwen_pieces(samples: &[f32], timestamps: bool) -> Vec<std::ops::Range<usize>>
     split_at_pauses(samples, piece * rate, search * rate)
 }
 
+/// Kyutai's word stream is fed this much audio at a time when streaming.
+const KYUTAI_FEED_SECS: f32 = 0.5;
+/// A timed Kyutai segment ends at a sentence's end or after this many words.
+const KYUTAI_SEGMENT_WORDS: usize = 24;
+
 /// The model behind a transcriber.
 #[derive(Clone)]
 pub(crate) enum Engine {
     Whisper(Arc<WhisperModel>),
     Qwen3Asr(Arc<Qwen3AsrModel>),
+    /// A stream with state, so one job at a time.
+    Kyutai(Arc<std::sync::Mutex<KyutaiStt>>),
+}
+
+/// Which family a speech model is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ModelKind {
+    Whisper,
+    Qwen3Asr,
+    Kyutai,
 }
 
 impl Engine {
     pub(crate) fn check(&self, language: Option<&str>, task: Task) -> TranscriberResult<()> {
-        check_settings(matches!(self, Engine::Qwen3Asr(_)), language, task)
+        match self {
+            Engine::Kyutai(m) => {
+                let stt = m.lock().unwrap_or_else(|e| e.into_inner());
+                check_kyutai(stt.languages(), language, task)
+            }
+            _ => check_settings(self.kind(), language, task),
+        }
+    }
+
+    fn kind(&self) -> ModelKind {
+        match self {
+            Engine::Whisper(_) => ModelKind::Whisper,
+            Engine::Qwen3Asr(_) => ModelKind::Qwen3Asr,
+            Engine::Kyutai(_) => ModelKind::Kyutai,
+        }
+    }
+
+    /// The rate the model hears audio at.
+    fn sample_rate(&self) -> u32 {
+        match self {
+            Engine::Kyutai(_) => KYUTAI_SAMPLE_RATE as u32,
+            _ => WHISPER_SAMPLE_RATE,
+        }
+    }
+}
+
+/// A Kyutai model hears the languages its files name, and writes what it
+/// hears. A model whose files name none, such as one from a server config,
+/// takes any setting, as nothing says what it would refuse.
+pub(crate) fn check_kyutai(
+    languages: &[String],
+    language: Option<&str>,
+    task: Task,
+) -> TranscriberResult<()> {
+    if languages.is_empty() {
+        return Ok(());
+    }
+    if task == Task::Translate {
+        return Err(TranscriberError::InvalidConfig(
+            "Kyutai STT transcribes but does not translate; use a Whisper model to translate"
+                .into(),
+        ));
+    }
+    match language {
+        Some(l) if !languages.iter().any(|k| k == l) => {
+            Err(TranscriberError::InvalidConfig(format!(
+                "this Kyutai model hears {}, not '{l}'",
+                languages.join(" and ")
+            )))
+        }
+        _ => Ok(()),
     }
 }
 
 /// Refuses settings the model cannot honour, rather than quietly ignoring
-/// them. Whisper takes them all; `qwen` says the model is Qwen3-ASR.
+/// them. Whisper takes them all.
 pub(crate) fn check_settings(
-    qwen: bool,
+    kind: ModelKind,
     language: Option<&str>,
     task: Task,
 ) -> TranscriberResult<()> {
-    if !qwen {
-        return Ok(());
+    match kind {
+        ModelKind::Whisper => return Ok(()),
+        // Which languages a Kyutai model hears is in its files, so it is
+        // checked once the model is loaded, by `check_kyutai`.
+        ModelKind::Kyutai => return Ok(()),
+        ModelKind::Qwen3Asr => {}
     }
     if task == Task::Translate {
         return Err(TranscriberError::InvalidConfig(
@@ -195,6 +267,62 @@ impl Transcriber {
         self.transcribe_audio_inner(&audio.samples, duration_secs)
     }
 
+    /// Transcribes with Kyutai: the recording streamed through in one pass,
+    /// each word timed by when the model wrote it.
+    fn transcribe_kyutai(
+        &self,
+        model: &std::sync::Mutex<KyutaiStt>,
+        samples: &[f32],
+        duration_secs: f32,
+    ) -> TranscriberResult<TranscriptionResult> {
+        let mut stt = model.lock().unwrap_or_else(|e| e.into_inner());
+        // The model does not say which language it heard: the one asked for,
+        // or the only one it knows.
+        let language = match (&self.language, stt.languages()) {
+            (Some(l), _) => l.clone(),
+            (None, [only]) => only.clone(),
+            _ => String::new(),
+        };
+        let failed = TranscriberError::TranscriptionFailed;
+        stt.reset().map_err(failed)?;
+        let piece = 10 * KYUTAI_SAMPLE_RATE;
+        let total = samples.len().div_ceil(piece).max(1);
+        let mut words = Vec::new();
+        for (i, chunk) in samples.chunks(piece).enumerate() {
+            self.report_progress(
+                TranscriptionStage::Decoding,
+                i,
+                total,
+                Some(&format!("{}s of {:.0}s", i * 10, duration_secs)),
+            );
+            words.extend(stt.push(chunk).map_err(failed)?);
+        }
+        words.extend(stt.finish().map_err(failed)?);
+        self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
+        let text = words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let segments = if self.timestamps {
+            kyutai_segments(&words, duration_secs)
+        } else if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![TranscriptionSegment {
+                start: 0.0,
+                end: duration_secs,
+                text: text.clone(),
+            }]
+        };
+        Ok(TranscriptionResult {
+            text,
+            segments,
+            language,
+            duration_secs,
+        })
+    }
+
     /// Transcribe raw audio samples.
     pub fn transcribe_audio(
         &self,
@@ -202,9 +330,10 @@ impl Transcriber {
         sample_rate: u32,
     ) -> TranscriberResult<TranscriptionResult> {
         // Light resampling guard — linear interpolation for mismatched rates
-        let (samples_cow, effective_rate) = if sample_rate != WHISPER_SAMPLE_RATE {
-            let resampled = resample_linear(samples, sample_rate, WHISPER_SAMPLE_RATE);
-            (resampled, WHISPER_SAMPLE_RATE)
+        let rate = self.model.sample_rate();
+        let (samples_cow, effective_rate) = if sample_rate != rate {
+            let resampled = resample_linear(samples, sample_rate, rate);
+            (resampled, rate)
         } else {
             (samples.to_vec(), sample_rate)
         };
@@ -222,6 +351,7 @@ impl Transcriber {
         let model = match &self.model {
             Engine::Whisper(m) => m.clone(),
             Engine::Qwen3Asr(m) => return self.transcribe_qwen(m, samples, duration_secs),
+            Engine::Kyutai(m) => return self.transcribe_kyutai(m, samples, duration_secs),
         };
         let mut config = self.build_config();
         // Decoded with timestamps either way: they mark where Whisper's text
@@ -430,8 +560,9 @@ impl Transcriber {
         std::pin::Pin<Box<dyn Stream<Item = TranscriberResult<TranscribedToken>> + Send>>,
     > {
         // Resample if needed
-        let samples = if sample_rate != WHISPER_SAMPLE_RATE {
-            resample_linear(&samples, sample_rate, WHISPER_SAMPLE_RATE)
+        let rate = self.model.sample_rate();
+        let samples = if sample_rate != rate {
+            resample_linear(&samples, sample_rate, rate)
         } else {
             samples
         };
@@ -440,6 +571,55 @@ impl Transcriber {
 
         let model = match &self.model {
             Engine::Whisper(m) => m.clone(),
+            Engine::Kyutai(m) => {
+                let model = m.clone();
+                let panic_tx = tx.clone();
+                let job = tokio::task::spawn_blocking(move || {
+                    let mut stt = model.lock().unwrap_or_else(|e| e.into_inner());
+                    let mut first = true;
+                    let mut send = |words: anyhow::Result<Vec<KyutaiWord>>| -> bool {
+                        let words = match words {
+                            Ok(w) => w,
+                            Err(e) => {
+                                let _ =
+                                    tx.blocking_send(Err(TranscriberError::TranscriptionFailed(e)));
+                                return false;
+                            }
+                        };
+                        for word in words {
+                            let text = if first {
+                                word.text
+                            } else {
+                                format!(" {}", word.text)
+                            };
+                            first = false;
+                            // Kyutai's stream is words; ids are not passed on.
+                            let token = TranscribedToken {
+                                text,
+                                id: 0,
+                                is_special: false,
+                            };
+                            if tx.blocking_send(Ok(token)).is_err() {
+                                return false;
+                            }
+                        }
+                        true
+                    };
+                    if !send(stt.reset().map(|_| Vec::new())) {
+                        return;
+                    }
+                    let piece = (KYUTAI_FEED_SECS * KYUTAI_SAMPLE_RATE as f32) as usize;
+                    for chunk in samples.chunks(piece) {
+                        if !send(stt.push(chunk)) {
+                            return;
+                        }
+                    }
+                    send(stt.finish());
+                });
+                tokio::spawn(report_panic(job, panic_tx));
+                let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
+                return Ok(Box::pin(stream));
+            }
             Engine::Qwen3Asr(m) => {
                 let model = m.clone();
                 let options = AsrOptions {
@@ -570,7 +750,7 @@ impl Transcriber {
     /// Audio loader config: 16 kHz mono, 30-second truncation.
     fn audio_loader_config(&self) -> AudioLoaderConfig {
         AudioLoaderConfig {
-            target_sample_rate: WHISPER_SAMPLE_RATE,
+            target_sample_rate: self.model.sample_rate(),
             mono: true,
             normalize: false,
             max_duration_secs: None,
@@ -646,4 +826,42 @@ fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
     }
 
     output
+}
+
+/// Kyutai's words as segments, each ending at a sentence's end or after
+/// [`KYUTAI_SEGMENT_WORDS`], and lasting until the next one starts.
+pub(super) fn kyutai_segments(
+    words: &[KyutaiWord],
+    duration_secs: f32,
+) -> Vec<TranscriptionSegment> {
+    let mut groups: Vec<&[KyutaiWord]> = Vec::new();
+    let mut start = 0;
+    for (i, word) in words.iter().enumerate() {
+        let sentence_end = word.text.ends_with(['.', '?', '!']);
+        if sentence_end || i + 1 - start == KYUTAI_SEGMENT_WORDS {
+            groups.push(&words[start..=i]);
+            start = i + 1;
+        }
+    }
+    if start < words.len() {
+        groups.push(&words[start..]);
+    }
+    let starts: Vec<f32> = groups.iter().map(|g| g[0].start as f32).collect();
+    groups
+        .iter()
+        .enumerate()
+        .map(|(i, g)| TranscriptionSegment {
+            start: starts[i],
+            end: starts
+                .get(i + 1)
+                .copied()
+                .unwrap_or(duration_secs)
+                .max(starts[i]),
+            text: g
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+        })
+        .collect()
 }

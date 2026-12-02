@@ -1,0 +1,292 @@
+//! Kyutai STT against references built from Kyutai's `moshi` 0.2.13, f32 on
+//! the CPU, greedy:
+//!
+//! - Kyutai's `stt-1b-en_fr`, which reads Mimi's codes, run through moshi's
+//!   `LMGen` on the Kennedy clip in `crates/kjarni/tests/fixtures`.
+//! - Miðeind's `kyutai-stt-1b-is-en`, which reads Mimi's continuous latent
+//!   (`_encode_to_unquantized_latent`) through the input Miðeind's server
+//!   defines, on the sample recording in Miðeind's repo. It is not in the
+//!   registry, so these tests fetch its folder themselves.
+
+use std::path::PathBuf;
+
+use kjarni_models::models::kyutai_stt::{
+    KyutaiFiles, KyutaiOptions, KyutaiStt, KyutaiWord,
+    lm::{AudioFrame, KyutaiLm},
+    mimi::{MimiEncoder, MimiQuantizer},
+};
+use kjarni_transformers::WgpuContext;
+use kjarni_transformers::audio::{AudioLoaderConfig, load_audio};
+use kjarni_transformers::models::registry::{ModelType, download_file, get_default_cache_dir};
+use kjarni_transformers::tensor::DType;
+use kjarni_transformers::weights::ModelWeights;
+
+fn load_24k(path: impl AsRef<std::path::Path>) -> Vec<f32> {
+    let config = AudioLoaderConfig {
+        target_sample_rate: 24_000,
+        mono: true,
+        normalize: false,
+        max_duration_secs: None,
+        target_duration_secs: None,
+    };
+    load_audio(path, &config).unwrap().samples
+}
+
+fn text(words: &[KyutaiWord]) -> String {
+    words
+        .iter()
+        .map(|w| w.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// ── Kyutai's stt-1b-en_fr ────────────────────────────────────────────────
+
+const KENNEDY: &str = "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.";
+
+fn kennedy() -> Vec<f32> {
+    load_24k(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kjarni/tests/fixtures/speech.wav"),
+    )
+}
+
+async fn en_fr(options: KyutaiOptions) -> KyutaiStt {
+    KyutaiStt::from_registry(ModelType::KyutaiStt1bEnFr, None, &options, true)
+        .await
+        .expect("load kyutai-stt-1b-en-fr")
+}
+
+fn en_fr_folder() -> PathBuf {
+    ModelType::KyutaiStt1bEnFr.cache_dir(&get_default_cache_dir())
+}
+
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+async fn en_fr_transcribes_the_reference_words_and_times() {
+    let mut stt = en_fr(KyutaiOptions::default()).await;
+    assert_eq!(stt.languages(), ["en", "fr"]);
+    let words = stt.transcribe(&kennedy()).unwrap();
+    assert_eq!(text(&words), KENNEDY);
+    // moshi's first word token is at step 13, six steps (0.5 s) of delay
+    // after the audio it heard.
+    assert_eq!(words[0].text, "And");
+    assert!((words[0].start - 0.56).abs() < 1e-9, "{words:?}");
+}
+
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+async fn en_fr_first_step_matches_the_reference() {
+    en_fr(KyutaiOptions::default()).await; // downloads
+    let files = KyutaiFiles::find(&en_fr_folder()).unwrap();
+    let weights = ModelWeights::new(&files.lm).unwrap();
+    let gpu = WgpuContext::new().await.expect("a GPU");
+    for device in [None, Some(&gpu)] {
+        let mut lm = KyutaiLm::load(&weights, files.model.clone(), None, device).unwrap();
+        assert!(lm.reads_codes());
+        // Every codebook's start token and the text start token.
+        let logits = lm.step(lm.text_start_token(), AudioFrame::Start).unwrap();
+        let want = [
+            1.436_248_7,
+            -18.922_617,
+            -18.923_286,
+            10.958_462,
+            -18.923_037,
+        ];
+        for (i, w) in want.iter().enumerate() {
+            assert!(
+                (logits[i] - w).abs() < 2e-2,
+                "gpu {}: logit {i} is {} not {w}",
+                device.is_some(),
+                logits[i]
+            );
+        }
+    }
+}
+
+/// moshi's codes for the clip's second frame, and its semantic codebook for
+/// every frame matched; a few acoustic codes differ from near-ties.
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+async fn en_fr_mimi_codes_match_the_reference() {
+    en_fr(KyutaiOptions::default()).await; // downloads
+    let files = KyutaiFiles::find(&en_fr_folder()).unwrap();
+    let weights = ModelWeights::new(&files.mimi).unwrap();
+    let mut mimi = MimiEncoder::load(&weights).unwrap();
+    let quantizer = MimiQuantizer::load(&weights, 32).unwrap();
+    let latents = mimi.push(&kennedy()).unwrap();
+    let codes = quantizer.encode(latents.row(1));
+    assert_eq!(codes.len(), 32);
+    assert_eq!(codes[..8], [127, 342, 1742, 25, 1542, 1851, 574, 57]);
+}
+
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB) and needs a GPU"]
+async fn en_fr_streams_the_same_words_on_each_device() {
+    let pcm = kennedy();
+    let whole = en_fr(KyutaiOptions::default())
+        .await
+        .transcribe(&pcm)
+        .unwrap();
+    for options in [
+        KyutaiOptions {
+            lm_dtype: Some(DType::Q8_0),
+            gpu: None,
+        },
+        KyutaiOptions {
+            lm_dtype: None,
+            gpu: Some(WgpuContext::new().await.expect("a GPU")),
+        },
+    ] {
+        let mut stt = en_fr(options).await;
+        assert_eq!(text(&stt.transcribe(&pcm).unwrap()), KENNEDY);
+        stt.reset().unwrap();
+        let mut streamed = Vec::new();
+        for piece in pcm.chunks(1_000) {
+            streamed.extend(stt.push(piece).unwrap());
+        }
+        streamed.extend(stt.finish().unwrap());
+        assert_eq!(text(&streamed), text(&whole));
+    }
+}
+
+// ── Miðeind's kyutai-stt-1b-is-en, from a folder ─────────────────────────
+
+const SAMPLE_TEXT: &str = "Therefore she often sees icons with her eyes on a plate.";
+const MIDEIND: &str = "https://huggingface.co/mideind/kyutai-stt-1b-is-en/resolve/main/";
+
+/// Miðeind's repo as its server reads it, and its sample recording.
+async fn mideind_folder() -> PathBuf {
+    let dir = get_default_cache_dir().join("mideind_kyutai-stt-1b-is-en");
+    std::fs::create_dir_all(dir.join("model")).unwrap();
+    for file in [
+        "model/config-moshi-server.toml",
+        "model/model-moshi-server.safetensors",
+        "model/mimi.safetensors",
+        "model/tokenizer.model",
+        "sample.wav",
+    ] {
+        download_file(&dir, file, &format!("{MIDEIND}{file}"), true)
+            .await
+            .unwrap();
+    }
+    dir
+}
+
+async fn model(lm_dtype: Option<DType>) -> KyutaiStt {
+    with(KyutaiOptions {
+        lm_dtype,
+        gpu: None,
+    })
+    .await
+}
+
+async fn gpu_model(lm_dtype: Option<DType>) -> KyutaiStt {
+    with(KyutaiOptions {
+        lm_dtype,
+        gpu: Some(WgpuContext::new().await.expect("a GPU")),
+    })
+    .await
+}
+
+async fn with(options: KyutaiOptions) -> KyutaiStt {
+    KyutaiStt::from_folder_with(&mideind_folder().await, &options).expect("load Miðeind's model")
+}
+
+/// The repo's 4.6 s Icelandic sample, 24 kHz mono.
+async fn mideind_sample() -> Vec<f32> {
+    load_24k(mideind_folder().await.join("sample.wav"))
+}
+
+#[tokio::test]
+#[ignore = "downloads mideind/kyutai-stt-1b-is-en (2 GB)"]
+async fn mideind_sample_matches_the_reference() {
+    let mut stt = model(None).await;
+    let words = stt.transcribe(&mideind_sample().await).unwrap();
+    assert_eq!(text(&words), SAMPLE_TEXT);
+    // Start times are those of the reference's token stream.
+    assert_eq!(words[0].text, "Therefore");
+    assert!((words[0].start - 0.68).abs() < 1e-9, "{words:?}");
+}
+
+#[tokio::test]
+#[ignore = "downloads mideind/kyutai-stt-1b-is-en (2 GB)"]
+async fn mideind_first_step_matches_the_reference() {
+    let dir = mideind_folder().await;
+    let files = KyutaiFiles::find(&dir).unwrap();
+    let weights = ModelWeights::new(&files.lm).unwrap();
+    let gpu = WgpuContext::new().await.expect("a GPU");
+    for device in [None, Some(&gpu)] {
+        let mut lm = KyutaiLm::load(&weights, files.model.clone(), None, device).unwrap();
+        // `audio_initial` and the start token, before any audio.
+        let logits = lm.step(lm.text_start_token(), AudioFrame::Start).unwrap();
+        let want = [
+            6.518_952_4,
+            -8.396_234_5,
+            -8.357_639,
+            21.063_629,
+            -8.335_428,
+        ];
+        for (i, w) in want.iter().enumerate() {
+            assert!(
+                (logits[i] - w).abs() < 2e-2,
+                "gpu {}: logit {i} is {} not {w}",
+                device.is_some(),
+                logits[i]
+            );
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "downloads mideind/kyutai-stt-1b-is-en (2 GB)"]
+async fn mideind_streams_in_80_ms_pieces() {
+    let mut stt = model(None).await;
+    let pcm = mideind_sample().await;
+    let whole = stt.transcribe(&pcm).unwrap();
+
+    stt.reset().unwrap();
+    let mut streamed = Vec::new();
+    // Pieces that do not line up with frames.
+    for piece in pcm.chunks(1_000) {
+        streamed.extend(stt.push(piece).unwrap());
+    }
+    streamed.extend(stt.finish().unwrap());
+    assert_eq!(streamed, whole);
+}
+
+#[tokio::test]
+#[ignore = "downloads mideind/kyutai-stt-1b-is-en (2 GB)"]
+async fn mideind_q8_weights_give_the_same_text() {
+    let mut stt = model(Some(DType::Q8_0)).await;
+    assert_eq!(
+        text(&stt.transcribe(&mideind_sample().await).unwrap()),
+        SAMPLE_TEXT
+    );
+}
+
+#[tokio::test]
+#[ignore = "downloads mideind/kyutai-stt-1b-is-en (2 GB) and needs a GPU"]
+async fn mideind_gpu_gives_the_reference_words_and_times() {
+    let pcm = mideind_sample().await;
+    let cpu = model(None).await.transcribe(&pcm).unwrap();
+    let gpu = gpu_model(None).await.transcribe(&pcm).unwrap();
+    assert_eq!(text(&gpu), SAMPLE_TEXT);
+    assert_eq!(gpu, cpu);
+}
+
+#[tokio::test]
+#[ignore = "downloads mideind/kyutai-stt-1b-is-en (2 GB) and needs a GPU"]
+async fn mideind_gpu_streams_and_resets() {
+    let mut stt = gpu_model(Some(DType::Q8_0)).await;
+    let pcm = mideind_sample().await;
+    let first = stt.transcribe(&pcm).unwrap();
+    assert_eq!(text(&first), SAMPLE_TEXT);
+    stt.reset().unwrap();
+    let mut streamed = Vec::new();
+    for piece in pcm.chunks(1_000) {
+        streamed.extend(stt.push(piece).unwrap());
+    }
+    streamed.extend(stt.finish().unwrap());
+    assert_eq!(streamed, first);
+}

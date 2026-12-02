@@ -3,6 +3,16 @@
 pub mod bpe;
 pub mod from_dir;
 mod sentencepiece;
+
+/// The pieces of a SentencePiece `.model` file, by id: enough to decode the
+/// ids of a model whose tokenizer only it describes.
+pub fn sentencepiece_pieces(bytes: &[u8]) -> anyhow::Result<Vec<String>> {
+    Ok(sentencepiece::SpmModel::parse(bytes)?
+        .pieces
+        .into_iter()
+        .map(|p| p.piece)
+        .collect())
+}
 pub mod wordpiece;
 
 pub use from_dir::{TOKENIZER_FILES, has_tokenizer, load_model_tokenizer, load_tokenizer};

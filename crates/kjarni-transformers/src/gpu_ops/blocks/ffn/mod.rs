@@ -211,6 +211,26 @@ impl GpuFeedForwardStd {
         input: &GpuTensor,
         output: &GpuTensor,
     ) {
+        self.encode_up(
+            encoder,
+            &weights.fc1_weight,
+            &weights.fc1_bias,
+            input,
+            output,
+        );
+    }
+
+    /// `output = activation(input · weightᵀ + bias)`, the first half of the
+    /// feedforward with any weight: `input` is `[batch, rows, in]`, `weight`
+    /// `[out, in]`, `bias` `[out]` and `output` `[batch, rows, out]`.
+    pub fn encode_up(
+        &self,
+        encoder: &mut crate::gpu::GpuEncoder,
+        weight: &GpuTensor,
+        bias: &GpuTensor,
+        input: &GpuTensor,
+        output: &GpuTensor,
+    ) {
         let input_shape = input.shape();
         let output_shape = output.shape();
         let rows = (input_shape[0] * input_shape[1]) as u32;
@@ -221,7 +241,7 @@ impl GpuFeedForwardStd {
         self.linear.encode(
             encoder,
             &input.view(vec![rows as usize, hidden_size as usize]),
-            &weights.fc1_weight,
+            weight,
             &output.view(vec![rows as usize, intermediate_size as usize]),
         );
 
@@ -246,11 +266,11 @@ impl GpuFeedForwardStd {
                     },
                     wgpu::BindGroupEntry {
                         binding: 1,
-                        resource: weights.fc1_weight.buffer().as_entire_binding(),
+                        resource: weight.buffer().as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: weights.fc1_bias.buffer().as_entire_binding(),
+                        resource: bias.buffer().as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,

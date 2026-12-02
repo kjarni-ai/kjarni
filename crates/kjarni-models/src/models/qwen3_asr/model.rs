@@ -88,10 +88,20 @@ pub struct AsrOutput {
     pub text: String,
 }
 
+/// The audio encoder on the device the model was loaded on.
+enum Encoder {
+    Cpu(Box<AudioEncoder>),
+    #[cfg(not(target_arch = "wasm32"))]
+    Gpu(Box<super::gpu_encoder::GpuAudioEncoder>),
+}
+
 pub struct Qwen3AsrModel {
     decoder: Qwen3_5Model,
-    encoder: AudioEncoder,
+    encoder: Encoder,
     config: Qwen3AsrConfig,
+    /// Runs the decoder when it was loaded on the GPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    gpu: Option<kjarni_transformers::gpu::GpuDecoderBackend>,
 }
 
 impl Qwen3AsrModel {
@@ -103,17 +113,33 @@ impl Qwen3AsrModel {
         context: Option<Arc<WgpuContext>>,
         load_config: Option<ModelLoadConfig>,
     ) -> Result<Self> {
-        ensure!(!device.is_gpu(), "Qwen3-ASR runs on the CPU only for now");
+        let gpu = if device.is_gpu() {
+            let context = context
+                .clone()
+                .ok_or_else(|| anyhow!("Qwen3-ASR on the GPU needs a GPU context"))?;
+            Some(kjarni_transformers::gpu::GpuDecoderBackend::new(context)?)
+        } else {
+            None
+        };
         let weights = ModelWeights::new(path)?;
         let config = Qwen3AsrConfig::from_json(weights.config_json())?;
-        let encoder = AudioEncoder::load(&weights, config.audio.clone())
-            .context("loading the audio encoder")?;
+        let encoder = match &context {
+            Some(context) if device.is_gpu() => Encoder::Gpu(Box::new(
+                super::gpu_encoder::GpuAudioEncoder::load(context, &weights, config.audio.clone())
+                    .context("loading the audio encoder")?,
+            )),
+            _ => Encoder::Cpu(Box::new(
+                AudioEncoder::load(&weights, config.audio.clone())
+                    .context("loading the audio encoder")?,
+            )),
+        };
         let decoder = Qwen3_5Model::from_pretrained(path, device, context, load_config, None)
             .context("loading the text decoder")?;
         Ok(Self {
             decoder,
             encoder,
             config,
+            gpu,
         })
     }
 
@@ -227,7 +253,14 @@ impl Qwen3AsrModel {
             audio.resize(MIN_SAMPLES, 0.0);
         }
         let mel = whisper_log_mel_unpadded(&audio, self.config.audio.num_mel_bins)?;
-        self.encoder.forward(&mel.view())
+        match &self.encoder {
+            Encoder::Cpu(encoder) => encoder.forward(&mel.view()),
+            // Unconstrained for the reason `generate` gives.
+            #[cfg(not(target_arch = "wasm32"))]
+            Encoder::Gpu(encoder) => {
+                pollster::block_on(tokio::task::unconstrained(encoder.forward(&mel.view())))
+            }
+        }
     }
 
     /// The prompt for `n_audio` audio tokens, and where they start in it:
@@ -267,6 +300,79 @@ impl Qwen3AsrModel {
         audio_start: usize,
         audio: &Array2<f32>,
         max_new: usize,
+        on_token: impl FnMut(u32) -> bool,
+    ) -> Result<()> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(gpu) = &self.gpu {
+            // Unconstrained: the loop takes the GPU pool's tokio lock once per
+            // token. Called from inside a tokio task, each take spends that
+            // task's cooperative budget, which `block_on` never gives back to
+            // tokio to refill, and once it is spent the lock spins as pending.
+            return pollster::block_on(tokio::task::unconstrained(self.generate_gpu(
+                gpu,
+                ids,
+                audio_start,
+                audio,
+                max_new,
+                on_token,
+            )));
+        }
+        self.generate_cpu(ids, audio_start, audio, max_new, on_token)
+    }
+
+    /// [`Self::generate`] on the GPU: the prompt goes in three parts, the
+    /// tokens before the audio, the audio rows in place of their embeddings,
+    /// and the tokens after, each starting where the cache left off.
+    #[cfg(not(target_arch = "wasm32"))]
+    async fn generate_gpu(
+        &self,
+        gpu: &kjarni_transformers::gpu::GpuDecoderBackend,
+        ids: &[u32],
+        audio_start: usize,
+        audio: &Array2<f32>,
+        max_new: usize,
+        mut on_token: impl FnMut(u32) -> bool,
+    ) -> Result<()> {
+        use kjarni_transformers::decoder::traits::DecoderGenerationBackend;
+
+        let model: &dyn DecoderLanguageModel = &self.decoder;
+        let stops = self.decoder.stop_token_ids();
+        let mut cache = self.decoder.new_cache(1, ids.len() + max_new, 0)?;
+        let audio_end = audio_start + audio.nrows();
+        let tokens = |range: std::ops::Range<usize>| {
+            Array2::from_shape_vec((1, range.len()), ids[range].to_vec())
+        };
+
+        gpu.prefill(model, &tokens(0..audio_start)?, cache.as_mut())
+            .await?;
+        gpu.prefill_hidden(model, audio.view().insert_axis(Axis(0)), cache.as_mut())
+            .await?;
+        let mut logits = gpu
+            .prefill(model, &tokens(audio_end..ids.len())?, cache.as_mut())
+            .await?;
+
+        let mut token = gpu.new_decode_token()?;
+        let mut position = ids.len();
+        for _ in 0..max_new {
+            let next = argmax(logits.iter().copied());
+            if stops.contains(&next) || !on_token(next) {
+                break;
+            }
+            gpu.update_decode_token(&mut token, next)?;
+            position += 1;
+            logits = gpu
+                .decode_one(model, &token, position, cache.as_mut())
+                .await?;
+        }
+        Ok(())
+    }
+
+    fn generate_cpu(
+        &self,
+        ids: &[u32],
+        audio_start: usize,
+        audio: &Array2<f32>,
+        max_new: usize,
         mut on_token: impl FnMut(u32) -> bool,
     ) -> Result<()> {
         let ops = self
@@ -292,13 +398,7 @@ impl Qwen3AsrModel {
             let logits = ops.project_to_logits(&last)?;
             let row = logits.index_axis(Axis(0), 0);
             let row = row.index_axis(Axis(0), 0);
-            let next = row
-                .iter()
-                .enumerate()
-                .fold((0usize, f32::NEG_INFINITY), |best, (i, &x)| {
-                    if x > best.1 { (i, x) } else { best }
-                })
-                .0 as u32;
+            let next = argmax(row.iter().copied());
             if stops.contains(&next) {
                 break;
             }
@@ -315,6 +415,16 @@ impl Qwen3AsrModel {
         }
         Ok(())
     }
+}
+
+/// The index of the largest value, the first of equal ones.
+fn argmax(values: impl Iterator<Item = f32>) -> u32 {
+    values
+        .enumerate()
+        .fold((0usize, f32::NEG_INFINITY), |best, (i, x)| {
+            if x > best.1 { (i, x) } else { best }
+        })
+        .0 as u32
 }
 
 fn forced_language(options: &AsrOptions) -> Result<Option<&'static str>> {

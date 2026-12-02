@@ -3,6 +3,8 @@
 
 pub mod config;
 pub mod encoder;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod gpu_encoder;
 pub mod model;
 pub mod repetition;
 pub mod split;

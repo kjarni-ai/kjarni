@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Go: remove files from an index, and subtitles from the C API.**
+  `kjarni.RemoveFromIndex(indexPath, paths)` drops the chunks of the given
+  files, or of every file under the given folders, without loading a model,
+  as the other bindings do. `Transcript.ToSRT` and `ToVTT` call
+  `kjarni_transcription_srt` and `_vtt`, so a transcript with no segments
+  gets the same single cue in Go as in Python, C# and C++.
 - **Live speech to text from the microphone.** `kjarni listen` transcribes the
   microphone with `kyutai-stt-1b-en-fr`, printing each word about half a
   second after it is spoken and a sentence to a line, until Ctrl-C. `--gpu`,

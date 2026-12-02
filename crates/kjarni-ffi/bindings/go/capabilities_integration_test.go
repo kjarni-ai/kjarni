@@ -185,6 +185,32 @@ func TestIndexAndSearch(t *testing.T) {
 		t.Errorf("semantic top 1 = %v, %v; want the added tea document", semantic, err)
 	}
 
+	if _indexRemoveSym != 0 {
+		removed, err := RemoveFromIndex(index, []string{filepath.Join(docs, "bread.txt")})
+		if err != nil || removed < 1 {
+			t.Errorf("RemoveFromIndex = %d, %v", removed, err)
+		}
+		gone, err := s.Search(index, "sourdough", Keyword)
+		if err != nil {
+			t.Errorf("search after remove: %v", err)
+		}
+		for _, h := range gone {
+			if src, _ := h.Metadata["source"].(string); strings.HasSuffix(src, "bread.txt") {
+				t.Errorf("bread.txt still found after RemoveFromIndex: %v", h.Metadata)
+			}
+		}
+		if again, err := RemoveFromIndex(index, []string{filepath.Join(docs, "bread.txt")}); err != nil || again != 0 {
+			t.Errorf("removing it again = %d, %v; want 0, nil", again, err)
+		}
+		if _, err := RemoveFromIndex(filepath.Join(docs, "no-index"), []string{docs}); err == nil {
+			t.Error("RemoveFromIndex on a missing index succeeded")
+		}
+		write("bread.txt", "Sourdough bread is leavened with a starter of wild yeast.")
+		if _, err := idx.Add(index, []string{filepath.Join(docs, "bread.txt")}); err != nil {
+			t.Fatalf("re-adding bread.txt: %v", err)
+		}
+	}
+
 	keyword, err := s.Search(index, "sourdough", Keyword)
 	if err != nil || len(keyword) == 0 || !strings.Contains(strings.ToLower(keyword[0].Text), "sourdough") {
 		t.Errorf("keyword search = %v, %v", keyword, err)

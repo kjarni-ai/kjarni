@@ -662,13 +662,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen2,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen2.5-0.5B-Instruct/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen2.5-0.5B-Instruct/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen2.5-0.5B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen2.5-0.5B-Instruct/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -680,13 +680,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen2,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen2.5-1.5B-Instruct/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen2.5-1.5B-Instruct/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen2.5-1.5B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen2.5-1.5B-Instruct/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -1049,11 +1049,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3Asr,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3-ASR-0.6B/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3-ASR-0.6B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3-ASR-0.6B-hf/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3-ASR-0.6B/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1066,11 +1066,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3Asr,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3-ASR-1.7B/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3-ASR-1.7B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3-ASR-1.7B-hf/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3-ASR-1.7B/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1282,6 +1282,10 @@ impl ModelType {
             }
             Self::ToxicBertMultilingual => "olafuraron_toxic-bert-safetensors".to_string(),
             Self::DistilBartCnn => "olafuraron_distilbart-cnn-12-6".to_string(),
+            Self::Qwen2_5_0_5B_Instruct => "Qwen_Qwen2.5-0.5B-Instruct".to_string(),
+            Self::Qwen2_5_1_5B_Instruct => "Qwen_Qwen2.5-1.5B-Instruct".to_string(),
+            Self::Qwen3Asr0_6B => "Qwen_Qwen3-ASR-0.6B-hf".to_string(),
+            Self::Qwen3Asr1_7B => "Qwen_Qwen3-ASR-1.7B-hf".to_string(),
             _ => self.repo_id().replace('/', "_"),
         }
     }

@@ -1951,6 +1951,46 @@ struct KjarniTranscriberConfig kjarni_transcriber_config_default(void);
 void kjarni_transcription_free(struct KjarniTranscription transcription);
 
 /**
+ * Format a whole transcription as SubRip (`.srt`) subtitle text.
+ *
+ * Uses its segments, as `kjarni_transcription_to_srt` does. A transcription
+ * with no segments but some text becomes one cue from 0 to `duration_secs`
+ * (0 when the duration is negative or not finite); one with no text gives an
+ * empty string.
+ *
+ * # Safety
+ *
+ * - `transcription` must point to a valid `KjarniTranscription`, such as one
+ *   filled by `kjarni_transcriber_transcribe_file`. Its `segments` must point to
+ *   `len` readable segments (null when `len` is 0), and every non-null string
+ *   must be nul-terminated UTF-8.
+ * - `out` must be a valid, writable pointer. On success it receives a string
+ *   the caller frees with `kjarni_string_free`; on failure it is set to null.
+ */
+enum KjarniErrorCode kjarni_transcription_srt(const struct KjarniTranscription *transcription,
+                                              char **out);
+
+/**
+ * Format a whole transcription as WebVTT (`.vtt`) subtitle text.
+ *
+ * Uses its segments, as `kjarni_transcription_to_vtt` does. A transcription
+ * with no segments but some text becomes one cue from 0 to `duration_secs`
+ * (0 when the duration is negative or not finite); one with no text gives
+ * just the `WEBVTT` header.
+ *
+ * # Safety
+ *
+ * - `transcription` must point to a valid `KjarniTranscription`, such as one
+ *   filled by `kjarni_transcriber_transcribe_file`. Its `segments` must point to
+ *   `len` readable segments (null when `len` is 0), and every non-null string
+ *   must be nul-terminated UTF-8.
+ * - `out` must be a valid, writable pointer. On success it receives a string
+ *   the caller frees with `kjarni_string_free`; on failure it is set to null.
+ */
+enum KjarniErrorCode kjarni_transcription_vtt(const struct KjarniTranscription *transcription,
+                                              char **out);
+
+/**
  * Format transcription segments as SubRip (`.srt`) subtitle text.
  *
  * Long segments are wrapped on word boundaries at 42 characters per line and at

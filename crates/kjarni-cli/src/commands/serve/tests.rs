@@ -542,12 +542,20 @@ mod audio_files {
         assert_eq!(audio_format(None, b"OggS....").unwrap(), "ogg");
         assert_eq!(audio_format(None, b"ID3....").unwrap(), "mp3");
         assert_eq!(audio_format(None, &[0xFF, 0xFB, 0x90]).unwrap(), "mp3");
+        assert_eq!(audio_format(Some("voice.M4A"), b"").unwrap(), "m4a");
+        assert_eq!(audio_format(None, b"\0\0\0\x20ftypM4A ").unwrap(), "m4a");
+        assert_eq!(audio_format(None, b"\0\0\0\x18ftypmp42").unwrap(), "m4a");
+        assert_eq!(
+            audio_format(None, &[0xFF, 0xF1, 0x50, 0x80]).unwrap(),
+            "aac"
+        );
     }
 
     #[test]
     fn unsupported_formats_are_named_in_the_error() {
-        let e = audio_format(Some("voice.m4a"), b"....ftypM4A").unwrap_err();
-        assert!(e.message.contains("'m4a'"), "{}", e.message);
+        let e = audio_format(Some("voice.opus"), b"\x1aE\xdf\xa3").unwrap_err();
+        assert!(e.message.contains("'opus'"), "{}", e.message);
+        assert!(e.message.contains("m4a"), "{}", e.message);
     }
 
     #[test]

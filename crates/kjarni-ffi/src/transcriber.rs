@@ -5,14 +5,16 @@
 //! game or a desktop app. The language is detected from the audio unless one is
 //! given.
 
+use crate::callback::KjarniCancelToken;
 use crate::error::set_last_error;
 use crate::{KjarniDevice, KjarniErrorCode, get_runtime, opt_str};
 use kjarni::transcriber::{
-    Transcriber, TranscriberError, TranscriptionResult, TranscriptionSegment, segments_to_srt,
-    segments_to_vtt,
+    TranscribeControl, Transcriber, TranscriberError, TranscriptionProgress, TranscriptionResult,
+    TranscriptionSegment, TranscriptionStage, segments_to_srt, segments_to_vtt,
 };
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr;
+use std::sync::Arc;
 
 /// Configuration for a Transcriber.
 #[repr(C)]
@@ -459,6 +461,72 @@ pub unsafe extern "C" fn kjarni_transcription_to_vtt(
     }
 }
 
+/// Where a transcription is, as its progress callback is told.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KjarniTranscriptionStage {
+    /// Reading and resampling the file.
+    LoadingAudio = 0,
+    /// Encoding 30-second window `current` of `total`.
+    Encoding = 1,
+    /// Decoding from window `current`, of `total`; most of the time goes here.
+    Decoding = 2,
+    /// Joining the windows' text.
+    Stitching = 3,
+    /// Finding who speaks: chunk `current` of `total`.
+    Diarizing = 4,
+}
+
+/// Receives how far a transcription has got: its `stage`, a
+/// `KjarniTranscriptionStage`; the items of that stage done, counted from 0;
+/// the items in it, 0 when not known; and the caller's `user_data`.
+pub type KjarniTranscriptionProgressFn = Option<
+    extern "C" fn(
+        stage: KjarniTranscriptionStage,
+        current: usize,
+        total: usize,
+        user_data: *mut c_void,
+    ),
+>;
+
+/// A caller's `user_data`, passed back to its callback on the calling thread.
+#[derive(Clone, Copy)]
+struct UserData(*mut c_void);
+// SAFETY: the C API documents that the callback is called with it on the
+// calling thread, for the length of the call; it is not used after.
+unsafe impl Send for UserData {}
+unsafe impl Sync for UserData {}
+
+/// The progress callback and cancel flag of one call.
+///
+/// # Safety
+///
+/// `cancel_token` must be null or a live token, and `progress` callable with
+/// `user_data`, for the length of the call.
+unsafe fn control(
+    progress: KjarniTranscriptionProgressFn,
+    user_data: *mut c_void,
+    cancel_token: *const KjarniCancelToken,
+) -> TranscribeControl {
+    let user_data = UserData(user_data);
+    TranscribeControl {
+        on_progress: progress.map(|callback| {
+            Arc::new(move |p: &TranscriptionProgress, _: Option<&str>| {
+                let stage = match p.stage {
+                    TranscriptionStage::LoadingAudio => KjarniTranscriptionStage::LoadingAudio,
+                    TranscriptionStage::Encoding => KjarniTranscriptionStage::Encoding,
+                    TranscriptionStage::Decoding => KjarniTranscriptionStage::Decoding,
+                    TranscriptionStage::Stitching => KjarniTranscriptionStage::Stitching,
+                    TranscriptionStage::Diarizing => KjarniTranscriptionStage::Diarizing,
+                };
+                let user_data = user_data;
+                callback(stage, p.current, p.total.unwrap_or(0), user_data.0);
+            }) as Arc<dyn Fn(&TranscriptionProgress, Option<&str>) + Send + Sync>
+        }),
+        cancel: unsafe { cancel_token.as_ref() }.map(|t| t.inner.clone()),
+    }
+}
+
 pub(crate) fn error_code(e: &TranscriberError) -> KjarniErrorCode {
     match e {
         TranscriberError::ModelLoadFailed(_) => KjarniErrorCode::LoadFailed,
@@ -576,10 +644,47 @@ pub unsafe extern "C" fn kjarni_transcriber_transcribe_file(
     path: *const c_char,
     out: *mut KjarniTranscription,
 ) -> KjarniErrorCode {
+    unsafe {
+        kjarni_transcriber_transcribe_file_with(
+            transcriber,
+            path,
+            None,
+            ptr::null_mut(),
+            ptr::null(),
+            out,
+        )
+    }
+}
+
+/// [`kjarni_transcriber_transcribe_file`], reporting progress to `progress`
+/// and stopped by `cancel_token`.
+///
+/// `progress` is called on the calling thread, with `user_data`, as the work
+/// advances; it may be null. Once `cancel_token` is cancelled, from any
+/// thread, the call returns `KJARNI_ERROR_CANCELLED`: within a token while
+/// Whisper decodes, and at the next chunk otherwise. It may be null.
+///
+/// # Safety
+///
+/// - As for `kjarni_transcriber_transcribe_file`.
+/// - `progress`, if not null, must be safe to call with `user_data` for the
+///   length of the call.
+/// - `cancel_token` must be null, or a live handle from
+///   `kjarni_cancel_token_new` that is not freed during the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_transcriber_transcribe_file_with(
+    transcriber: *const KjarniTranscriber,
+    path: *const c_char,
+    progress: KjarniTranscriptionProgressFn,
+    user_data: *mut c_void,
+    cancel_token: *const KjarniCancelToken,
+    out: *mut KjarniTranscription,
+) -> KjarniErrorCode {
     crate::panic::guard(
-        "kjarni_transcriber_transcribe_file",
+        "kjarni_transcriber_transcribe_file_with",
         KjarniErrorCode::Panic,
         || -> KjarniErrorCode {
+            let control = &unsafe { control(progress, user_data, cancel_token) };
             unsafe {
                 if transcriber.is_null() || path.is_null() || out.is_null() {
                     return KjarniErrorCode::NullPointer;
@@ -589,7 +694,7 @@ pub unsafe extern "C" fn kjarni_transcriber_transcribe_file(
                     Ok(p) => p,
                     Err(_) => return KjarniErrorCode::InvalidUtf8,
                 };
-                match (*transcriber).inner.transcribe_file(path) {
+                match (*transcriber).inner.transcribe_file_with(path, control) {
                     Ok(result) => {
                         *out = KjarniTranscription::from_result(result);
                         KjarniErrorCode::Ok
@@ -621,10 +726,45 @@ pub unsafe extern "C" fn kjarni_transcriber_transcribe_pcm(
     sample_rate: u32,
     out: *mut KjarniTranscription,
 ) -> KjarniErrorCode {
+    unsafe {
+        kjarni_transcriber_transcribe_pcm_with(
+            transcriber,
+            samples,
+            len,
+            sample_rate,
+            None,
+            ptr::null_mut(),
+            ptr::null(),
+            out,
+        )
+    }
+}
+
+/// [`kjarni_transcriber_transcribe_pcm`], reporting progress and stopped as
+/// [`kjarni_transcriber_transcribe_file_with`] is.
+///
+/// # Safety
+///
+/// - As for `kjarni_transcriber_transcribe_pcm`.
+/// - `progress`, `user_data` and `cancel_token` as for
+///   `kjarni_transcriber_transcribe_file_with`.
+#[unsafe(no_mangle)]
+#[allow(clippy::too_many_arguments)]
+pub unsafe extern "C" fn kjarni_transcriber_transcribe_pcm_with(
+    transcriber: *const KjarniTranscriber,
+    samples: *const f32,
+    len: usize,
+    sample_rate: u32,
+    progress: KjarniTranscriptionProgressFn,
+    user_data: *mut c_void,
+    cancel_token: *const KjarniCancelToken,
+    out: *mut KjarniTranscription,
+) -> KjarniErrorCode {
     crate::panic::guard(
-        "kjarni_transcriber_transcribe_pcm",
+        "kjarni_transcriber_transcribe_pcm_with",
         KjarniErrorCode::Panic,
         || -> KjarniErrorCode {
+            let control = &unsafe { control(progress, user_data, cancel_token) };
             unsafe {
                 if transcriber.is_null() || out.is_null() || (samples.is_null() && len > 0) {
                     return KjarniErrorCode::NullPointer;
@@ -639,7 +779,10 @@ pub unsafe extern "C" fn kjarni_transcriber_transcribe_pcm(
                 } else {
                     std::slice::from_raw_parts(samples, len)
                 };
-                match (*transcriber).inner.transcribe_audio(samples, sample_rate) {
+                match (*transcriber)
+                    .inner
+                    .transcribe_audio_with(samples, sample_rate, control)
+                {
                     Ok(result) => {
                         *out = KjarniTranscription::from_result(result);
                         KjarniErrorCode::Ok
@@ -775,6 +918,75 @@ mod tests {
             assert!((out.duration_secs - 1.0).abs() < 0.01);
             assert_eq!(CStr::from_ptr(out.language).to_str().unwrap(), "en");
             kjarni_transcription_free(out);
+            kjarni_transcriber_free(t);
+        }
+    }
+
+    /// A call reports its stages to the callback, with its user data, and a
+    /// cancelled token stops it with `KJARNI_ERROR_CANCELLED`.
+    #[test]
+    fn a_call_reports_progress_and_stops_when_cancelled() {
+        if !kjarni::registry::is_model_downloaded("whisper-small").unwrap_or(false) {
+            eprintln!("skipping: whisper-small is not downloaded");
+            return;
+        }
+        extern "C" fn record(
+            stage: KjarniTranscriptionStage,
+            _current: usize,
+            _total: usize,
+            user_data: *mut c_void,
+        ) {
+            let seen = unsafe { &mut *(user_data as *mut Vec<KjarniTranscriptionStage>) };
+            seen.push(stage);
+        }
+        unsafe {
+            let mut config = kjarni_transcriber_config_default();
+            config.quiet = 1;
+            config.language = c"en".as_ptr();
+            let mut t = ptr::null_mut();
+            assert_eq!(kjarni_transcriber_new(&config, &mut t), KjarniErrorCode::Ok);
+            let speech = vec![0.0f32; 16000];
+            let mut seen: Vec<KjarniTranscriptionStage> = Vec::new();
+            let token = crate::callback::kjarni_cancel_token_new();
+            let mut out = KjarniTranscription::empty();
+            let code = kjarni_transcriber_transcribe_pcm_with(
+                t,
+                speech.as_ptr(),
+                speech.len(),
+                16000,
+                Some(record),
+                &mut seen as *mut _ as *mut c_void,
+                token,
+                &mut out,
+            );
+            assert_eq!(code, KjarniErrorCode::Ok);
+            kjarni_transcription_free(out);
+            assert!(
+                seen.contains(&KjarniTranscriptionStage::Encoding),
+                "{seen:?}"
+            );
+            assert!(
+                seen.contains(&KjarniTranscriptionStage::Decoding),
+                "{seen:?}"
+            );
+            assert_eq!(seen.last(), Some(&KjarniTranscriptionStage::Stitching));
+
+            crate::callback::kjarni_cancel_token_cancel(token);
+            let mut out = KjarniTranscription::empty();
+            let code = kjarni_transcriber_transcribe_pcm_with(
+                t,
+                speech.as_ptr(),
+                speech.len(),
+                16000,
+                None,
+                ptr::null_mut(),
+                token,
+                &mut out,
+            );
+            assert_eq!(code, KjarniErrorCode::Cancelled);
+            assert!(out.segments.is_null() && out.words.is_null());
+            kjarni_transcription_free(out);
+            crate::callback::kjarni_cancel_token_free(token);
             kjarni_transcriber_free(t);
         }
     }

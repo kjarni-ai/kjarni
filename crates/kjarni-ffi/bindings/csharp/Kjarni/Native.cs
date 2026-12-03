@@ -990,6 +990,30 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             uint sampleRate,
             out KjarniTranscription result);
 
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void KjarniTranscriptionProgressCallback(
+            TranscriptionStage stage, UIntPtr current, UIntPtr total, IntPtr userData);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_transcriber_transcribe_file_with(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            KjarniTranscriptionProgressCallback? progress,
+            IntPtr userData,
+            IntPtr cancelToken,
+            out KjarniTranscription result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_transcriber_transcribe_pcm_with(
+            IntPtr handle,
+            float[] samples,
+            UIntPtr len,
+            uint sampleRate,
+            KjarniTranscriptionProgressCallback? progress,
+            IntPtr userData,
+            IntPtr cancelToken,
+            out KjarniTranscription result);
+
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_transcription_free(KjarniTranscription transcription);
 

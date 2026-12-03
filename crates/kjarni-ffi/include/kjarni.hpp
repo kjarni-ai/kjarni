@@ -40,10 +40,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <exception>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -948,6 +951,16 @@ private:
 // ─── Transcriber ─────────────────────────────────────────────────
 
 /// A word of a transcript and when it was spoken, in seconds from the start.
+/// How far a transcription has got.
+struct TranscriptionProgress {
+    /// What it is doing; most of the time goes to `KJARNI_TRANSCRIPTION_STAGE_DECODING`.
+    KjarniTranscriptionStage stage;
+    /// Items of this stage done, counted from 0.
+    std::size_t current;
+    /// Items in this stage; 0 when not known.
+    std::size_t total;
+};
+
 struct Word {
     /// The word with its leading space and attached punctuation.
     std::string text;
@@ -1155,6 +1168,35 @@ public:
         return transcript(out.raw());
     }
 
+    /// Transcribes a file as `transcribe_file(path)` does, telling `on_progress`
+    /// how far it has got, on the calling thread. When `stop` is requested the
+    /// call returns an error with `KJARNI_ERROR_CODE_CANCELLED`: within a token
+    /// while Whisper decodes, and at the next chunk otherwise. An exception from
+    /// `on_progress` stops the transcription and is rethrown.
+    [[nodiscard]] Result<Transcript> transcribe_file(
+        std::string_view path,
+        const std::function<void(const TranscriptionProgress&)>& on_progress,
+        std::stop_token stop = {}) const {
+        const std::string p{path};
+        return controlled(on_progress, stop, [&](auto cb, void* data, KjarniCancelToken* token,
+                                                 KjarniTranscription* out) {
+            return kjarni_transcriber_transcribe_file_with(handle_.get(), p.c_str(), cb, data, token, out);
+        });
+    }
+
+    /// Transcribes samples as `transcribe(samples, sample_rate)` does, with
+    /// progress and cancellation as for the `transcribe_file` that takes them.
+    [[nodiscard]] Result<Transcript> transcribe(
+        std::span<const float> samples, std::uint32_t sample_rate,
+        const std::function<void(const TranscriptionProgress&)>& on_progress,
+        std::stop_token stop = {}) const {
+        return controlled(on_progress, stop, [&](auto cb, void* data, KjarniCancelToken* token,
+                                                 KjarniTranscription* out) {
+            return kjarni_transcriber_transcribe_pcm_with(handle_.get(), samples.data(), samples.size(),
+                                                          sample_rate, cb, data, token, out);
+        });
+    }
+
     /// Starts transcribing audio as it is recorded, such as from a microphone:
     /// push mono samples at `sample_rate` as they arrive. Needs a streaming
     /// model, "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
@@ -1168,6 +1210,44 @@ public:
 
 private:
     explicit Transcriber(KjarniTranscriber* raw) noexcept : handle_(raw) {}
+
+    /// One call's handler, the token it cancels, and the exception it threw.
+    struct ProgressState {
+        const std::function<void(const TranscriptionProgress&)>* handler;
+        KjarniCancelToken* token;
+        std::exception_ptr error;
+    };
+
+    static void on_progress(KjarniTranscriptionStage stage, std::uintptr_t current, std::uintptr_t total,
+                            void* user_data) noexcept {
+        auto* state = static_cast<ProgressState*>(user_data);
+        if (state->error) return;
+        // An exception cannot unwind through the C frames below: it is kept,
+        // the work cancelled, and rethrown once the call returns.
+        try {
+            (*state->handler)(TranscriptionProgress{stage, current, total});
+        } catch (...) {
+            state->error = std::current_exception();
+            kjarni_cancel_token_cancel(state->token);
+        }
+    }
+
+    template <typename Call>
+    Result<Transcript> controlled(const std::function<void(const TranscriptionProgress&)>& handler,
+                                  std::stop_token stop, Call&& call) const {
+        std::unique_ptr<KjarniCancelToken, decltype(&kjarni_cancel_token_free)> token{
+            kjarni_cancel_token_new(), &kjarni_cancel_token_free};
+        ProgressState state{&handler, token.get(), nullptr};
+        KjarniErrorCode code;
+        detail::Owning<KjarniTranscription, kjarni_transcription_free> out;
+        {
+            std::stop_callback on_stop{stop, [&] { kjarni_cancel_token_cancel(token.get()); }};
+            code = call(handler ? &Transcriber::on_progress : nullptr, &state, token.get(), out.out());
+        }
+        if (state.error) std::rethrow_exception(state.error);
+        if (auto e = detail::check(code); !e) return std::unexpected(e.error());
+        return transcript(out.raw());
+    }
 
     static Transcript transcript(const KjarniTranscription& raw) {
         Transcript t{raw.text ? raw.text : "", raw.language ? raw.language : "", raw.duration_secs, {}};

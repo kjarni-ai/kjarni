@@ -4,7 +4,9 @@ import wave
 
 from _support import PHOTOS, SPEECH_WAV, TWO_SPEAKERS, TempDir, heavy
 from kjarni import (
+    CancelToken,
     ImageIndex,
+    TranscriptionStage,
     KjarniException,
     LiveWord,
     Segment,
@@ -171,6 +173,32 @@ class SpeakerTest(unittest.TestCase):
                 turns.append(s.speaker)
         # Kennedy, the reader, then Kennedy again.
         self.assertEqual(turns, [0, 1, 0])
+
+    def test_reports_progress_and_stops_when_cancelled(self):
+        transcriber = Transcriber(language="en", quiet=True, speakers=True)
+        stages = []
+        t = transcriber.transcribe_file(TWO_SPEAKERS, on_progress=lambda p: stages.append(p.stage))
+        self.assertTrue(t.segments)
+        self.assertEqual(set(stages), set(TranscriptionStage))
+
+        token = CancelToken()
+        seen = []
+
+        def stop_at_decoding(p):
+            seen.append(p.stage)
+            if p.stage == TranscriptionStage.DECODING:
+                token.cancel()
+
+        with self.assertRaises(KjarniException):
+            transcriber.transcribe_file(TWO_SPEAKERS, on_progress=stop_at_decoding, cancel=token)
+        self.assertNotIn(TranscriptionStage.FINDING_SPEAKERS, seen)
+
+        def fail(_):
+            raise RuntimeError("from the handler")
+
+        with self.assertRaisesRegex(RuntimeError, "from the handler"):
+            transcriber.transcribe_file(TWO_SPEAKERS, on_progress=fail)
+        self.assertEqual(transcriber.transcribe_file(TWO_SPEAKERS).text, t.text)
         words = [w for s in t.segments for w in s.words]
         self.assertIn((" country.", 0), [(w.text, w.speaker) for w in words])
 

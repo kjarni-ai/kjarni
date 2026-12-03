@@ -8,7 +8,7 @@ pub use alignment::WhisperWord;
 pub use config::WhisperConfig;
 pub use model::WhisperModel;
 pub use transcriber::{
-    AudioChunk, DECODE_BATCH, WHISPER_CHUNK_LENGTH_SECS, WHISPER_CHUNK_SAMPLES,
+    AudioChunk, Cancelled, DECODE_BATCH, WHISPER_CHUNK_LENGTH_SECS, WHISPER_CHUNK_SAMPLES,
     WHISPER_SAMPLE_RATE, WhisperChunkResult, WhisperProgress, WhisperSegment, WhisperTask,
     WhisperTranscriberConfig, WhisperTranscription,
 };

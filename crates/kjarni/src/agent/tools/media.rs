@@ -277,6 +277,7 @@ mod tests {
             start,
             end: start + 2.0,
             text: text.into(),
+            ..Default::default()
         };
         let result = TranscriptionResult {
             text: "Hello. Again.".into(),

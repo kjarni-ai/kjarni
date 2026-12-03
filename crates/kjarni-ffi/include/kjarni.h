@@ -749,6 +749,18 @@ typedef struct KjarniTranscriberConfig {
    * `model_name`. Null uses the registry.
    */
   const char *model_path;
+  /**
+   * Non-zero times each word: a transcript then has `words`. Whisper times
+   * its words on the CPU only.
+   */
+  int32_t word_timestamps;
+  /**
+   * Non-zero says who speaks: each segment and word gets a speaker, and a
+   * segment is split where its speaker changes. Loads NVIDIA's Nemotron 3
+   * Diarization with the model (a 400 MB download on first use), and times
+   * words as `word_timestamps` does.
+   */
+  int32_t speakers;
 } KjarniTranscriberConfig;
 
 /**
@@ -765,7 +777,41 @@ typedef struct KjarniTranscriptionSegment {
    */
   float end;
   char *text;
+  /**
+   * Who speaks, numbered from 0 in the order they are first heard, with
+   * `speakers` on; otherwise -1.
+   */
+  int32_t speaker;
 } KjarniTranscriptionSegment;
+
+/**
+ * One timed word of a transcript. `text` is owned by the enclosing
+ * [`KjarniTranscription`].
+ */
+typedef struct KjarniTranscriptionWord {
+  /**
+   * Start, in seconds from the beginning of the audio.
+   */
+  float start;
+  /**
+   * End, in seconds from the beginning of the audio.
+   */
+  float end;
+  /**
+   * The word with its leading space and attached punctuation, as in the
+   * segment's text.
+   */
+  char *text;
+  /**
+   * Who says it, as in [`KjarniTranscriptionSegment::speaker`]; -1 without
+   * `speakers`.
+   */
+  int32_t speaker;
+  /**
+   * The index in `segments` of the segment the word is in.
+   */
+  uintptr_t segment;
+} KjarniTranscriptionWord;
 
 /**
  * A transcript. Free with [`kjarni_transcription_free`].
@@ -783,6 +829,12 @@ typedef struct KjarniTranscription {
   float duration_secs;
   struct KjarniTranscriptionSegment *segments;
   uintptr_t len;
+  /**
+   * Every segment's words, in order, with `word_timestamps` or `speakers`;
+   * otherwise null. Null too where the model did not time its words.
+   */
+  struct KjarniTranscriptionWord *words;
+  uintptr_t words_len;
 } KjarniTranscription;
 
 /**
@@ -2106,6 +2158,9 @@ enum KjarniErrorCode kjarni_transcription_vtt(const struct KjarniTranscription *
 /**
  * Format transcription segments as SubRip (`.srt`) subtitle text.
  *
+ * A segment whose `speaker` is 0 or more has its cues labelled `Speaker 1: `,
+ * numbered from 1.
+ *
  * Long segments are wrapped on word boundaries at 42 characters per line and at
  * most 2 lines per cue, with timestamps distributed proportionally.
  *
@@ -2123,6 +2178,9 @@ enum KjarniErrorCode kjarni_transcription_to_srt(const struct KjarniTranscriptio
 
 /**
  * Format transcription segments as WebVTT (`.vtt`) subtitle text.
+ *
+ * A segment whose `speaker` is 0 or more has its cues labelled `<v Speaker 1>`,
+ * numbered from 1.
  *
  * Always begins with the `WEBVTT` header. Long segments are wrapped on word
  * boundaries at 42 characters per line and at most 2 lines per cue, with

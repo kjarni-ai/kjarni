@@ -120,6 +120,60 @@ namespace Kjarni.Tests
         }
 
         [Fact]
+        public void NativeStructsMatchTheCLayout()
+        {
+            // The sizes the C API's structs have on a 64-bit build; a field added on one
+            // side only shifts every segment after the first.
+            Skip.IfNot(IntPtr.Size == 8, "sizes are for 64-bit builds");
+            Assert.Equal(24, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionSegment>());
+            Assert.Equal(32, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionWord>());
+            Assert.Equal(56, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscription>());
+        }
+
+        [Fact]
+        public void SubtitlesNameEachSegmentsSpeaker()
+        {
+            var segs = new[]
+            {
+                new TranscriptSegment(0f, 1.5f, " Ask not.", Speaker: 0),
+                new TranscriptSegment(1.5f, 3f, " Four score.", Speaker: 1),
+                new TranscriptSegment(3f, 4f, " Hm."),
+            };
+            Assert.Equal(
+                "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 1: Ask not.\n\n" +
+                "2\n00:00:01,500 --> 00:00:03,000\nSpeaker 2: Four score.\n\n" +
+                "3\n00:00:03,000 --> 00:00:04,000\nHm.\n\n",
+                Transcript.ToSrt(segs));
+            Assert.Equal(
+                "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 1>Ask not.\n\n" +
+                "00:00:01.500 --> 00:00:03.000\n<v Speaker 2>Four score.\n\n" +
+                "00:00:03.000 --> 00:00:04.000\nHm.\n\n",
+                Transcript.ToVtt(segs));
+        }
+
+        [SkippableFact]
+        public void SaysWhoSpeaksEachWord()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true);
+            var t = transcriber.TranscribeFile(Fixtures.TwoSpeakers);
+            Assert.All(t.Segments, s =>
+            {
+                Assert.NotNull(s.Speaker);
+                Assert.NotEmpty(s.Words);
+                Assert.All(s.Words, w => Assert.Equal(s.Speaker, w.Speaker));
+            });
+            // Kennedy, the reader, then Kennedy again.
+            var turns = new List<int>();
+            foreach (var s in t.Segments)
+                if (turns.Count == 0 || turns[^1] != s.Speaker!.Value) turns.Add(s.Speaker!.Value);
+            Assert.Equal(new[] { 0, 1, 0 }, turns);
+            var words = t.Segments.SelectMany(s => s.Words).ToList();
+            Assert.Contains(words, w => w.Text == " country." && w.Speaker == 0);
+            Assert.True(words.Zip(words.Skip(1)).All(p => p.First.Start <= p.Second.Start));
+        }
+
+        [Fact]
         public void EmptySegmentsProduceEmptySrtAndVttHeader()
         {
             Assert.Equal("", Transcript.ToSrt(Array.Empty<TranscriptSegment>()));

@@ -15,6 +15,8 @@ ROOT = Path(__file__).resolve().parents[5]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 SPEECH_WAV = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "speech.wav"
+#: Kennedy, a LibriVox reader, then Kennedy again; 35 seconds.
+TWO_SPEAKERS = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "two_speakers.flac"
 PHOTOS = ROOT / "tests" / "fixtures" / "clip" / "photos"
 
 heavy = unittest.skipIf(os.environ.get("KJARNI_SKIP_HEAVY"), "KJARNI_SKIP_HEAVY is set")

@@ -38,7 +38,7 @@ pub struct TranscriptionResult {
 }
 
 /// A timed segment of the transcription.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct TranscriptionSegment {
     /// Start time in seconds.
     pub start: f32,
@@ -46,6 +46,26 @@ pub struct TranscriptionSegment {
     pub end: f32,
     /// Transcribed text.
     pub text: String,
+    /// The segment's words, timed, with
+    /// [`word_timestamps`](super::TranscriberBuilder::word_timestamps) or
+    /// [`speakers`](super::TranscriberBuilder::speakers); otherwise empty.
+    pub words: Vec<TranscriptionWord>,
+    /// Who speaks, with [`speakers`](super::TranscriberBuilder::speakers):
+    /// 0 for the first voice heard, 1 for the next, and so on.
+    pub speaker: Option<usize>,
+}
+
+/// A word of a transcription and when it was spoken.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct TranscriptionWord {
+    /// The word as written, with its leading space and attached punctuation.
+    pub text: String,
+    /// Start time in seconds.
+    pub start: f32,
+    /// End time in seconds.
+    pub end: f32,
+    /// Who says it, with [`speakers`](super::TranscriberBuilder::speakers).
+    pub speaker: Option<usize>,
 }
 
 // Streaming Token

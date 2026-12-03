@@ -19,6 +19,7 @@ crate-type = ["cdylib", "staticlib", "rlib"]
 [dependencies]
 kjarni-transformers = { workspace = true }
 kjarni-models = { workspace = true }
+ndarray = { workspace = true }
 kjarni-search = { workspace = true }
 kjarni-rag = { workspace = true }
 anyhow = { workspace = true }

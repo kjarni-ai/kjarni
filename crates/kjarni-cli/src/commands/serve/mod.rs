@@ -11,6 +11,7 @@
 mod audio;
 mod error;
 mod generation;
+mod live;
 mod models;
 mod stop;
 mod tasks;
@@ -51,6 +52,8 @@ pub struct ServeOptions {
     pub cors: bool,
     pub gpu: bool,
     pub prefix_cache: bool,
+    /// Live transcription streams a GPU model has room for.
+    pub live_streams: usize,
     pub quiet: bool,
 }
 
@@ -81,6 +84,7 @@ pub fn router(state: Arc<AppState>, options: RouterOptions) -> Router {
         .route("/embeddings", post(tasks::embeddings))
         .route("/audio/transcriptions", post(audio::transcriptions))
         .route("/audio/translations", post(audio::translations))
+        .route("/audio/live", get(live::live))
         .route("/rerank", post(tasks::rerank))
         .route("/classify", post(tasks::classify))
         .route("/translate", post(tasks::translate))
@@ -149,7 +153,8 @@ async fn log_request(request: Request, next: Next) -> Response {
 }
 
 pub async fn run(options: ServeOptions) -> Result<()> {
-    let models = Models::new(options.defaults, options.gpu, options.prefix_cache);
+    let models = Models::new(options.defaults, options.gpu, options.prefix_cache)
+        .with_live_streams(options.live_streams);
     for (endpoint, name) in &options.preload {
         if !options.quiet {
             eprintln!("Loading {name}...");

@@ -15,8 +15,7 @@ use super::AppState;
 use super::error::ApiError;
 use super::models::resolve;
 
-/// The formats the audio loader decodes.
-const FORMATS: [&str; 4] = ["wav", "mp3", "flac", "ogg"];
+use kjarni::transcriber::AUDIO_EXTENSIONS as FORMATS;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Format {
@@ -68,6 +67,11 @@ pub fn audio_format(file_name: Option<&str>, bytes: &[u8]) -> Result<&'static st
         Some("flac")
     } else if bytes.starts_with(b"OggS") {
         Some("ogg")
+    } else if bytes.len() > 8 && &bytes[4..8] == b"ftyp" {
+        Some("m4a")
+    } else if bytes.len() > 1 && bytes[0] == 0xFF && bytes[1] & 0xF6 == 0xF0 {
+        // ADTS: an MPEG sync word with layer 0, which MP3 frames never have.
+        Some("aac")
     } else if bytes.starts_with(b"ID3")
         || (bytes.len() > 1 && bytes[0] == 0xFF && bytes[1] & 0xE0 == 0xE0)
     {
@@ -79,8 +83,9 @@ pub fn audio_format(file_name: Option<&str>, bytes: &[u8]) -> Result<&'static st
         ApiError::invalid(
             "file",
             format!(
-                "unsupported audio format{}: send wav, mp3, flac or ogg",
-                extension.map(|e| format!(" '{e}'")).unwrap_or_default()
+                "unsupported audio format{}: send {}",
+                extension.map(|e| format!(" '{e}'")).unwrap_or_default(),
+                FORMATS.join(", ")
             ),
         )
     })

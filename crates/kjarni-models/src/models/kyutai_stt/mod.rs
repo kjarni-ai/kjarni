@@ -12,4 +12,4 @@ pub mod model;
 pub mod stream;
 
 pub use config::{KyutaiConfig, KyutaiFiles};
-pub use model::{KyutaiOptions, KyutaiStt, KyutaiWord};
+pub use model::{KyutaiModel, KyutaiOptions, KyutaiStream, KyutaiStt, KyutaiWord};

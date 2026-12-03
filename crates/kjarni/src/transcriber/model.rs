@@ -3,9 +3,7 @@ use std::sync::Arc;
 
 use futures::Stream;
 
-use kjarni_models::models::kyutai_stt::{
-    KyutaiStt, KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE,
-};
+use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE};
 use kjarni_models::models::qwen3_asr::{
     AsrOptions, LANGUAGES, Qwen3AsrModel, language_name, split_at_pauses,
 };
@@ -17,6 +15,7 @@ use kjarni_transformers::Device;
 use kjarni_transformers::audio::{AudioLoaderConfig, compute_mel_spectrogram, load_audio};
 
 use super::builder::TranscriberBuilder;
+use super::kyutai_engine::KyutaiEngine;
 use super::live::LiveTranscription;
 use super::types::*;
 use super::validation;
@@ -51,8 +50,8 @@ const KYUTAI_SEGMENT_WORDS: usize = 24;
 pub(crate) enum Engine {
     Whisper(Arc<WhisperModel>),
     Qwen3Asr(Arc<Qwen3AsrModel>),
-    /// A stream with state, so one job at a time.
-    Kyutai(Arc<std::sync::Mutex<KyutaiStt>>),
+    /// A model shared by streams, one per job, stepped together.
+    Kyutai(Arc<KyutaiEngine>),
 }
 
 /// Which family a speech model is.
@@ -66,10 +65,7 @@ pub(crate) enum ModelKind {
 impl Engine {
     pub(crate) fn check(&self, language: Option<&str>, task: Task) -> TranscriberResult<()> {
         match self {
-            Engine::Kyutai(m) => {
-                let stt = m.lock().unwrap_or_else(|e| e.into_inner());
-                check_kyutai(stt.languages(), language, task)
-            }
+            Engine::Kyutai(m) => check_kyutai(m.languages(), language, task),
             _ => check_settings(self.kind(), language, task),
         }
     }
@@ -238,7 +234,7 @@ impl Transcriber {
     /// whole piece of audio before they write anything.
     pub fn live(&self, sample_rate: u32) -> TranscriberResult<LiveTranscription> {
         match &self.model {
-            Engine::Kyutai(m) => LiveTranscription::start(m.clone(), sample_rate),
+            Engine::Kyutai(m) => LiveTranscription::start(m, sample_rate),
             _ => Err(TranscriberError::InvalidConfig(format!(
                 "live transcription needs a streaming model such as kyutai-stt-1b-en-fr; \
                  {} hears a whole piece of audio before it writes",
@@ -283,20 +279,19 @@ impl Transcriber {
     /// each word timed by when the model wrote it.
     fn transcribe_kyutai(
         &self,
-        model: &std::sync::Mutex<KyutaiStt>,
+        model: &Arc<KyutaiEngine>,
         samples: &[f32],
         duration_secs: f32,
     ) -> TranscriberResult<TranscriptionResult> {
-        let mut stt = model.lock().unwrap_or_else(|e| e.into_inner());
         // The model does not say which language it heard: the one asked for,
         // or the only one it knows.
-        let language = match (&self.language, stt.languages()) {
+        let language = match (&self.language, model.languages()) {
             (Some(l), _) => l.clone(),
             (None, [only]) => only.clone(),
             _ => String::new(),
         };
         let failed = TranscriberError::TranscriptionFailed;
-        stt.reset().map_err(failed)?;
+        let mut stt = model.session(true).map_err(failed)?;
         let piece = 10 * KYUTAI_SAMPLE_RATE;
         let total = samples.len().div_ceil(piece).max(1);
         let mut words = Vec::new();
@@ -307,9 +302,9 @@ impl Transcriber {
                 total,
                 Some(&format!("{}s of {:.0}s", i * 10, duration_secs)),
             );
-            words.extend(stt.push(chunk).map_err(failed)?);
+            words.extend(stt.push(chunk.to_vec()).map_err(failed)?);
         }
-        words.extend(stt.finish().map_err(failed)?);
+        words.extend(stt.finish(Vec::new()).map_err(failed)?);
         self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
         let text = words
             .iter()
@@ -518,7 +513,6 @@ impl Transcriber {
                 let model = m.clone();
                 let panic_tx = tx.clone();
                 let job = tokio::task::spawn_blocking(move || {
-                    let mut stt = model.lock().unwrap_or_else(|e| e.into_inner());
                     let mut first = true;
                     let mut send = |words: anyhow::Result<Vec<KyutaiWord>>| -> bool {
                         let words = match words {
@@ -548,16 +542,20 @@ impl Transcriber {
                         }
                         true
                     };
-                    if !send(stt.reset().map(|_| Vec::new())) {
-                        return;
-                    }
+                    let mut stt = match model.session(true) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            send(Err(e));
+                            return;
+                        }
+                    };
                     let piece = (KYUTAI_FEED_SECS * KYUTAI_SAMPLE_RATE as f32) as usize;
                     for chunk in samples.chunks(piece) {
-                        if !send(stt.push(chunk)) {
+                        if !send(stt.push(chunk.to_vec())) {
                             return;
                         }
                     }
-                    send(stt.finish());
+                    send(stt.finish(Vec::new()));
                 });
                 tokio::spawn(report_panic(job, panic_tx));
                 let stream = tokio_stream::wrappers::ReceiverStream::new(rx);

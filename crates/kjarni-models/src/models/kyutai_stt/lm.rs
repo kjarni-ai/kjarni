@@ -18,7 +18,7 @@ use kjarni_transformers::{
 use ndarray::{Array1, Array2, s};
 
 use super::config::KyutaiConfig;
-use super::gpu::GpuTrunk;
+use super::gpu::{GpuSlot, GpuTrunk};
 use super::stream::{SlidingCache, rope_interleaved};
 
 const RMS_EPS: f32 = 1e-8;
@@ -83,7 +83,6 @@ struct AudioInput {
 pub struct KyutaiLm {
     config: KyutaiConfig,
     layers: Vec<Layer>,
-    caches: Vec<SlidingCache>,
     text_emb: Array2<f32>,
     audio: Audio,
     out_norm: Array1<f32>,
@@ -92,15 +91,33 @@ pub struct KyutaiLm {
     gpu: Option<GpuTrunk>,
 }
 
+/// One stream's place in the model: its window of keys and values per layer,
+/// on the CPU or in a slot on the GPU, and how many steps it has run.
+pub struct LmStream {
+    caches: Vec<SlidingCache>,
+    slot: Option<GpuSlot>,
+    position: usize,
+}
+
+/// One stream's step in a batch: the audio it reads and its previous text
+/// token.
+pub struct LmStep<'a> {
+    pub stream: &'a mut LmStream,
+    pub text_token: u32,
+    pub frame: AudioFrame<'a>,
+}
+
 impl KyutaiLm {
     /// `dtype` stores the transformer's weights in another type, such as
     /// `Q8_0` for half the memory traffic per step; `None` keeps the file's.
-    /// With `gpu` the transformer and the text head run there.
+    /// With `gpu` the transformer and the text head run there, with room for
+    /// `gpu_streams` streams at once.
     pub fn load(
         weights: &ModelWeights,
         config: KyutaiConfig,
         dtype: Option<DType>,
         gpu: Option<&Arc<WgpuContext>>,
+        gpu_streams: usize,
     ) -> Result<Self> {
         let t = &config.transformer;
         ensure!(
@@ -116,7 +133,7 @@ impl KyutaiLm {
             }
         };
         let gpu = gpu
-            .map(|ctx| GpuTrunk::load(ctx, weights, t, dtype))
+            .map(|ctx| GpuTrunk::load(ctx, weights, t, dtype, gpu_streams))
             .transpose()?;
         let cpu_layers = if gpu.is_some() { 0 } else { t.num_layers };
         let layers = (0..cpu_layers)
@@ -156,11 +173,6 @@ impl KyutaiLm {
             }
         };
         Ok(Self {
-            caches: if gpu.is_some() {
-                Vec::new()
-            } else {
-                Self::fresh_caches(&config)
-            },
             layers,
             text_emb: weights.get_array2("text_emb.weight")?,
             audio,
@@ -175,20 +187,24 @@ impl KyutaiLm {
         })
     }
 
-    fn fresh_caches(config: &KyutaiConfig) -> Vec<SlidingCache> {
-        let t = &config.transformer;
-        (0..t.num_layers)
-            .map(|_| SlidingCache::new(t.context, t.d_model))
-            .collect()
-    }
-
-    pub fn reset(&mut self) {
-        if self.gpu.is_none() {
-            self.caches = Self::fresh_caches(&self.config);
-        }
-        if let Some(gpu) = &mut self.gpu {
-            gpu.reset();
-        }
+    /// A new stream. On the GPU it takes one of the trunk's slots until it
+    /// is dropped, and fails when every slot is taken.
+    pub fn stream(&self) -> Result<LmStream> {
+        let t = &self.config.transformer;
+        Ok(match &self.gpu {
+            Some(gpu) => LmStream {
+                caches: Vec::new(),
+                slot: Some(gpu.slot()?),
+                position: 0,
+            },
+            None => LmStream {
+                caches: (0..t.num_layers)
+                    .map(|_| SlidingCache::new(t.context, t.d_model))
+                    .collect(),
+                slot: None,
+                position: 0,
+            },
+        })
     }
 
     /// The token the first step reads.
@@ -259,27 +275,72 @@ impl KyutaiLm {
         }
     }
 
-    /// One step: the audio this step reads and the previous text token.
-    /// Returns the text logits.
-    pub fn step(&mut self, text_token: u32, frame: AudioFrame) -> Result<Vec<f32>> {
-        let mut h = self.audio_row(frame)?;
+    /// One step of one stream: the audio this step reads and the previous
+    /// text token. Returns the text logits.
+    pub fn step(
+        &self,
+        stream: &mut LmStream,
+        text_token: u32,
+        frame: AudioFrame,
+    ) -> Result<Vec<f32>> {
+        let mut rows = [LmStep {
+            stream,
+            text_token,
+            frame,
+        }];
+        Ok(self.step_batch(&mut rows)?.pop().expect("one row"))
+    }
+
+    /// One step of each stream in `rows`, run together: every weight is read
+    /// once for the whole batch. Returns each stream's text logits, in order.
+    /// Each stream gets the logits it would get stepped alone.
+    pub fn step_batch(&self, rows: &mut [LmStep]) -> Result<Vec<Vec<f32>>> {
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
         let t = &self.config.transformer;
         let (d, heads) = (t.d_model, t.num_heads);
-        h += &self.text_emb.row(text_token as usize);
-        if let Some(gpu) = &mut self.gpu {
-            return gpu.step(&h);
+        let mut h = Array2::<f32>::zeros((rows.len(), d));
+        for (i, row) in rows.iter().enumerate() {
+            let mut r = h.row_mut(i);
+            r.assign(&self.audio_row(row.frame)?.row(0));
+            r += &self.text_emb.row(row.text_token as usize);
+        }
+        if let Some(gpu) = &self.gpu {
+            let mut slots = Vec::with_capacity(rows.len());
+            for row in rows.iter() {
+                let slot =
+                    row.stream.slot.as_ref().ok_or_else(|| {
+                        anyhow!("a stream made on the CPU cannot step on the GPU")
+                    })?;
+                slots.push((slot.index(), row.stream.position));
+            }
+            let logits = gpu.step_batch(&h, &slots)?;
+            for row in rows.iter_mut() {
+                row.stream.position += 1;
+            }
+            return Ok(logits);
         }
 
-        for (layer, cache) in self.layers.iter().zip(&mut self.caches) {
-            let offset = cache.next_position();
+        for (l, layer) in self.layers.iter().enumerate() {
             let normed = rms_norm(&h, &layer.norm1);
             let qkv = layer.in_proj.matmul(&normed.view());
-            let mut q = qkv.slice(s![.., ..d]).to_owned();
-            let mut k = qkv.slice(s![.., d..2 * d]).to_owned();
-            let v = qkv.slice(s![.., 2 * d..]).to_owned();
-            rope_interleaved(&mut q, heads, offset, t.max_period);
-            rope_interleaved(&mut k, heads, offset, t.max_period);
-            let attended = cache.attend(&q, &k, &v, heads);
+            let mut attended = Array2::<f32>::zeros((rows.len(), d));
+            for (i, row) in rows.iter_mut().enumerate() {
+                let cache =
+                    row.stream.caches.get_mut(l).ok_or_else(|| {
+                        anyhow!("a stream made on the GPU cannot step on the CPU")
+                    })?;
+                let offset = cache.next_position();
+                let mut q = qkv.slice(s![i..i + 1, ..d]).to_owned();
+                let mut k = qkv.slice(s![i..i + 1, d..2 * d]).to_owned();
+                let v = qkv.slice(s![i..i + 1, 2 * d..]).to_owned();
+                rope_interleaved(&mut q, heads, offset, t.max_period);
+                rope_interleaved(&mut k, heads, offset, t.max_period);
+                attended
+                    .row_mut(i)
+                    .assign(&cache.attend(&q, &k, &v, heads).row(0));
+            }
             h += &layer.out_proj.matmul(&attended.view());
 
             let normed = rms_norm(&h, &layer.norm2);
@@ -290,8 +351,12 @@ impl KyutaiLm {
                 .map_collect(|g, u| silu(*g) * u);
             h += &layer.gate_out.matmul(&gated.view());
         }
+        for row in rows.iter_mut() {
+            row.stream.position += 1;
+        }
         let normed = rms_norm(&h, &self.out_norm);
         let head = self.text_linear.as_ref().expect("the CPU head");
-        Ok(head.matmul(&normed.view()).into_raw_vec_and_offset().0)
+        let logits = head.matmul(&normed.view());
+        Ok(logits.rows().into_iter().map(|r| r.to_vec()).collect())
     }
 }

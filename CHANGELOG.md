@@ -13,6 +13,11 @@
   right speaker are the same as transformers' to a tenth of a percent.
   On a desktop CPU an hour of audio takes a minute or two. Speaker labels
   on transcripts come next.
+- **ByT5 on the CPU.** `byt5-g2p` in the registry converts spelling to
+  pronunciation (grapheme to phoneme) in about 100 languages, and a ByT5
+  checkpoint loads from a model folder with its byte tokenizer. T5 attention
+  whose heads add up to less than the model's width, as ByT5's do, works on
+  the CPU; on the GPU it is refused with an error.
 
 ## 0.8.6
 
@@ -213,9 +218,6 @@
   where huggingface.co is blocked. Models fetched by Hub address already did.
 - **Allocation tracing is opt-in.** The tracing allocator is no longer
   installed by default; enable the `alloc-stats` feature for allocation counts.
-- **ByT5 on CPU.** Use `byt5-g2p` for multilingual grapheme-to-phoneme
-  conversion, or load a ByT5 checkpoint and its byte tokenizer from a model folder.
-
 - **A context size per model and device, and `--context`.** `kjarni agent`,
   `kjarni chat` and `kjarni daemon run` work within a context chosen from the
   model's limit, the KV cache that fits in free GPU memory, and how much the

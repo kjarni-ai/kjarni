@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796286336076,
+  "lastUpdate": 1796288533553,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6312,6 +6312,66 @@ window.BENCHMARK_DATA = {
             "value": 26.97,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d24ffff42aae2bf92cf85884b6067d3da43ca040",
+          "message": "Go: RemoveFromIndex, and whole-transcript subtitles from the C API (#296)\n\nRemoveFromIndex calls kjarni_index_remove. Transcript.ToSRT and ToVTT call\nkjarni_transcription_srt and _vtt instead of keeping their own copy of the\nno-segments fallback. All three symbols are optional, so an older library\nstill loads and the functions say what is missing.",
+          "timestamp": "2026-12-03T08:29:54Z",
+          "tree_id": "08078962e3de5439e05fe5ba91f75c01aa1769e5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/d24ffff42aae2bf92cf85884b6067d3da43ca040"
+        },
+        "date": 1796288533022,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 597.05,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.980"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 55.31,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.014"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 369.54,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.017"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 18.64,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.992"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 471.27,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.58,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.984"
           }
         ]
       }

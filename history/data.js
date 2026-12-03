@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796251780217,
+  "lastUpdate": 1796283704931,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6132,6 +6132,66 @@ window.BENCHMARK_DATA = {
             "value": 35.26,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.026"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3c3a581ced91db42b16ae2f2171138394d21510b",
+          "message": "Audio: read M4A, MP4 and AAC (#297)\n\nsymphonia's aac and isomp4 decoders are switched on, and the extensions the\nloader reads live in one list, AUDIO_EXTENSIONS, which the transcriber's\nvalidation and the server's format check use instead of their own copies.\nThe server also recognises MP4 and ADTS audio from the first bytes.",
+          "timestamp": "2026-12-03T07:13:33Z",
+          "tree_id": "69cadb08d8cc8c2a4e49b24ceb75704f1f0d756f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/3c3a581ced91db42b16ae2f2171138394d21510b"
+        },
+        "date": 1796283704438,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 438.56,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.76,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.005"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 580.3,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.001"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 37.15,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.076"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 455.83,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.61,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.024"
           }
         ]
       }

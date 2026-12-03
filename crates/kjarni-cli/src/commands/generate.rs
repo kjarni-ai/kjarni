@@ -152,9 +152,7 @@ pub async fn run(
     // target's vocabulary or its proposals cannot be scored.
     let speculation = if mtp {
         if generator.model.multi_token_prediction().is_none() {
-            return Err(anyhow!(
-                "'{model}' has no multi-token-prediction head; --draft mtp needs a model trained with one, such as Qwen 3.5"
-            ));
+            return Err(anyhow!(super::util::no_mtp_head_error(model, gguf)));
         }
         Some(SpeculationParams {
             num_tokens: draft_tokens,

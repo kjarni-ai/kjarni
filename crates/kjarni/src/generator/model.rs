@@ -187,9 +187,11 @@ impl Generator {
             if model.multi_token_prediction().is_none() {
                 return Err(GeneratorError::LoadFailed {
                     model: model_name.clone(),
-                    source: anyhow::anyhow!(
-                        "{model_name} has no multi-token-prediction head to draft with"
-                    ),
+                    source: anyhow::anyhow!(if load_config.use_gguf {
+                        "a GGUF file has no multi-token-prediction head to draft with; load the original weights instead"
+                    } else {
+                        "this model has no multi-token-prediction head to draft with"
+                    }),
                 });
             }
             Some(kjarni_transformers::common::SpeculationParams {

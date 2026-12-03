@@ -4,6 +4,7 @@ use std::sync::Arc;
 use futures::Stream;
 
 use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE};
+use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
 use kjarni_models::models::qwen3_asr::{
     AsrOptions, LANGUAGES, Qwen3AsrModel, language_name, split_at_pauses,
 };
@@ -44,6 +45,8 @@ fn qwen_pieces(samples: &[f32], timestamps: bool) -> Vec<std::ops::Range<usize>>
 const KYUTAI_FEED_SECS: f32 = 0.5;
 /// A timed Kyutai segment ends at a sentence's end or after this many words.
 const KYUTAI_SEGMENT_WORDS: usize = 24;
+/// The rate the diarizer hears audio at.
+const DIARIZER_SAMPLE_RATE: u32 = 16_000;
 
 /// The model behind a transcriber.
 #[derive(Clone)]
@@ -153,6 +156,9 @@ pub struct Transcriber {
     language: Option<String>,
     task: Task,
     timestamps: bool,
+    word_timestamps: bool,
+    /// Says who speaks, with `TranscriberBuilder::speakers`.
+    diarizer: Option<Arc<NemotronDiarizer>>,
     max_tokens_per_chunk: usize,
     device: Device,
     quiet: bool,
@@ -187,6 +193,8 @@ impl Transcriber {
         language: Option<String>,
         task: Task,
         timestamps: bool,
+        word_timestamps: bool,
+        diarizer: Option<Arc<NemotronDiarizer>>,
         max_tokens_per_chunk: usize,
         device: Device,
         quiet: bool,
@@ -198,6 +206,8 @@ impl Transcriber {
             language,
             task,
             timestamps,
+            word_timestamps,
+            diarizer,
             max_tokens_per_chunk,
             device,
             quiet,
@@ -206,7 +216,8 @@ impl Transcriber {
     }
 
     /// The same model with other settings for one job. The weights are shared,
-    /// not reloaded, so this is cheap; the progress callback is not carried over.
+    /// not reloaded, so this is cheap; the progress callback is not carried
+    /// over. Word times and speakers are kept as built.
     pub fn with_settings(
         &self,
         language: Option<&str>,
@@ -220,7 +231,9 @@ impl Transcriber {
             model_name: self.model_name.clone(),
             language: language.map(str::to_string),
             task,
-            timestamps,
+            timestamps: timestamps || self.diarizer.is_some(),
+            word_timestamps: self.word_timestamps,
+            diarizer: self.diarizer.clone(),
             max_tokens_per_chunk: self.max_tokens_per_chunk,
             device: self.device,
             quiet: self.quiet,
@@ -312,7 +325,7 @@ impl Transcriber {
             .collect::<Vec<_>>()
             .join(" ");
         let segments = if self.timestamps {
-            kyutai_segments(&words, duration_secs)
+            kyutai_segments(&words, duration_secs, self.word_timestamps)
         } else if text.is_empty() {
             Vec::new()
         } else {
@@ -320,6 +333,7 @@ impl Transcriber {
                 start: 0.0,
                 end: duration_secs,
                 text: text.clone(),
+                ..Default::default()
             }]
         };
         Ok(TranscriptionResult {
@@ -349,8 +363,31 @@ impl Transcriber {
         self.transcribe_audio_inner(&samples_cow, duration_secs)
     }
 
-    /// Core transcription loop shared by file and raw-audio entry points.
+    /// Core transcription loop shared by file and raw-audio entry points:
+    /// the transcript, then who speaks in it.
     fn transcribe_audio_inner(
+        &self,
+        samples: &[f32],
+        duration_secs: f32,
+    ) -> TranscriberResult<TranscriptionResult> {
+        let mut result = self.transcribe_speech(samples, duration_secs)?;
+        if let Some(diarizer) = &self.diarizer {
+            let rate = self.model.sample_rate();
+            let audio = if rate == DIARIZER_SAMPLE_RATE {
+                std::borrow::Cow::Borrowed(samples)
+            } else {
+                std::borrow::Cow::Owned(resample_linear(samples, rate, DIARIZER_SAMPLE_RATE))
+            };
+            let probs = diarizer
+                .speaker_probabilities(&audio)
+                .map_err(TranscriberError::TranscriptionFailed)?;
+            super::speakers::label_speakers(&mut result, &probs);
+        }
+        Ok(result)
+    }
+
+    /// The transcript of `samples`, at the model's sample rate.
+    fn transcribe_speech(
         &self,
         samples: &[f32],
         duration_secs: f32,
@@ -392,6 +429,17 @@ impl Transcriber {
                     start: s.start,
                     end: s.end,
                     text: s.text,
+                    words: s
+                        .words
+                        .into_iter()
+                        .map(|w| TranscriptionWord {
+                            text: w.text,
+                            start: w.start,
+                            end: w.end,
+                            speaker: None,
+                        })
+                        .collect(),
+                    speaker: None,
                 })
                 .collect(),
             language: result.language,
@@ -434,6 +482,7 @@ impl Transcriber {
                     start: piece.start as f32 / rate,
                     end: piece.end as f32 / rate,
                     text: out.text,
+                    ..Default::default()
                 });
             }
         }
@@ -685,6 +734,7 @@ impl Transcriber {
             },
             timestamps: self.timestamps,
             max_tokens_per_chunk: self.max_tokens_per_chunk,
+            word_timestamps: self.word_timestamps,
         }
     }
 
@@ -774,6 +824,7 @@ pub(super) fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> 
 pub(super) fn kyutai_segments(
     words: &[KyutaiWord],
     duration_secs: f32,
+    timed_words: bool,
 ) -> Vec<TranscriptionSegment> {
     let mut groups: Vec<&[KyutaiWord]> = Vec::new();
     let mut start = 0;
@@ -788,10 +839,23 @@ pub(super) fn kyutai_segments(
         groups.push(&words[start..]);
     }
     let starts: Vec<f32> = groups.iter().map(|g| g[0].start as f32).collect();
+    // A word ends where the next begins, the last where the recording does.
+    let word_end = |i: usize| {
+        words
+            .get(i + 1)
+            .map_or(duration_secs, |w| w.start as f32)
+            .max(words[i].start as f32)
+    };
+    let mut first_word = 0;
     groups
         .iter()
         .enumerate()
-        .map(|(i, g)| TranscriptionSegment {
+        .map(|(i, g)| {
+            let offset = first_word;
+            first_word += g.len();
+            (i, g, offset)
+        })
+        .map(|(i, g, offset)| TranscriptionSegment {
             start: starts[i],
             end: starts
                 .get(i + 1)
@@ -803,6 +867,25 @@ pub(super) fn kyutai_segments(
                 .map(|w| w.text.as_str())
                 .collect::<Vec<_>>()
                 .join(" "),
+            words: if timed_words {
+                g.iter()
+                    .enumerate()
+                    .map(|(k, w)| TranscriptionWord {
+                        // Joined to the word before by a space, as in the text.
+                        text: if k == 0 {
+                            w.text.clone()
+                        } else {
+                            format!(" {}", w.text)
+                        },
+                        start: w.start as f32,
+                        end: word_end(offset + k),
+                        speaker: None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            speaker: None,
         })
         .collect()
 }

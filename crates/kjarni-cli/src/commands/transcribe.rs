@@ -37,6 +37,7 @@ pub async fn run(
     language: Option<&str>,
     translate: bool,
     timestamps: bool,
+    speakers: bool,
     format: &str,
     max_tokens: Option<usize>,
     no_stream: bool,
@@ -44,7 +45,7 @@ pub async fn run(
     quiet: bool,
 ) -> Result<()> {
     let output_format = OutputFormat::parse(format)?;
-    let need_timestamps = timestamps || output_format.needs_timestamps();
+    let need_timestamps = timestamps || speakers || output_format.needs_timestamps();
 
     // Validate input file exists
     let path = Path::new(file);
@@ -83,6 +84,10 @@ pub async fn run(
         builder = builder.timestamps(true);
     }
 
+    if speakers {
+        builder = builder.speakers(true);
+    }
+
     if let Some(max) = max_tokens {
         builder = builder.max_tokens(max);
     }
@@ -102,6 +107,9 @@ pub async fn run(
             eprintln!("Task: translate to English");
         } else {
             eprintln!("Task: transcribe");
+        }
+        if speakers {
+            eprintln!("Speakers: Nemotron 3 Diarization");
         }
         eprintln!("Input: {}", file);
         eprintln!();
@@ -158,6 +166,10 @@ fn streams(no_stream: bool, need_timestamps: bool) -> bool {
 }
 
 fn render_output(result: &TranscriptionResult, format: OutputFormat, timestamps: bool) -> String {
+    let speaker = |s: Option<usize>| {
+        s.map(|s| format!("Speaker {}: ", s + 1))
+            .unwrap_or_default()
+    };
     match format {
         OutputFormat::Srt => result.to_srt(),
         OutputFormat::Vtt => result.to_vtt(),
@@ -166,13 +178,30 @@ fn render_output(result: &TranscriptionResult, format: OutputFormat, timestamps:
                 let mut out = String::new();
                 for segment in &result.segments {
                     out.push_str(&format!(
-                        "[{} --> {}] {}\n",
+                        "[{} --> {}] {}{}\n",
                         format_timestamp(segment.start),
                         format_timestamp(segment.end),
+                        speaker(segment.speaker),
                         segment.text.trim()
                     ));
                 }
                 out
+            } else if result.segments.iter().any(|s| s.speaker.is_some()) {
+                // One paragraph per turn.
+                let mut turns: Vec<(Option<usize>, String)> = Vec::new();
+                for segment in &result.segments {
+                    match turns.last_mut() {
+                        Some((who, text)) if *who == segment.speaker => {
+                            text.push_str(&segment.text)
+                        }
+                        _ => turns.push((segment.speaker, segment.text.clone())),
+                    }
+                }
+                turns
+                    .iter()
+                    .map(|(who, text)| format!("{}{}\n", speaker(*who), text.trim()))
+                    .collect::<Vec<_>>()
+                    .join("\n")
             } else {
                 format!("{}\n", result.text.trim())
             }
@@ -232,6 +261,37 @@ mod tests {
     }
 
     #[test]
+    fn speaker_turns_are_paragraphs() {
+        let seg = |start: f32, text: &str, speaker: usize| TranscriptionSegment {
+            start,
+            end: start + 1.0,
+            text: text.into(),
+            speaker: Some(speaker),
+            ..Default::default()
+        };
+        let result = TranscriptionResult {
+            text: " Ask not. What you can do. Four score.".into(),
+            segments: vec![
+                seg(0.0, " Ask not.", 0),
+                seg(1.0, " What you can do.", 0),
+                seg(2.0, " Four score.", 1),
+            ],
+            language: "en".into(),
+            duration_secs: 3.0,
+        };
+        assert_eq!(
+            render_output(&result, OutputFormat::Text, false),
+            "Speaker 1: Ask not. What you can do.\n\nSpeaker 2: Four score.\n"
+        );
+        assert_eq!(
+            render_output(&result, OutputFormat::Text, true),
+            "[00:00.000 --> 00:01.000] Speaker 1: Ask not.\n\
+             [00:01.000 --> 00:02.000] Speaker 1: What you can do.\n\
+             [00:02.000 --> 00:03.000] Speaker 2: Four score.\n"
+        );
+    }
+
+    #[test]
     fn renders_srt_vtt_and_text_outputs() {
         let result = TranscriptionResult {
             text: " Hello world. This is a longer sentence that should wrap across lines cleanly."
@@ -241,12 +301,14 @@ mod tests {
                     start: 0.0,
                     end: 1.2,
                     text: " Hello world.".into(),
+                    ..Default::default()
                 },
                 TranscriptionSegment {
                     start: 1.2,
                     end: 5.0,
                     text: " This is a longer sentence that should wrap across lines cleanly."
                         .into(),
+                    ..Default::default()
                 },
             ],
             language: "en".into(),

@@ -173,6 +173,7 @@ unsafe fn read_segments(
             start: raw.start,
             end: raw.end,
             text,
+            ..Default::default()
         });
     }
     Ok(rust_segments)
@@ -623,11 +624,13 @@ mod tests {
                     start: 0.0,
                     end: 1.5,
                     text: "Hello".into(),
+                    ..Default::default()
                 },
                 kjarni::transcriber::TranscriptionSegment {
                     start: 1.5,
                     end: 2.0,
                     text: "the\0re.".into(),
+                    ..Default::default()
                 },
             ],
             language: "en".into(),

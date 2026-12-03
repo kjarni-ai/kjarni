@@ -19,7 +19,8 @@ enum SubtitleFormat {
 /// Long segments are split on word boundaries into lines of around
 /// [`DEFAULT_MAX_LINE_CHARS`] characters and at most [`DEFAULT_MAX_LINES`]
 /// lines per cue, with timestamps distributed proportionally by character count.
-/// Empty or whitespace-only segments are skipped.
+/// Empty or whitespace-only segments are skipped. A segment with a speaker
+/// has its cues labelled `Speaker 1: `, numbered from 1.
 pub fn segments_to_srt(segments: &[TranscriptionSegment]) -> String {
     format_segments(
         segments,
@@ -35,7 +36,9 @@ pub fn segments_to_srt(segments: &[TranscriptionSegment]) -> String {
 /// boundaries into lines of around [`DEFAULT_MAX_LINE_CHARS`] characters and at
 /// most [`DEFAULT_MAX_LINES`] lines per cue, with timestamps distributed
 /// proportionally by character count. Empty or whitespace-only segments are
-/// skipped, and any `-->` sequence inside cue text is escaped as `-- >`.
+/// skipped, and any `-->` sequence inside cue text is escaped as `-- >`. A
+/// segment with a speaker has its cues in a voice span, `<v Speaker 1>`,
+/// numbered from 1.
 pub fn segments_to_vtt(segments: &[TranscriptionSegment]) -> String {
     format_segments(
         segments,
@@ -87,6 +90,7 @@ fn fallback_segment(text: &str, duration_secs: f32) -> TranscriptionSegment {
         start: 0.0,
         end,
         text: text.to_string(),
+        ..Default::default()
     }
 }
 
@@ -118,15 +122,21 @@ fn format_segments(
         let end_ms = to_millis(segment.end).max(start_ms);
         let timed = distribute_timestamps(&cues, start_ms, end_ms);
 
+        // Who speaks, numbered from 1: WebVTT's voice tag, or a label in SRT.
+        let voice = segment.speaker.map(|s| match format {
+            SubtitleFormat::Srt => format!("Speaker {}: ", s + 1),
+            SubtitleFormat::Vtt => format!("<v Speaker {}>", s + 1),
+        });
         for (cue_start, cue_end, cue_text) in timed {
             if matches!(format, SubtitleFormat::Srt) {
                 out.push_str(&format!("{cue_index}\n"));
                 cue_index += 1;
             }
             out.push_str(&format!(
-                "{} --> {}\n{}\n\n",
+                "{} --> {}\n{}{}\n\n",
                 format_timestamp(cue_start, decimal),
                 format_timestamp(cue_end, decimal),
+                voice.as_deref().unwrap_or(""),
                 cue_text
             ));
         }
@@ -259,6 +269,7 @@ mod tests {
             start,
             end,
             text: text.to_string(),
+            ..Default::default()
         }
     }
 
@@ -421,5 +432,21 @@ mod tests {
         };
         assert_eq!(empty.to_srt(), "");
         assert_eq!(empty.to_vtt(), "WEBVTT\n\n");
+    }
+
+    #[test]
+    fn cues_name_their_speaker() {
+        let segments = [TranscriptionSegment {
+            speaker: Some(1),
+            ..seg(0.0, 1.5, " Ask not.")
+        }];
+        assert_eq!(
+            segments_to_srt(&segments),
+            "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 2: Ask not.\n\n"
+        );
+        assert_eq!(
+            segments_to_vtt(&segments),
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 2>Ask not.\n\n"
+        );
     }
 }

@@ -11,8 +11,24 @@
   match transformers to 0.002 on a two-speaker test clip, and on four AMI
   meetings (93 minutes) the error rate and the share of words given the
   right speaker are the same as transformers' to a tenth of a percent.
-  On a desktop CPU an hour of audio takes a minute or two. Speaker labels
-  on transcripts come next.
+  On a desktop CPU an hour of audio takes a minute or two.
+- **Who said each word.** `.speakers(true)` on the transcriber builder, and
+  `kjarni transcribe --speakers`, label each word and segment with its
+  speaker, numbered from 0 in the order they are first heard, and split a
+  segment where its speaker changes. The text output gives one paragraph per
+  turn (`Speaker 1: ...`), SRT cues start with `Speaker 1: ` and WebVTT cues
+  use its voice tag, `<v Speaker 1>`. On three AMI meetings 88 to 97% of
+  Whisper's words get the right speaker, against 86 to 97% when each Whisper
+  segment gets one speaker. On a desktop CPU it adds 20 to 25% to a
+  transcription's time.
+- **Word timestamps for Whisper.** `.word_timestamps(true)` gives each
+  segment its words, with a start and an end, the way OpenAI's transcribe
+  finds them: from the cross-attention of the decoder heads that follow the
+  audio, aligned to the tokens by dynamic time warping. On a test clip all 53
+  words match transformers' token timestamps to the hundredth of a second.
+  They take about 10% more time, on the CPU only for now: on a GPU segments
+  have no words, and speaker labels fall back to one per segment. Kyutai's
+  words come with their start times; Qwen3-ASR does not time its words.
 - **ByT5 on the CPU.** `byt5-g2p` in the registry converts spelling to
   pronunciation (grapheme to phoneme) in about 100 languages, and a ByT5
   checkpoint loads from a model folder with its byte tokenizer. T5 attention

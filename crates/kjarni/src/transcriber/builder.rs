@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use kjarni_models::models::kyutai_stt::{KyutaiModel, KyutaiOptions};
+use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
 use kjarni_models::models::qwen3_asr::Qwen3AsrModel;
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_transformers::models::base::ModelLoadConfig;
@@ -21,6 +22,8 @@ pub struct TranscriberBuilder {
     language: Option<String>,
     task: Task,
     timestamps: bool,
+    word_timestamps: bool,
+    speakers: bool,
     max_tokens_per_chunk: usize,
     quiet: bool,
     max_streams: usize,
@@ -39,6 +42,8 @@ impl TranscriberBuilder {
             language: None,
             task: Task::Transcribe,
             timestamps: false,
+            word_timestamps: false,
+            speakers: false,
             max_tokens_per_chunk: 448,
             quiet: false,
             max_streams: 1,
@@ -93,6 +98,28 @@ impl TranscriberBuilder {
     /// Enable or disable timestamp segments.
     pub fn timestamps(mut self, enabled: bool) -> Self {
         self.timestamps = enabled;
+        self
+    }
+
+    /// Time each word: segments then carry their words, each with a start
+    /// and an end. Whisper times its words from the attention of its decoder,
+    /// as OpenAI's own transcribe does, on the CPU; on a GPU Whisper's
+    /// segments have no words. Kyutai hears each word's start, and a word
+    /// ends where the next begins. Qwen3-ASR does not time its words.
+    pub fn word_timestamps(mut self, enabled: bool) -> Self {
+        self.word_timestamps = enabled;
+        self
+    }
+
+    /// Say who speaks: NVIDIA's Nemotron 3 Diarization, up to 8 voices, is
+    /// loaded with the transcriber, and each word and segment gets a speaker
+    /// number, 0 for the first voice heard. Turns on
+    /// [`timestamps`](Self::timestamps) and
+    /// [`word_timestamps`](Self::word_timestamps), and a segment is split
+    /// where its speaker changes. Where words have no times, as with
+    /// Qwen3-ASR, a whole segment gets the speaker heard most during it.
+    pub fn speakers(mut self, enabled: bool) -> Self {
+        self.speakers = enabled;
         self
     }
 
@@ -247,13 +274,24 @@ impl TranscriberBuilder {
         };
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
         model.check(self.language.as_deref(), self.task)?;
+        let diarizer = if self.speakers {
+            let diarizer =
+                NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, self.quiet)
+                    .await
+                    .map_err(TranscriberError::ModelLoadFailed)?;
+            Some(Arc::new(diarizer))
+        } else {
+            None
+        };
 
         Ok(Transcriber::new(
             model,
             model_name,
             self.language,
             self.task,
-            self.timestamps,
+            self.timestamps || self.speakers,
+            self.word_timestamps || self.speakers,
+            diarizer,
             self.max_tokens_per_chunk,
             self.device,
             self.quiet,

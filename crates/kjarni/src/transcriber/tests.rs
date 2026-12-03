@@ -184,6 +184,55 @@ mod tests {
             .expect("Failed to build transcriber")
     }
 
+    /// Kennedy, a LibriVox reader, then Kennedy again: three turns, and
+    /// Kennedy keeps his number. "country." ends Kennedy's sentence just
+    /// before the reader starts, and Whisper times its end at the next
+    /// token, past the reader's first words, unless a sentence's last word is
+    /// kept from running through the pause after it.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn each_turn_is_labelled_with_its_speaker() {
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .speakers(true)
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let result = transcriber
+            .transcribe_file(path)
+            .expect("Transcription failed");
+
+        let mut turns: Vec<(Option<usize>, String)> = Vec::new();
+        for segment in &result.segments {
+            assert!(!segment.words.is_empty(), "{segment:?}");
+            for w in &segment.words {
+                assert_eq!(w.speaker, segment.speaker);
+            }
+            match turns.last_mut() {
+                Some((who, text)) if *who == segment.speaker => text.push_str(&segment.text),
+                _ => turns.push((segment.speaker, segment.text.clone())),
+            }
+        }
+        let speakers: Vec<_> = turns.iter().map(|t| t.0).collect();
+        assert_eq!(speakers, [Some(0), Some(1), Some(0)], "{turns:?}");
+        assert!(
+            turns[0].1.trim_end().ends_with("for your country."),
+            "{turns:?}"
+        );
+        assert!(
+            turns[1].1.contains("score and seven years ago"),
+            "{turns:?}"
+        );
+        assert!(
+            turns[2].1.to_lowercase().contains("my fellow americans"),
+            "{turns:?}"
+        );
+    }
+
     /// whisper-small ends the first window of this recording after the
     /// LibriVox notice, five seconds before the window does. Those seconds,
     /// the title and the first sentence, were missing from the transcript.
@@ -603,7 +652,7 @@ mod tests {
             word("are", 2.2),
             word("you", 2.4),
         ];
-        let segments = super::super::model::kyutai_segments(&words, 4.0);
+        let segments = super::super::model::kyutai_segments(&words, 4.0, false);
         let got: Vec<(f32, f32, &str)> = segments
             .iter()
             .map(|s| (s.start, s.end, s.text.as_str()))

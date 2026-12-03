@@ -19,6 +19,7 @@ mod kyutai_engine;
 mod live;
 mod model;
 mod presets;
+mod speakers;
 mod subtitle;
 mod types;
 mod validation;
@@ -37,4 +38,5 @@ pub use subtitle::{DEFAULT_MAX_LINE_CHARS, DEFAULT_MAX_LINES, segments_to_srt, s
 pub use types::{
     Task, TranscribedToken, TranscriberError, TranscriberResult, TranscriptionProgress,
     TranscriptionProgressCallback, TranscriptionResult, TranscriptionSegment, TranscriptionStage,
+    TranscriptionWord,
 };

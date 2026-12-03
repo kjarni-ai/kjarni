@@ -1,0 +1,133 @@
+//! Whisper word times against transformers 5.25.1 (`generate` with
+//! `return_token_timestamps=True`, whisper-small, f32 on the CPU) on the
+//! first 30 seconds of `two_speakers.flac`, decoded as one window.
+
+use std::path::{Path, PathBuf};
+
+use kjarni_models::models::whisper::{AudioChunk, WhisperModel, WhisperTranscriberConfig};
+use kjarni_transformers::audio::{AudioLoaderConfig, compute_mel_spectrogram, load_audio};
+use kjarni_transformers::models::registry::ModelType;
+use kjarni_transformers::traits::Device;
+
+fn samples(name: &str) -> Vec<f32> {
+    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../kjarni/tests/fixtures")
+        .join(name);
+    let config = AudioLoaderConfig {
+        target_sample_rate: 16_000,
+        mono: true,
+        normalize: false,
+        max_duration_secs: None,
+        target_duration_secs: None,
+    };
+    load_audio(path, &config).unwrap().samples
+}
+
+#[tokio::test]
+#[ignore = "requires model weights"]
+async fn word_times_match_transformers() {
+    let model = WhisperModel::from_registry(ModelType::WhisperSmall, None, Device::Cpu, None, None)
+        .await
+        .unwrap();
+    let mut audio = samples("two_speakers.flac");
+    audio.truncate(30 * 16_000);
+    let chunk = AudioChunk {
+        samples: audio,
+        start_secs: 0.0,
+        duration_secs: 30.0,
+    };
+    let mel = compute_mel_spectrogram(&chunk.samples, &model.expected_mel_config()).unwrap();
+    let encoded = model.encode_mel(&mel).unwrap();
+    let config = WhisperTranscriberConfig {
+        language: Some("en".into()),
+        timestamps: true,
+        word_timestamps: true,
+        ..Default::default()
+    };
+    let result = model.decode_chunk(&encoded, &config, &chunk, None).unwrap();
+    let words: Vec<_> = result.segments.iter().flat_map(|s| &s.words).collect();
+    assert_eq!(words.len(), 53, "{words:?}");
+
+    // transformers' token times, grouped into words by
+    // `_combine_tokens_into_words`: a word runs from its first token's time
+    // to the time of the token after it. Then, as OpenAI's transcribe does,
+    // a word longer than twice the median (0.4 s here) is cut to 0.8 s if it
+    // ends a sentence, or if the word before it did: " country." ran to
+    // 11.54 and " 1863" from 12.00.
+    let want = [
+        (0, " And", 0.52, 0.88),
+        (4, " Americans,", 2.08, 3.70),
+        (6, " not", 4.24, 5.54),
+        (13, " you.", 7.38, 8.10),
+        (14, " Ask", 8.50, 8.78),
+        (21, " country.", 10.34, 11.14),
+        (22, " 1863", 14.50, 15.30),
+        (23, " Four", 15.70, 16.30),
+        (38, " nation", 21.98, 23.06),
+        (46, " proposition", 26.32, 27.30),
+        (52, " equal.", 29.08, 29.44),
+    ];
+    for (i, text, start, end) in want {
+        let w = words[i];
+        assert_eq!(w.text, text);
+        assert!(
+            (w.start - start).abs() < 0.015,
+            "{text} starts at {}",
+            w.start
+        );
+        assert!((w.end - end).abs() < 0.015, "{text} ends at {}", w.end);
+    }
+    for pair in words.windows(2) {
+        assert!(pair[0].start <= pair[0].end && pair[0].end <= pair[1].start + 1e-4);
+    }
+}
+
+/// A window decoded second in a batch reads its own row of the batch's
+/// keys and values: its words are the same as when it is decoded alone.
+#[tokio::test]
+#[ignore = "requires model weights"]
+async fn batched_windows_time_their_own_words() {
+    let model = WhisperModel::from_registry(ModelType::WhisperSmall, None, Device::Cpu, None, None)
+        .await
+        .unwrap();
+    let audio = samples("two_speakers.flac");
+    let window = |from: usize, secs: usize| AudioChunk {
+        samples: audio[from * 16_000..(from + secs) * 16_000].to_vec(),
+        start_secs: from as f32,
+        duration_secs: secs as f32,
+    };
+    let chunks = [window(15, 14), window(0, 11)];
+    let mel_config = model.expected_mel_config();
+    let encoded: Vec<_> = chunks
+        .iter()
+        .map(|c| {
+            let mel = compute_mel_spectrogram(&c.samples, &mel_config).unwrap();
+            model.encode_mel(&mel).unwrap()
+        })
+        .collect();
+    let config = WhisperTranscriberConfig {
+        language: Some("en".into()),
+        timestamps: true,
+        word_timestamps: true,
+        ..Default::default()
+    };
+    let words = |r: &kjarni_models::models::whisper::WhisperChunkResult| -> Vec<_> {
+        r.segments.iter().flat_map(|s| s.words.clone()).collect()
+    };
+    let batched = model.decode_chunks(&encoded, &config, &chunks).unwrap();
+    for (i, chunk) in chunks.iter().enumerate() {
+        let alone = model
+            .decode_chunk(&encoded[i], &config, chunk, None)
+            .unwrap();
+        let (a, b) = (words(&alone), words(&batched[i]));
+        assert!(!a.is_empty());
+        assert_eq!(a.len(), b.len(), "window {i}: {a:?} vs {b:?}");
+        for (x, y) in a.iter().zip(&b) {
+            assert_eq!(x.text, y.text);
+            assert!(
+                (x.start - y.start).abs() < 0.021 && (x.end - y.end).abs() < 0.021,
+                "{x:?} vs {y:?}"
+            );
+        }
+    }
+}

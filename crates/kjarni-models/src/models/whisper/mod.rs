@@ -1,6 +1,9 @@
+mod alignment;
 mod config;
 mod model;
 mod transcriber;
+
+pub use alignment::WhisperWord;
 
 pub use config::WhisperConfig;
 pub use model::WhisperModel;

@@ -574,11 +574,13 @@ mod audio_files {
                     start: 0.0,
                     end: 1.5,
                     text: " Hello there.".into(),
+                    ..Default::default()
                 },
                 TranscriptionSegment {
                     start: 61.25,
                     end: 3725.004,
                     text: " General Kenobi.".into(),
+                    ..Default::default()
                 },
             ],
             language: "en".into(),
@@ -613,6 +615,7 @@ mod audio_files {
                     start: 0.0,
                     end: 1.0,
                     text: "   ".into(),
+                    ..Default::default()
                 },
                 TranscriptionSegment {
                     start: 10.0,
@@ -621,6 +624,7 @@ mod audio_files {
                            hotel india juliet kilo lima mike november \
                            oscar papa quebec."
                         .into(),
+                    ..Default::default()
                 },
             ],
             language: "en".into(),

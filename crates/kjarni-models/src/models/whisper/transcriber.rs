@@ -25,6 +25,9 @@ use kjarni_transformers::{
 };
 
 use super::WhisperModel;
+use super::alignment::{
+    WhisperWord, alignment_attention, alignment_heads, row_times, split_words, truncate_long_words,
+};
 
 /// Whisper native sample rate.
 pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
@@ -79,6 +82,9 @@ pub struct WhisperTranscriberConfig {
     pub timestamps: bool,
     /// Maximum tokens to generate per 30-second chunk.
     pub max_tokens_per_chunk: usize,
+    /// Whether to time each word, from the decoder's cross-attention. Only a
+    /// model on the CPU can; elsewhere segments have no words.
+    pub word_timestamps: bool,
 }
 
 impl Default for WhisperTranscriberConfig {
@@ -88,6 +94,7 @@ impl Default for WhisperTranscriberConfig {
             task: WhisperTask::Transcribe,
             timestamps: false,
             max_tokens_per_chunk: 448,
+            word_timestamps: false,
         }
     }
 }
@@ -110,6 +117,9 @@ pub struct WhisperSegment {
     pub end: f32,
     /// Transcribed text for this segment.
     pub text: String,
+    /// The segment's words and when each was spoken, with
+    /// `word_timestamps`; otherwise empty.
+    pub words: Vec<WhisperWord>,
 }
 
 /// Result of decoding a single 30-second chunk.
@@ -247,6 +257,57 @@ pub(super) enum DecoderSteps<'a> {
 }
 
 impl DecoderSteps<'_> {
+    /// When each of `generated` was spoken, in seconds from the start of the
+    /// recording, for row `row` of the batch: one pass of the decoder over
+    /// the prompt and the generated tokens, with the alignment heads'
+    /// attention read on the way. `None` on the GPU.
+    pub(super) fn token_times(
+        &self,
+        model: &WhisperModel,
+        row: usize,
+        prompt: &[u32],
+        generated: &[u32],
+        chunk: &AudioChunk,
+    ) -> Result<Option<Vec<f32>>> {
+        #[cfg_attr(
+            target_arch = "wasm32",
+            allow(
+                irrefutable_let_patterns,
+                reason = "WebAssembly builds decode on the CPU only"
+            )
+        )]
+        let DecoderSteps::Cpu { ops, cross_kv, .. } = self else {
+            return Ok(None);
+        };
+        if generated.is_empty() {
+            return Ok(Some(Vec::new()));
+        }
+        // The last token is never read as input, as in generation.
+        let mut tokens = prompt.to_vec();
+        tokens.extend_from_slice(&generated[..generated.len() - 1]);
+        let c = model.config();
+        let heads = alignment_heads(
+            c.decoder_layers,
+            c.decoder_attention_heads,
+            c.d_model,
+            c.vocab_size,
+        );
+        // Encoder frames that hold audio rather than padding.
+        let frames = (chunk.duration_secs * WHISPER_SAMPLE_RATE as f32 / 320.0) as usize;
+        let attention = alignment_attention(*ops, cross_kv, row, &tokens, &heads, frames)?;
+        let generated_rows: Vec<Array2<f32>> = attention
+            .into_iter()
+            .map(|a| a.slice(s![prompt.len().., ..]).to_owned())
+            .collect();
+        let mut times: Vec<f32> = row_times(&generated_rows)
+            .into_iter()
+            .map(|t| t + chunk.start_secs)
+            .collect();
+        let last = times.last().copied().unwrap_or(chunk.start_secs);
+        times.push(last);
+        Ok(Some(times))
+    }
+
     /// Feeds `input_ids`, `[batch, tokens]`, and returns logits whose last
     /// position predicts the next token.
     pub(super) fn step(&mut self, input_ids: &Array2<u32>) -> Result<Array3<f32>> {
@@ -525,7 +586,9 @@ impl WhisperModel {
         {
             let text = tokenizer.decode(&[next_token], false).unwrap_or_default();
             if !cb(next_token, &text) {
-                return self.finalize_chunk(generated_ids, config, chunk_time_offset);
+                let times =
+                    self.word_times(&steps, 0, &prompt_tokens, &generated_ids, chunk, config)?;
+                return self.finalize_chunk(generated_ids, config, chunk_time_offset, times);
             }
         }
         for _step in 0..config.max_tokens_per_chunk {
@@ -561,7 +624,24 @@ impl WhisperModel {
             }
         }
 
-        self.finalize_chunk(generated_ids, config, chunk_time_offset)
+        let times = self.word_times(&steps, 0, &prompt_tokens, &generated_ids, chunk, config)?;
+        self.finalize_chunk(generated_ids, config, chunk_time_offset, times)
+    }
+
+    /// [`DecoderSteps::token_times`] when `config` asks for word times.
+    fn word_times(
+        &self,
+        steps: &DecoderSteps<'_>,
+        row: usize,
+        prompt: &[u32],
+        generated: &[u32],
+        chunk: &AudioChunk,
+        config: &WhisperTranscriberConfig,
+    ) -> Result<Option<Vec<f32>>> {
+        if !config.word_timestamps {
+            return Ok(None);
+        }
+        steps.token_times(self, row, prompt, generated, chunk)
     }
 
     /// Decodes the speech at the end of `chunk` that `result` stops short of,
@@ -681,7 +761,11 @@ impl WhisperModel {
         generated
             .into_iter()
             .zip(chunks)
-            .map(|(ids, chunk)| self.finalize_chunk(ids, config, chunk.start_secs))
+            .enumerate()
+            .map(|(b, (ids, chunk))| {
+                let times = self.word_times(&steps, b, &prompt_tokens, &ids, chunk, config)?;
+                self.finalize_chunk(ids, config, chunk.start_secs, times)
+            })
             .collect()
     }
 
@@ -869,15 +953,22 @@ impl WhisperModel {
         generated_ids: Vec<u32>,
         config: &WhisperTranscriberConfig,
         chunk_offset: f32,
+        times: Option<Vec<f32>>,
     ) -> Result<WhisperChunkResult> {
         if config.timestamps {
-            let segments = Self::parse_timestamp_segments(
+            let mut segments = Self::parse_timestamp_segments(
                 &generated_ids,
                 self.tokenizer(),
                 chunk_offset,
                 self.timestamp_begin(),
                 self.first_special_token(),
+                times.as_deref(),
             );
+            let mut words: Vec<&mut WhisperWord> = segments
+                .iter_mut()
+                .flat_map(|s| s.words.iter_mut())
+                .collect();
+            truncate_long_words(&mut words);
             let text = segments
                 .iter()
                 .map(|s| s.text.as_str())
@@ -901,6 +992,7 @@ impl WhisperModel {
                 start: chunk_offset,
                 end: chunk_offset + WHISPER_CHUNK_LENGTH_SECS,
                 text: text.clone(),
+                words: Vec::new(),
             };
 
             Ok(WhisperChunkResult {
@@ -917,12 +1009,32 @@ impl WhisperModel {
         chunk_offset: f32,
         timestamp_begin: u32,
         first_special: u32,
+        times: Option<&[f32]>,
     ) -> Vec<WhisperSegment> {
         let mut segments = Vec::new();
         let mut current_start: Option<f32> = None;
         let mut current_tokens: Vec<u32> = Vec::new();
+        // Where each of `current_tokens` is in `token_ids`.
+        let mut current_positions: Vec<usize> = Vec::new();
+        let words_of = |tokens: &[u32], positions: &[usize]| {
+            let Some(times) = times else {
+                return Vec::new();
+            };
+            split_words(tokenizer, tokens)
+                .into_iter()
+                .map(|(text, indices)| {
+                    let first = positions[indices[0]];
+                    let after = positions[*indices.last().expect("a word has tokens")] + 1;
+                    WhisperWord {
+                        text,
+                        start: times[first],
+                        end: times[after.min(times.len() - 1)],
+                    }
+                })
+                .collect()
+        };
 
-        for &id in token_ids {
+        for (position, &id) in token_ids.iter().enumerate() {
             if id >= timestamp_begin {
                 // Timestamp token
                 let time = (id - timestamp_begin) as f32 * TIMESTAMP_RESOLUTION + chunk_offset;
@@ -945,15 +1057,18 @@ impl WhisperModel {
                             start: current_start.unwrap(),
                             end: time,
                             text,
+                            words: words_of(&text_ids, &current_positions),
                         });
                     }
 
                     // Next segment starts at this timestamp
                     current_start = Some(time);
                     current_tokens.clear();
+                    current_positions.clear();
                 }
             } else if id < first_special {
                 current_tokens.push(id);
+                current_positions.push(position);
             }
             // Other special tokens are ignored
         }
@@ -975,6 +1090,7 @@ impl WhisperModel {
                     start,
                     end: start + WHISPER_CHUNK_LENGTH_SECS,
                     text,
+                    words: words_of(&text_ids, &current_positions),
                 });
             }
         }
@@ -1034,13 +1150,23 @@ impl WhisperModel {
                     .retain(|s| s.start < end && s.text.trim() != "[BLANK_AUDIO]");
                 for segment in &mut result.segments {
                     segment.end = segment.end.min(end);
+                    for word in &mut segment.words {
+                        word.end = word.end.min(end);
+                        word.start = word.start.min(word.end);
+                    }
                 }
                 result.text = result.segments.iter().map(|s| s.text.as_str()).collect();
                 if !timestamps && !result.segments.is_empty() {
+                    let words = result
+                        .segments
+                        .iter_mut()
+                        .flat_map(|s| std::mem::take(&mut s.words))
+                        .collect();
                     result.segments = vec![WhisperSegment {
                         start: chunk.start_secs,
                         end,
                         text: result.text.clone(),
+                        words,
                     }];
                 }
                 chunk_results.push(result);

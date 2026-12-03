@@ -408,6 +408,12 @@ pub enum Commands {
         #[arg(short, long)]
         timestamps: bool,
 
+        /// Say who speaks: each turn is labelled Speaker 1, Speaker 2 and so
+        /// on, by NVIDIA's Nemotron 3 Diarization (up to 8 voices, a 400 MB
+        /// download on first use). Waits for the whole transcript.
+        #[arg(long)]
+        speakers: bool,
+
         /// Output format: text, srt, vtt
         #[arg(short, long, default_value = "text")]
         format: String,

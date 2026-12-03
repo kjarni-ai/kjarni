@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.6
 
 - **Qwen 3.5 drafts for itself.** Qwen 3.5 checkpoints carry a
   multi-token-prediction head, one extra layer trained to predict the token
@@ -19,7 +19,6 @@
   on Qwen 3.5's hybrid cache: a verify pass keeps the recurrent state after
   each of its last positions, so rejected tokens are cut back exactly, on the
   CPU and the GPU.
-
 - **Go: remove files from an index, and subtitles from the C API.**
   `kjarni.RemoveFromIndex(indexPath, paths)` drops the chunks of the given
   files, or of every file under the given folders, without loading a model,
@@ -39,7 +38,6 @@
   `Transcriber` does, and `WhisperModel::from_kjq` loads from a `.kjq`.
 - **Fixed:** an encoder with quantized attention weights and a hidden size of
   512 or less, such as whisper-tiny from a `kjq8` file, panicked while loading.
-
 - **Live transcription in `kjarni serve`.** `/v1/audio/live` is a WebSocket:
   the client sends mono 16-bit or float samples at any `sample_rate`, and
   each word comes back as JSON as soon as it is heard, with its start time;

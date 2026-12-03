@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796288533553,
+  "lastUpdate": 1796289515847,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6372,6 +6372,66 @@ window.BENCHMARK_DATA = {
             "value": 27.58,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.984"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "3e102df99c87bdae5d097e2d071efd8cf098737e",
+          "message": "Speculative decoding for Qwen 3.5: prompt lookup and its own MTP head (#301)",
+          "timestamp": "2026-12-03T08:38:14Z",
+          "tree_id": "46403f9cca07728b870a9b9efda6810a4fa5aa45",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/3e102df99c87bdae5d097e2d071efd8cf098737e"
+        },
+        "date": 1796289514717,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 648.64,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 0.988"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 27.32,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 0.999"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 357.36,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.092"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 19.24,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.968"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 554.43,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.981"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 39.06,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
           }
         ]
       }

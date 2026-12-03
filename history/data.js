@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796284971144,
+  "lastUpdate": 1796286336076,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6252,6 +6252,66 @@ window.BENCHMARK_DATA = {
             "value": 27.12,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "166fc83461573440ca76ec1ae6a2512dd4924bbf",
+          "message": "Whisper in the browser (#300)\n\nWasmTranscriber runs Whisper on the CPU in kjarni-wasm, from a .kjq: 16 kHz\nmono samples in, text, language and timed segments out, the transcript the\nnative library writes for the same weights. decode_audio_file reads WAV,\nMP3, FLAC and OGG Vorbis as the native library does, and\nexamples/transcribe.html transcribes a dropped file in a worker.\n\nThe encoder-decoder pipeline builds for wasm32, CPU-only and with wasm-gpu;\nits GPU parts stay native. WhisperModel::transcribe_samples is the whole\nrecording path the Transcriber used, now shared, and from_kjq loads from\nbytes. quantize_model.py gains --format f32, which packs a model unquantized.\n\nA quantized encoder with a hidden size of 512 or less no longer tries to\nfuse its Q, K and V into one f32 matrix, which panicked for whisper-tiny\nfrom a kjq8 file.\n\nCloses #177",
+          "timestamp": "2026-12-03T08:04:21Z",
+          "tree_id": "00ed22f8bde2f86f855f04336d7428030616282c",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/166fc83461573440ca76ec1ae6a2512dd4924bbf"
+        },
+        "date": 1796286335287,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 532.9,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.54,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 432.25,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.034"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 23.44,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.875"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 470.35,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.995"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.97,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
           }
         ]
       }

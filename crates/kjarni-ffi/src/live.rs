@@ -92,8 +92,10 @@ pub unsafe extern "C" fn kjarni_live_words_free(words: KjarniLiveWords) {
 /// Whisper and Qwen3-ASR are `KJARNI_ERROR_CODE_INVALID_CONFIG`.
 ///
 /// The session keeps the model loaded, so the transcriber may be freed first.
-/// Another transcription on the same transcriber during the session ends it:
-/// its next push is an error.
+/// Each session is a stream of its own: sessions and other transcriptions on
+/// the same transcriber run side by side. On the GPU a Kyutai model has room
+/// for a set number of streams (one by default); starting a session when all
+/// are in use is an error.
 ///
 /// # Safety
 ///

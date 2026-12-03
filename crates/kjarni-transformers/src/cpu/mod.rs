@@ -1,7 +1,6 @@
 pub mod attention;
 pub mod encoder;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod encoder_decoder;
 
 // Not under encoder_decoder any more: the encoder needs it for MPNet's relative

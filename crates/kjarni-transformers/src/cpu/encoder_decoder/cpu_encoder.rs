@@ -3,11 +3,11 @@
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use ndarray::{Array2, Array3, Array4};
-use std::{any::Any, sync::Arc};
+use std::any::Any;
 
 pub use crate::encoder_decoder::config::{PositionEncodingType, Seq2SeqEncoderConfig};
 use crate::{
-    Embeddings, Normalization, WgpuContext,
+    Embeddings, Normalization,
     cpu::encoder::{encoder_layer::EncoderLayer, prelude::*},
     models::base::{ModelInput, ModelLoadConfig},
     pipeline::Seq2SeqFactory,
@@ -218,6 +218,7 @@ impl Seq2SeqCPUEncoder {
                 h
             }
             ModelInput::HiddenCpu(hidden_states) => hidden_states.to_owned(),
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             ModelInput::TokensGpu(_) | ModelInput::HiddenGpu(_) => {
                 return Err(anyhow!(
                     "GPU input not supported by CPU encoder. Use Seq2SeqGpuEncoder."
@@ -400,7 +401,8 @@ impl InferenceModel for Seq2SeqCPUEncoder {
         Device::Cpu
     }
 
-    fn context(&self) -> Option<Arc<WgpuContext>> {
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    fn context(&self) -> Option<std::sync::Arc<crate::WgpuContext>> {
         None
     }
 

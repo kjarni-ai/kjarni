@@ -207,7 +207,7 @@ namespace Kjarni
         }
 
         /// <summary>
-        /// Transcribe a wav, mp3, flac or ogg file.
+        /// Transcribe a wav, mp3, flac, ogg, m4a, mp4 or aac file.
         /// </summary>
         public Transcript TranscribeFile(string path)
         {

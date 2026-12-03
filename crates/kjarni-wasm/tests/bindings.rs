@@ -549,3 +549,107 @@ fn chat_prefix_cache_is_off_by_default_and_does_not_change_output() {
         "reusing a prefix changed the browser path's answer"
     );
 }
+
+// ─── Transcriber ─────────────────────────────────────────────────
+
+/// whisper-tiny, every tensor f32, so it is the model exactly as trained:
+///
+/// ```text
+/// python crates/kjarni-wasm/scripts/quantize_model.py --format f32 \
+///     --model-dir <openai/whisper-tiny> --output /tmp/kjq/whisper-tiny-f32.kjq
+/// ```
+const WHISPER_KJQ: &str = "../../../web.kjarni.ai/src/static/models/whisper-tiny-f32.kjq";
+
+fn transcriber() -> Option<kjarni_wasm::WasmTranscriber> {
+    let bytes = model_bytes(WHISPER_KJQ)?;
+    Some(kjarni_wasm::WasmTranscriber::load_core(&bytes).expect("load whisper .kjq"))
+}
+
+fn fixture_audio(name: &str) -> Vec<f32> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../kjarni/tests/fixtures")
+        .join(name);
+    let bytes = std::fs::read(&path).expect("audio fixture");
+    let format = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .expect("extension");
+    kjarni_wasm::decode_audio(&bytes, format).expect("decode audio")
+}
+
+/// The transcripts are what native `WhisperModel::from_pretrained` writes for
+/// openai/whisper-tiny on the same audio.
+#[test]
+fn transcriber_matches_native_whisper_tiny() {
+    let Some(t) = transcriber() else { return };
+    assert!(t.is_multilingual());
+    let out = t
+        .transcribe_core(
+            &fixture_audio("speech.wav"),
+            None,
+            false,
+            false,
+            |_, _, _| {},
+        )
+        .unwrap();
+    assert_eq!(
+        out.text,
+        "And so my fellow Americans ask not what your country can do for you, \
+         ask what you can do for your country."
+    );
+    assert_eq!(out.language, "en");
+    assert_eq!(out.segments.len(), 1);
+}
+
+#[test]
+fn transcriber_reads_a_whole_file_past_thirty_seconds() {
+    let Some(t) = transcriber() else { return };
+    let samples = fixture_audio("gettysburg_40s.mp3");
+    assert_eq!(samples.len() / 16_000, 40);
+    let mut stages = Vec::new();
+    let out = t
+        .transcribe_core(
+            &samples,
+            Some("en".into()),
+            false,
+            true,
+            |stage, done, total| stages.push((stage.to_string(), done, total)),
+        )
+        .unwrap();
+    assert!(
+        out.text.ends_with(
+            "a new nation conceived in liberty and dedicated to the proposition \
+             that all men are created equal. Now we are in"
+        ),
+        "{}",
+        out.text
+    );
+    let names: Vec<(&str, usize, usize)> = stages
+        .iter()
+        .map(|(s, d, t)| (s.as_str(), *d, *t))
+        .collect();
+    assert_eq!(
+        names,
+        [("encoding", 0, 2), ("encoding", 1, 2), ("decoding", 0, 2)]
+    );
+    assert!(out.segments.len() > 2, "timestamps give timed segments");
+    for pair in out.segments.windows(2) {
+        assert!(pair[0].start <= pair[1].start);
+    }
+    assert!(
+        out.segments
+            .iter()
+            .all(|s| s.end <= 40.0 && s.start < s.end)
+    );
+}
+
+#[test]
+fn transcriber_rejects_a_model_that_is_not_whisper() {
+    let Some(bytes) = model_bytes(CLASSIFY_KJQ) else {
+        return;
+    };
+    let err = kjarni_wasm::WasmTranscriber::load_core(&bytes)
+        .err()
+        .expect("a classifier is not Whisper");
+    assert!(err.to_string().contains("not Whisper"), "{err}");
+}

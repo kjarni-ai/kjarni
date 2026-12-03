@@ -2,7 +2,7 @@ mod loader;
 mod mel;
 
 pub use loader::{
-    AudioData, AudioLoaderConfig, create_sine_wave, load_audio, load_audio_bytes,
+    AUDIO_EXTENSIONS, AudioData, AudioLoaderConfig, create_sine_wave, load_audio, load_audio_bytes,
     load_audio_for_whisper,
 };
 pub use mel::{

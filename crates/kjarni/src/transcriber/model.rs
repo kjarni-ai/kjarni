@@ -3,27 +3,22 @@ use std::sync::Arc;
 
 use futures::Stream;
 
-use kjarni_models::models::kyutai_stt::{
-    KyutaiStt, KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE,
-};
+use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE};
 use kjarni_models::models::qwen3_asr::{
     AsrOptions, LANGUAGES, Qwen3AsrModel, language_name, split_at_pauses,
 };
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_models::models::whisper::{
-    WHISPER_SAMPLE_RATE, WhisperChunkResult, WhisperSegment, WhisperTask, WhisperTranscriberConfig,
+    WHISPER_SAMPLE_RATE, WhisperProgress, WhisperTask, WhisperTranscriberConfig,
 };
 use kjarni_transformers::Device;
 use kjarni_transformers::audio::{AudioLoaderConfig, compute_mel_spectrogram, load_audio};
 
 use super::builder::TranscriberBuilder;
+use super::kyutai_engine::KyutaiEngine;
 use super::live::LiveTranscription;
 use super::types::*;
 use super::validation;
-
-/// 30-second chunks decoded together. Past four, each more adds its own
-/// cross-attention cache to every step and the gain is small.
-const DECODE_BATCH: usize = 4;
 
 /// Qwen3-ASR hears a long recording in pieces of at most this many seconds,
 /// each cut at the quietest point of its last `QWEN_SEARCH_SECS`.
@@ -55,8 +50,8 @@ const KYUTAI_SEGMENT_WORDS: usize = 24;
 pub(crate) enum Engine {
     Whisper(Arc<WhisperModel>),
     Qwen3Asr(Arc<Qwen3AsrModel>),
-    /// A stream with state, so one job at a time.
-    Kyutai(Arc<std::sync::Mutex<KyutaiStt>>),
+    /// A model shared by streams, one per job, stepped together.
+    Kyutai(Arc<KyutaiEngine>),
 }
 
 /// Which family a speech model is.
@@ -70,10 +65,7 @@ pub(crate) enum ModelKind {
 impl Engine {
     pub(crate) fn check(&self, language: Option<&str>, task: Task) -> TranscriberResult<()> {
         match self {
-            Engine::Kyutai(m) => {
-                let stt = m.lock().unwrap_or_else(|e| e.into_inner());
-                check_kyutai(stt.languages(), language, task)
-            }
+            Engine::Kyutai(m) => check_kyutai(m.languages(), language, task),
             _ => check_settings(self.kind(), language, task),
         }
     }
@@ -242,7 +234,7 @@ impl Transcriber {
     /// whole piece of audio before they write anything.
     pub fn live(&self, sample_rate: u32) -> TranscriberResult<LiveTranscription> {
         match &self.model {
-            Engine::Kyutai(m) => LiveTranscription::start(m.clone(), sample_rate),
+            Engine::Kyutai(m) => LiveTranscription::start(m, sample_rate),
             _ => Err(TranscriberError::InvalidConfig(format!(
                 "live transcription needs a streaming model such as kyutai-stt-1b-en-fr; \
                  {} hears a whole piece of audio before it writes",
@@ -287,20 +279,19 @@ impl Transcriber {
     /// each word timed by when the model wrote it.
     fn transcribe_kyutai(
         &self,
-        model: &std::sync::Mutex<KyutaiStt>,
+        model: &Arc<KyutaiEngine>,
         samples: &[f32],
         duration_secs: f32,
     ) -> TranscriberResult<TranscriptionResult> {
-        let mut stt = model.lock().unwrap_or_else(|e| e.into_inner());
         // The model does not say which language it heard: the one asked for,
         // or the only one it knows.
-        let language = match (&self.language, stt.languages()) {
+        let language = match (&self.language, model.languages()) {
             (Some(l), _) => l.clone(),
             (None, [only]) => only.clone(),
             _ => String::new(),
         };
         let failed = TranscriberError::TranscriptionFailed;
-        stt.reset().map_err(failed)?;
+        let mut stt = model.session(true).map_err(failed)?;
         let piece = 10 * KYUTAI_SAMPLE_RATE;
         let total = samples.len().div_ceil(piece).max(1);
         let mut words = Vec::new();
@@ -311,9 +302,9 @@ impl Transcriber {
                 total,
                 Some(&format!("{}s of {:.0}s", i * 10, duration_secs)),
             );
-            words.extend(stt.push(chunk).map_err(failed)?);
+            words.extend(stt.push(chunk.to_vec()).map_err(failed)?);
         }
-        words.extend(stt.finish().map_err(failed)?);
+        words.extend(stt.finish(Vec::new()).map_err(failed)?);
         self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
         let text = words
             .iter()
@@ -369,102 +360,33 @@ impl Transcriber {
             Engine::Qwen3Asr(m) => return self.transcribe_qwen(m, samples, duration_secs),
             Engine::Kyutai(m) => return self.transcribe_kyutai(m, samples, duration_secs),
         };
-        let mut config = self.build_config();
-        // Decoded with timestamps either way: they mark where Whisper's text
-        // runs past the audio in a window, which is how invented text is told
-        // from speech. Without timestamps asked for, each window becomes one
-        // segment again below.
-        config.timestamps = true;
-        let mel_config = model.expected_mel_config();
-
-        let chunks = WhisperModel::chunk_audio(samples, WHISPER_SAMPLE_RATE);
-        let total_chunks = chunks.len();
-        let mut chunk_results: Vec<WhisperChunkResult> = Vec::with_capacity(total_chunks);
-
-        // Chunks decode DECODE_BATCH at a time. Decoding reads all the
-        // decoder's weights for every token, which is what bounds its speed,
-        // and a batch shares each read: four chunks together decode in half
-        // the time of four one after another, with the same output.
-        for (group, batch) in chunks.chunks(DECODE_BATCH).enumerate() {
-            let first = group * DECODE_BATCH;
-            let mut encoded = Vec::with_capacity(batch.len());
-            for (j, chunk) in batch.iter().enumerate() {
-                self.report_progress(
+        let config = self.build_config();
+        let result = model
+            .transcribe_samples(samples, &config, |progress| match progress {
+                WhisperProgress::Encoding { chunk, total } => self.report_progress(
                     TranscriptionStage::Encoding,
-                    first + j,
-                    total_chunks,
-                    Some(&format!("Chunk {}/{}", first + j + 1, total_chunks)),
-                );
-                let mel = compute_mel_spectrogram(&chunk.samples, &mel_config)
-                    .map_err(TranscriberError::TranscriptionFailed)?;
-                encoded.push(
-                    model
-                        .encode_mel(&mel)
-                        .map_err(TranscriberError::TranscriptionFailed)?,
-                );
-            }
-
-            // No language given: Whisper decides from the first chunk, as
-            // OpenAI's own transcribe does, and the whole file uses it.
-            if config.language.is_none() {
-                config.language = Some(
-                    model
-                        .detect_language(&encoded[0])
-                        .map_err(TranscriberError::TranscriptionFailed)?,
-                );
-            }
-
-            self.report_progress(
-                TranscriptionStage::Decoding,
-                first,
-                total_chunks,
-                Some(&format!(
-                    "Chunks {}-{}/{}",
-                    first + 1,
-                    first + batch.len(),
-                    total_chunks
-                )),
-            );
-            let results = model
-                .decode_chunks(&encoded, &config, batch)
-                .map_err(TranscriberError::TranscriptionFailed)?;
-            // A window is padded to 30 seconds of audio. Whisper can carry on
-            // into the silence, continuing a phrase it expects; a segment that
-            // starts there is invented and dropped, and none runs past the end.
-            for (mut result, chunk) in results.into_iter().zip(batch) {
-                model
-                    .transcribe_rest(samples, &config, chunk, &mut result, None)
-                    .map_err(TranscriberError::TranscriptionFailed)?;
-                let end = chunk.start_secs + chunk.duration_secs;
-                // Whisper writes [BLANK_AUDIO] for a stretch of silence.
-                result
-                    .segments
-                    .retain(|s| s.start < end && s.text.trim() != "[BLANK_AUDIO]");
-                for segment in &mut result.segments {
-                    segment.end = segment.end.min(end);
-                }
-                result.text = result.segments.iter().map(|s| s.text.as_str()).collect();
-                if !self.timestamps && !result.segments.is_empty() {
-                    result.segments = vec![WhisperSegment {
-                        start: chunk.start_secs,
-                        end,
-                        text: result.text.clone(),
-                    }];
-                }
-                chunk_results.push(result);
-            }
-        }
-
-        // Stitch
+                    chunk,
+                    total,
+                    Some(&format!("Chunk {}/{}", chunk + 1, total)),
+                ),
+                WhisperProgress::Decoding {
+                    first,
+                    count,
+                    total,
+                } => self.report_progress(
+                    TranscriptionStage::Decoding,
+                    first,
+                    total,
+                    Some(&format!("Chunks {}-{}/{}", first + 1, first + count, total)),
+                ),
+            })
+            .map_err(TranscriberError::TranscriptionFailed)?;
         self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
 
-        let (text, segments) = WhisperModel::stitch_segments(chunk_results);
-
-        let language = config.language.unwrap_or_else(|| "en".to_string());
-
         Ok(TranscriptionResult {
-            text,
-            segments: segments
+            text: result.text,
+            segments: result
+                .segments
                 .into_iter()
                 .map(|s| TranscriptionSegment {
                     start: s.start,
@@ -472,7 +394,7 @@ impl Transcriber {
                     text: s.text,
                 })
                 .collect(),
-            language,
+            language: result.language,
             duration_secs,
         })
     }
@@ -591,7 +513,6 @@ impl Transcriber {
                 let model = m.clone();
                 let panic_tx = tx.clone();
                 let job = tokio::task::spawn_blocking(move || {
-                    let mut stt = model.lock().unwrap_or_else(|e| e.into_inner());
                     let mut first = true;
                     let mut send = |words: anyhow::Result<Vec<KyutaiWord>>| -> bool {
                         let words = match words {
@@ -621,16 +542,20 @@ impl Transcriber {
                         }
                         true
                     };
-                    if !send(stt.reset().map(|_| Vec::new())) {
-                        return;
-                    }
+                    let mut stt = match model.session(true) {
+                        Ok(s) => s,
+                        Err(e) => {
+                            send(Err(e));
+                            return;
+                        }
+                    };
                     let piece = (KYUTAI_FEED_SECS * KYUTAI_SAMPLE_RATE as f32) as usize;
                     for chunk in samples.chunks(piece) {
-                        if !send(stt.push(chunk)) {
+                        if !send(stt.push(chunk.to_vec())) {
                             return;
                         }
                     }
-                    send(stt.finish());
+                    send(stt.finish(Vec::new()));
                 });
                 tokio::spawn(report_panic(job, panic_tx));
                 let stream = tokio_stream::wrappers::ReceiverStream::new(rx);

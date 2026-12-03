@@ -15,6 +15,7 @@
 //! ```
 
 mod builder;
+mod kyutai_engine;
 mod live;
 mod model;
 mod presets;
@@ -27,6 +28,8 @@ mod tests;
 
 // Re-exports
 pub use builder::TranscriberBuilder;
+/// File extensions the transcriber reads.
+pub use kjarni_transformers::audio::AUDIO_EXTENSIONS;
 pub use live::{LiveTranscription, LiveWord};
 pub use model::Transcriber;
 pub use presets::TranscriberPreset;

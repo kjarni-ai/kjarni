@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796302178487,
+  "lastUpdate": 1796334389903,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6612,6 +6612,66 @@ window.BENCHMARK_DATA = {
             "value": 25.48,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.004"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "pjtkfzdjmf@privaterelay.appleid.com",
+            "name": "Sylan1024",
+            "username": "ningsiyuan1024"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "37c33ef4d14b36507a9f7c39e78bb18a0b72abc7",
+          "message": "Support ByT5 byte tokenization and non-square T5 attention (#242)\n\nCo-authored-by: ningsiyuan1024 <255516746+ningsiyuan1024@users.noreply.github.com>",
+          "timestamp": "2026-12-03T21:27:06Z",
+          "tree_id": "847f5069f4638b181d4f6f554af7daeab2018afa",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/37c33ef4d14b36507a9f7c39e78bb18a0b72abc7"
+        },
+        "date": 1796334388951,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 688.02,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.992"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.98,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.998"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 402.41,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 20.65,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.022"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 554.08,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.05,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
           }
         ]
       }

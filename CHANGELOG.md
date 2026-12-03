@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **M4A, MP4 and AAC audio.** Phone recordings and video files transcribe
+  without converting them first: `.m4a`, `.mp4`, `.m4b` and `.mov` are read
+  for their AAC audio, and `.aac` as a raw ADTS stream, in `Transcriber`,
+  `kjarni transcribe`, `kjarni serve` (which also recognises them from their
+  first bytes) and the bindings. AAC-LC only. The encoder's lead-in is not
+  trimmed, so times from an AAC file run about 23 ms late.
 - **Live speech to text from the microphone.** `kjarni listen` transcribes the
   microphone with `kyutai-stt-1b-en-fr`, printing each word about half a
   second after it is spoken and a sentence to a line, until Ctrl-C. `--gpu`,

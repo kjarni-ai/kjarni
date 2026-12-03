@@ -80,6 +80,26 @@ mod tests {
         assert_eq!(p.stage, TranscriptionStage::LoadingAudio);
     }
 
+    /// The speech fixture encoded by ffmpeg as AAC-LC at 48 kb/s in an M4A,
+    /// as phones record it, gives the same transcript as the WAV.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn m4a_transcribes_like_wav() {
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let m4a = speech_fixture().with_extension("m4a");
+        let from_m4a = transcriber.transcribe_file(&m4a).expect("m4a failed");
+        let from_wav = transcriber
+            .transcribe_file(speech_fixture())
+            .expect("wav failed");
+        assert_eq!(from_m4a.text, from_wav.text);
+    }
+
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn test_transcribe_file() {

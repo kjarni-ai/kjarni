@@ -8,7 +8,29 @@ namespace Kjarni
     /// <summary>
     /// One timed piece of a transcript, in seconds from the start.
     /// </summary>
-    public record TranscriptSegment(float Start, float End, string Text);
+    /// <param name="Start">Start, in seconds from the beginning of the audio.</param>
+    /// <param name="End">End, in seconds from the beginning of the audio.</param>
+    /// <param name="Text">What was said.</param>
+    /// <param name="Speaker">Who said it, numbered from 0 in the order speakers are first
+    /// heard, when the transcriber was made with <c>speakers: true</c>; otherwise null.
+    /// Subtitles label a segment with a speaker as <c>Speaker 1</c>, numbered from 1.</param>
+    public record TranscriptSegment(float Start, float End, string Text, int? Speaker = null)
+    {
+        /// <summary>
+        /// The segment's words and when each was spoken, when the transcriber was made with
+        /// <c>wordTimestamps: true</c> or <c>speakers: true</c>; otherwise empty.
+        /// </summary>
+        public IReadOnlyList<TranscriptWord> Words { get; init; } = Array.Empty<TranscriptWord>();
+    }
+
+    /// <summary>
+    /// A word of a transcript and when it was spoken, in seconds from the start.
+    /// </summary>
+    /// <param name="Text">The word with its leading space and attached punctuation, as in its segment's text.</param>
+    /// <param name="Start">Start, in seconds from the beginning of the audio.</param>
+    /// <param name="End">End, in seconds from the beginning of the audio.</param>
+    /// <param name="Speaker">Who said it, as in <see cref="TranscriptSegment.Speaker"/>.</param>
+    public record TranscriptWord(string Text, float Start, float End, int? Speaker = null);
 
     /// <summary>
     /// The result of transcribing audio.
@@ -83,6 +105,7 @@ namespace Kjarni
                     Start = seg.Start,
                     End = seg.End,
                     Text = text,
+                    Speaker = seg.Speaker ?? -1,
                 };
             }
             return nativeSegs;
@@ -175,18 +198,27 @@ namespace Kjarni
         /// <param name="device">Compute device - "cpu" or "gpu".</param>
         /// <param name="quiet">Suppress progress output.</param>
         /// <param name="modelPath">A local folder holding a Whisper model in the Hugging Face layout. Used instead of <paramref name="model"/> when given.</param>
+        /// <param name="wordTimestamps">Time each word: segments then have <see cref="TranscriptSegment.Words"/>.
+        /// Whisper times its words on the CPU only.</param>
+        /// <param name="speakers">Say who speaks: each segment and word gets a <c>Speaker</c>, and a segment is
+        /// split where its speaker changes. Loads NVIDIA's Nemotron 3 Diarization with the model (a 400 MB
+        /// download on first use), and times words as <paramref name="wordTimestamps"/> does.</param>
         public Transcriber(
             string? model = null,
             string? language = null,
             bool translate = false,
             string device = "cpu",
             bool quiet = false,
-            string? modelPath = null)
+            string? modelPath = null,
+            bool wordTimestamps = false,
+            bool speakers = false)
         {
             var config = Native.kjarni_transcriber_config_default();
             config.Device = device == "gpu" ? KjarniDevice.Gpu : KjarniDevice.Cpu;
             config.Translate = translate ? 1 : 0;
             config.Quiet = quiet ? 1 : 0;
+            config.WordTimestamps = wordTimestamps ? 1 : 0;
+            config.Speakers = speakers ? 1 : 0;
 
             var modelPtr = Native.Utf8OrNull(model);
             var languagePtr = Native.Utf8OrNull(language);
@@ -249,12 +281,25 @@ namespace Kjarni
             try
             {
                 var len = (int)raw.Len;
+                var words = new List<TranscriptWord>[len];
+                for (int i = 0; i < len; i++) words[i] = new List<TranscriptWord>();
+                var wordSize = Marshal.SizeOf<Native.KjarniTranscriptionWord>();
+                for (int i = 0; i < (int)raw.WordsLen; i++)
+                {
+                    var w = Marshal.PtrToStructure<Native.KjarniTranscriptionWord>(IntPtr.Add(raw.Words, i * wordSize));
+                    var segment = (int)w.Segment;
+                    if (segment < len)
+                        words[segment].Add(new TranscriptWord(PtrToString(w.Text), w.Start, w.End, Speaker(w.Speaker)));
+                }
                 var segments = new TranscriptSegment[len];
                 var size = Marshal.SizeOf<Native.KjarniTranscriptionSegment>();
                 for (int i = 0; i < len; i++)
                 {
                     var s = Marshal.PtrToStructure<Native.KjarniTranscriptionSegment>(IntPtr.Add(raw.Segments, i * size));
-                    segments[i] = new TranscriptSegment(s.Start, s.End, PtrToString(s.Text));
+                    segments[i] = new TranscriptSegment(s.Start, s.End, PtrToString(s.Text), Speaker(s.Speaker))
+                    {
+                        Words = words[i],
+                    };
                 }
                 return new Transcript(PtrToString(raw.Text), PtrToString(raw.Language), raw.DurationSecs, segments);
             }
@@ -263,6 +308,8 @@ namespace Kjarni
                 Native.kjarni_transcription_free(raw);
             }
         }
+
+        private static int? Speaker(int speaker) => speaker >= 0 ? speaker : null;
 
         private static string PtrToString(IntPtr p) =>
             p == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(p) ?? "";

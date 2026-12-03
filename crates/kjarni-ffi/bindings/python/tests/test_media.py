@@ -2,7 +2,7 @@ import array
 import unittest
 import wave
 
-from _support import PHOTOS, SPEECH_WAV, TempDir, heavy
+from _support import PHOTOS, SPEECH_WAV, TWO_SPEAKERS, TempDir, heavy
 from kjarni import (
     ImageIndex,
     KjarniException,
@@ -132,6 +132,47 @@ class SubtitleFormattingTest(unittest.TestCase):
             )
         timed = Transcript("ignored", "en", 9.0, [Segment(0.0, 1.0, "One.")])
         self.assertEqual(timed.to_srt(), "1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n")
+
+    def test_native_struct_sizes(self):
+        import ctypes
+        from kjarni import transcriber as t
+        if ctypes.sizeof(ctypes.c_void_p) != 8:
+            self.skipTest("sizes are for 64-bit builds")
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionSegment), 24)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionWord), 32)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscription), 56)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriberConfig), 48)
+
+    def test_cues_name_their_speaker(self):
+        segs = [Segment(0.0, 1.5, " Ask not.", speaker=1), Segment(1.5, 2.0, " Hm.")]
+        self.assertEqual(
+            segments_to_srt(segs),
+            "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 2: Ask not.\n\n"
+            "2\n00:00:01,500 --> 00:00:02,000\nHm.\n\n",
+        )
+        self.assertEqual(
+            Transcript("", "en", 2.0, segs).to_vtt(),
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 2>Ask not.\n\n"
+            "00:00:01.500 --> 00:00:02.000\nHm.\n\n",
+        )
+
+
+@heavy
+class SpeakerTest(unittest.TestCase):
+    def test_says_who_speaks_each_word(self):
+        transcriber = Transcriber(language="en", quiet=True, speakers=True)
+        t = transcriber.transcribe_file(TWO_SPEAKERS)
+        turns = []
+        for s in t.segments:
+            self.assertIsNotNone(s.speaker)
+            self.assertTrue(s.words)
+            self.assertTrue(all(w.speaker == s.speaker for w in s.words))
+            if not turns or turns[-1] != s.speaker:
+                turns.append(s.speaker)
+        # Kennedy, the reader, then Kennedy again.
+        self.assertEqual(turns, [0, 1, 0])
+        words = [w for s in t.segments for w in s.words]
+        self.assertIn((" country.", 0), [(w.text, w.speaker) for w in words])
 
 
 @heavy

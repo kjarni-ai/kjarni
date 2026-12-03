@@ -17,6 +17,8 @@ class KjarniTranscriberConfig(Structure):
         ("translate", c_int32),
         ("quiet", c_int32),
         ("model_path", c_char_p),
+        ("word_timestamps", c_int32),
+        ("speakers", c_int32),
     ]
 
 
@@ -25,6 +27,17 @@ class KjarniTranscriptionSegment(Structure):
         ("start", c_float),
         ("end", c_float),
         ("text", c_char_p),
+        ("speaker", c_int32),
+    ]
+
+
+class KjarniTranscriptionWord(Structure):
+    _fields_ = [
+        ("start", c_float),
+        ("end", c_float),
+        ("text", c_char_p),
+        ("speaker", c_int32),
+        ("segment", c_size_t),
     ]
 
 
@@ -35,6 +48,8 @@ class KjarniTranscription(Structure):
         ("duration_secs", c_float),
         ("segments", POINTER(KjarniTranscriptionSegment)),
         ("len", c_size_t),
+        ("words", POINTER(KjarniTranscriptionWord)),
+        ("words_len", c_size_t),
     ]
 
 
@@ -98,11 +113,27 @@ class LiveWord(NamedTuple):
     start: float
 
 
+class Word(NamedTuple):
+    """A word of a transcript and when it was spoken, in seconds from the start."""
+    #: The word with its leading space and attached punctuation.
+    text: str
+    start: float
+    end: float
+    #: Who said it, as in :attr:`Segment.speaker`.
+    speaker: Optional[int] = None
+
+
 class Segment(NamedTuple):
     """One timed piece of a transcript, in seconds from the start."""
     start: float
     end: float
     text: str
+    #: Who said it, numbered from 0 in the order speakers are first heard, with
+    #: ``speakers=True``; otherwise None. Subtitles label a segment with a
+    #: speaker as ``Speaker 1``, numbered from 1.
+    speaker: Optional[int] = None
+    #: Its words, with ``word_timestamps=True`` or ``speakers=True``.
+    words: Sequence[Word] = ()
 
 
 class Transcript(NamedTuple):
@@ -156,6 +187,7 @@ def _c_segments(segments: Sequence[Segment]):
         c_segments[i].start = seg.start
         c_segments[i].end = seg.end
         c_segments[i].text = text_bytes
+        c_segments[i].speaker = -1 if seg.speaker is None else seg.speaker
     return c_segments, encoded
 
 
@@ -206,6 +238,8 @@ class Transcriber:
         device: str = "cpu",
         quiet: bool = False,
         model_path: Optional[Union[str, os.PathLike]] = None,
+        word_timestamps: bool = False,
+        speakers: bool = False,
     ):
         """Load a Whisper model, downloading it on first use.
 
@@ -217,11 +251,19 @@ class Transcriber:
             quiet: Suppress progress output
             model_path: A local folder holding a Whisper model in the Hugging Face
                 layout, used instead of `model`
+            word_timestamps: Time each word: segments then have `words`.
+                Whisper times its words on the CPU only.
+            speakers: Say who speaks: each segment and word gets a `speaker`,
+                and a segment is split where its speaker changes. Loads NVIDIA's
+                Nemotron 3 Diarization with the model (a 400 MB download on first
+                use), and times words as `word_timestamps` does.
         """
         config = _lib.kjarni_transcriber_config_default()
         config.device = KjarniDevice.GPU if device == "gpu" else KjarniDevice.CPU
         config.translate = 1 if translate else 0
         config.quiet = 1 if quiet else 0
+        config.word_timestamps = 1 if word_timestamps else 0
+        config.speakers = 1 if speakers else 0
         if model:
             config.model_name = model.encode("utf-8")
         config.language = encode_or_none(language)
@@ -279,9 +321,15 @@ class Transcriber:
     @staticmethod
     def _take(raw: KjarniTranscription) -> Transcript:
         try:
+            speaker = lambda s: s if s >= 0 else None
+            words: List[List[Word]] = [[] for _ in range(raw.len)]
+            for i in range(raw.words_len):
+                w = raw.words[i]
+                if w.segment < raw.len:
+                    words[w.segment].append(Word(_decode(w.text), w.start, w.end, speaker(w.speaker)))
             segments = [
-                Segment(s.start, s.end, _decode(s.text))
-                for s in (raw.segments[i] for i in range(raw.len))
+                Segment(s.start, s.end, _decode(s.text), speaker(s.speaker), words[i])
+                for i, s in ((i, raw.segments[i]) for i in range(raw.len))
             ]
             return Transcript(_decode(raw.text), _decode(raw.language), raw.duration_secs, segments)
         finally:

@@ -21,6 +21,16 @@
   Whisper's words get the right speaker, against 86 to 97% when each Whisper
   segment gets one speaker. On a desktop CPU it adds 20 to 25% to a
   transcription's time.
+- **Speakers and word times in every binding.** C#
+  (`new Transcriber(speakers: true)`), Python (`Transcriber(speakers=True)`),
+  Go (`WithSpeakers(true)`), C++ (`.speakers = true`) and the C API
+  (`KjarniTranscriberConfig.speakers`) give each segment and word a speaker,
+  and `word_timestamps` gives segments their words. In C the transcript's
+  `words` array lists every word with the index of its segment, and segments
+  have `speaker`, -1 for none. Subtitles from the bindings name each cue's
+  speaker. `KjarniTranscriptionSegment`, `KjarniTranscription` and
+  `KjarniTranscriberConfig` gained fields, so code that builds them by hand
+  must be recompiled against the new header.
 - **Word timestamps for Whisper.** `.word_timestamps(true)` gives each
   segment its words, with a start and an end, the way OpenAI's transcribe
   finds them: from the cross-attention of the decoder heads that follow the

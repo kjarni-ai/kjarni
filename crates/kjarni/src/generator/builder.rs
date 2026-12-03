@@ -55,6 +55,7 @@ pub struct GeneratorBuilder {
     pub(crate) draft_model: Option<String>,
     pub(crate) draft_tokens: usize,
     pub(crate) prompt_lookup: Option<usize>,
+    pub(crate) multi_token_prediction: bool,
 
     // Prefix reuse: keep one KV cache alive across calls so a prompt that shares
     // a head with the last one prefills only the new tail. `None` is off.
@@ -88,6 +89,7 @@ impl GeneratorBuilder {
             draft_model: None,
             draft_tokens: 4,
             prompt_lookup: None,
+            multi_token_prediction: false,
             prefix_cache_tokens: None,
             prefix_cache_context: false,
             context_tokens: None,
@@ -173,6 +175,19 @@ impl GeneratorBuilder {
     /// `num_tokens` is how many it proposes per round.
     pub fn prompt_lookup(mut self, num_tokens: usize) -> Self {
         self.prompt_lookup = Some(DEFAULT_PROMPT_LOOKUP_NGRAM);
+        self.draft_tokens = num_tokens.max(1);
+        self
+    }
+
+    /// Enables speculative decoding with the model's own multi-token-prediction
+    /// head, for models trained with one (Qwen 3.5). The head predicts the token
+    /// after next from the model's hidden state, so it needs no second model and
+    /// the output is the same as without it. Takes precedence over prompt
+    /// lookup and a draft model; loading fails if the model has no head.
+    ///
+    /// `num_tokens` is how many it proposes per round.
+    pub fn multi_token_prediction(mut self, num_tokens: usize) -> Self {
+        self.multi_token_prediction = true;
         self.draft_tokens = num_tokens.max(1);
         self
     }

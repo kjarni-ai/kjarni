@@ -5,7 +5,7 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use kjarni_transformers::Device;
-use ndarray::{Array2, Array3};
+use ndarray::{Array1, Array2, Array3};
 use tokenizers::Tokenizer;
 
 use kjarni_transformers::{
@@ -26,6 +26,7 @@ use super::config::Qwen3_5Config;
 use super::cpu_decoder::Qwen3_5CpuDecoder;
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use super::gpu_decoder::Qwen3_5GpuDecoder;
+use super::mtp::Qwen3_5Mtp;
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::gpu::{GpuFrameContext, GpuTensor};
 
@@ -78,6 +79,7 @@ impl DecoderModelFactory for Qwen3_5Model {
                     config,
                     rope,
                     load_config.target_dtype,
+                    load_config.multi_token_prediction,
                 )?;
                 return Ok((None, Some(Box::new(decoder))));
             }
@@ -87,8 +89,13 @@ impl DecoderModelFactory for Qwen3_5Model {
                 return Err(anyhow!("GPU decoding is not available in WebAssembly"));
             }
         }
-        let decoder =
-            Qwen3_5CpuDecoder::new(weights, config, rope.cpu.clone(), load_config.target_dtype)?;
+        let decoder = Qwen3_5CpuDecoder::new(
+            weights,
+            config,
+            rope.cpu.clone(),
+            load_config.target_dtype,
+            load_config.multi_token_prediction,
+        )?;
         Ok((Some(Box::new(decoder)), None))
     }
 
@@ -272,6 +279,15 @@ impl DecoderLanguageModel for Qwen3_5Model {
             .gpu_decoder()
             .map(|_| self as &dyn GpuDecoderOps)
     }
+    fn multi_token_prediction(&self) -> Option<&dyn MultiTokenPrediction> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+        if self.gpu_decoder().is_some_and(|d| d.has_mtp()) {
+            return Some(self);
+        }
+        self.cpu_decoder()?.mtp.as_ref()?;
+        Some(self)
+    }
+
     fn autoregressive_loop(&self) -> AutoregressiveLoop {
         AutoregressiveLoop::Pipelined
     }
@@ -301,6 +317,120 @@ impl DecoderLanguageModel for Qwen3_5Model {
             speculation: None,
             constraint: None,
         }
+    }
+}
+
+impl Qwen3_5Model {
+    fn cpu_decoder(&self) -> Option<&Qwen3_5CpuDecoder> {
+        self.pipeline
+            .cpu_decoder()
+            .and_then(|d| d.as_any().downcast_ref::<Qwen3_5CpuDecoder>())
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    fn gpu_decoder(&self) -> Option<&Qwen3_5GpuDecoder> {
+        self.pipeline
+            .gpu_decoder()
+            .and_then(|d| d.as_any().downcast_ref::<Qwen3_5GpuDecoder>())
+    }
+
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    async fn gpu_mtp_forward(
+        &self,
+        decoder: &Qwen3_5GpuDecoder,
+        hidden: &Array2<f32>,
+        tokens: &[u32],
+        cache: &mut dyn Cache,
+    ) -> Result<(Array1<f32>, Array1<f32>)> {
+        use kjarni_transformers::gpu::GpuKVCache;
+        use kjarni_transformers::models::base::ModelInput;
+        let cache = cache
+            .as_any_mut()
+            .downcast_mut::<GpuKVCache>()
+            .ok_or_else(|| anyhow!("the head on the GPU needs a GPU cache"))?;
+        let context = self
+            .context()
+            .ok_or_else(|| anyhow!("GPU context required"))?;
+        let n = tokens.len();
+        let width = hidden.ncols();
+        let ids = Array2::from_shape_vec((1, n), tokens.to_vec())?;
+        let hidden = GpuTensor::from_ndarray(&context, &hidden.as_standard_layout().to_owned())?;
+
+        let pool = context.get_inference_pool();
+        let pool_guard = pool.lock().await;
+        let mut frame = GpuFrameContext::new(&context, pool_guard);
+        let key_len = cache.get_seq_length() + n;
+        let mask = GpuDecoderOps::get_attention_mask(self, &mut frame, key_len, key_len)?;
+        let (encoder, pool) = frame.resources();
+        let out = decoder.mtp_forward(
+            encoder,
+            pool,
+            ModelInput::TokensCpu(ids.view()),
+            &hidden,
+            &mask,
+            cache,
+        )?;
+        let last = pool.get(vec![1, 1, width]);
+        let f32_size = std::mem::size_of::<f32>() as u64;
+        encoder.copy_buffer_to_buffer(
+            out.buffer(),
+            ((n - 1) * width) as u64 * f32_size,
+            last.buffer(),
+            0,
+            width as u64 * f32_size,
+        );
+        let logits = GpuDecoderOps::project_to_logits(self, &mut frame, &last)?;
+        frame.finish();
+        cache.increment_len(n);
+        let logits = logits.to_ndarray_3d::<f32>().await?;
+        let last = last.to_ndarray_3d::<f32>().await?;
+        Ok((
+            logits.into_shape_with_order(self.vocab_size())?,
+            last.into_shape_with_order(width)?,
+        ))
+    }
+}
+
+#[async_trait]
+impl MultiTokenPrediction for Qwen3_5Model {
+    fn new_mtp_cache(&self, capacity: usize) -> Result<Box<dyn Cache>> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+        if let Some(decoder) = self.gpu_decoder() {
+            return Ok(Box::new(decoder.new_mtp_cache(capacity)?));
+        }
+        Ok(Qwen3_5Mtp::new_cache(&self.config, capacity))
+    }
+
+    async fn mtp_forward(
+        &self,
+        hidden: &Array2<f32>,
+        tokens: &[u32],
+        cache: &mut dyn Cache,
+    ) -> Result<(Array1<f32>, Array1<f32>)> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+        if let Some(decoder) = self.gpu_decoder() {
+            return self.gpu_mtp_forward(decoder, hidden, tokens, cache).await;
+        }
+        let decoder = self
+            .cpu_decoder()
+            .ok_or_else(|| anyhow!("the multi-token-prediction head runs on the CPU"))?;
+        let head = decoder
+            .mtp
+            .as_ref()
+            .ok_or_else(|| anyhow!("the multi-token-prediction head is not loaded"))?;
+        let ids = Array2::from_shape_vec((1, tokens.len()), tokens.to_vec())?;
+        let embedded = CpuDecoderOps::embed(self, &ids, cache.get_seq_length())?
+            .index_axis_move(ndarray::Axis(0), 0);
+        let out = head.forward(&embedded, hidden, cache, &decoder.rope)?;
+        let last = out.row(out.nrows() - 1).to_owned();
+        let logits = CpuDecoderOps::project_to_logits(
+            self,
+            &last
+                .clone()
+                .insert_axis(ndarray::Axis(0))
+                .insert_axis(ndarray::Axis(0)),
+        )?;
+        Ok((logits.into_shape_with_order(self.vocab_size())?, last))
     }
 }
 

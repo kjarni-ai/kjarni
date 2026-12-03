@@ -185,6 +185,9 @@ impl GpuKVCache {
         }
 
         self.seq_length = new_len;
+        if let Some(recurrent) = &mut self.recurrent {
+            recurrent.advanced_to(new_len);
+        }
     }
 }
 
@@ -237,6 +240,12 @@ impl Cache for GpuKVCache {
         match &self.recurrent {
             Some(recurrent) => recurrent.reusable_prefix(self.seq_length, len),
             None => len,
+        }
+    }
+
+    fn keep_rewind_points(&mut self, points: usize) {
+        if let Some(recurrent) = &mut self.recurrent {
+            recurrent.keep_rewind_points(points);
         }
     }
     fn as_any_mut(&mut self) -> &mut dyn Any {

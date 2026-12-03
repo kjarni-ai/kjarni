@@ -21,6 +21,7 @@ use ndarray::{Array2, Array3};
 use super::cache::{HybridCache, HybridDims, LinearState, SNAPSHOT_TAIL};
 use super::config::{LayerKind, Qwen3_5Config};
 use super::layers::{GatedAttention, GatedDeltaNet, offset_norm};
+use super::mtp::Qwen3_5Mtp;
 
 pub enum Mixer {
     /// Uses the KV cache slot given.
@@ -35,7 +36,7 @@ pub enum FeedForward {
 }
 
 impl FeedForward {
-    fn forward(&self, x: &Array3<f32>) -> Result<Array3<f32>> {
+    pub fn forward(&self, x: &Array3<f32>) -> Result<Array3<f32>> {
         match self {
             FeedForward::Dense(mlp) => mlp.forward(x),
             FeedForward::Experts(moe) => moe.forward(x),
@@ -55,6 +56,8 @@ pub struct Qwen3_5CpuDecoder {
     pub final_norm: RMSNorm,
     pub rope: Arc<RoPE>,
     pub config: Arc<Qwen3_5Config>,
+    /// The multi-token-prediction head, when asked for and present.
+    pub mtp: Option<Qwen3_5Mtp>,
 }
 
 impl Qwen3_5CpuDecoder {
@@ -63,6 +66,7 @@ impl Qwen3_5CpuDecoder {
         config: Arc<Qwen3_5Config>,
         rope: Arc<RoPE>,
         target_dtype: Option<DType>,
+        load_mtp: bool,
     ) -> Result<Self> {
         anyhow::ensure!(
             rope.head_dim == config.rotary_dim,
@@ -72,12 +76,6 @@ impl Qwen3_5CpuDecoder {
         );
         let c = &config;
         let eps = c.rms_norm_eps;
-        let linear = |name: String| -> Result<LinearLayer> {
-            LinearLayer::builder(weights, &name)
-                .with_target_dtype(target_dtype)
-                .build()
-                .with_context(|| format!("loading {name}"))
-        };
         let vector = |name: String| {
             weights
                 .get_array1(&name)
@@ -94,132 +92,33 @@ impl Qwen3_5CpuDecoder {
         let (mut attention_slot, mut linear_slot) = (0, 0);
         let mut layers = Vec::with_capacity(c.num_hidden_layers);
         for (i, kind) in c.layer_kinds.iter().enumerate() {
-            let t = |name: &str| c.layer_tensor(i, name);
-            let mixer = match kind {
-                LayerKind::FullAttention => {
-                    let attention = GatedAttention {
-                        q_proj: linear(t("self_attn.q_proj.weight"))?,
-                        k_proj: linear(t("self_attn.k_proj.weight"))?,
-                        v_proj: linear(t("self_attn.v_proj.weight"))?,
-                        o_proj: linear(t("self_attn.o_proj.weight"))?,
-                        q_norm: norm(vector(t("self_attn.q_norm.weight"))?),
-                        k_norm: norm(vector(t("self_attn.k_norm.weight"))?),
-                        num_heads: c.num_attention_heads,
-                        num_kv_heads: c.num_key_value_heads,
-                        head_dim: c.head_dim,
-                        rotary_dim: c.rotary_dim,
-                        gated: c.attention_gate,
-                    };
-                    attention_slot += 1;
-                    Mixer::Attention(attention, attention_slot - 1)
-                }
-                LayerKind::LinearAttention => {
-                    let name = t("linear_attn.conv1d.weight");
-                    // `[channels, 1, kernel]`, or `[channels, kernel]` from llama.cpp.
-                    let conv_weight = if c.llama_cpp_layout {
-                        weights.get_array2(&name)
-                    } else {
-                        weights.get_array3(&name).and_then(|w| {
-                            let (channels, _, kernel) = w.dim();
-                            Ok(w.into_shape_with_order((channels, kernel))?)
-                        })
-                    }
-                    .with_context(|| format!("loading {name}"))?;
-                    anyhow::ensure!(
-                        conv_weight.dim() == (c.conv_dim(), c.conv_kernel),
-                        "{name} is {:?}; expected {} channels of {}",
-                        conv_weight.dim(),
-                        c.conv_dim(),
-                        c.conv_kernel
-                    );
-                    let net = GatedDeltaNet {
-                        in_proj_qkv: linear(t("linear_attn.in_proj_qkv.weight"))?,
-                        in_proj_z: linear(t("linear_attn.in_proj_z.weight"))?,
-                        in_proj_b: linear(t("linear_attn.in_proj_b.weight"))?,
-                        in_proj_a: linear(t("linear_attn.in_proj_a.weight"))?,
-                        out_proj: linear(t("linear_attn.out_proj.weight"))?,
-                        conv_weight,
-                        neg_a: if c.llama_cpp_layout {
-                            vector(t("linear_attn.A_log"))?
-                        } else {
-                            vector(t("linear_attn.A_log"))?.mapv(|v| -v.exp())
-                        },
-                        dt_bias: vector(t("linear_attn.dt_bias"))?,
-                        norm_weight: vector(t("linear_attn.norm.weight"))?,
-                        eps,
-                        num_k_heads: c.linear_num_key_heads,
-                        num_v_heads: c.linear_num_value_heads,
-                        key_dim: c.linear_key_head_dim,
-                        value_dim: c.linear_value_head_dim,
-                        tiled_value_heads: c.llama_cpp_layout,
-                    };
-                    linear_slot += 1;
-                    Mixer::DeltaNet(net, linear_slot - 1)
-                }
+            let slot = match kind {
+                LayerKind::FullAttention => &mut attention_slot,
+                LayerKind::LinearAttention => &mut linear_slot,
             };
-            let swiglu = |gate: String, up: String, down: String| -> Result<SwiGluFeedForward> {
-                Ok(SwiGluFeedForward::new(
-                    linear(gate)?,
-                    linear(up)?,
-                    linear(down)?,
-                    Activation::SilU,
-                ))
-            };
-            let mlp = match c.moe {
-                None => FeedForward::Dense(swiglu(
-                    t("mlp.gate_proj.weight"),
-                    t("mlp.up_proj.weight"),
-                    t("mlp.down_proj.weight"),
-                )?),
-                Some(moe) => {
-                    let experts = (0..moe.num_experts)
-                        .map(|e| {
-                            let [gate, up, down] = expert_names(c, i, e, moe.expert_size, weights);
-                            swiglu(gate, up, down)
-                                .with_context(|| format!("expert {e} of layer {i}"))
-                        })
-                        .collect::<Result<Vec<_>>>()?;
-                    let shared = if moe.shared_size > 0 {
-                        let name = t("mlp.shared_expert_gate.weight");
-                        // `[1, hidden]`, or `[hidden]` from llama.cpp.
-                        let gate = if weights.tensor_shape(&name)?.len() == 2 {
-                            weights.get_array2(&name)?.row(0).to_owned()
-                        } else {
-                            vector(name)?
-                        };
-                        Some(SharedExpert {
-                            mlp: swiglu(
-                                t("mlp.shared_expert.gate_proj.weight"),
-                                t("mlp.shared_expert.up_proj.weight"),
-                                t("mlp.shared_expert.down_proj.weight"),
-                            )?,
-                            gate: Some(gate),
-                        })
-                    } else {
-                        None
-                    };
-                    FeedForward::Experts(MoeFeedForward {
-                        router: linear(t("mlp.gate.weight"))?,
-                        experts,
-                        top_k: moe.top_k,
-                        normalize_top_k: true,
-                        shared,
-                    })
-                }
-            };
-            layers.push(Qwen3_5Layer {
-                input_norm: norm(vector(t("input_layernorm.weight"))?),
-                mixer,
-                post_norm: norm(vector(t("post_attention_layernorm.weight"))?),
-                mlp,
-            });
+            layers.push(build_layer(
+                weights,
+                c,
+                *kind,
+                &|name: &str| c.layer_tensor(i, name),
+                *slot,
+                target_dtype,
+            )?);
+            *slot += 1;
         }
+
+        let mtp = if load_mtp {
+            Qwen3_5Mtp::load(weights, c, target_dtype)?
+        } else {
+            None
+        };
 
         Ok(Self {
             layers,
             final_norm: norm(vector(c.tensor("norm.weight"))?),
             rope,
             config,
+            mtp,
         })
     }
 
@@ -247,9 +146,20 @@ impl Qwen3_5CpuDecoder {
         cache.check_usable()?;
         let seq = hidden_states.shape()[1];
         let whole = start_layer == 0 && end_layer == self.layers.len();
-        // A prefill also keeps the state from just before its end; see the cache.
-        let capture = (whole && seq > SNAPSHOT_TAIL).then(|| seq - SNAPSHOT_TAIL);
-        let mut captured: Vec<LinearState> = Vec::new();
+        // A prefill also keeps the state from just before its end, and a pass
+        // the state after each of its last few tokens when the cache is asked
+        // to; see the cache.
+        let tail = (whole && seq > SNAPSHOT_TAIL).then(|| seq - SNAPSHOT_TAIL);
+        let rewind = if whole {
+            cache.rewind_positions(seq)
+        } else {
+            Vec::new()
+        };
+        let mut capture: Vec<usize> = rewind.iter().copied().chain(tail).collect();
+        capture.sort_unstable();
+        capture.dedup();
+        // [point][layer]
+        let mut captured: Vec<Vec<LinearState>> = vec![Vec::new(); capture.len()];
         let mut hidden = hidden_states.clone();
         let (kv, states) = cache.parts_mut();
         for layer in &self.layers[start_layer..end_layer] {
@@ -260,8 +170,10 @@ impl Qwen3_5CpuDecoder {
                     attention.forward(&normed, k, v, position_offset, &self.rope)?
                 }
                 Mixer::DeltaNet(net, slot) => {
-                    let (out, kept) = net.forward(&normed, &mut states[*slot], capture)?;
-                    captured.extend(kept);
+                    let (out, kept) = net.forward(&normed, &mut states[*slot], &capture)?;
+                    for (point, state) in captured.iter_mut().zip(kept) {
+                        point.push(state);
+                    }
                     out
                 }
             };
@@ -270,10 +182,17 @@ impl Qwen3_5CpuDecoder {
             hidden += &layer.mlp.forward(&normed)?;
         }
         if end_layer == self.layers.len() {
-            if let Some(c) = capture {
-                let at = cache.get_seq_length() + c;
-                cache.keep_snapshot(at, captured);
+            let start = cache.get_seq_length();
+            let mut trail = Vec::with_capacity(rewind.len());
+            for (&n, states) in capture.iter().zip(captured) {
+                if rewind.contains(&n) {
+                    trail.push(states.clone());
+                }
+                if tail == Some(n) {
+                    cache.keep_snapshot(start + n, states);
+                }
             }
+            cache.keep_trail(start, &rewind, trail);
             cache.increment_len(seq);
             if seq > 1 {
                 cache.snapshot();
@@ -283,19 +202,164 @@ impl Qwen3_5CpuDecoder {
     }
 }
 
-/// The gate, up and down matrices of expert `e` in layer `i`, as names the
+/// One layer of `kind`, its tensors named by `t`, using KV cache or linear
+/// state `slot`.
+pub(super) fn build_layer(
+    weights: &ModelWeights,
+    c: &Qwen3_5Config,
+    kind: LayerKind,
+    t: &dyn Fn(&str) -> String,
+    slot: usize,
+    target_dtype: Option<DType>,
+) -> Result<Qwen3_5Layer> {
+    let eps = c.rms_norm_eps;
+    let linear = |name: String| -> Result<LinearLayer> {
+        LinearLayer::builder(weights, &name)
+            .with_target_dtype(target_dtype)
+            .build()
+            .with_context(|| format!("loading {name}"))
+    };
+    let vector = |name: String| {
+        weights
+            .get_array1(&name)
+            .with_context(|| format!("loading {name}"))
+    };
+    let norm = |weight: ndarray::Array1<f32>| {
+        if c.norm_offset {
+            offset_norm(weight, eps)
+        } else {
+            RMSNorm::new(weight, eps)
+        }
+    };
+    let mixer = match kind {
+        LayerKind::FullAttention => {
+            let attention = GatedAttention {
+                q_proj: linear(t("self_attn.q_proj.weight"))?,
+                k_proj: linear(t("self_attn.k_proj.weight"))?,
+                v_proj: linear(t("self_attn.v_proj.weight"))?,
+                o_proj: linear(t("self_attn.o_proj.weight"))?,
+                q_norm: norm(vector(t("self_attn.q_norm.weight"))?),
+                k_norm: norm(vector(t("self_attn.k_norm.weight"))?),
+                num_heads: c.num_attention_heads,
+                num_kv_heads: c.num_key_value_heads,
+                head_dim: c.head_dim,
+                rotary_dim: c.rotary_dim,
+                gated: c.attention_gate,
+            };
+            Mixer::Attention(attention, slot)
+        }
+        LayerKind::LinearAttention => {
+            let name = t("linear_attn.conv1d.weight");
+            // `[channels, 1, kernel]`, or `[channels, kernel]` from llama.cpp.
+            let conv_weight = if c.llama_cpp_layout {
+                weights.get_array2(&name)
+            } else {
+                weights.get_array3(&name).and_then(|w| {
+                    let (channels, _, kernel) = w.dim();
+                    Ok(w.into_shape_with_order((channels, kernel))?)
+                })
+            }
+            .with_context(|| format!("loading {name}"))?;
+            anyhow::ensure!(
+                conv_weight.dim() == (c.conv_dim(), c.conv_kernel),
+                "{name} is {:?}; expected {} channels of {}",
+                conv_weight.dim(),
+                c.conv_dim(),
+                c.conv_kernel
+            );
+            let net = GatedDeltaNet {
+                in_proj_qkv: linear(t("linear_attn.in_proj_qkv.weight"))?,
+                in_proj_z: linear(t("linear_attn.in_proj_z.weight"))?,
+                in_proj_b: linear(t("linear_attn.in_proj_b.weight"))?,
+                in_proj_a: linear(t("linear_attn.in_proj_a.weight"))?,
+                out_proj: linear(t("linear_attn.out_proj.weight"))?,
+                conv_weight,
+                neg_a: if c.llama_cpp_layout {
+                    vector(t("linear_attn.A_log"))?
+                } else {
+                    vector(t("linear_attn.A_log"))?.mapv(|v| -v.exp())
+                },
+                dt_bias: vector(t("linear_attn.dt_bias"))?,
+                norm_weight: vector(t("linear_attn.norm.weight"))?,
+                eps,
+                num_k_heads: c.linear_num_key_heads,
+                num_v_heads: c.linear_num_value_heads,
+                key_dim: c.linear_key_head_dim,
+                value_dim: c.linear_value_head_dim,
+                tiled_value_heads: c.llama_cpp_layout,
+            };
+            Mixer::DeltaNet(net, slot)
+        }
+    };
+    let swiglu = |gate: String, up: String, down: String| -> Result<SwiGluFeedForward> {
+        Ok(SwiGluFeedForward::new(
+            linear(gate)?,
+            linear(up)?,
+            linear(down)?,
+            Activation::SilU,
+        ))
+    };
+    let mlp = match c.moe {
+        None => FeedForward::Dense(swiglu(
+            t("mlp.gate_proj.weight"),
+            t("mlp.up_proj.weight"),
+            t("mlp.down_proj.weight"),
+        )?),
+        Some(moe) => {
+            let experts = (0..moe.num_experts)
+                .map(|e| {
+                    let [gate, up, down] = expert_names(c, t, e, moe.expert_size, weights);
+                    swiglu(gate, up, down).with_context(|| format!("expert {e} of {}", t("mlp")))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            let shared = if moe.shared_size > 0 {
+                let name = t("mlp.shared_expert_gate.weight");
+                // `[1, hidden]`, or `[hidden]` from llama.cpp.
+                let gate = if weights.tensor_shape(&name)?.len() == 2 {
+                    weights.get_array2(&name)?.row(0).to_owned()
+                } else {
+                    vector(name)?
+                };
+                Some(SharedExpert {
+                    mlp: swiglu(
+                        t("mlp.shared_expert.gate_proj.weight"),
+                        t("mlp.shared_expert.up_proj.weight"),
+                        t("mlp.shared_expert.down_proj.weight"),
+                    )?,
+                    gate: Some(gate),
+                })
+            } else {
+                None
+            };
+            FeedForward::Experts(MoeFeedForward {
+                router: linear(t("mlp.gate.weight"))?,
+                experts,
+                top_k: moe.top_k,
+                normalize_top_k: true,
+                shared,
+            })
+        }
+    };
+    Ok(Qwen3_5Layer {
+        input_norm: norm(vector(t("input_layernorm.weight"))?),
+        mixer,
+        post_norm: norm(vector(t("post_attention_layernorm.weight"))?),
+        mlp,
+    })
+}
+
+/// The gate, up and down matrices of expert `e` in the layer `t` names, as the
 /// weights resolve. A checkpoint may hold one tensor per expert, or all of a
 /// layer's experts stacked in one, whose rows for expert `e` are named with a
 /// `[start:end]` range: transformers stacks gate over up in `gate_up_proj`, and
 /// llama.cpp keeps `gate`, `up` and `down` apart.
 fn expert_names(
     c: &Qwen3_5Config,
-    i: usize,
+    t: &dyn Fn(&str) -> String,
     e: usize,
     size: usize,
     weights: &ModelWeights,
 ) -> [String; 3] {
-    let t = |name: &str| c.layer_tensor(i, name);
     let one = |part: &str| t(&format!("mlp.experts.{e}.{part}.weight"));
     if weights.contains(&one("gate_proj")) {
         return [one("gate_proj"), one("up_proj"), one("down_proj")];

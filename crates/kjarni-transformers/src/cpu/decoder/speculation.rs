@@ -14,14 +14,14 @@ use crate::{
     decoder::{
         backend::AnyDecoderBackend,
         generator::complete_tail,
-        traits::{DecoderGenerationBackend, DecoderLanguageModel},
+        traits::{DecoderGenerationBackend, DecoderLanguageModel, MultiTokenPrediction},
     },
     stats::GenerationStats,
 };
 
 use crate::Cache;
 use anyhow::{Result, anyhow};
-use ndarray::{Array1, Array2, s};
+use ndarray::{Array1, Array2, ArrayView2, s};
 use rand::Rng;
 use std::sync::Arc;
 
@@ -71,6 +71,45 @@ impl SpeculationStats {
 enum Proposer {
     Model(DraftState),
     PromptLookup { ngram: usize },
+    Mtp(MtpState),
+}
+
+/// The target's own multi-token-prediction head. Its cache pairs every
+/// accepted token with the target's hidden state at the position before it.
+struct MtpState {
+    target: Arc<dyn DecoderLanguageModel + Send + Sync>,
+    cache: Box<dyn Cache>,
+    /// The head's prediction for the token after the accepted ones, and its
+    /// hidden state there; `None` before it has seen a pair.
+    next: Option<(Array1<f32>, Array1<f32>)>,
+    /// Entries in the head's cache that pair accepted tokens; drafts follow.
+    accepted: usize,
+}
+
+fn mtp_head(target: &dyn DecoderLanguageModel) -> Result<&dyn MultiTokenPrediction> {
+    target
+        .multi_token_prediction()
+        .ok_or_else(|| anyhow!("the model's multi-token-prediction head is not loaded"))
+}
+
+impl MtpState {
+    /// Feeds `tokens`, each with the target's hidden state at the position
+    /// before it, after the `accepted` pairs already in the cache.
+    async fn catch_up(&mut self, hidden: ArrayView2<'_, f32>, tokens: &[u32]) -> Result<()> {
+        if tokens.is_empty() {
+            return Ok(());
+        }
+        let accepted = self.accepted;
+        self.cache.set_seq_length(accepted);
+        let target = self.target.clone();
+        self.next = Some(
+            mtp_head(target.as_ref())?
+                .mtp_forward(&hidden.to_owned(), tokens, self.cache.as_mut())
+                .await?,
+        );
+        self.accepted = accepted + tokens.len();
+        Ok(())
+    }
 }
 
 /// A draft model whose cache holds every token accepted so far.
@@ -146,6 +185,42 @@ impl Proposer {
                     context.push(token);
                 }
             }
+            Proposer::Mtp(mtp) => {
+                let Some((mut logits, mut hidden)) = mtp.next.clone() else {
+                    return Ok(proposal);
+                };
+                mtp.cache.set_seq_length(mtp.accepted);
+                let target = mtp.target.clone();
+                let head = mtp_head(target.as_ref())?;
+                let mut context = history.to_vec();
+                for i in 0..count {
+                    apply_penalties(&mut logits, &context, config);
+                    let token = match &config.strategy {
+                        DecodingStrategy::Sample(params) => {
+                            let distribution = sampling_probs(logits.clone(), params);
+                            let token =
+                                sample_from_distribution(&distribution, &mut rand::thread_rng());
+                            proposal.distributions.push(distribution);
+                            token
+                        }
+                        strategy => sample_token(logits.clone(), strategy)?,
+                    };
+                    proposal.tokens.push(token);
+                    if stop_tokens.contains(&token) || i + 1 == count {
+                        break;
+                    }
+                    context.push(token);
+                    let (l, h) = head
+                        .mtp_forward(
+                            &hidden.insert_axis(ndarray::Axis(0)),
+                            &[token],
+                            mtp.cache.as_mut(),
+                        )
+                        .await?;
+                    logits = l;
+                    hidden = h;
+                }
+            }
             Proposer::PromptLookup { ngram } => {
                 proposal.tokens = prompt_lookup(history, *ngram, count);
                 if matches!(config.strategy, DecodingStrategy::Sample(_)) {
@@ -164,15 +239,47 @@ impl Proposer {
         Ok(proposal)
     }
 
+    /// Whether the proposer needs the target's hidden states.
+    fn wants_hidden(&self) -> bool {
+        matches!(self, Proposer::Mtp(_))
+    }
+
+    /// Starts the proposer on the prompt, given the target's hidden state at
+    /// each of its positions when [`wants_hidden`](Self::wants_hidden).
+    async fn start(&mut self, prompt: &[u32], hidden: Option<&Array2<f32>>) -> Result<()> {
+        if let (Proposer::Mtp(mtp), Some(hidden)) = (self, hidden) {
+            // Token i + 1 pairs with the hidden state at position i.
+            let pairs = prompt.len() - 1;
+            mtp.catch_up(hidden.slice(s![..pairs, ..]), &prompt[1..])
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Brings the proposer up to date with `tokens`, of which the proposed `kept` follow
-    /// the `previous_len` tokens it already had.
-    async fn sync(&mut self, tokens: &[u32], previous_len: usize, kept: usize) -> Result<()> {
-        if let Proposer::Model(draft) = self {
-            let shared = previous_len + kept.min(draft.fed);
-            draft.cache.set_seq_length(shared);
-            for (position, &token) in tokens.iter().enumerate().skip(shared) {
-                draft.feed(token, position).await?;
+    /// the `previous_len` tokens it already had. `hidden` is the target's at each
+    /// position of the pass that checked them, which started at `previous_len - 1`.
+    async fn sync(
+        &mut self,
+        tokens: &[u32],
+        previous_len: usize,
+        kept: usize,
+        hidden: Option<&Array2<f32>>,
+    ) -> Result<()> {
+        match self {
+            Proposer::Model(draft) => {
+                let shared = previous_len + kept.min(draft.fed);
+                draft.cache.set_seq_length(shared);
+                for (position, &token) in tokens.iter().enumerate().skip(shared) {
+                    draft.feed(token, position).await?;
+                }
             }
+            Proposer::Mtp(mtp) => {
+                let hidden = hidden.ok_or_else(|| anyhow!("the head needs hidden states"))?;
+                let new = &tokens[previous_len..];
+                mtp.catch_up(hidden.slice(s![..new.len(), ..]), new).await?;
+            }
+            Proposer::PromptLookup { .. } => {}
         }
         Ok(())
     }
@@ -267,6 +374,41 @@ pub async fn run_prompt_lookup_generation_loop(
     .await
 }
 
+/// Runs speculative decoding with the target's own multi-token-prediction head
+/// proposing the tokens: no second model, and the head sees the target's
+/// hidden state, not only its tokens.
+pub async fn run_mtp_generation_loop(
+    target: Arc<dyn DecoderLanguageModel + Send + Sync>,
+    target_backend: AnyDecoderBackend,
+    input_tokens: Vec<u32>,
+    config: GenerationConfig,
+    spec_params: &SpeculationParams,
+    tx: tokio::sync::mpsc::Sender<Result<StreamedToken>>,
+    cancellation: Option<CancellationToken>,
+) -> Result<SpeculationStats> {
+    let head = target.multi_token_prediction().ok_or_else(|| {
+        anyhow!("this model has no multi-token-prediction head loaded to draft with")
+    })?;
+    let cache = head.new_mtp_cache(cache_capacity(&input_tokens, &config, spec_params))?;
+    let proposer = Proposer::Mtp(MtpState {
+        target: target.clone(),
+        cache,
+        next: None,
+        accepted: 0,
+    });
+    run_loop(
+        target,
+        target_backend,
+        proposer,
+        input_tokens,
+        config,
+        spec_params,
+        tx,
+        cancellation,
+    )
+    .await
+}
+
 /// Speculation drops rejected tokens by cutting the cache back to where they
 /// began, wherever that is. A recurrent state can only be cut back to a few
 /// saved points, so a model that keeps one cannot speculate.
@@ -328,6 +470,9 @@ async fn run_loop(
 
     let capacity = cache_capacity(&input_tokens, &config, spec_params);
     let mut target_cache = target.new_cache(1, capacity, 1)?;
+    // A pass checks the last accepted token and the proposed ones, and is cut
+    // back to anywhere among them.
+    target_cache.keep_rewind_points(spec_params.num_tokens + 1);
 
     let mut all_tokens = input_tokens.clone();
     // Bytes of the generated text already sent.
@@ -335,10 +480,17 @@ async fn run_loop(
     let mut stats = GenerationStats::new();
 
     stats.start_prefill(prompt_len);
-    let tokens_array = Array2::from_shape_vec((1, prompt_len), input_tokens.clone())?;
-    target_backend
-        .prefill(target.as_ref(), &tokens_array, target_cache.as_mut())
-        .await?;
+    if proposer.wants_hidden() {
+        let (_, hidden) = target_backend
+            .forward_batch_with_hidden(target.as_ref(), &input_tokens, target_cache.as_mut(), 1)
+            .await?;
+        proposer.start(&input_tokens, Some(&hidden)).await?;
+    } else {
+        let tokens_array = Array2::from_shape_vec((1, prompt_len), input_tokens.clone())?;
+        target_backend
+            .prefill(target.as_ref(), &tokens_array, target_cache.as_mut())
+            .await?;
+    }
     ensure_rewindable(target_cache.as_ref(), prompt_len, "target")?;
     stats.end_prefill();
 
@@ -416,9 +568,22 @@ async fn run_loop(
         // written into the cache twice.
         target_cache.set_seq_length(all_tokens.len() - 1);
 
-        let mut verify_logits = target_backend
-            .forward_batch(target.as_ref(), &verify_input, target_cache.as_mut())
-            .await?;
+        let (mut verify_logits, verify_hidden) = if proposer.wants_hidden() {
+            let (logits, hidden) = target_backend
+                .forward_batch_with_hidden(
+                    target.as_ref(),
+                    &verify_input,
+                    target_cache.as_mut(),
+                    verify_input.len(),
+                )
+                .await?;
+            (logits, Some(hidden))
+        } else {
+            let logits = target_backend
+                .forward_batch(target.as_ref(), &verify_input, target_cache.as_mut())
+                .await?;
+            (logits, None)
+        };
         speculation.passes += 1;
         speculation.proposed += draft_tokens.len();
 
@@ -484,7 +649,9 @@ async fn run_loop(
         }
 
         target_cache.set_seq_length(all_tokens.len());
-        proposer.sync(&all_tokens, previous_len, kept).await?;
+        proposer
+            .sync(&all_tokens, previous_len, kept, verify_hidden.as_ref())
+            .await?;
     }
 
     stats.print_summary();

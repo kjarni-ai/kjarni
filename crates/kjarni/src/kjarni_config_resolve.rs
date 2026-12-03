@@ -44,6 +44,8 @@ impl KjarniConfig {
             // Download progress follows the caller's own quiet setting, which the
             // builders already thread through; this resolver has none of its own.
             quiet: false,
+            // Asked for per generator, with the speculation that uses it.
+            multi_token_prediction: false,
         };
 
         // Apply model-specific overrides

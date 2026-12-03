@@ -16,7 +16,7 @@ pub mod prelude {
         generator::DecoderGenerator,
         traits::{
             CpuDecoder, CpuDecoderOps, DecoderGenerationBackend, DecoderLanguageModel, GpuDecoder,
-            GpuDecoderOps,
+            GpuDecoderOps, MultiTokenPrediction,
         },
     };
     #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]

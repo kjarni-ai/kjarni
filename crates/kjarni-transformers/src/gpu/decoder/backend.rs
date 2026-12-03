@@ -214,6 +214,93 @@ impl GpuDecoderBackend {
         Ok(flat.into_shape_with_order((tokens.len(), vocab))?)
     }
 
+    /// [`forward_all_positions`](Self::forward_all_positions), also reading
+    /// back every position's final hidden state, with logits for only the
+    /// last `logit_rows` positions.
+    async fn forward_with_hidden(
+        &self,
+        model: &dyn DecoderLanguageModel,
+        tokens: &[u32],
+        cache: &mut dyn Cache,
+        logit_rows: usize,
+    ) -> Result<(Array2<f32>, Array2<f32>)> {
+        let ops = model
+            .decoder_gpu_ops()
+            .ok_or_else(|| anyhow!("model does not support gpu execution"))?;
+        let gpu_cache = cache
+            .as_any_mut()
+            .downcast_mut::<GpuKVCache>()
+            .ok_or_else(|| anyhow!("expected GpuKVCache for gpu backend"))?;
+        let n = tokens.len();
+        let rows = logit_rows.clamp(1, n);
+        let tokens_array = Array2::from_shape_vec((1, n), tokens.to_vec())?;
+
+        let pool = self.context.get_inference_pool();
+        let pool_guard = pool.lock().await;
+        let mut frame = GpuFrameContext::new(&self.context, pool_guard);
+
+        let cache_len = gpu_cache.get_seq_length();
+        let logical_key_len = cache_len + n;
+        let mask_size = match model.autoregressive_loop() {
+            AutoregressiveLoop::Pipelined => logical_key_len,
+            AutoregressiveLoop::Legacy => gpu_cache.max_seq_len(),
+        };
+        let attention_mask = ops.get_attention_mask(&mut frame, logical_key_len, mask_size)?;
+
+        let (encoder, pool) = frame.resources();
+        let hidden_states = ops.decoder().forward(
+            encoder,
+            pool,
+            ModelInput::TokensCpu(tokens_array.view()),
+            &attention_mask,
+            cache_len,
+            Some(gpu_cache),
+            None,
+        )?;
+        let width = hidden_states.shape()[2];
+        let f32_size = std::mem::size_of::<f32>() as u64;
+        // The last rows are contiguous at the end of the hidden states.
+        let tail = pool.get(vec![1, rows, width]);
+        encoder.copy_buffer_to_buffer(
+            hidden_states.buffer(),
+            ((n - rows) * width) as u64 * f32_size,
+            tail.buffer(),
+            0,
+            (rows * width) as u64 * f32_size,
+        );
+        let logits = ops.project_to_logits(&mut frame, &tail)?;
+        let vocab = logits.shape()[2];
+
+        let logit_bytes = (rows * vocab) as u64 * f32_size;
+        let hidden_bytes = (n * width) as u64 * f32_size;
+        let staging = self
+            .lock_staging_buffer((logit_bytes + hidden_bytes) as usize)
+            .await;
+        let (encoder, _pool) = frame.resources();
+        encoder.copy_buffer_to_buffer(logits.buffer(), 0, &staging, 0, logit_bytes);
+        encoder.copy_buffer_to_buffer(
+            hidden_states.buffer(),
+            0,
+            &staging,
+            logit_bytes,
+            hidden_bytes,
+        );
+        frame.finish();
+        gpu_cache.increment_len(n);
+
+        let flat = self.read_logits_from_staging(&staging).await?;
+        let split = rows * vocab;
+        let logits = flat
+            .slice(s![..split])
+            .to_owned()
+            .into_shape_with_order((rows, vocab))?;
+        let hidden = flat
+            .slice(s![split..])
+            .to_owned()
+            .into_shape_with_order((n, width))?;
+        Ok((logits, hidden))
+    }
+
     async fn forward_only(
         &self,
         model: &dyn DecoderLanguageModel,
@@ -429,6 +516,17 @@ impl DecoderGenerationBackend for GpuDecoderBackend {
         cache: &mut dyn Cache,
     ) -> Result<Array2<f32>> {
         self.forward_all_positions(model, tokens, cache).await
+    }
+
+    async fn forward_batch_with_hidden(
+        &self,
+        model: &dyn DecoderLanguageModel,
+        tokens: &[u32],
+        cache: &mut dyn Cache,
+        logit_rows: usize,
+    ) -> Result<(Array2<f32>, Array2<f32>)> {
+        self.forward_with_hidden(model, tokens, cache, logit_rows)
+            .await
     }
 
     async fn decode_one(

@@ -48,6 +48,7 @@ pub struct ChatBuilder {
     /// Draft model for speculative decoding, and how many tokens it proposes.
     pub(crate) draft_model: Option<String>,
     pub(crate) draft_tokens: usize,
+    pub(crate) multi_token_prediction: bool,
     pub(crate) prefix_cache_tokens: Option<usize>,
     pub(crate) prefix_cache_context: bool,
     pub(crate) context_tokens: Option<usize>,
@@ -76,6 +77,7 @@ impl ChatBuilder {
             load_config: None,
             draft_model: None,
             draft_tokens: 4,
+            multi_token_prediction: false,
             prefix_cache_tokens: None,
             prefix_cache_context: false,
             context_tokens: None,
@@ -165,6 +167,15 @@ impl ChatBuilder {
     /// weights once instead of once per token.
     pub fn draft(mut self, name: impl Into<String>, num_tokens: usize) -> Self {
         self.draft_model = Some(name.into());
+        self.draft_tokens = num_tokens.max(1);
+        self
+    }
+
+    /// Drafts with the model's own multi-token-prediction head instead of a
+    /// second model, for models trained with one (Qwen 3.5). The replies are
+    /// the same as without it. `num_tokens` is how many it proposes per round.
+    pub fn multi_token_prediction(mut self, num_tokens: usize) -> Self {
+        self.multi_token_prediction = true;
         self.draft_tokens = num_tokens.max(1);
         self
     }

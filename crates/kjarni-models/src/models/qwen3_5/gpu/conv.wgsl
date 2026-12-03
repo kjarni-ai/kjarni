@@ -6,9 +6,10 @@ struct Info {
     seq: u32,
     channels: u32,
     kernel: u32,
-    /// Also keep the window as it stood after this many inputs; 0 for none.
-    capture: u32,
-    _pad0: u32,
+    /// Also keep the window as it stood after each count of inputs from
+    /// capture_from on, capture_count of them, in that order.
+    capture_from: u32,
+    capture_count: u32,
     _pad1: u32,
     _pad2: u32,
 }
@@ -20,7 +21,7 @@ const MAX_KERNEL: u32 = 8u;
 @group(0) @binding(1) var<storage, read> x: array<f32>;              // [B * S, C]
 @group(0) @binding(2) var<storage, read> weight: array<f32>;         // [C, kernel]
 @group(0) @binding(3) var<storage, read_write> state: array<f32>;    // [B, C, kernel - 1]
-@group(0) @binding(4) var<storage, read_write> captured: array<f32>; // [B, C, kernel - 1]
+@group(0) @binding(4) var<storage, read_write> captured: array<f32>; // [count, B, C, kernel - 1]
 @group(0) @binding(5) var<storage, read_write> out: array<f32>;      // [B * S, C]
 
 /// One thread per (batch, channel), walking the tokens in order.
@@ -57,9 +58,10 @@ fn main(
         if (window > 0u) {
             held[window - 1u] = input;
         }
-        if (t + 1u == info.capture) {
+        if (t + 1u >= info.capture_from && t + 1u < info.capture_from + info.capture_count) {
+            let slot = (t + 1u - info.capture_from) * info.batch * info.channels * window;
             for (var j = 0u; j < window; j++) {
-                captured[held_base + j] = held[j];
+                captured[slot + held_base + j] = held[j];
             }
         }
     }

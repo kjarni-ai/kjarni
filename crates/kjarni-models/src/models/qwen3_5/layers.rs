@@ -177,15 +177,16 @@ pub struct GatedDeltaNet {
 }
 
 impl GatedDeltaNet {
-    /// Runs `hidden` on from `state` and leaves the state at its end. With
-    /// `capture`, also returns the state as it was after that many of the
-    /// tokens, so a later prompt sharing them can start there.
+    /// Runs `hidden` on from `state` and leaves the state at its end. Also
+    /// returns the state as it was after each count of tokens in `capture`,
+    /// ascending and each between 1 and one less than the tokens, so the cache
+    /// can be cut back there.
     pub fn forward(
         &self,
         hidden: &Array3<f32>,
         state: &mut LinearState,
-        capture: Option<usize>,
-    ) -> Result<(Array3<f32>, Option<LinearState>)> {
+        capture: &[usize],
+    ) -> Result<(Array3<f32>, Vec<LinearState>)> {
         let (batch, seq, width) = hidden.dim();
         let rows = batch * seq;
         let x = hidden.view().into_shape_with_order((rows, width))?;
@@ -203,26 +204,28 @@ impl GatedDeltaNet {
         let a = self.in_proj_a.matmul(&x);
 
         let channels = qkv.ncols();
-        let capture = capture.filter(|&c| c > 0 && c < seq);
-        let (qkv, captured_conv) = self.convolve(
-            &qkv.into_shape_with_order((batch, seq, channels))?,
-            state,
-            capture,
+        anyhow::ensure!(
+            capture.windows(2).all(|w| w[0] < w[1]) && capture.iter().all(|&c| c > 0 && c < seq),
+            "capture points must ascend within the pass"
         );
-        let mut captured_recurrent = capture.map(|_| Array4::<f32>::zeros(state.recurrent.dim()));
+        let qkv = qkv.into_shape_with_order((batch, seq, channels))?;
+        let captured_conv: Vec<Array3<f32>> = capture
+            .iter()
+            .map(|&n| conv_window_after(&state.conv, &qkv, n))
+            .collect();
+        let qkv = self.convolve(&qkv, state);
+        // [batch, heads, points, key_dim, value_dim], so each head's captures
+        // are one contiguous block.
+        let mut captured_recurrent =
+            ndarray::Array5::<f32>::zeros((batch, self.num_v_heads, capture.len(), dk, dv));
 
         let rep = nv / nk;
         let scale = (dk as f32).powf(-0.5);
         let mut core = Array4::<f32>::zeros((batch, seq, nv, dv));
-        // Where heads write the captured state; a scratch array when not capturing.
-        let mut scratch = Array4::<f32>::zeros((batch, nv, 0, 0));
         for bi in 0..batch {
             let mut rec = state.recurrent.slice_mut(s![bi, .., .., ..]);
             let mut out = core.slice_mut(s![bi, .., .., ..]);
-            let mut kept = match captured_recurrent.as_mut() {
-                Some(c) => c.slice_mut(s![bi, .., .., ..]),
-                None => scratch.slice_mut(s![bi, .., .., ..]),
-            };
+            let mut kept = captured_recurrent.slice_mut(s![bi, .., .., .., ..]);
             // Heads are independent, so each runs its whole sequence on one thread.
             rec.axis_iter_mut(Axis(0))
                 .into_par_iter()
@@ -277,8 +280,9 @@ impl GatedDeltaNet {
                                 *oj += *s * qi;
                             }
                         }
-                        if capture == Some(t + 1) {
+                        if let Ok(p) = capture.binary_search(&(t + 1)) {
                             kept_h
+                                .slice_mut(s![p, .., ..])
                                 .as_slice_mut()
                                 .expect("captured state is contiguous")
                                 .copy_from_slice(st);
@@ -302,29 +306,30 @@ impl GatedDeltaNet {
             });
         let core = core.into_shape_with_order((rows, nv * dv))?;
         let out = self.out_proj.matmul(&core.view());
-        let captured = match (captured_conv, captured_recurrent) {
-            (Some(conv), Some(recurrent)) => Some(LinearState { conv, recurrent }),
-            _ => None,
-        };
+        let captured = captured_conv
+            .into_iter()
+            .enumerate()
+            .map(|(p, conv)| LinearState {
+                conv,
+                recurrent: captured_recurrent
+                    .slice(s![.., .., p, .., ..])
+                    .as_standard_layout()
+                    .into_owned(),
+            })
+            .collect();
         Ok((out.into_shape_with_order((batch, seq, width))?, captured))
     }
 
     /// The causal depthwise convolution with SiLU, continuing from the inputs
-    /// left in `state.conv` and leaving the newest ones there. With `capture`,
-    /// also returns the window as it stood after that many inputs.
-    fn convolve(
-        &self,
-        x: &Array3<f32>,
-        state: &mut LinearState,
-        capture: Option<usize>,
-    ) -> (Array3<f32>, Option<Array3<f32>>) {
+    /// left in `state.conv` and leaving the newest ones there.
+    fn convolve(&self, x: &Array3<f32>, state: &mut LinearState) -> Array3<f32> {
         let (batch, seq, channels) = x.dim();
         let kernel = self.conv_weight.ncols();
         let window = kernel - 1;
         let mut out = Array3::<f32>::zeros((batch, seq, channels));
         // One token, the decode step: a few multiply-adds per channel, which
         // a task and an allocation per channel cost many times over.
-        if seq == 1 && capture.is_none() {
+        if seq == 1 {
             for bi in 0..batch {
                 let mut conv = state.conv.slice_mut(s![bi, .., ..]);
                 for c in 0..channels {
@@ -346,20 +351,16 @@ impl GatedDeltaNet {
                     }
                 }
             }
-            return (out, None);
+            return out;
         }
-        let mut kept =
-            Array3::<f32>::zeros((batch, channels, if capture.is_some() { window } else { 0 }));
         for bi in 0..batch {
             let mut conv = state.conv.slice_mut(s![bi, .., ..]);
-            let mut kept_b = kept.slice_mut(s![bi, .., ..]);
             out.slice_mut(s![bi, .., ..])
                 .axis_iter_mut(Axis(1))
                 .into_par_iter()
                 .zip(conv.axis_iter_mut(Axis(0)).into_par_iter())
-                .zip(kept_b.axis_iter_mut(Axis(0)).into_par_iter())
                 .enumerate()
-                .for_each(|(c, ((mut out_c, mut held), mut kept_c))| {
+                .for_each(|(c, (mut out_c, mut held))| {
                     let w = self.conv_weight.row(c);
                     // The held inputs, then this call's, oldest first.
                     let mut line: Vec<f32> = held.iter().copied().collect();
@@ -371,15 +372,25 @@ impl GatedDeltaNet {
                     for j in 0..window {
                         held[j] = line[seq + j];
                     }
-                    if let Some(n) = capture {
-                        for j in 0..window {
-                            kept_c[j] = line[n + j];
-                        }
-                    }
                 });
         }
-        (out, capture.map(|_| kept))
+        out
     }
+}
+
+/// The convolution window, `[batch, channels, window]`, as it stands after
+/// the first `n` of the inputs `x`, `[batch, seq, channels]`, starting from
+/// `held`: the held inputs followed by those, and the newest `window` kept.
+fn conv_window_after(held: &Array3<f32>, x: &Array3<f32>, n: usize) -> Array3<f32> {
+    let (batch, channels, window) = held.dim();
+    Array3::from_shape_fn((batch, channels, window), |(b, c, j)| {
+        let at = n + j;
+        if at < window {
+            held[[b, c, at]]
+        } else {
+            x[[b, at - window, c]]
+        }
+    })
 }
 
 /// `x / sqrt(sum(x²) + 1e-6)`, as the FLA kernels and transformers compute it.

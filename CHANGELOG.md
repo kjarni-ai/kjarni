@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Qwen 3.5 drafts for itself.** Qwen 3.5 checkpoints carry a
+  multi-token-prediction head, one extra layer trained to predict the token
+  after next from the model's hidden state. `--draft mtp` on `kjarni
+  generate` and `kjarni chat`, `.multi_token_prediction(n)` on the Rust
+  generator and chat builders, and `SpeculationParams::multi_token_prediction`
+  load it and use it for speculative decoding with no second model, on the
+  CPU and the GPU. The output is the same as without it, greedy or sampled.
+  On one machine's CPU it made Qwen3.5-4B 1.25 to 1.54 times faster at depth
+  2 to 3; on 0.8B, where the 248k-word output layer is a third of the model,
+  each draft costs too much to pay off. On the GPU it is not yet faster, like
+  every speculative mode there: a pass over a few tokens costs nearly as much
+  per token as one over a single token. A GGUF file has no head, so `--gguf`
+  with `--draft mtp` is refused.
+- **Speculative decoding on Qwen 3.5.** Prompt lookup and the head now work
+  on Qwen 3.5's hybrid cache: a verify pass keeps the recurrent state after
+  each of its last positions, so rejected tokens are cut back exactly, on the
+  CPU and the GPU.
+
 - **Go: remove files from an index, and subtitles from the C API.**
   `kjarni.RemoveFromIndex(indexPath, paths)` drops the chunks of the given
   files, or of every file under the given folders, without loading a model,

@@ -80,6 +80,7 @@ impl Generator {
         // weights itself and prints progress unless its own config says not to.
         // A caller's load config started from defaults, so `quiet` was dropped.
         load_config.quiet |= builder.quiet;
+        load_config.multi_token_prediction |= builder.multi_token_prediction;
 
         let device = builder.device.to_device();
         let context = if device == Device::Wgpu {
@@ -182,7 +183,21 @@ impl Generator {
         // The draft is loaded before the generator is shared, because attaching
         // one needs &mut. It must share the target's vocabulary; a mismatch is
         // reported here rather than producing proposals that can never be scored.
-        let speculation = if let Some(ref draft_name) = builder.draft_model {
+        let speculation = if builder.multi_token_prediction {
+            if model.multi_token_prediction().is_none() {
+                return Err(GeneratorError::LoadFailed {
+                    model: model_name.clone(),
+                    source: anyhow::anyhow!(
+                        "{model_name} has no multi-token-prediction head to draft with"
+                    ),
+                });
+            }
+            Some(kjarni_transformers::common::SpeculationParams {
+                num_tokens: builder.draft_tokens,
+                multi_token_prediction: true,
+                ..Default::default()
+            })
+        } else if let Some(ref draft_name) = builder.draft_model {
             let draft_type = ModelType::from_cli_name(draft_name)
                 .ok_or_else(|| GeneratorError::UnknownModel(draft_name.clone()))?;
             let draft_model = Self::load_model(
@@ -206,11 +221,13 @@ impl Generator {
             Some(kjarni_transformers::common::SpeculationParams {
                 num_tokens: builder.draft_tokens,
                 prompt_lookup: builder.prompt_lookup,
+                ..Default::default()
             })
         } else if builder.prompt_lookup.is_some() {
             Some(kjarni_transformers::common::SpeculationParams {
                 num_tokens: builder.draft_tokens,
                 prompt_lookup: builder.prompt_lookup,
+                ..Default::default()
             })
         } else {
             None

@@ -12,6 +12,10 @@
 //! a generation header that the next turn renders differently, as Qwen 3.5
 //! renders an empty `<think></think>` block there and drops it from the history.
 //! So a prefill also keeps the state from a few tokens before its end.
+//!
+//! Speculative decoding cuts back after every pass, to wherever the checked
+//! tokens stopped being right. With [`Cache::keep_rewind_points`] on, every
+//! pass also keeps the state after each of its last few tokens.
 
 use std::any::Any;
 
@@ -46,7 +50,14 @@ struct Snapshot {
 pub struct HybridCache {
     kv: CpuKVCache,
     linear: Vec<LinearState>,
+    /// How many tokens `linear` holds; the KV end can be moved past it and
+    /// back without touching it.
+    linear_len: usize,
     snapshots: Vec<Snapshot>,
+    /// How many of a pass's last positions to keep the state after.
+    rewind_points: usize,
+    /// The states after positions of the last pass, oldest first.
+    trail: Vec<Snapshot>,
     /// Set when asked to rewind to a point no snapshot holds. The next forward
     /// pass refuses to run rather than read a state from the wrong position.
     broken: Option<usize>,
@@ -72,7 +83,10 @@ impl HybridCache {
         Self {
             kv: CpuKVCache::new(dims.attention_layers, batch, max_len, dims.kv_dim),
             linear: vec![state; dims.linear_layers],
+            linear_len: 0,
             snapshots: Vec::new(),
+            rewind_points: 0,
+            trail: Vec::new(),
             broken: None,
         }
     }
@@ -94,6 +108,26 @@ impl HybridCache {
             ),
             None => Ok(()),
         }
+    }
+
+    /// Which counts of a pass's `seq` tokens to keep the state after, so the
+    /// cache can be cut back there: the last [`Cache::keep_rewind_points`]
+    /// before its end.
+    pub fn rewind_positions(&self, seq: usize) -> Vec<usize> {
+        (seq.saturating_sub(self.rewind_points).max(1)..seq).collect()
+    }
+
+    /// Keeps `states`, those after each of `positions` of the pass that
+    /// started at `start` tokens, as the places to cut back to.
+    pub fn keep_trail(&mut self, start: usize, positions: &[usize], states: Vec<Vec<LinearState>>) {
+        self.trail = positions
+            .iter()
+            .zip(states)
+            .map(|(&n, states)| Snapshot {
+                len: start + n,
+                states,
+            })
+            .collect();
     }
 
     /// Remembers the current state so a later prompt sharing everything up to
@@ -134,48 +168,65 @@ impl Cache for HybridCache {
     /// Moves the end to `len`. Moving it back is exact only to the start or to
     /// a snapshot; [`Cache::reusable_prefix`] says which lengths those are.
     fn set_seq_length(&mut self, len: usize) {
-        let current = self.kv.get_seq_length();
-        if len == current {
+        if len == self.kv.get_seq_length() && self.broken.is_none() {
             return;
         }
         if len == 0 {
             self.clear();
             return;
         }
-        if len < current
-            && let Some(snapshot) = self.snapshots.iter().find(|s| s.len == len)
-        {
-            self.linear = snapshot.states.clone();
-            self.snapshots.retain(|s| s.len <= len);
-            self.kv.set_seq_length(len);
+        self.kv.set_seq_length(len);
+        if len == self.linear_len {
             self.broken = None;
             return;
         }
-        self.kv.set_seq_length(len);
+        let saved = self
+            .trail
+            .iter()
+            .chain(&self.snapshots)
+            .find(|s| s.len == len && len < self.linear_len);
+        if let Some(saved) = saved {
+            self.linear = saved.states.clone();
+            self.linear_len = len;
+            // Saved states past `len` belong to a continuation that is gone.
+            self.snapshots.retain(|s| s.len <= len);
+            self.trail.retain(|s| s.len <= len);
+            self.broken = None;
+            return;
+        }
         self.broken = Some(len);
     }
 
+    /// The live state is exact at the length it holds, whatever the KV end
+    /// was last moved to; below that, only saved states are.
     fn reusable_prefix(&self, len: usize) -> usize {
-        let current = self.kv.get_seq_length();
-        if len >= current && self.broken.is_none() {
-            return current.min(len);
+        if len >= self.linear_len {
+            return self.linear_len;
         }
-        self.snapshots
+        self.trail
             .iter()
+            .chain(&self.snapshots)
             .map(|s| s.len)
             .filter(|&l| l <= len)
             .max()
             .unwrap_or(0)
     }
 
+    fn keep_rewind_points(&mut self, points: usize) {
+        self.rewind_points = points;
+    }
+
     fn clear(&mut self) {
         self.kv.clear();
         self.zero_states();
+        self.linear_len = 0;
         self.snapshots.clear();
+        self.trail.clear();
         self.broken = None;
     }
     fn increment_len(&mut self, new_tokens_len: usize) {
         self.kv.increment_len(new_tokens_len);
+        self.linear_len = self.kv.get_seq_length();
     }
     fn clone_box(&self) -> Box<dyn Cache> {
         Box::new(self.clone())
@@ -256,6 +307,71 @@ mod tests {
         }
         assert_eq!(c.reusable_prefix(1), 0, "the first snapshot was dropped");
         assert_eq!(c.reusable_prefix(2), 2);
+    }
+
+    /// The states after each count of a pass's tokens, as a pass leaves
+    /// them: every value the length it was taken at.
+    fn trail_states(c: &HybridCache, start: usize, positions: &[usize]) -> Vec<Vec<LinearState>> {
+        positions
+            .iter()
+            .map(|&n| {
+                c.linear
+                    .iter()
+                    .map(|s| LinearState {
+                        conv: s.conv.mapv(|_| (start + n) as f32),
+                        recurrent: s.recurrent.mapv(|_| (start + n) as f32),
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn rewind_points_cover_the_last_tokens_of_a_pass() {
+        let mut c = cache();
+        assert!(c.rewind_positions(5).is_empty(), "off until asked for");
+        c.keep_rewind_points(3);
+        assert_eq!(c.rewind_positions(5), [2, 3, 4]);
+        assert_eq!(c.rewind_positions(2), [1]);
+        assert!(
+            c.rewind_positions(1).is_empty(),
+            "the end of a pass is the live state"
+        );
+    }
+
+    #[test]
+    fn a_pass_can_be_cut_back_to_any_rewind_point() {
+        let mut c = cache();
+        c.keep_rewind_points(4);
+        advance(&mut c, 10);
+        // A pass of five tokens from 10, keeping the states after 1 to 4 of them.
+        let positions = c.rewind_positions(5);
+        let states = trail_states(&c, 10, &positions);
+        c.keep_trail(10, &positions, states);
+        advance(&mut c, 5);
+        assert_eq!(c.reusable_prefix(13), 13);
+        c.set_seq_length(13);
+        assert!(c.check_usable().is_ok());
+        assert_eq!(c.linear[1].recurrent[[0, 1, 1, 1]], 13.0);
+        assert_eq!(c.linear[0].conv[[0, 2, 2]], 13.0);
+        // Points before 13 are still there; those after it are gone.
+        assert_eq!(c.reusable_prefix(14), 13);
+        c.set_seq_length(12);
+        assert!(c.check_usable().is_ok());
+        assert_eq!(c.linear[0].recurrent[[0, 0, 0, 0]], 12.0);
+    }
+
+    #[test]
+    fn the_kv_end_can_move_past_the_state_and_back() {
+        let mut c = cache();
+        advance(&mut c, 10);
+        // Speculation sets the end one past what was run, then back to it.
+        c.set_seq_length(11);
+        assert!(c.check_usable().is_err());
+        c.set_seq_length(10);
+        assert!(c.check_usable().is_ok());
+        assert_eq!(c.linear[0].recurrent[[0, 0, 0, 0]], 10.0);
+        assert_eq!(c.get_seq_length(), 10);
     }
 
     #[test]

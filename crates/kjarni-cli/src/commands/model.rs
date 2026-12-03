@@ -124,18 +124,7 @@ fn list(
     let arch_filter = filter_arch.as_deref().map(|s| s.to_lowercase());
     let task_filter = filter_task.as_deref().map(|s| s.to_lowercase());
 
-    // Must cover every value display_group() can return; a group missing here
-    // hides its models from `model list` and `model info` entirely.
-    let groups = [
-        "LLM (Decoder)",
-        "Generation (Decoder)",
-        "Seq2Seq",
-        "Embedding",
-        "Image Embedding",
-        "Re-Ranker",
-        "Classifier",
-        "Named Entities",
-    ];
+    let groups = ModelType::DISPLAY_GROUPS;
 
     // Calculate totals
     let downloaded_count = models.iter().filter(|m| m.downloaded).count();
@@ -163,7 +152,7 @@ fn list(
 
     let mut any_shown = false;
 
-    for group in groups {
+    for &group in groups {
         let group_models: Vec<_> = models
             .iter()
             .filter(|m| {
@@ -193,6 +182,9 @@ fn list(
                         "classification" | "classify" | "classifier" => m_group == "Classifier",
                         "rerank" | "reranker" | "re-ranker" => m_group == "Re-Ranker",
                         "ner" | "entities" | "named-entities" => m_group == "Named Entities",
+                        "diarization" | "speakers" | "speaker-diarization" => {
+                            m_group == "Speaker Diarization"
+                        }
                         "seq2seq" | "summarization" | "translation" | "summarize" => {
                             m_group == "Seq2Seq"
                         }

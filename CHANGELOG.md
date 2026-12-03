@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+- **Who speaks when: NVIDIA's Nemotron 3 Diarization.** `nemotron-diarization`
+  in the registry, and `NemotronDiarizer` in `kjarni-models`, give 16 kHz
+  audio a probability per speaker every 10 ms and turn it into segments, for
+  up to eight speakers numbered in the order they first speak. Its speaker
+  cache carries each speaker from one 27-second chunk to the next, so a
+  recording of any length keeps one label per person. The probabilities
+  match transformers to 0.002 on a two-speaker test clip, and on four AMI
+  meetings (93 minutes) the error rate and the share of words given the
+  right speaker are the same as transformers' to a tenth of a percent.
+  On a desktop CPU an hour of audio takes a minute or two. Speaker labels
+  on transcripts come next.
+- **ByT5 on the CPU.** `byt5-g2p` in the registry converts spelling to
+  pronunciation (grapheme to phoneme) in about 100 languages, and a ByT5
+  checkpoint loads from a model folder with its byte tokenizer. T5 attention
+  whose heads add up to less than the model's width, as ByT5's do, works on
+  the CPU; on the GPU it is refused with an error.
+
 ## 0.8.6
 
 - **Qwen 3.5 drafts for itself.** Qwen 3.5 checkpoints carry a
@@ -199,9 +218,6 @@
   where huggingface.co is blocked. Models fetched by Hub address already did.
 - **Allocation tracing is opt-in.** The tracing allocator is no longer
   installed by default; enable the `alloc-stats` feature for allocation counts.
-- **ByT5 on CPU.** Use `byt5-g2p` for multilingual grapheme-to-phoneme
-  conversion, or load a ByT5 checkpoint and its byte tokenizer from a model folder.
-
 - **A context size per model and device, and `--context`.** `kjarni agent`,
   `kjarni chat` and `kjarni daemon run` work within a context chosen from the
   model's limit, the KV cache that fits in free GPU memory, and how much the

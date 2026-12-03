@@ -160,6 +160,18 @@ fn test_architecture_grouping() {
 }
 
 #[test]
+fn every_model_is_in_a_listed_group() {
+    for model in ModelType::all() {
+        assert!(
+            ModelType::DISPLAY_GROUPS.contains(&model.display_group()),
+            "{} is in '{}', which DISPLAY_GROUPS does not list",
+            model.cli_name(),
+            model.display_group()
+        );
+    }
+}
+
+#[test]
 fn test_display_group() {
     assert_eq!(
         ModelType::Llama3_2_1B_Instruct.display_group(),

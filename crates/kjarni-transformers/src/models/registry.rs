@@ -65,6 +65,10 @@ pub enum ModelArchitecture {
     /// transformer that writes text a fixed delay behind.
     KyutaiStt,
 
+    /// Nemotron 3 Diarization (Streaming Sortformer): who speaks when, for up
+    /// to eight speakers.
+    NemotronDiarization,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -94,6 +98,7 @@ impl ModelArchitecture {
             Self::Whisper => "Whisper (ASR)",
             Self::Qwen3Asr => "Qwen3-ASR",
             Self::KyutaiStt => "Kyutai STT (streaming)",
+            Self::NemotronDiarization => "Nemotron Diarization",
         }
     }
 
@@ -106,7 +111,9 @@ impl ModelArchitecture {
             }
 
             // Encoders (Embeddings/Classifiers)
-            Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip => "encoder",
+            Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip | Self::NemotronDiarization => {
+                "encoder"
+            }
 
             // Seq2Seq
             Self::T5
@@ -160,6 +167,9 @@ pub enum ModelTask {
 
     /// Speech-to-text transcription.
     SpeechToText,
+
+    /// Who speaks when in a recording.
+    SpeakerDiarization,
 
     /// General text-to-text transformation.
     TextToText,
@@ -219,6 +229,7 @@ pub enum ModelType {
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
     KyutaiStt1bEnFr,
+    NemotronDiarization,
     DistilGpt2,
     Gpt2,
 
@@ -371,6 +382,7 @@ impl ModelType {
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
+            Self::NemotronDiarization => "nemotron-diarization",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -381,6 +393,21 @@ impl ModelType {
         }
     }
 
+    /// Every group [`Self::display_group`] returns, in the order model lists
+    /// show them.
+    pub const DISPLAY_GROUPS: &'static [&'static str] = &[
+        "LLM (Decoder)",
+        "Generation (Decoder)",
+        "Seq2Seq",
+        "Speaker Diarization",
+        "Embedding",
+        "Image Embedding",
+        "Re-Ranker",
+        "Classifier",
+        "Named Entities",
+    ];
+
+    /// The group a model is listed under: one of [`Self::DISPLAY_GROUPS`].
     pub fn display_group(&self) -> &'static str {
         match self.info().task {
             // Generation
@@ -392,6 +419,9 @@ impl ModelType {
             | ModelTask::Translation
             | ModelTask::TextToText
             | ModelTask::SpeechToText => "Seq2Seq",
+
+            // Audio in, speaker labels out
+            ModelTask::SpeakerDiarization => "Speaker Diarization",
 
             // Vector embedding
             ModelTask::Embedding => "Embedding",
@@ -1123,6 +1153,21 @@ impl ModelType {
                 params_millions: 1000,
             },
 
+            Self::NemotronDiarization => ModelInfo {
+                architecture: ModelArchitecture::NemotronDiarization,
+                task: ModelTask::SpeakerDiarization,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "NVIDIA Nemotron 3 Diarization: who speaks when, for up to eight speakers, from one 100M-parameter model.",
+                size_mb: 400,
+                params_millions: 100,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
@@ -1286,6 +1331,9 @@ impl ModelType {
             | "kyutai-stt-1b-en_fr"
             | "kyutai/stt-1b-en_fr"
             | "stt-1b-en_fr" => Some(Self::KyutaiStt1bEnFr),
+            "nemotron-diarization" | "nemotron-3-diarization" | "nvidia/nemotron-3-diarization" => {
+                Some(Self::NemotronDiarization)
+            }
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -2143,6 +2191,7 @@ mod tests {
             ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
+            ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),
@@ -2173,8 +2222,8 @@ mod tests {
         }
     }
 
-    /// Text models need a vocabulary; a vision tower does not, which is why
-    /// `tokenizer_url` became optional. Anything that is not an image model
+    /// Text models need a vocabulary; a vision tower or a speaker diarizer
+    /// does not, which is why `tokenizer_url` became optional. Any other model
     /// dropping its tokenizer would fail much later, at load.
     #[test]
     fn only_image_models_may_omit_a_tokenizer() {
@@ -2184,10 +2233,12 @@ mod tests {
             if info.paths.tokenizer_url.is_none()
                 && info.architecture != ModelArchitecture::KyutaiStt
             {
-                assert_eq!(
-                    info.task,
-                    ModelTask::ImageEmbedding,
-                    "{} has no tokenizer but is not an image model",
+                assert!(
+                    matches!(
+                        info.task,
+                        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization
+                    ),
+                    "{} has no tokenizer but reads text",
                     m.cli_name()
                 );
             }

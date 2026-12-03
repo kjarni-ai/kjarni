@@ -42,3 +42,15 @@ cargo test -p kjarni transcriber -- --ignored
 ```
 
 They need the `whisper-small` weights, which download on first use.
+
+## two_speakers.flac
+
+35 seconds with two speakers, for speaker diarization: `speech.wav` (Kennedy,
+0–11 s), half a second of silence, 19.5–37 s of `gettysburg_40s.mp3` (the
+LibriVox reader, "Four score and seven years ago…"), half a second of
+silence, then the first 5.5 s of `speech.wav` again, so the first speaker
+returns after the second. 16-bit FLAC, mono, 16 kHz.
+
+**Provenance:** made from the two files above, both in the public domain.
+
+Used by `crates/kjarni-models/tests/nemotron_diarization.rs`.

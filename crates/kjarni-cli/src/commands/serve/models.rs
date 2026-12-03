@@ -382,8 +382,9 @@ pub fn endpoint_for(task: ModelTask) -> &'static str {
         ModelTask::Summarization => "summarize",
         ModelTask::Translation => "translate",
         ModelTask::SpeechToText => "audio",
-        // Image search runs through `kjarni image`, not this server.
-        ModelTask::ImageEmbedding => "none",
+        // Image search runs through `kjarni image`, and speaker labels come
+        // with a transcription rather than from an endpoint of their own.
+        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization => "none",
         ModelTask::Seq2Seq | ModelTask::TextToText => "summarize",
     }
 }

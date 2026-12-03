@@ -365,6 +365,7 @@ mod tests {
             ModelArchitecture::Whisper,
             ModelArchitecture::Qwen3Asr,
             ModelArchitecture::KyutaiStt,
+            ModelArchitecture::NemotronDiarization,
             ModelArchitecture::Clip,
         ];
 
@@ -385,6 +386,7 @@ mod tests {
                 | ModelArchitecture::Whisper
                 | ModelArchitecture::Qwen3Asr
                 | ModelArchitecture::KyutaiStt
+                | ModelArchitecture::NemotronDiarization
                 | ModelArchitecture::Clip => false,
             };
 

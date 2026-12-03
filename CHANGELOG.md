@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **Who speaks when: NVIDIA's Nemotron 3 Diarization.** `nemotron-diarization`
+  in the registry, and `NemotronDiarizer` in `kjarni-models`, give 16 kHz
+  audio a probability per speaker every 10 ms and turn it into segments, for
+  up to eight speakers numbered in the order they first speak. Its speaker
+  cache carries each speaker from one 27-second chunk to the next, so a
+  recording of any length keeps one label per person. The probabilities
+  match transformers to 0.002 on a two-speaker test clip, and on four AMI
+  meetings (93 minutes) the error rate and the share of words given the
+  right speaker are the same as transformers' to a tenth of a percent.
+  On a desktop CPU an hour of audio takes a minute or two. Speaker labels
+  on transcripts come next.
+
 ## 0.8.6
 
 - **Qwen 3.5 drafts for itself.** Qwen 3.5 checkpoints carry a

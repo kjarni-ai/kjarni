@@ -316,14 +316,22 @@ impl KyutaiModel {
     /// Feeds enough silence for the text to catch up with the audio, and
     /// returns the remaining words.
     pub fn finish(&self, stream: &mut KyutaiStream) -> Result<Vec<KyutaiWord>> {
-        // The silence also completes any part of a frame still pending.
-        let tail = (self.inner.tail_secs * SAMPLE_RATE as f64).round() as usize;
-        let mut words = self.push(stream, &vec![0.0; tail])?;
+        let mut words = self.push(stream, &vec![0.0; self.tail_samples()])?;
         words.extend(self.take_word(stream));
         Ok(words)
     }
 
-    fn take_word(&self, stream: &mut KyutaiStream) -> Option<KyutaiWord> {
+    /// How much silence [`Self::finish`] feeds, in 24 kHz samples: enough for
+    /// the text to catch up with the audio, and to complete any part of a
+    /// frame still pending. A caller feeding it in pieces, through
+    /// [`Self::push_batch`], ends with [`Self::take_word`].
+    pub fn tail_samples(&self) -> usize {
+        (self.inner.tail_secs * SAMPLE_RATE as f64).round() as usize
+    }
+
+    /// The word `stream` is in the middle of, ended: the last step of
+    /// [`Self::finish`].
+    pub fn take_word(&self, stream: &mut KyutaiStream) -> Option<KyutaiWord> {
         if stream.word.is_empty() {
             return None;
         }

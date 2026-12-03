@@ -28,7 +28,7 @@ colored = "2"
 bincode = "1"
 walkdir = "2.5.0"
 tempfile = "3.23.0"
-axum = { version = "0.8.9", features = ["multipart"] }
+axum = { version = "0.8.9", features = ["multipart", "ws"] }
 # Line diffs of the files a daemon conversation changed.
 similar = "2.7"
 tower-http = { version = "0.7.1", features = ["cors"] }
@@ -61,6 +61,7 @@ image-io = ["kjarni/image-io"]
 
 [dev-dependencies]
 tower = { version = "0.5.3", features = ["util"] }
+tokio-tungstenite = "0.29"
 
 # The microphone for `kjarni listen`: ALSA is loaded when used, so Linux builds
 # need no audio libraries; macOS and Windows use their own audio APIs.

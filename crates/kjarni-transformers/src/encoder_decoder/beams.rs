@@ -142,13 +142,10 @@ impl<'a, B: EncoderDecoderGenerationBackend> BeamContext<'a, B> {
             DecodingStrategy::Greedy | DecodingStrategy::Sample(_) => (1, 1.0, true),
         };
 
-        let encoding = model
-            .tokenizer()
-            .encode(input_text, true)
-            .map_err(|e| anyhow!(e))?;
-        let encoder_tokens = &known_ids(model, encoding.get_ids());
+        let mut encoder_tokens = model.encode_input(input_text)?;
+        replace_unknown_ids(model, &mut encoder_tokens);
 
-        let encoder_state = backend.encode(model, encoder_tokens, num_beams).await?;
+        let encoder_state = backend.encode(model, &encoder_tokens, num_beams).await?;
         let cache = model.new_cache(1, config.max_length, num_beams)?;
 
         let decoder_start_token_id = model.decoder_start_token_id();
@@ -469,10 +466,7 @@ pub async fn run_beam_search<B: EncoderDecoderGenerationBackend>(
 ) -> Result<String> {
     let mut ctx = BeamContext::new(model, backend, input_text, config).await?;
     let tokens = search(&mut ctx).await?;
-    model
-        .tokenizer()
-        .decode(&tokens, true)
-        .map_err(|e| anyhow!(e))
+    model.decode_output(&tokens)
 }
 
 /// The text `tokens` adds beyond the first `prev_len` bytes of its decoding.
@@ -483,7 +477,7 @@ fn decode_new_text(
     tokens: &[u32],
     prev_len: &mut usize,
 ) -> String {
-    let full = model.tokenizer().decode(tokens, true).unwrap_or_default();
+    let full = model.decode_output(tokens).unwrap_or_default();
     let new = full.get(*prev_len..).unwrap_or_default().to_string();
     *prev_len = full.len().max(*prev_len);
     new
@@ -531,18 +525,15 @@ pub fn run_beam_search_stream<'a, B: EncoderDecoderGenerationBackend + 'a>(
     }
 }
 
-/// `ids`, with any the model has no embedding for read as `<unk>`. A Marian
-/// tokenizer gives such ids to pieces its source SentencePiece model has and
-/// its vocabulary lacks, which `MarianTokenizer` maps to `<unk>` too.
-fn known_ids(model: &dyn EncoderDecoderLanguageModel, ids: &[u32]) -> Vec<u32> {
+/// Marian can tokenize a piece that has no entry in the model's joint vocabulary.
+fn replace_unknown_ids(model: &dyn EncoderDecoderLanguageModel, ids: &mut [u32]) {
     let size = model.vocab_size() as u32;
-    if ids.iter().all(|&id| id < size) {
-        return ids.to_vec();
+    if ids.iter().any(|&id| id >= size) {
+        let unk = model.tokenizer().token_to_id("<unk>").unwrap_or(0);
+        for id in ids.iter_mut().filter(|id| **id >= size) {
+            *id = unk;
+        }
     }
-    let unk = model.tokenizer().token_to_id("<unk>").unwrap_or(0);
-    ids.iter()
-        .map(|&id| if id < size { id } else { unk })
-        .collect()
 }
 
 #[cfg(test)]

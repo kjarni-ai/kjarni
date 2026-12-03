@@ -56,6 +56,12 @@ pub const TOKENIZER_FILES: &[&str] = &[
 /// The SentencePiece files, by the name each Python tokenizer class gives it.
 const SPM_FILES: [&str; 3] = ["sentencepiece.bpe.model", "spiece.model", "tokenizer.model"];
 
+/// Whether the folder requires the slow ByT5 byte tokenizer.
+pub fn uses_byt5(dir: &Path) -> Result<bool> {
+    Ok(!dir.join("tokenizer.json").exists()
+        && Settings::read(dir)?.tokenizer_class() == Some("ByT5Tokenizer"))
+}
+
 /// Whether `dir` has a file a tokenizer can be loaded from.
 pub fn has_tokenizer(dir: &Path) -> bool {
     dir.join("tokenizer.json").exists()
@@ -63,6 +69,7 @@ pub fn has_tokenizer(dir: &Path) -> bool {
         || (dir.join("vocab.json").exists() && dir.join("merges.txt").exists())
         || dir.join("vocab.txt").exists()
         || spm_file(dir).is_some()
+        || uses_byt5(dir).unwrap_or(false)
 }
 
 fn spm_file(dir: &Path) -> Option<std::path::PathBuf> {
@@ -85,10 +92,11 @@ pub fn load_model_tokenizer(dir: &Path) -> Result<Tokenizer> {
 ///
 /// Uses `tokenizer.json` when there is one. Without it, builds the tokenizer
 /// transformers would build from `vocab.json` and `merges.txt` (GPT-2, RoBERTa,
-/// BART, Longformer) or from `vocab.txt` (BERT, DistilBERT, ELECTRA, MPNet),
-/// reading its settings from `tokenizer_config.json`, `special_tokens_map.json`,
-/// `added_tokens.json` and `config.json`. Any other tokenizer is an error rather
-/// than a guess, since a wrong guess gives wrong ids without failing.
+/// BART, Longformer), from `vocab.txt` (BERT, DistilBERT, ELECTRA, MPNet), or
+/// from ByT5's byte vocabulary. Settings come from `tokenizer_config.json`,
+/// `special_tokens_map.json`, `added_tokens.json` and `config.json`.
+/// Returns an error for unsupported tokenizers because guessing could produce
+/// incorrect token IDs without failing.
 pub fn load_tokenizer(dir: &Path) -> Result<Tokenizer> {
     let json = dir.join("tokenizer.json");
     if json.exists() {
@@ -103,6 +111,11 @@ pub fn load_tokenizer(dir: &Path) -> Result<Tokenizer> {
     }
 
     let settings = Settings::read(dir)?;
+    if settings.tokenizer_class() == Some("ByT5Tokenizer") {
+        let mut tokenizer = build_byt5(&settings)?;
+        add_tokens(&mut tokenizer, dir, Kind::ByT5, &settings)?;
+        return Ok(tokenizer);
+    }
     let has_bpe = dir.join("vocab.json").exists() && dir.join("merges.txt").exists();
     let has_wordpiece = dir.join("vocab.txt").exists();
     let spm = spm_file(dir);
@@ -145,6 +158,8 @@ pub fn load_tokenizer(dir: &Path) -> Result<Tokenizer> {
 /// transformers' `convert_slow_tokenizer.py`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
+    /// UTF-8 bytes, with no external vocabulary file.
+    ByT5,
     /// `GPT2Converter`.
     Gpt2,
     /// `RobertaConverter`, which BART and Longformer use too.
@@ -217,9 +232,9 @@ impl Kind {
             (Self::XlmRoberta | Self::Camembert, "unk_token") => Some("<unk>"),
             (Self::XlmRoberta | Self::Camembert, "pad_token") => Some("<pad>"),
             (Self::XlmRoberta | Self::Camembert, "mask_token") => Some("<mask>"),
-            (Self::T5, "eos_token") => Some("</s>"),
-            (Self::T5, "unk_token") => Some("<unk>"),
-            (Self::T5, "pad_token") => Some("<pad>"),
+            (Self::T5 | Self::ByT5, "eos_token") => Some("</s>"),
+            (Self::T5 | Self::ByT5, "unk_token") => Some("<unk>"),
+            (Self::T5 | Self::ByT5, "pad_token") => Some("<pad>"),
             (Self::Llama, "bos_token") => Some("<s>"),
             (Self::Llama, "eos_token") => Some("</s>"),
             (Self::Llama, "unk_token") => Some("<unk>"),
@@ -252,7 +267,14 @@ impl Settings {
         for (k, v) in read_object(&dir.join("special_tokens_map.json"))? {
             tokenizer.insert(k, v);
         }
-        let model_type = read_object(&dir.join("config.json"))?
+        let model = read_object(&dir.join("config.json"))?;
+        // Older ByT5 checkpoints declare the tokenizer class on the model.
+        if !tokenizer.contains_key("tokenizer_class")
+            && model.get("tokenizer_class").and_then(Value::as_str) == Some("ByT5Tokenizer")
+        {
+            tokenizer.insert("tokenizer_class".into(), model["tokenizer_class"].clone());
+        }
+        let model_type = model
             .get("model_type")
             .and_then(Value::as_str)
             .map(str::to_owned);
@@ -316,6 +338,9 @@ impl Settings {
         {
             token = token.lstrip(true);
         }
+        if kind == Kind::ByT5 && !matches!(self.tokenizer.get(name), Some(Value::Object(_))) {
+            token = token.lstrip(true).rstrip(true);
+        }
         Some(token)
     }
 
@@ -363,6 +388,13 @@ impl Settings {
             Kind::T5 => (0..self.t5_extra_ids())
                 .map(|i| format!("<extra_id_{i}>"))
                 .collect(),
+            Kind::ByT5 => (0..self
+                .tokenizer
+                .get("extra_ids")
+                .and_then(Value::as_u64)
+                .unwrap_or(125))
+                .map(|i| format!("<extra_id_{i}>"))
+                .collect(),
             _ => Vec::new(),
         }
     }
@@ -407,6 +439,56 @@ fn added_token(v: &Value, special: bool) -> Option<AddedToken> {
         }
         _ => None,
     }
+}
+
+fn build_byt5(settings: &Settings) -> Result<Tokenizer> {
+    let special = |name| {
+        settings
+            .special_content(Kind::ByT5, name)
+            .ok_or_else(|| anyhow!("missing ByT5 {name}"))
+    };
+    let eos = special("eos_token")?;
+    let mut vocab = vec![
+        (special("pad_token")?, 0),
+        (eos.clone(), 1),
+        (special("unk_token")?, 2),
+    ];
+    // ByteLevel represents non-printable bytes as characters above U+00FF.
+    // A BPE without any merges emits exactly one token per UTF-8 byte.
+    let mut escaped = 256;
+    for byte in 0u8..=255 {
+        let symbol = match byte {
+            b'!'..=b'~' | 0xa1..=0xac | 0xae..=0xff => char::from(byte),
+            _ => {
+                let symbol = char::from_u32(escaped).unwrap();
+                escaped += 1;
+                symbol
+            }
+        };
+        vocab.push((symbol.to_string(), u32::from(byte) + 3));
+    }
+    let bpe = BPE::builder()
+        .vocab_and_merges(
+            vocab
+                .into_iter()
+                .collect::<tokenizers::models::bpe::Vocab>(),
+            vec![],
+        )
+        .build()
+        .map_err(|e| anyhow!(e))?;
+    let mut tokenizer = Tokenizer::new(bpe);
+    tokenizer.with_pre_tokenizer(Some(ByteLevel::new(false, false, false)));
+    tokenizer.with_decoder(Some(ByteLevelDecoder::default()));
+    tokenizer.with_post_processor(Some(
+        TemplateProcessing::builder()
+            .try_single(format!("$A {eos}"))
+            .map_err(|e| anyhow!(e))?
+            .try_pair(format!("$A {eos} $B {eos}"))
+            .map_err(|e| anyhow!(e))?
+            .special_tokens(vec![(eos, 1)])
+            .build()?,
+    ));
+    Ok(tokenizer)
 }
 
 fn build_bpe(dir: &Path, kind: Kind, settings: &Settings) -> Result<Tokenizer> {
@@ -925,6 +1007,37 @@ mod tests {
     use super::*;
     use serde_json::json;
     use tokenizers::PreTokenizerWrapper;
+
+    #[test]
+    fn byt5_needs_only_its_class_and_keeps_every_byte() -> Result<()> {
+        for class_file in ["tokenizer_config.json", "config.json"] {
+            let dir = tempfile::tempdir()?;
+            std::fs::write(
+                dir.path().join(class_file),
+                r#"{"tokenizer_class":"ByT5Tokenizer"}"#,
+            )?;
+            assert!(has_tokenizer(dir.path()));
+            let tokenizer = load_model_tokenizer(dir.path())?;
+            // AutoTokenizer 4.57.6, google/byt5-small and ufal/byt5-small-multilexnorm2021-en.
+            for (text, ids) in [
+                ("", vec![1]),
+                ("hé\n", vec![107, 198, 172, 13, 1]),
+                ("🙂", vec![243, 162, 156, 133, 1]),
+                ("<extra_id_0>", vec![259, 1]),
+                ("<extra_id_124>", vec![383, 1]),
+            ] {
+                let encoding = tokenizer.encode(text, true).map_err(|e| anyhow!(e))?;
+                assert_eq!(encoding.get_ids(), ids, "{text:?}");
+            }
+            assert_eq!(
+                tokenizer
+                    .decode(&[107, 198, 172, 13, 1], true)
+                    .map_err(|e| anyhow!(e))?,
+                "hé\n"
+            );
+        }
+        Ok(())
+    }
 
     /// The expected ids are what transformers 4.57's `AutoTokenizer` gives for
     /// the same files.

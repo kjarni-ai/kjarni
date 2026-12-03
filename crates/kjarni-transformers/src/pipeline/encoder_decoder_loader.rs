@@ -26,6 +26,11 @@ pub trait EncoderDecoderModelFactory: Sized {
 
     fn load_config(weights: &ModelWeights) -> Result<Arc<Self::Config>>;
 
+    /// Read tokenizer-specific metadata that is not represented by a fast tokenizer.
+    fn configure_tokenizer(&mut self, _dir: &std::path::Path) -> Result<()> {
+        Ok(())
+    }
+
     fn build_backends(
         weights: &ModelWeights,
         meta: &ModelMetadata,
@@ -125,13 +130,10 @@ impl Seq2SeqLoader {
                 None
             };
 
-        Ok(M::new_from_pipeline(
-            pipeline,
-            tokenizer,
-            config,
-            gen_defaults,
-            generation_config,
-        ))
+        let mut model =
+            M::new_from_pipeline(pipeline, tokenizer, config, gen_defaults, generation_config);
+        model.configure_tokenizer(model_path)?;
+        Ok(model)
     }
 }
 

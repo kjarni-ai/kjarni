@@ -199,6 +199,9 @@
   where huggingface.co is blocked. Models fetched by Hub address already did.
 - **Allocation tracing is opt-in.** The tracing allocator is no longer
   installed by default; enable the `alloc-stats` feature for allocation counts.
+- **ByT5 on CPU.** Use `byt5-g2p` for multilingual grapheme-to-phoneme
+  conversion, or load a ByT5 checkpoint and its byte tokenizer from a model folder.
+
 - **A context size per model and device, and `--context`.** `kjarni agent`,
   `kjarni chat` and `kjarni daemon run` work within a context chosen from the
   model's limit, the KV cache that fits in free GPU memory, and how much the

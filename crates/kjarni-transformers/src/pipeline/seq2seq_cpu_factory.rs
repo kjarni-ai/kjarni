@@ -336,7 +336,7 @@ impl<'a> Seq2SeqFactory<'a> {
         // Self attention
         let mut self_attn = self.build_encoder_self_attention(
             &layer_layout.self_attn,
-            meta.hidden_size,
+            meta.num_attention_heads * meta.head_dim,
             meta.num_attention_heads,
             layer_idx,
         )?;
@@ -385,7 +385,7 @@ impl<'a> Seq2SeqFactory<'a> {
         let layer_layout = &decoder_layout.layer;
         let mut self_attn = self.build_decoder_self_attention(
             &layer_layout.self_attn,
-            meta.hidden_size,
+            meta.num_attention_heads * meta.head_dim,
             meta.num_attention_heads,
             layer_idx,
         )?;
@@ -408,7 +408,7 @@ impl<'a> Seq2SeqFactory<'a> {
 
         let mut cross_attn = self.build_decoder_cross_attention(
             cross_attn_layout,
-            meta.hidden_size,
+            meta.num_attention_heads * meta.head_dim,
             meta.num_attention_heads,
             layer_idx,
         )?;

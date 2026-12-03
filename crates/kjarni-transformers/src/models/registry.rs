@@ -393,6 +393,21 @@ impl ModelType {
         }
     }
 
+    /// Every group [`Self::display_group`] returns, in the order model lists
+    /// show them.
+    pub const DISPLAY_GROUPS: &'static [&'static str] = &[
+        "LLM (Decoder)",
+        "Generation (Decoder)",
+        "Seq2Seq",
+        "Speaker Diarization",
+        "Embedding",
+        "Image Embedding",
+        "Re-Ranker",
+        "Classifier",
+        "Named Entities",
+    ];
+
+    /// The group a model is listed under: one of [`Self::DISPLAY_GROUPS`].
     pub fn display_group(&self) -> &'static str {
         match self.info().task {
             // Generation

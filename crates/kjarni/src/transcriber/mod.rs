@@ -15,6 +15,7 @@
 //! ```
 
 mod builder;
+mod kyutai_engine;
 mod live;
 mod model;
 mod presets;

@@ -11,7 +11,7 @@
 use std::path::PathBuf;
 
 use kjarni_models::models::kyutai_stt::{
-    KyutaiFiles, KyutaiOptions, KyutaiStt, KyutaiWord,
+    KyutaiFiles, KyutaiModel, KyutaiOptions, KyutaiStream, KyutaiStt, KyutaiWord,
     lm::{AudioFrame, KyutaiLm},
     mimi::{MimiEncoder, MimiQuantizer},
 };
@@ -82,10 +82,13 @@ async fn en_fr_first_step_matches_the_reference() {
     let weights = ModelWeights::new(&files.lm).unwrap();
     let gpu = WgpuContext::new().await.expect("a GPU");
     for device in [None, Some(&gpu)] {
-        let mut lm = KyutaiLm::load(&weights, files.model.clone(), None, device).unwrap();
+        let lm = KyutaiLm::load(&weights, files.model.clone(), None, device, 1).unwrap();
         assert!(lm.reads_codes());
         // Every codebook's start token and the text start token.
-        let logits = lm.step(lm.text_start_token(), AudioFrame::Start).unwrap();
+        let mut stream = lm.stream().unwrap();
+        let logits = lm
+            .step(&mut stream, lm.text_start_token(), AudioFrame::Start)
+            .unwrap();
         let want = [
             1.436_248_7,
             -18.922_617,
@@ -112,9 +115,9 @@ async fn en_fr_mimi_codes_match_the_reference() {
     en_fr(KyutaiOptions::default()).await; // downloads
     let files = KyutaiFiles::find(&en_fr_folder()).unwrap();
     let weights = ModelWeights::new(&files.mimi).unwrap();
-    let mut mimi = MimiEncoder::load(&weights).unwrap();
+    let mimi = MimiEncoder::load(&weights).unwrap();
     let quantizer = MimiQuantizer::load(&weights, 32).unwrap();
-    let latents = mimi.push(&kennedy()).unwrap();
+    let latents = mimi.push(&mut mimi.stream(), &kennedy()).unwrap();
     let codes = quantizer.encode(latents.row(1));
     assert_eq!(codes.len(), 32);
     assert_eq!(codes[..8], [127, 342, 1742, 25, 1542, 1851, 574, 57]);
@@ -131,11 +134,11 @@ async fn en_fr_streams_the_same_words_on_each_device() {
     for options in [
         KyutaiOptions {
             lm_dtype: Some(DType::Q8_0),
-            gpu: None,
+            ..Default::default()
         },
         KyutaiOptions {
-            lm_dtype: None,
             gpu: Some(WgpuContext::new().await.expect("a GPU")),
+            ..Default::default()
         },
     ] {
         let mut stt = en_fr(options).await;
@@ -148,6 +151,132 @@ async fn en_fr_streams_the_same_words_on_each_device() {
         streamed.extend(stt.finish().unwrap());
         assert_eq!(text(&streamed), text(&whole));
     }
+}
+
+/// Gettysburg, the other test clip, 24 kHz mono.
+fn gettysburg() -> Vec<f32> {
+    load_24k(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kjarni/tests/fixtures/gettysburg_40s.mp3"),
+    )
+}
+
+/// Each clip transcribed alone, start to finish, on `model`.
+fn alone(model: &KyutaiModel, clips: &[Vec<f32>]) -> Vec<Vec<KyutaiWord>> {
+    clips
+        .iter()
+        .map(|pcm| {
+            let mut stream = model.stream().unwrap();
+            let mut words = model.push(&mut stream, pcm).unwrap();
+            words.extend(model.finish(&mut stream).unwrap());
+            words
+        })
+        .collect()
+}
+
+/// The clips as live streams on one model: each joins `stagger` pieces after
+/// the one before it, pieces that do not line up with frames are pushed for
+/// all the streams that have audio left in one batch, and each stream
+/// finishes when its audio ends.
+fn together(model: &KyutaiModel, clips: &[Vec<f32>], stagger: usize) -> Vec<Vec<KyutaiWord>> {
+    const PIECE: usize = 1_000;
+    let mut streams: Vec<Option<KyutaiStream>> = clips.iter().map(|_| None).collect();
+    let mut words: Vec<Vec<KyutaiWord>> = vec![Vec::new(); clips.len()];
+    let mut offsets = vec![0usize; clips.len()];
+    let mut done = vec![false; clips.len()];
+    let mut tick = 0;
+    while done.iter().any(|d| !d) {
+        for (i, stream) in streams.iter_mut().enumerate() {
+            if stream.is_none() && !done[i] && tick >= i * stagger {
+                *stream = Some(model.stream().unwrap());
+            }
+        }
+        let mut batch: Vec<(usize, &mut KyutaiStream, &[f32])> = Vec::new();
+        for (i, stream) in streams.iter_mut().enumerate() {
+            if let Some(stream) = stream {
+                let end = (offsets[i] + PIECE).min(clips[i].len());
+                batch.push((i, stream, &clips[i][offsets[i]..end]));
+                offsets[i] = end;
+            }
+        }
+        let ids: Vec<usize> = batch.iter().map(|b| b.0).collect();
+        let mut items: Vec<(&mut KyutaiStream, &[f32])> =
+            batch.into_iter().map(|(_, s, p)| (s, p)).collect();
+        for (i, w) in ids.iter().zip(model.push_batch(&mut items).unwrap()) {
+            words[*i].extend(w);
+        }
+        for i in ids {
+            if offsets[i] == clips[i].len() {
+                let mut stream = streams[i].take().unwrap();
+                words[i].extend(model.finish(&mut stream).unwrap());
+                done[i] = true;
+            }
+        }
+        tick += 1;
+    }
+    words
+}
+
+/// Streams stepped together, joining at different times, get the words and
+/// times each gets alone: on the CPU, and on the GPU, where the batch shares
+/// one pass over the weights.
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB) and needs a GPU"]
+async fn en_fr_streams_together_match_each_alone() {
+    en_fr(KyutaiOptions::default()).await; // downloads
+    // More than four, so the GPU steps them with its wider product kernel.
+    let clips = vec![
+        kennedy(),
+        gettysburg(),
+        kennedy()[24_000..].to_vec(),
+        gettysburg()[48_000..].to_vec(),
+        kennedy()[12_000..].to_vec(),
+        gettysburg()[240_000..].to_vec(),
+    ];
+    for options in [
+        KyutaiOptions {
+            lm_dtype: Some(DType::Q8_0),
+            ..Default::default()
+        },
+        KyutaiOptions {
+            gpu: Some(WgpuContext::new().await.expect("a GPU")),
+            max_streams: 6,
+            ..Default::default()
+        },
+    ] {
+        let gpu = options.gpu.is_some();
+        let model = KyutaiModel::from_folder_with(&en_fr_folder(), &options).unwrap();
+        let want = alone(&model, &clips);
+        assert_eq!(text(&want[0]), KENNEDY);
+        let got = together(&model, &clips, 7);
+        for (i, (got, want)) in got.iter().zip(&want).enumerate() {
+            assert_eq!(got, want, "gpu {gpu}, stream {i}");
+        }
+    }
+}
+
+/// The GPU keeps room for `max_streams`; a stream gives its room back when
+/// dropped.
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB) and needs a GPU"]
+async fn en_fr_gpu_streams_are_limited_and_given_back() {
+    en_fr(KyutaiOptions::default()).await; // downloads
+    let options = KyutaiOptions {
+        gpu: Some(WgpuContext::new().await.expect("a GPU")),
+        max_streams: 2,
+        ..Default::default()
+    };
+    let model = KyutaiModel::from_folder_with(&en_fr_folder(), &options).unwrap();
+    let a = model.stream().unwrap();
+    let b = model.stream().unwrap();
+    let err = model.stream().err().expect("a third stream");
+    assert!(err.to_string().contains("in use"), "{err}");
+    drop(a);
+    let mut c = model.stream().unwrap();
+    drop(b);
+    let mut words = model.push(&mut c, &kennedy()).unwrap();
+    words.extend(model.finish(&mut c).unwrap());
+    assert_eq!(text(&words), KENNEDY);
 }
 
 // ── Miðeind's kyutai-stt-1b-is-en, from a folder ─────────────────────────
@@ -176,7 +305,7 @@ async fn mideind_folder() -> PathBuf {
 async fn model(lm_dtype: Option<DType>) -> KyutaiStt {
     with(KyutaiOptions {
         lm_dtype,
-        gpu: None,
+        ..Default::default()
     })
     .await
 }
@@ -185,6 +314,7 @@ async fn gpu_model(lm_dtype: Option<DType>) -> KyutaiStt {
     with(KyutaiOptions {
         lm_dtype,
         gpu: Some(WgpuContext::new().await.expect("a GPU")),
+        ..Default::default()
     })
     .await
 }
@@ -217,9 +347,12 @@ async fn mideind_first_step_matches_the_reference() {
     let weights = ModelWeights::new(&files.lm).unwrap();
     let gpu = WgpuContext::new().await.expect("a GPU");
     for device in [None, Some(&gpu)] {
-        let mut lm = KyutaiLm::load(&weights, files.model.clone(), None, device).unwrap();
+        let lm = KyutaiLm::load(&weights, files.model.clone(), None, device, 1).unwrap();
         // `audio_initial` and the start token, before any audio.
-        let logits = lm.step(lm.text_start_token(), AudioFrame::Start).unwrap();
+        let mut stream = lm.stream().unwrap();
+        let logits = lm
+            .step(&mut stream, lm.text_start_token(), AudioFrame::Start)
+            .unwrap();
         let want = [
             6.518_952_4,
             -8.396_234_5,

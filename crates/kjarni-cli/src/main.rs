@@ -196,6 +196,7 @@ async fn main() -> Result<()> {
             cors,
             prefix_cache,
             gpu,
+            live_streams,
             quiet,
         } => {
             use commands::serve::{Defaults, Endpoint, ServeOptions};
@@ -242,6 +243,7 @@ async fn main() -> Result<()> {
                 cors,
                 gpu,
                 prefix_cache,
+                live_streams,
                 quiet,
             })
             .await

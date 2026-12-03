@@ -1,8 +1,10 @@
 //! Transcribing audio as it arrives, such as from a microphone.
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
-use kjarni_models::models::kyutai_stt::{KyutaiStt, KyutaiWord, mimi::SAMPLE_RATE};
+use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE};
+
+use super::kyutai_engine::{KyutaiEngine, KyutaiSession};
 
 use super::types::{TranscriberError, TranscriberResult};
 
@@ -29,34 +31,30 @@ impl From<KyutaiWord> for LiveWord {
 ///
 /// Each [`push`](Self::push) returns the words the audio so far has
 /// completed, about half a second behind the speech; [`finish`](Self::finish)
-/// returns the rest. The session uses the transcriber's model: another job on
-/// the same transcriber before it finishes ends it, and its next `push` is an
-/// error.
+/// returns the rest. Each session is a stream of its own on the
+/// transcriber's model: sessions and other jobs on the same transcriber run
+/// side by side, stepped together. On the GPU the model has room for a set
+/// number of streams, [`TranscriberBuilder::max_streams`](super::TranscriberBuilder::max_streams);
+/// starting a session when they are all in use is an error.
 pub struct LiveTranscription {
-    stt: Arc<Mutex<KyutaiStt>>,
-    session: u64,
+    stt: KyutaiSession,
     resampler: StreamResampler,
     samples_in: u64,
     sample_rate: u32,
 }
 
 impl LiveTranscription {
-    pub(super) fn start(stt: Arc<Mutex<KyutaiStt>>, sample_rate: u32) -> TranscriberResult<Self> {
+    pub(super) fn start(engine: &Arc<KyutaiEngine>, sample_rate: u32) -> TranscriberResult<Self> {
         if sample_rate == 0 {
             return Err(TranscriberError::InvalidConfig(
                 "the sample rate must be more than 0".into(),
             ));
         }
-        let session = {
-            let mut model = stt.lock().unwrap_or_else(|e| e.into_inner());
-            model
-                .reset()
-                .map_err(TranscriberError::TranscriptionFailed)?;
-            model.session()
-        };
+        let stt = engine
+            .session(false)
+            .map_err(TranscriberError::TranscriptionFailed)?;
         Ok(Self {
             stt,
-            session,
             resampler: StreamResampler::new(sample_rate, SAMPLE_RATE as u32),
             samples_in: 0,
             sample_rate,
@@ -68,17 +66,13 @@ impl LiveTranscription {
     pub fn push(&mut self, samples: &[f32]) -> TranscriberResult<Vec<LiveWord>> {
         self.samples_in += samples.len() as u64;
         let pcm = self.resampler.push(samples);
-        self.feed(|stt| stt.push(&pcm))
+        Self::words(self.stt.push(pcm))
     }
 
     /// Ends the session: the words still to come after the last of the audio.
     pub fn finish(mut self) -> TranscriberResult<Vec<LiveWord>> {
         let pcm = self.resampler.finish();
-        self.feed(|stt| {
-            let mut words = stt.push(&pcm)?;
-            words.extend(stt.finish()?);
-            Ok(words)
-        })
+        Self::words(self.stt.finish(pcm))
     }
 
     /// Seconds of audio pushed so far.
@@ -86,18 +80,8 @@ impl LiveTranscription {
         (self.samples_in as f64 / self.sample_rate as f64) as f32
     }
 
-    fn feed(
-        &mut self,
-        step: impl FnOnce(&mut KyutaiStt) -> anyhow::Result<Vec<KyutaiWord>>,
-    ) -> TranscriberResult<Vec<LiveWord>> {
-        let mut stt = self.stt.lock().unwrap_or_else(|e| e.into_inner());
-        if stt.session() != self.session {
-            return Err(TranscriberError::InvalidConfig(
-                "another transcription used this model during the live session; start a new one"
-                    .into(),
-            ));
-        }
-        let words = step(&mut stt).map_err(TranscriberError::TranscriptionFailed)?;
+    fn words(words: anyhow::Result<Vec<KyutaiWord>>) -> TranscriberResult<Vec<LiveWord>> {
+        let words = words.map_err(TranscriberError::TranscriptionFailed)?;
         Ok(words.into_iter().map(LiveWord::from).collect())
     }
 }

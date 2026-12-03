@@ -1614,3 +1614,91 @@ mod with_models {
         assert!(srt.starts_with("1\n00:00:"), "{srt}");
     }
 }
+
+/// `/v1/audio/live` over a real socket.
+mod live {
+    use futures::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+
+    use super::*;
+
+    const KENNEDY: &str = "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.";
+
+    /// The server on a free local port, and its address.
+    async fn serve() -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app()).await.unwrap() });
+        format!("ws://{address}/v1/audio/live")
+    }
+
+    /// The repository's 16 kHz, 16-bit mono clip, without its WAV header.
+    fn speech() -> Vec<u8> {
+        let wav = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../kjarni/tests/fixtures/speech.wav"),
+        )
+        .unwrap();
+        let data = wav.windows(4).position(|w| w == b"data").unwrap();
+        wav[data + 8..].to_vec()
+    }
+
+    #[tokio::test]
+    async fn a_bad_query_is_refused_before_the_upgrade() {
+        let url = serve().await;
+        for query in ["?encoding=mp3", "?sample_rate=100", "?model=no-such-model"] {
+            let error = tokio_tungstenite::connect_async(format!("{url}{query}"))
+                .await
+                .expect_err("refused");
+            let tokio_tungstenite::tungstenite::Error::Http(response) = error else {
+                panic!("{query}: {error}");
+            };
+            assert!(response.status().is_client_error(), "{query}");
+        }
+    }
+
+    /// Two clients at once, each sending the clip 100 ms at a time, each get
+    /// Kyutai's transcript, word by word, then `done`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+    async fn two_clients_stream_words_at_once() {
+        let url = serve().await;
+        let audio = speech();
+        let client = |url: String, audio: Vec<u8>| async move {
+            let (socket, _) = tokio_tungstenite::connect_async(format!("{url}?sample_rate=16000"))
+                .await
+                .unwrap();
+            let mut words = Vec::new();
+            let mut done = None;
+            let (mut sink, mut stream) = socket.split();
+            let sender = tokio::spawn(async move {
+                for piece in audio.chunks(3_200) {
+                    sink.send(Message::Binary(piece.to_vec().into()))
+                        .await
+                        .unwrap();
+                }
+                sink.send(Message::Text(r#"{"type":"finish"}"#.into()))
+                    .await
+                    .unwrap();
+            });
+            while let Some(message) = stream.next().await {
+                let Message::Text(text) = message.unwrap() else {
+                    continue;
+                };
+                let event: Value = serde_json::from_str(&text).unwrap();
+                match event["type"].as_str().unwrap() {
+                    "word" => words.push(event["text"].as_str().unwrap().to_string()),
+                    "done" => done = event["duration"].as_f64(),
+                    other => panic!("{other}: {text}"),
+                }
+            }
+            sender.await.unwrap();
+            (words.join(" "), done)
+        };
+        let (a, b) = tokio::join!(client(url.clone(), audio.clone()), client(url, audio));
+        for (text, done) in [a, b] {
+            assert_eq!(text, KENNEDY);
+            assert!((done.unwrap() - 11.0).abs() < 0.01, "{done:?}");
+        }
+    }
+}

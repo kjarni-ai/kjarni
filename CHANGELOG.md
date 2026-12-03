@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- **Live transcription in `kjarni serve`.** `/v1/audio/live` is a WebSocket:
+  the client sends mono 16-bit or float samples at any `sample_rate`, and
+  each word comes back as JSON as soon as it is heard, with its start time;
+  `{"type":"finish"}` ends it. Clients share one `kyutai-stt-1b-en-fr`,
+  stepped together; `--live-streams N` (default 4) sets how many a GPU takes
+  at once. On an RTX A2000, four clients speaking at once each get their
+  words about 0.7 s after they are said, the same as one alone.
+- **Kyutai jobs no longer interrupt each other.** Every live session and
+  every file on a Kyutai transcriber is a stream of its own, stepped
+  together with the rest, so a file transcribed during a live session no
+  longer ends it. `TranscriberBuilder::max_streams` sets how many streams a
+  GPU model has room for (default 1); a file waits for a free one, and a
+  live session started when all are in use is an error.
+- **Many live Kyutai streams on one model.** In Rust,
+  `kjarni_models::models::kyutai_stt::KyutaiModel` is a loaded model shared
+  by any number of streams: `stream()` starts one, and `push_batch` adds
+  audio to many at once. Mimi's convolutions run per stream on the CPU's
+  cores, its transformer and the language model once for all of them, so a
+  step reads the weights once however many streams it carries. Each stream
+  gets exactly the words and times it gets alone. On the GPU,
+  `KyutaiOptions::max_streams` sets how many streams the model keeps room
+  for, each about 200 MB of keys and values for `stt-1b-en_fr`; a stream
+  gives its room back when dropped. `KyutaiStt` keeps its API, as one stream
+  on its own model. The `kyutai_streams` example measures how many streams
+  a machine keeps up with in real time.
 - **M4A, MP4 and AAC audio.** Phone recordings and video files transcribe
   without converting them first: `.m4a`, `.mp4`, `.m4b` and `.mov` are read
   for their AAC audio, and `.aac` as a raw ADTS stream, in `Transcriber`,

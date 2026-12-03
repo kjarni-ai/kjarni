@@ -344,6 +344,17 @@ curl http://127.0.0.1:8080/v1/rerank -H "Content-Type: application/json" \
 curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@speech.wav -F response_format=srt
 ```
 
+`/v1/audio/live` transcribes audio as it arrives, over a WebSocket, with
+`kyutai-stt-1b-en-fr`. Send binary messages of mono samples, 16-bit
+(`encoding=pcm_s16le`, the default) or 32-bit float (`pcm_f32le`), at the
+query's `sample_rate` (default 16000). Each word comes back as
+`{"type":"word","text":"Ask","start":3.12}`, about half a second after it is
+spoken. Send `{"type":"finish"}` for the remaining words and
+`{"type":"done"}`. Many clients share one model, stepped together; on the GPU
+`--live-streams N` (default 4) sets how many at once, each about 200 MB of
+GPU memory, and a client past that gets HTTP 503. With `--api-key`, send the
+key in the `Authorization` header of the WebSocket request.
+
 Chat output can be held to a JSON schema, or to a call of a tool you name.
 The schema is enforced token by token while the model writes, so the reply
 always parses:

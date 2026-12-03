@@ -187,6 +187,7 @@ impl TranscriberBuilder {
                 .is_none()
                 .then_some(kjarni_transformers::tensor::DType::Q8_0),
             gpu: context.clone(),
+            ..Default::default()
         };
         let kyutai_engine = |m: KyutaiStt| Engine::Kyutai(Arc::new(std::sync::Mutex::new(m)));
         let (model, model_name) = match (&self.model_path, model_type) {

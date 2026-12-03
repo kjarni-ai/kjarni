@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Many live Kyutai streams on one model.** In Rust,
+  `kjarni_models::models::kyutai_stt::KyutaiModel` is a loaded model shared
+  by any number of streams: `stream()` starts one, and `push_batch` adds
+  audio to many at once. Mimi's convolutions run per stream on the CPU's
+  cores, its transformer and the language model once for all of them, so a
+  step reads the weights once however many streams it carries. Each stream
+  gets exactly the words and times it gets alone. On the GPU,
+  `KyutaiOptions::max_streams` sets how many streams the model keeps room
+  for, each about 200 MB of keys and values for `stt-1b-en_fr`; a stream
+  gives its room back when dropped. `KyutaiStt` keeps its API, as one stream
+  on its own model. The `kyutai_streams` example measures how many streams
+  a machine keeps up with in real time.
 - **Live speech to text from the microphone.** `kjarni listen` transcribes the
   microphone with `kyutai-stt-1b-en-fr`, printing each word about half a
   second after it is spoken and a sentence to a line, until Ctrl-C. `--gpu`,

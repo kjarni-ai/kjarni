@@ -3,13 +3,14 @@
 //! [`KyutaiStt::push`] and [`KyutaiStt::finish`].
 
 use std::path::Path;
+use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use kjarni_transformers::{tensor::DType, tokenizer::sentencepiece_pieces, weights::ModelWeights};
 
 use super::config::{FRAME_RATE, KyutaiFiles};
-use super::lm::{AudioFrame, KyutaiLm};
-use super::mimi::{MimiEncoder, MimiQuantizer, SAMPLE_RATE};
+use super::lm::{AudioFrame, KyutaiLm, LmStep, LmStream};
+use super::mimi::{MimiEncoder, MimiQuantizer, MimiStream, SAMPLE_RATE};
 
 /// The text tokens that end a word: padding, and the end-of-word marker.
 const PAD: u32 = 0;
@@ -22,7 +23,13 @@ pub struct KyutaiWord {
     pub start: f64,
 }
 
-pub struct KyutaiStt {
+/// A loaded model, shared by every stream: cloning it is cheap.
+#[derive(Clone)]
+pub struct KyutaiModel {
+    inner: Arc<Shared>,
+}
+
+struct Shared {
     mimi: MimiEncoder,
     /// Present when the model reads codes.
     quantizer: Option<MimiQuantizer>,
@@ -33,7 +40,13 @@ pub struct KyutaiStt {
     tail_secs: f64,
     frame_lag: usize,
     languages: Vec<String>,
-    // Stream state.
+}
+
+/// One stream of audio being transcribed: everything that depends on what it
+/// has heard so far. Made by [`KyutaiModel::stream`].
+pub struct KyutaiStream {
+    mimi: MimiStream,
+    lm: LmStream,
     step: usize,
     text_token: u32,
     previous_latent: Option<Vec<f32>>,
@@ -41,22 +54,40 @@ pub struct KyutaiStt {
     last_stop: f64,
     /// Seconds of silence fed before the caller's audio.
     lead_in: f64,
-    /// Counts the streams started, so a caller can tell its stream is still
-    /// the one in progress.
-    session: u64,
 }
 
 /// How to load a Kyutai model.
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct KyutaiOptions {
     /// The language model's weights stored as this type: `Q8_0` halves what
     /// each step reads. `None` keeps the file's.
     pub lm_dtype: Option<DType>,
     /// Runs the language model's transformer on this GPU.
     pub gpu: Option<std::sync::Arc<kjarni_transformers::WgpuContext>>,
+    /// How many streams the GPU keeps room for at once. Each takes the
+    /// language model's window of keys and values, about 200 MB for
+    /// `stt-1b-en_fr`. The CPU has no limit.
+    pub max_streams: usize,
 }
 
-impl KyutaiStt {
+impl Default for KyutaiOptions {
+    fn default() -> Self {
+        Self {
+            lm_dtype: None,
+            gpu: None,
+            max_streams: 1,
+        }
+    }
+}
+
+/// What one stream's step reads, before it is lent to the batch.
+enum FrameInput {
+    Start,
+    Codes(Vec<u32>),
+    Latent(Vec<f32>),
+}
+
+impl KyutaiModel {
     /// Loads a model folder: Kyutai's `config.json` with the files beside
     /// it, as on Hugging Face, or a `config-moshi-server.toml` in it or in its
     /// `model/`, with paths relative to the folder.
@@ -64,7 +95,8 @@ impl KyutaiStt {
         Self::from_folder_with(dir, &KyutaiOptions::default())
     }
 
-    /// [`Self::from_folder`] with a weight type or a GPU.
+    /// [`Self::from_folder`] with a weight type, a GPU or room for more
+    /// streams.
     pub fn from_folder_with(dir: &Path, options: &KyutaiOptions) -> Result<Self> {
         let files = KyutaiFiles::find(dir)?;
         let mimi_weights = ModelWeights::new(&files.mimi)?;
@@ -82,30 +114,24 @@ impl KyutaiStt {
             files.model.clone(),
             options.lm_dtype,
             options.gpu.as_ref(),
+            options.max_streams,
         )
         .context("loading the language model")?;
         let tokenizer = std::fs::read(&files.tokenizer)
             .with_context(|| format!("reading {}", files.tokenizer.display()))?;
-        let mut stt = Self {
-            mimi,
-            quantizer,
-            lm,
-            pieces: sentencepiece_pieces(&tokenizer)?,
-            delay: files.delay,
-            lead_in_secs: files.lead_in_secs,
-            tail_secs: files.tail_secs,
-            frame_lag: files.frame_lag,
-            languages: files.languages,
-            step: 0,
-            text_token: 0,
-            previous_latent: None,
-            word: Vec::new(),
-            last_stop: 0.0,
-            lead_in: 0.0,
-            session: 0,
-        };
-        stt.reset()?;
-        Ok(stt)
+        Ok(Self {
+            inner: Arc::new(Shared {
+                mimi,
+                quantizer,
+                lm,
+                pieces: sentencepiece_pieces(&tokenizer)?,
+                delay: files.delay,
+                lead_in_secs: files.lead_in_secs,
+                tail_secs: files.tail_secs,
+                frame_lag: files.frame_lag,
+                languages: files.languages,
+            }),
+        })
     }
 
     /// Downloads `model_type` into Kjarni's cache if it is not there yet, then
@@ -136,108 +162,175 @@ impl KyutaiStt {
         Self::from_folder_with(&dir, options)
     }
 
-    /// Starts a new stream, with the silence the model expects first.
-    pub fn reset(&mut self) -> Result<()> {
-        self.mimi.reset()?;
-        self.lm.reset();
-        self.step = 0;
-        self.text_token = self.lm.text_start_token();
-        self.previous_latent = None;
-        self.word.clear();
-        self.last_stop = 0.0;
-        self.lead_in = 0.0;
-        self.session += 1;
-        let lead_in = (self.lead_in_secs * SAMPLE_RATE as f64).round() as usize;
-        self.push(&vec![0.0; lead_in])?;
-        self.lead_in = self.lead_in_secs;
-        Ok(())
-    }
-
-    /// Which stream is in progress: it changes with every [`reset`](Self::reset).
-    pub fn session(&self) -> u64 {
-        self.session
+    /// A new stream, already fed the silence the model expects first. On
+    /// the GPU it holds one of [`KyutaiOptions::max_streams`] until dropped.
+    pub fn stream(&self) -> Result<KyutaiStream> {
+        let s = &*self.inner;
+        let mut stream = KyutaiStream {
+            mimi: s.mimi.stream(),
+            lm: s.lm.stream()?,
+            step: 0,
+            text_token: s.lm.text_start_token(),
+            previous_latent: None,
+            word: Vec::new(),
+            last_stop: 0.0,
+            lead_in: 0.0,
+        };
+        let lead_in = (s.lead_in_secs * SAMPLE_RATE as f64).round() as usize;
+        self.push(&mut stream, &vec![0.0; lead_in])?;
+        stream.lead_in = s.lead_in_secs;
+        Ok(stream)
     }
 
     /// The languages the model hears, as codes, when its files say.
     pub fn languages(&self) -> &[String] {
-        &self.languages
+        &self.inner.languages
     }
 
     /// The text trails the audio by this many seconds.
     pub fn delay_secs(&self) -> f64 {
-        self.delay as f64 / FRAME_RATE
+        self.inner.delay as f64 / FRAME_RATE
     }
 
-    /// Adds 24 kHz mono samples and returns the words they complete.
-    pub fn push(&mut self, pcm: &[f32]) -> Result<Vec<KyutaiWord>> {
-        let latents = self.mimi.push(pcm)?;
-        let mut words = Vec::new();
-        for latent in latents.rows() {
-            // Step 0 reads the start frame. After it, step k reads frame
-            // k - frame_lag: the latent before it for the continuous input,
-            // its own frame's codes for Kyutai's.
-            let logits = if self.step == 0 {
-                self.lm.step(self.text_token, AudioFrame::Start)?
-            } else if let Some(q) = &self.quantizer {
-                let codes = q.encode(latent);
-                self.lm.step(self.text_token, AudioFrame::Codes(&codes))?
-            } else if self.frame_lag == 1 {
-                let previous = self.previous_latent.as_deref().unwrap_or_default();
-                self.lm
-                    .step(self.text_token, AudioFrame::Latent(previous))?
-            } else {
-                self.lm.step(
-                    self.text_token,
-                    AudioFrame::Latent(latent.as_slice().unwrap_or_default()),
-                )?
-            };
-            self.previous_latent = Some(latent.to_vec());
-            let token = argmax(&logits);
-            self.text_token = token;
-            self.step += 1;
-            if self.step < self.delay {
-                continue;
+    /// Adds 24 kHz mono samples to `stream` and returns the words they
+    /// complete.
+    pub fn push(&self, stream: &mut KyutaiStream, pcm: &[f32]) -> Result<Vec<KyutaiWord>> {
+        Ok(self
+            .push_batch(&mut [(stream, pcm)])?
+            .pop()
+            .expect("one stream"))
+    }
+
+    /// Adds each stream's samples and returns, per stream in order, the
+    /// words they complete. Mimi encodes the streams in parallel, then the
+    /// language model steps them together, one batch per 80 ms frame, so a
+    /// step reads its weights once for every stream. Each stream gets the
+    /// words it would get alone.
+    pub fn push_batch(
+        &self,
+        items: &mut [(&mut KyutaiStream, &[f32])],
+    ) -> Result<Vec<Vec<KyutaiWord>>> {
+        let s = &*self.inner;
+        // Mimi for every stream, then, for models that read codes, every
+        // stream's frames through the quantizer together.
+        let latents = {
+            let pcm: Vec<&[f32]> = items.iter().map(|(_, pcm)| *pcm).collect();
+            let mut mimi: Vec<&mut MimiStream> = items
+                .iter_mut()
+                .map(|(stream, _)| &mut stream.mimi)
+                .collect();
+            s.mimi.push_many(&mut mimi, &pcm)?
+        };
+        let mut codes: Vec<Vec<Vec<u32>>> = match &s.quantizer {
+            Some(q) => {
+                let views: Vec<_> = latents.iter().map(|l| l.view()).collect();
+                let all = ndarray::concatenate(ndarray::Axis(0), &views)?;
+                let mut all = q.encode_rows(all.view()).into_iter();
+                latents
+                    .iter()
+                    .map(|l| all.by_ref().take(l.nrows()).collect())
+                    .collect()
             }
-            if token == PAD || token == WORD_END {
-                if let Some(word) = self.take_word() {
-                    words.push(word);
+            None => Vec::new(),
+        };
+        let frames = latents.iter().map(|l| l.nrows()).max().unwrap_or(0);
+        let mut words: Vec<Vec<KyutaiWord>> = vec![Vec::new(); items.len()];
+
+        // `f` is a frame number for every stream, not a position in one list.
+        #[allow(clippy::needless_range_loop)]
+        for f in 0..frames {
+            // The streams with a frame at `f`, and what each step reads: step 0
+            // the start frame; after it, step k reads frame k - frame_lag, the
+            // latent before it for the continuous input, its own frame's codes
+            // for Kyutai's.
+            let mut active = Vec::new();
+            let mut inputs = Vec::new();
+            for (i, (stream, _)) in items.iter_mut().enumerate() {
+                if f >= latents[i].nrows() {
+                    continue;
                 }
-            } else {
-                self.word.push(token);
+                let latent = latents[i].row(f);
+                let input = if stream.step == 0 {
+                    FrameInput::Start
+                } else if s.quantizer.is_some() {
+                    FrameInput::Codes(std::mem::take(&mut codes[i][f]))
+                } else if s.frame_lag == 1 {
+                    FrameInput::Latent(stream.previous_latent.take().unwrap_or_default())
+                } else {
+                    FrameInput::Latent(latent.to_vec())
+                };
+                stream.previous_latent = Some(latent.to_vec());
+                active.push(i);
+                inputs.push(input);
             }
-            if token == PAD {
-                self.last_stop = (self.step - self.delay) as f64 / FRAME_RATE;
+            let mut steps: Vec<LmStep> = Vec::with_capacity(active.len());
+            let mut next = active.iter().peekable();
+            for (i, (stream, _)) in items.iter_mut().enumerate() {
+                if next.peek() != Some(&&i) {
+                    continue;
+                }
+                next.next();
+                let frame = match &inputs[steps.len()] {
+                    FrameInput::Start => AudioFrame::Start,
+                    FrameInput::Codes(c) => AudioFrame::Codes(c),
+                    FrameInput::Latent(l) => AudioFrame::Latent(l),
+                };
+                steps.push(LmStep {
+                    text_token: stream.text_token,
+                    stream: &mut stream.lm,
+                    frame,
+                });
+            }
+            let logits = s.lm.step_batch(&mut steps)?;
+            drop(steps);
+            for (&i, logits) in active.iter().zip(&logits) {
+                let stream = &mut *items[i].0;
+                if let Some(word) = self.advance(stream, argmax(logits)) {
+                    words[i].push(word);
+                }
             }
         }
         Ok(words)
+    }
+
+    /// Takes one step's token into `stream`, returning the word it ends.
+    fn advance(&self, stream: &mut KyutaiStream, token: u32) -> Option<KyutaiWord> {
+        let delay = self.inner.delay;
+        stream.text_token = token;
+        stream.step += 1;
+        if stream.step < delay {
+            return None;
+        }
+        let word = if token == PAD || token == WORD_END {
+            self.take_word(stream)
+        } else {
+            stream.word.push(token);
+            None
+        };
+        if token == PAD {
+            stream.last_stop = (stream.step - delay) as f64 / FRAME_RATE;
+        }
+        word
     }
 
     /// Feeds enough silence for the text to catch up with the audio, and
     /// returns the remaining words.
-    pub fn finish(&mut self) -> Result<Vec<KyutaiWord>> {
+    pub fn finish(&self, stream: &mut KyutaiStream) -> Result<Vec<KyutaiWord>> {
         // The silence also completes any part of a frame still pending.
-        let tail = (self.tail_secs * SAMPLE_RATE as f64).round() as usize;
-        let mut words = self.push(&vec![0.0; tail])?;
-        words.extend(self.take_word());
+        let tail = (self.inner.tail_secs * SAMPLE_RATE as f64).round() as usize;
+        let mut words = self.push(stream, &vec![0.0; tail])?;
+        words.extend(self.take_word(stream));
         Ok(words)
     }
 
-    /// Transcribes a whole clip, 24 kHz mono.
-    pub fn transcribe(&mut self, pcm: &[f32]) -> Result<Vec<KyutaiWord>> {
-        self.reset()?;
-        let mut words = self.push(pcm)?;
-        words.extend(self.finish()?);
-        Ok(words)
-    }
-
-    fn take_word(&mut self) -> Option<KyutaiWord> {
-        if self.word.is_empty() {
+    fn take_word(&self, stream: &mut KyutaiStream) -> Option<KyutaiWord> {
+        if stream.word.is_empty() {
             return None;
         }
-        let tokens = std::mem::take(&mut self.word);
+        let tokens = std::mem::take(&mut stream.word);
         Some(KyutaiWord {
             text: self.decode(&tokens),
-            start: (self.last_stop - self.lead_in).max(0.0),
+            start: (stream.last_stop - stream.lead_in).max(0.0),
         })
     }
 
@@ -247,6 +340,7 @@ impl KyutaiStt {
         let mut bytes = Vec::new();
         for &t in tokens {
             let piece = self
+                .inner
                 .pieces
                 .get(t as usize)
                 .map(String::as_str)
@@ -261,6 +355,114 @@ impl KyutaiStt {
             }
         }
         String::from_utf8_lossy(&bytes).trim().to_string()
+    }
+}
+
+/// A model with one stream of its own: the simple way to transcribe one
+/// recording or one live source at a time.
+pub struct KyutaiStt {
+    model: KyutaiModel,
+    stream: Option<KyutaiStream>,
+    /// Counts the streams started, so a caller can tell its stream is still
+    /// the one in progress.
+    session: u64,
+}
+
+impl KyutaiStt {
+    /// Loads a model folder; see [`KyutaiModel::from_folder`].
+    pub fn from_folder(dir: &Path) -> Result<Self> {
+        Self::new(KyutaiModel::from_folder(dir)?)
+    }
+
+    /// [`Self::from_folder`] with a weight type or a GPU.
+    pub fn from_folder_with(dir: &Path, options: &KyutaiOptions) -> Result<Self> {
+        Self::new(KyutaiModel::from_folder_with(dir, options)?)
+    }
+
+    /// Downloads `model_type` into Kjarni's cache if it is not there yet, then
+    /// loads it.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn from_registry(
+        model_type: kjarni_transformers::models::registry::ModelType,
+        cache_dir: Option<std::path::PathBuf>,
+        options: &KyutaiOptions,
+        quiet: bool,
+    ) -> Result<Self> {
+        Self::new(KyutaiModel::from_registry(model_type, cache_dir, options, quiet).await?)
+    }
+
+    /// One stream on `model`.
+    pub fn new(model: KyutaiModel) -> Result<Self> {
+        let mut stt = Self {
+            model,
+            stream: None,
+            session: 0,
+        };
+        stt.reset()?;
+        Ok(stt)
+    }
+
+    /// The shared model, for starting more streams on it.
+    pub fn model(&self) -> &KyutaiModel {
+        &self.model
+    }
+
+    /// Starts a new stream, with the silence the model expects first.
+    pub fn reset(&mut self) -> Result<()> {
+        // The old stream gives back its GPU slot before the new one takes one.
+        self.stream = None;
+        self.stream = Some(self.model.stream()?);
+        self.session += 1;
+        Ok(())
+    }
+
+    /// Which stream is in progress: it changes with every [`reset`](Self::reset).
+    pub fn session(&self) -> u64 {
+        self.session
+    }
+
+    /// The languages the model hears, as codes, when its files say.
+    pub fn languages(&self) -> &[String] {
+        self.model.languages()
+    }
+
+    /// The text trails the audio by this many seconds.
+    pub fn delay_secs(&self) -> f64 {
+        self.model.delay_secs()
+    }
+
+    fn stream(&mut self) -> Result<&mut KyutaiStream> {
+        if self.stream.is_none() {
+            self.reset()?;
+        }
+        Ok(self.stream.as_mut().expect("just made"))
+    }
+
+    /// Adds 24 kHz mono samples and returns the words they complete.
+    pub fn push(&mut self, pcm: &[f32]) -> Result<Vec<KyutaiWord>> {
+        let model = self.model.clone();
+        model.push(self.stream()?, pcm)
+    }
+
+    /// Feeds enough silence for the text to catch up with the audio, and
+    /// returns the remaining words.
+    pub fn finish(&mut self) -> Result<Vec<KyutaiWord>> {
+        let model = self.model.clone();
+        model.finish(self.stream()?)
+    }
+
+    /// Transcribes a whole clip, 24 kHz mono.
+    pub fn transcribe(&mut self, pcm: &[f32]) -> Result<Vec<KyutaiWord>> {
+        self.reset()?;
+        let mut words = self.push(pcm)?;
+        words.extend(self.finish()?);
+        Ok(words)
+    }
+
+    /// SentencePiece decoding: pieces joined, `▁` as a space, `<0xNN>` as
+    /// that byte.
+    pub fn decode(&self, tokens: &[u32]) -> String {
+        self.model.decode(tokens)
     }
 }
 

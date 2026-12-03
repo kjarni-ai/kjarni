@@ -14,6 +14,8 @@ use kjarni_transformers::linear_layer::LinearLayer;
 /// is prefixed with the last `effective kernel - stride` samples of the
 /// previous call and convolved without padding. Before the first call those
 /// samples are zeros, or with `replicate` copies of the first input sample.
+///
+/// The weights are shared; each stream keeps its own [`ConvState`].
 pub struct StreamingConv {
     /// `[out, in * kernel]`, columns `c * kernel + k`.
     linear: LinearLayer,
@@ -21,8 +23,14 @@ pub struct StreamingConv {
     kernel: usize,
     stride: usize,
     dilation: usize,
+    tail: usize,
+    /// Fill the state from the first input it sees.
+    replicate: bool,
+}
+
+/// One stream's input carried over between calls of a [`StreamingConv`].
+pub struct ConvState {
     previous: Array2<f32>,
-    /// Fill `previous` from the first input it sees.
     replicate: bool,
 }
 
@@ -49,27 +57,35 @@ impl StreamingConv {
             kernel,
             stride,
             dilation,
-            previous: Array2::zeros((tail, in_channels)),
+            tail,
             replicate,
+        }
+    }
+
+    /// The state of a new stream.
+    pub fn state(&self) -> ConvState {
+        ConvState {
+            previous: Array2::zeros((self.tail, self.in_channels)),
+            replicate: self.replicate,
         }
     }
 
     /// `x` is `[time, in]` with `time` a multiple of the stride; returns
     /// `[time / stride, out]`.
-    pub fn forward(&mut self, x: ArrayView2<f32>) -> Array2<f32> {
+    pub fn forward(&self, state: &mut ConvState, x: ArrayView2<f32>) -> Array2<f32> {
         let (t, c) = x.dim();
         debug_assert_eq!(c, self.in_channels);
         debug_assert_eq!(t % self.stride, 0, "steps must be a multiple of the stride");
-        let tail = self.previous.nrows();
-        if self.replicate && t > 0 {
-            for mut row in self.previous.rows_mut() {
+        let tail = self.tail;
+        if state.replicate && t > 0 {
+            for mut row in state.previous.rows_mut() {
                 row.assign(&x.row(0));
             }
-            self.replicate = false;
+            state.replicate = false;
         }
-        let previous = std::mem::take(&mut self.previous);
+        let previous = std::mem::take(&mut state.previous);
         let full = concatenate(Axis(0), &[previous.view(), x.view()]).expect("same channels");
-        self.previous = full.slice(s![full.nrows() - tail.., ..]).to_owned();
+        state.previous = full.slice(s![full.nrows() - tail.., ..]).to_owned();
 
         let out_t = t / self.stride;
         let (kernel, stride, dilation) = (self.kernel, self.stride, self.dilation);

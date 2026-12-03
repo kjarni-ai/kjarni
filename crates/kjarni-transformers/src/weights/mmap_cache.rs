@@ -103,6 +103,72 @@ pub fn release_pages(mmap: &Mmap, bytes: &[u8]) {
     let _ = (mmap, bytes);
 }
 
+/// A row-major `[rows, cols]` f32 table that stays in the mapped weight file.
+///
+/// A large-vocabulary embedding table (bge-m3's is 250002 x 1024, about 1GB)
+/// is read a few thousand rows at a time, so copying all of it at load only
+/// adds resident memory. Rows are copied out on demand instead; the kernel pages
+/// in what a batch touches. The safetensors format is little-endian and does
+/// not align tensor data, so rows are copied byte-wise rather than cast.
+#[cfg(target_endian = "little")]
+pub struct MappedF32Table {
+    mmap: Arc<Mmap>,
+    offset: usize,
+    rows: usize,
+    cols: usize,
+    full: OnceLock<Arc<ndarray::Array2<f32>>>,
+}
+
+#[cfg(target_endian = "little")]
+impl MappedF32Table {
+    /// `bytes` must be a subslice of `mmap` holding `rows * cols` f32 values.
+    pub fn new(mmap: Arc<Mmap>, bytes: &[u8], rows: usize, cols: usize) -> Option<Self> {
+        let base = mmap.as_ptr() as usize;
+        let start = bytes.as_ptr() as usize;
+        if start < base
+            || start + bytes.len() > base + mmap.len()
+            || bytes.len() != rows.checked_mul(cols)?.checked_mul(4)?
+        {
+            return None;
+        }
+        Some(Self {
+            mmap,
+            offset: start - base,
+            rows,
+            cols,
+            full: OnceLock::new(),
+        })
+    }
+
+    pub fn shape(&self) -> [usize; 2] {
+        [self.rows, self.cols]
+    }
+
+    /// Copies row `row` into `out` (length `cols`), bit for bit.
+    pub fn copy_row(&self, row: usize, out: &mut [f32]) {
+        assert!(row < self.rows && out.len() == self.cols);
+        let start = self.offset + row * self.cols * 4;
+        let src = &self.mmap[start..start + self.cols * 4];
+        bytemuck::cast_slice_mut::<f32, u8>(out).copy_from_slice(src);
+    }
+
+    /// The whole table as an owned array, built once and shared. Only for the
+    /// callers that need a dense matrix (a tied output head).
+    pub fn to_array2(&self) -> Arc<ndarray::Array2<f32>> {
+        self.full
+            .get_or_init(|| {
+                let mut arr = ndarray::Array2::<f32>::zeros((self.rows, self.cols));
+                let flat = arr.as_slice_mut().expect("fresh array is contiguous");
+                let start = self.offset;
+                let src = &self.mmap[start..start + self.rows * self.cols * 4];
+                bytemuck::cast_slice_mut::<f32, u8>(flat).copy_from_slice(src);
+                release_pages(&self.mmap, src);
+                Arc::new(arr)
+            })
+            .clone()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -377,6 +377,16 @@ impl ModelWeights {
         self.with_raw_tensor(name, raw_to_typed)
     }
 
+    /// A 2-D f32 tensor kept in the mapped weight file rather than copied, or
+    /// `None` when the loader cannot (GGUF, PyTorch, row ranges, other dtypes).
+    #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+    pub fn get_mapped_f32(&self, name: &str) -> Option<super::MappedF32Table> {
+        if self.inner.is_gguf || super::parse_row_range(name).is_some() {
+            return None;
+        }
+        self.inner.loader.mapped_f32(name)
+    }
+
     /// Returns a 1D f32 array. Only use for small tensors like biases.
     pub fn get_array1(&self, name: &str) -> Result<Array1<f32>> {
         #[allow(deprecated)]

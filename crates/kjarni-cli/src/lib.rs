@@ -108,7 +108,8 @@ pub enum Commands {
 
         /// Draft model for speculative decoding. Must share the target's
         /// vocabulary: a small model of the same family, such as
-        /// qwen2.5-0.5b-instruct drafting for qwen2.5-1.5b.
+        /// qwen2.5-0.5b-instruct drafting for qwen2.5-1.5b. `mtp` drafts with
+        /// the model's own multi-token-prediction head (Qwen 3.5).
         #[arg(long)]
         draft: Option<String>,
 
@@ -696,6 +697,7 @@ pub enum Commands {
 
         /// Draft model for speculative decoding. Must share the target's
         /// vocabulary, such as qwen2.5-0.5b-instruct drafting for qwen2.5-1.5b.
+        /// `mtp` drafts with the model's own multi-token-prediction head (Qwen 3.5).
         #[arg(long)]
         draft: Option<String>,
 

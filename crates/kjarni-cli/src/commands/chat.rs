@@ -1,5 +1,6 @@
 //! Interactive chat command using the high-level Chat API.
 
+use super::util::MTP_DRAFT;
 use anyhow::{Result, anyhow};
 use futures::StreamExt;
 use std::io::{self, BufRead, Write};
@@ -91,7 +92,9 @@ pub async fn run(
         builder = builder.with_load_config(|c| c.prefer_gguf(true));
     }
 
-    if let Some(draft_name) = draft {
+    if draft == Some(MTP_DRAFT) {
+        builder = builder.multi_token_prediction(draft_tokens);
+    } else if let Some(draft_name) = draft {
         // Fail here with suggestions rather than inside the builder.
         let _ = crate::commands::util::resolve_model(draft_name, Some("decoder"))?;
         builder = builder.draft(draft_name, draft_tokens);

@@ -160,7 +160,9 @@ impl Chat {
             mode_overrides.max_new_tokens = Some(builder.mode.default_max_tokens());
         }
 
-        if let Some(ref draft) = builder.draft_model {
+        if builder.multi_token_prediction {
+            gen_builder = gen_builder.multi_token_prediction(builder.draft_tokens);
+        } else if let Some(ref draft) = builder.draft_model {
             gen_builder = gen_builder.draft(draft, builder.draft_tokens);
         }
 

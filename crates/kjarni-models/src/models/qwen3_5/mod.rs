@@ -7,6 +7,7 @@ pub mod cpu_decoder;
 pub mod gpu_decoder;
 pub mod layers;
 pub mod model;
+pub mod mtp;
 #[cfg(test)]
 mod tests;
 

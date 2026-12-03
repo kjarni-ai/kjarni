@@ -16,6 +16,27 @@ use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use ndarray::{Array1, Array2, Array3};
 
+/// A multi-token-prediction head inside a model, such as Qwen 3.5's: from the
+/// model's hidden state at one position and the token after it, it predicts
+/// the token after that. It shares the model's embeddings and output layer.
+#[async_trait]
+pub trait MultiTokenPrediction: Send + Sync {
+    /// A cache for the head's own attention, with room for `capacity` positions.
+    fn new_mtp_cache(&self, capacity: usize) -> Result<Box<dyn Cache>>;
+
+    /// Runs the head over `tokens`, each paired with the model's final hidden
+    /// state at the position before it (`hidden`, `[tokens, hidden]`),
+    /// continuing from where `cache` ends. Returns the logits for the token
+    /// after the last one, and the head's own hidden state there, which
+    /// stands in for the model's to draft further ahead.
+    async fn mtp_forward(
+        &self,
+        hidden: &Array2<f32>,
+        tokens: &[u32],
+        cache: &mut dyn Cache,
+    ) -> Result<(Array1<f32>, Array1<f32>)>;
+}
+
 /// Defines the generation loop.
 #[async_trait]
 pub trait DecoderGenerationBackend: Send + Sync {
@@ -59,6 +80,20 @@ pub trait DecoderGenerationBackend: Send + Sync {
         tokens: &[u32],
         cache: &mut dyn Cache,
     ) -> Result<Array2<f32>>;
+
+    /// [`forward_batch`](Self::forward_batch), also returning each position's
+    /// final hidden state, `[tokens, hidden]`. Logits are computed only for
+    /// the last `logit_rows` positions, `[logit_rows, vocab]`: a prompt's
+    /// logits at every position would be far larger than its hidden states.
+    async fn forward_batch_with_hidden(
+        &self,
+        _model: &dyn DecoderLanguageModel,
+        _tokens: &[u32],
+        _cache: &mut dyn Cache,
+        _logit_rows: usize,
+    ) -> Result<(Array2<f32>, Array2<f32>)> {
+        Err(anyhow!("this backend does not return hidden states"))
+    }
 
     /// Process single token, return next logits
     async fn decode_one(
@@ -336,6 +371,12 @@ pub trait DecoderLanguageModel: LanguageModel {
 
     /// Specifies the generation loop strategy (e.g., Pipelined vs Legacy).
     fn autoregressive_loop(&self) -> AutoregressiveLoop;
+
+    /// The model's multi-token-prediction head, when it has one loaded, to
+    /// draft for speculative decoding with no second model.
+    fn multi_token_prediction(&self) -> Option<&dyn MultiTokenPrediction> {
+        None
+    }
 
     /// Returns the default generation config for this specific model type.
     fn get_default_generation_config(&self) -> GenerationConfig {

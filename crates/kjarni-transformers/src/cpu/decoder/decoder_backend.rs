@@ -125,6 +125,35 @@ impl DecoderGenerationBackend for CpuDecoderBackend {
         Ok(logits.into_shape_with_order((tokens.len(), vocab))?)
     }
 
+    async fn forward_batch_with_hidden(
+        &self,
+        model: &dyn DecoderLanguageModel,
+        tokens: &[u32],
+        cache: &mut dyn Cache,
+        logit_rows: usize,
+    ) -> Result<(Array2<f32>, Array2<f32>)> {
+        let ops = model
+            .decoder_cpu_ops()
+            .ok_or_else(|| anyhow!("Model does not support CPU execution"))?;
+
+        let offset = cache.get_seq_length();
+        let tokens_array = Array2::from_shape_vec((1, tokens.len()), tokens.to_vec())?;
+        let hidden = ops.embed(&tokens_array, offset)?;
+        let mask = ops.get_attention_mask(tokens.len(), offset)?;
+        let output = ops.decoder().forward(&hidden, &mask, offset, Some(cache))?;
+        cache.set_seq_length(offset + tokens.len());
+
+        let from = tokens.len() - logit_rows.min(tokens.len());
+        let tail = output.slice(ndarray::s![.., from.., ..]).to_owned();
+        let logits = ops.project_to_logits(&tail)?;
+        let vocab = logits.shape()[2];
+        let width = output.shape()[2];
+        Ok((
+            logits.into_shape_with_order((tokens.len() - from, vocab))?,
+            output.into_shape_with_order((tokens.len(), width))?,
+        ))
+    }
+
     /// Processes a single token and returns logits for the next token.
     async fn decode_one(
         &self,

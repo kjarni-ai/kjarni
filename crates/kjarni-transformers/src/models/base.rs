@@ -185,6 +185,9 @@ pub struct ModelLoadConfig {
     /// first call on an uncached model downloads hundreds of megabytes and looks
     /// to the caller like a hang.
     pub quiet: bool,
+    /// Also load the model's multi-token-prediction head, when the checkpoint
+    /// has one, to draft for speculative decoding.
+    pub multi_token_prediction: bool,
 }
 
 impl ModelLoadConfig {

@@ -4,6 +4,9 @@ use std::fs::File;
 use std::io::{self, Read};
 use std::path::Path;
 
+/// The `--draft` value that drafts with the model's own multi-token-prediction head.
+pub const MTP_DRAFT: &str = "mtp";
+
 use kjarni::ModelType;
 
 /// Resolve input from: direct text, file path, or stdin

@@ -152,6 +152,28 @@ impl DecoderGenerationBackend for AnyDecoderBackend {
         }
     }
 
+    async fn forward_batch_with_hidden(
+        &self,
+        model: &dyn DecoderLanguageModel,
+        tokens: &[u32],
+        cache: &mut dyn Cache,
+        logit_rows: usize,
+    ) -> Result<(Array2<f32>, Array2<f32>)> {
+        match self {
+            AnyDecoderBackend::Cpu(backend) => {
+                backend
+                    .forward_batch_with_hidden(model, tokens, cache, logit_rows)
+                    .await
+            }
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+            AnyDecoderBackend::Gpu(backend) => {
+                backend
+                    .forward_batch_with_hidden(model, tokens, cache, logit_rows)
+                    .await
+            }
+        }
+    }
+
     async fn decode_one(
         &self,
         model: &dyn DecoderLanguageModel,

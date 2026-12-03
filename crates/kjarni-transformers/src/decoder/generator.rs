@@ -18,6 +18,16 @@ use crate::models::base::AutoregressiveLoop;
 use crate::stats::GenerationStats;
 use crate::{Conversation, prelude::*};
 
+/// What proposes the tokens a speculative pass checks.
+enum Proposal {
+    Draft(
+        Arc<dyn DecoderLanguageModel + Send + Sync>,
+        crate::decoder::backend::AnyDecoderBackend,
+    ),
+    Lookup,
+    Mtp,
+}
+
 pub struct DecoderGenerator {
     pub model: Arc<dyn DecoderLanguageModel + Send + Sync>,
     backend: AnyDecoderBackend,
@@ -261,15 +271,22 @@ impl DecoderGenerator {
         // Speculation needs both halves: a draft model loaded on this generator,
         // and parameters asked for by the caller. Either alone falls through to
         // plain decoding, so loading a draft costs nothing until it is requested.
-        // Prompt lookup needs no draft model and takes precedence over one.
+        // The model's own head and prompt lookup need no draft model and take
+        // precedence over one, the head first.
         // A constrained output takes the plain path: the speculative loops do
         // not mask their proposals.
         let spec = match (&self.draft, &config.speculation) {
             _ if constrained.is_some() => None,
-            (_, Some(params)) if params.prompt_lookup.is_some() => Some((None, params.clone())),
-            (Some(d), Some(params)) => {
-                Some((Some((d.model.clone(), d.backend.clone())), params.clone()))
+            (_, Some(params)) if params.multi_token_prediction => {
+                Some((Proposal::Mtp, params.clone()))
             }
+            (_, Some(params)) if params.prompt_lookup.is_some() => {
+                Some((Proposal::Lookup, params.clone()))
+            }
+            (Some(d), Some(params)) => Some((
+                Proposal::Draft(d.model.clone(), d.backend.clone()),
+                params.clone(),
+            )),
             _ => None,
         };
 
@@ -298,7 +315,18 @@ impl DecoderGenerator {
 
             local_rt.block_on(async {
                 let result = match spec {
-                    Some((Some((draft_model, draft_backend)), params)) => {
+                    Some((Proposal::Mtp, params)) => crate::cpu::decoder::run_mtp_generation_loop(
+                        model,
+                        backend,
+                        input_tokens,
+                        config,
+                        &params,
+                        tx.clone(),
+                        cancellation,
+                    )
+                    .await
+                    .map(|_| ()),
+                    Some((Proposal::Draft(draft_model, draft_backend), params)) => {
                         crate::cpu::decoder::run_speculative_generation_loop(
                             model,
                             backend,
@@ -313,18 +341,20 @@ impl DecoderGenerator {
                         .await
                         .map(|_| ())
                     }
-                    Some((None, params)) => crate::cpu::decoder::run_prompt_lookup_generation_loop(
-                        model,
-                        backend,
-                        input_tokens,
-                        config,
-                        &params,
-                        params.prompt_lookup.unwrap_or(1),
-                        tx.clone(),
-                        cancellation,
-                    )
-                    .await
-                    .map(|_| ()),
+                    Some((Proposal::Lookup, params)) => {
+                        crate::cpu::decoder::run_prompt_lookup_generation_loop(
+                            model,
+                            backend,
+                            input_tokens,
+                            config,
+                            &params,
+                            params.prompt_lookup.unwrap_or(1),
+                            tx.clone(),
+                            cancellation,
+                        )
+                        .await
+                        .map(|_| ())
+                    }
                     None => match prefix {
                         Some(pc) => {
                             let mut guard = pc.lock().await;

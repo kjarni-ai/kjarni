@@ -8,10 +8,12 @@ use kjarni_models::models::llama::LlamaModel;
 use kjarni_models::models::qwen::QwenModel;
 use kjarni_models::models::qwen3_5::Qwen3_5Model;
 use kjarni_transformers::common::stream::TokenType;
-use kjarni_transformers::common::{DecodingStrategy, GenerationConfig, SpeculationParams};
+use kjarni_transformers::common::{
+    DecodingStrategy, GenerationConfig, SamplingParams, SpeculationParams,
+};
 use kjarni_transformers::cpu::decoder::{
-    CpuDecoderBackend, SpeculationStats, run_prompt_lookup_generation_loop,
-    run_speculative_generation_loop,
+    CpuDecoderBackend, SpeculationStats, run_mtp_generation_loop,
+    run_prompt_lookup_generation_loop, run_speculative_generation_loop,
 };
 use kjarni_transformers::decoder::backend::AnyDecoderBackend;
 use kjarni_transformers::decoder::generator::run_generation_loop;
@@ -107,6 +109,7 @@ async fn speculative_matches_plain_greedy() {
     let spec = SpeculationParams {
         num_tokens: 4,
         prompt_lookup: None,
+        ..Default::default()
     };
     let t1 = Instant::now();
     let tm: Arc<dyn DecoderLanguageModel + Send + Sync> = target.clone();
@@ -183,6 +186,7 @@ async fn speculation_depth_sweep() {
         let spec = SpeculationParams {
             num_tokens: k,
             prompt_lookup: None,
+            ..Default::default()
         };
         let t1 = Instant::now();
         let tm: Arc<dyn DecoderLanguageModel + Send + Sync> = target.clone();
@@ -242,6 +246,7 @@ async fn speculation_respects_repetition_penalty() {
     let spec = SpeculationParams {
         num_tokens: 4,
         prompt_lookup: None,
+        ..Default::default()
     };
     let tm: Arc<dyn DecoderLanguageModel + Send + Sync> = target.clone();
     let dm: Arc<dyn DecoderLanguageModel + Send + Sync> = draft.clone();
@@ -291,6 +296,7 @@ async fn speculation_does_not_emit_stop_tokens() {
     let spec = SpeculationParams {
         num_tokens: 6,
         prompt_lookup: None,
+        ..Default::default()
     };
     let tm: Arc<dyn DecoderLanguageModel + Send + Sync> = target.clone();
     let dm: Arc<dyn DecoderLanguageModel + Send + Sync> = draft.clone();
@@ -374,6 +380,7 @@ async fn run_draft(
     let spec = SpeculationParams {
         num_tokens: depth,
         prompt_lookup: None,
+        ..Default::default()
     };
     let run = run_speculative_generation_loop(
         model.clone(),
@@ -400,6 +407,7 @@ async fn run_lookup(model: &DynModel, ids: &[u32], config: GenerationConfig, dep
     let spec = SpeculationParams {
         num_tokens: depth,
         prompt_lookup: Some(3),
+        ..Default::default()
     };
     let run = run_prompt_lookup_generation_loop(
         model.clone(),
@@ -416,6 +424,31 @@ async fn run_lookup(model: &DynModel, ids: &[u32], config: GenerationConfig, dep
         text,
         secs: start.elapsed().as_secs_f64(),
         stats: Some(result.expect("prompt lookup generation")),
+    }
+}
+
+async fn run_mtp(model: &DynModel, ids: &[u32], config: GenerationConfig, depth: usize) -> Run {
+    let (tx, rx) = tokio::sync::mpsc::channel(4096);
+    let start = Instant::now();
+    let spec = SpeculationParams {
+        num_tokens: depth,
+        multi_token_prediction: true,
+        ..Default::default()
+    };
+    let run = run_mtp_generation_loop(
+        model.clone(),
+        AnyDecoderBackend::for_model(model.as_ref()).unwrap(),
+        ids.to_vec(),
+        config,
+        &spec,
+        tx,
+        None,
+    );
+    let (result, text) = tokio::join!(run, collect(rx));
+    Run {
+        text,
+        secs: start.elapsed().as_secs_f64(),
+        stats: Some(result.expect("multi-token-prediction generation")),
     }
 }
 
@@ -464,11 +497,133 @@ async fn assert_speculation_is_exact(device: Device) {
 }
 
 async fn load_qwen3_5(mt: ModelType, device: Device) -> DynModel {
+    let config = ModelLoadConfig {
+        multi_token_prediction: true,
+        ..Default::default()
+    };
     Arc::new(
-        Qwen3_5Model::from_registry(mt, None, device, None, None)
+        Qwen3_5Model::from_registry(mt, None, device, None, Some(config))
             .await
             .expect("load"),
     )
+}
+
+/// The model's own head drafts; the text is still plain greedy's. Most of
+/// its first proposals should be kept: a head wired wrong still gives the
+/// right text, only slowly, so acceptance is what shows it reads its inputs
+/// right. Further proposals build on the first and are kept less often.
+async fn assert_qwen3_5_mtp_is_exact(device: Device) {
+    let target = load_qwen3_5(ModelType::Qwen3_5_0_8B, device).await;
+    for prompt in [FREE_PROMPT, COPY_PROMPT] {
+        let ids = encode(&target, prompt);
+        for config in [greedy(40), greedy_penalised(40)] {
+            let plain = run_plain(&target, &ids, config.clone()).await;
+            for depth in [1, 3, 5] {
+                let drafted = run_mtp(&target, &ids, config.clone(), depth).await;
+                let stats = drafted.stats.unwrap();
+                println!(
+                    "{device:?} depth {depth}: {}/{} accepted, {:.2} tokens per pass",
+                    stats.accepted,
+                    stats.proposed,
+                    stats.tokens_per_pass()
+                );
+                assert_eq!(drafted.text, plain.text, "mtp, depth {depth}");
+                assert!(
+                    depth > 1 || stats.accepted * 2 > stats.proposed,
+                    "the head's drafts are mostly wrong: {}/{}",
+                    stats.accepted,
+                    stats.proposed
+                );
+            }
+        }
+    }
+}
+
+/// The GPU head, which projects the embedding and hidden halves apart and sums
+/// them, gives the CPU head's logits from the same inputs.
+#[tokio::test]
+#[ignore = "needs a GPU and qwen3.5-0.8b in the local cache"]
+async fn qwen3_5_mtp_head_matches_across_devices() {
+    use kjarni_transformers::decoder::traits::DecoderGenerationBackend;
+
+    let mut heads = Vec::new();
+    for device in [Device::Cpu, Device::Wgpu] {
+        let model = load_qwen3_5(ModelType::Qwen3_5_0_8B, device).await;
+        let ids = encode(&model, FREE_PROMPT);
+        // The CPU's hidden states feed both heads, so only the heads differ.
+        let cpu = load_qwen3_5(ModelType::Qwen3_5_0_8B, Device::Cpu).await;
+        let backend = AnyDecoderBackend::for_model(cpu.as_ref()).unwrap();
+        let mut cache = cpu.new_cache(1, 512, 1).unwrap();
+        let (_, hidden) = backend
+            .forward_batch_with_hidden(cpu.as_ref(), &ids, cache.as_mut(), 1)
+            .await
+            .unwrap();
+        let head = model.multi_token_prediction().expect("the head is loaded");
+        let mut mtp_cache = head.new_mtp_cache(512).unwrap();
+        let n = ids.len() - 1;
+        let (logits, out) = head
+            .mtp_forward(
+                &hidden.slice(ndarray::s![..n, ..]).to_owned(),
+                &ids[1..],
+                mtp_cache.as_mut(),
+            )
+            .await
+            .unwrap();
+        heads.push((logits, out));
+    }
+    let (cpu, gpu) = (&heads[0], &heads[1]);
+    let argmax = |l: &ndarray::Array1<f32>| {
+        l.iter()
+            .enumerate()
+            .max_by(|a, b| a.1.total_cmp(b.1))
+            .unwrap()
+            .0
+    };
+    assert_eq!(argmax(&cpu.0), argmax(&gpu.0));
+    let logit_diff = (&cpu.0 - &gpu.0)
+        .mapv(f32::abs)
+        .fold(0f32, |m, &v| m.max(v));
+    let hidden_diff = (&cpu.1 - &gpu.1)
+        .mapv(f32::abs)
+        .fold(0f32, |m, &v| m.max(v));
+    println!("max difference: logits {logit_diff}, hidden {hidden_diff}");
+    assert!(logit_diff < 1e-3, "logits differ by {logit_diff}");
+}
+
+/// Sampling with `top_k = 1` takes the sampled path, where the head's own
+/// distributions decide what is kept, yet must give greedy's text.
+#[tokio::test]
+#[ignore = "loads qwen3.5-0.8b from the local cache"]
+async fn qwen3_5_mtp_sampling_keeps_the_target_distribution() {
+    let target = load_qwen3_5(ModelType::Qwen3_5_0_8B, Device::Cpu).await;
+    let ids = encode(&target, FREE_PROMPT);
+    let plain = run_plain(&target, &ids, greedy(30)).await;
+    let sampled = GenerationConfig {
+        max_new_tokens: Some(30),
+        strategy: DecodingStrategy::Sample(SamplingParams {
+            temperature: 0.8,
+            top_k: Some(1),
+            top_p: None,
+            min_p: None,
+        }),
+        ..Default::default()
+    };
+    let drafted = run_mtp(&target, &ids, sampled, 3).await;
+    let stats = drafted.stats.unwrap();
+    assert_eq!(drafted.text, plain.text);
+    assert!(stats.accepted > 0, "no draft was kept: {stats:?}");
+}
+
+#[tokio::test]
+#[ignore = "loads qwen3.5-0.8b from the local cache"]
+async fn qwen3_5_mtp_is_exact_on_the_cpu() {
+    assert_qwen3_5_mtp_is_exact(Device::Cpu).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a GPU and qwen3.5-0.8b in the local cache"]
+async fn qwen3_5_mtp_is_exact_on_the_gpu() {
+    assert_qwen3_5_mtp_is_exact(Device::Wgpu).await;
 }
 
 /// Qwen 3.5's Gated DeltaNet layers keep a recurrent state, which a rejected
@@ -547,6 +702,11 @@ async fn speculation_pass_cost() {
     let backend = AnyDecoderBackend::for_model(target.as_ref()).unwrap();
     let ids = encode(&target, COPY_PROMPT);
     let mut cache = target.new_cache(1, 400, 1).unwrap();
+    // As the speculative loop runs it: a recurrent cache keeps the states it
+    // needs to cut a pass back.
+    if let Ok(points) = std::env::var("KJARNI_BENCH_REWIND") {
+        cache.keep_rewind_points(points.parse().unwrap());
+    }
     let array = ndarray::Array2::from_shape_vec((1, ids.len()), ids.clone()).unwrap();
     backend
         .prefill(target.as_ref(), &array, cache.as_mut())
@@ -602,12 +762,14 @@ fn bench_draft() -> String {
 
 async fn load_bench_model(name: &str, device: Device) -> DynModel {
     let model_type = ModelType::from_cli_name(name).expect("a model name from `kjarni model list`");
-    let config = std::env::var("KJARNI_BENCH_GGUF")
-        .is_ok()
-        .then(|| ModelLoadConfig {
-            use_gguf: true,
-            ..Default::default()
-        });
+    let config = Some(ModelLoadConfig {
+        use_gguf: std::env::var("KJARNI_BENCH_GGUF").is_ok(),
+        target_dtype: std::env::var("KJARNI_BENCH_BF16")
+            .is_ok()
+            .then_some(kjarni_transformers::tensor::DType::BF16),
+        multi_token_prediction: true,
+        ..Default::default()
+    });
     if name.starts_with("qwen3.5") {
         Arc::new(
             Qwen3_5Model::from_registry(model_type, None, device, None, config)
@@ -632,7 +794,9 @@ async fn load_bench_model(name: &str, device: Device) -> DynModel {
 /// Prints the table: `cargo test --profile ci -p kjarni-models --test speculative_decoding
 /// speculation_benchmark -- --ignored --nocapture`. `KJARNI_BENCH_DEVICE=cpu` picks the CPU,
 /// `KJARNI_BENCH_TARGET` and `KJARNI_BENCH_DRAFT` the models, `KJARNI_BENCH_TOKENS` the length.
-/// `KJARNI_BENCH_GGUF=1` loads the quantized weights.
+/// `KJARNI_BENCH_GGUF=1` loads the quantized weights, `KJARNI_BENCH_BF16=1`
+/// the weights in bf16. A target with a
+/// multi-token-prediction head also drafts with it.
 #[tokio::test]
 #[ignore = "benchmark over real models"]
 async fn speculation_benchmark() {
@@ -668,6 +832,13 @@ async fn speculation_benchmark() {
             let run = run_lookup(&target, &ids, greedy(tokens), depth).await;
             print_run(&format!("lookup, depth {depth}"), &run, plain.secs, tokens);
             assert_eq!(run.text, plain.text);
+        }
+        if target.multi_token_prediction().is_some() {
+            for depth in [1, 2, 3, 4] {
+                let run = run_mtp(&target, &ids, greedy(tokens), depth).await;
+                print_run(&format!("mtp, depth {depth}"), &run, plain.secs, tokens);
+                assert_eq!(run.text, plain.text);
+            }
         }
     }
 }

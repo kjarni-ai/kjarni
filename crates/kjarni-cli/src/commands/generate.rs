@@ -1,5 +1,6 @@
 //! Text generation command using decoder models
 
+use super::util::MTP_DRAFT;
 use anyhow::{Result, anyhow};
 use futures::{StreamExt, pin_mut};
 
@@ -80,11 +81,14 @@ pub async fn run(
     // quantised model: the registry has no GGUF entries, so `llama3.2-3b-instruct`
     // resolves to the 6GB bf16 copy and decode streams four times the weights a
     // Q4_K_M file would.
-    let load_cfg = gguf.then(|| {
-        LoadConfigBuilder::new()
-            .prefer_gguf(true)
+    let mtp = draft == Some(MTP_DRAFT);
+    let load_cfg = (gguf || mtp).then(|| {
+        let mut config = LoadConfigBuilder::new()
+            .prefer_gguf(gguf)
             .build()
-            .into_inner()
+            .into_inner();
+        config.multi_token_prediction = mtp;
+        config
     });
 
     let folder = model_path.map(std::path::Path::new).filter(|p| p.is_dir());
@@ -146,7 +150,18 @@ pub async fn run(
     // pass. Decode is bandwidth bound, so reading the target's weights once for
     // k tokens instead of k times is the whole saving. The draft must share the
     // target's vocabulary or its proposals cannot be scored.
-    let speculation = if let Some(draft_name) = draft {
+    let speculation = if mtp {
+        if generator.model.multi_token_prediction().is_none() {
+            return Err(anyhow!(
+                "'{model}' has no multi-token-prediction head; --draft mtp needs a model trained with one, such as Qwen 3.5"
+            ));
+        }
+        Some(SpeculationParams {
+            num_tokens: draft_tokens,
+            multi_token_prediction: true,
+            ..Default::default()
+        })
+    } else if let Some(draft_name) = draft {
         let draft_type = ModelType::from_cli_name(draft_name)
             .ok_or_else(|| anyhow!("{}", model_not_found_error(draft_name, Some("decoder"))))?;
         if !quiet {
@@ -157,11 +172,13 @@ pub async fn run(
         Some(SpeculationParams {
             num_tokens: draft_tokens,
             prompt_lookup,
+            ..Default::default()
         })
     } else if prompt_lookup.is_some() {
         Some(SpeculationParams {
             num_tokens: draft_tokens,
             prompt_lookup,
+            ..Default::default()
         })
     } else {
         None

@@ -238,6 +238,168 @@ pub struct Qwen3_5GpuDecoder {
     attention: GpuRoPEAttention,
     rope: Arc<GpuRoPE>,
     kernels: Kernels,
+    /// The multi-token-prediction head, when asked for and present.
+    mtp: Option<GpuMtp>,
+}
+
+/// One layer of `kind`, its tensors named by `t`, using KV cache layer `slot`
+/// or, for a Gated DeltaNet layer, recurrent states `slot` and `slot + 1`.
+fn build_layer(
+    context: &Arc<WgpuContext>,
+    weights: &ModelWeights,
+    c: &Qwen3_5Config,
+    kind: LayerKind,
+    t: &dyn Fn(&str) -> String,
+    slot: usize,
+    target_dtype: Option<DType>,
+) -> Result<Layer> {
+    let matrix = |name: String| -> Result<GpuTensor> {
+        GpuTensor::from_model_weights(context, weights, &name, target_dtype, &name)
+            .with_context(|| format!("loading {name}"))
+    };
+    let vector = |name: String| -> Result<Array1<f32>> {
+        weights
+            .get_array1(&name)
+            .with_context(|| format!("loading {name}"))
+    };
+    let upload = |v: &Array1<f32>| GpuTensor::from_ndarray(context, v);
+    // A llama.cpp GGUF stores these norms with their +1 already added.
+    let norm = |name: String| -> Result<GpuRMSNormWeights> {
+        let w = vector(name)?;
+        let w = if c.norm_offset { w + 1.0 } else { w };
+        GpuRMSNormWeights::new(upload(&w)?)
+    };
+    let mixer = match kind {
+        LayerKind::FullAttention => {
+            let head_norm = |name: &str| -> Result<GpuTensor> {
+                let w = vector(t(name))?;
+                upload(&if c.norm_offset { w + 1.0 } else { w })
+            };
+            Mixer::Attention(Attention {
+                q: matrix(t("self_attn.q_proj.weight"))?,
+                k: matrix(t("self_attn.k_proj.weight"))?,
+                v: matrix(t("self_attn.v_proj.weight"))?,
+                o: matrix(t("self_attn.o_proj.weight"))?,
+                q_norm: head_norm("self_attn.q_norm.weight")?,
+                k_norm: head_norm("self_attn.k_norm.weight")?,
+                slot,
+            })
+        }
+        LayerKind::LinearAttention => {
+            let name = t("linear_attn.conv1d.weight");
+            let conv: Array2<f32> = if c.llama_cpp_layout {
+                weights.get_array2(&name)
+            } else {
+                weights.get_array3(&name).and_then(|w| {
+                    let (channels, _, kernel) = w.dim();
+                    Ok(w.into_shape_with_order((channels, kernel))?)
+                })
+            }
+            .with_context(|| format!("loading {name}"))?;
+            ensure!(
+                conv.dim() == (c.conv_dim(), c.conv_kernel),
+                "{name} is {:?}; expected {} channels of {}",
+                conv.dim(),
+                c.conv_dim(),
+                c.conv_kernel
+            );
+            let a_log = vector(t("linear_attn.A_log"))?;
+            let neg_a = if c.llama_cpp_layout {
+                a_log
+            } else {
+                a_log.mapv(|v| -v.exp())
+            };
+            let params = concatenate![Axis(0), neg_a, vector(t("linear_attn.dt_bias"))?];
+            Mixer::DeltaNet(DeltaNet {
+                qkv: matrix(t("linear_attn.in_proj_qkv.weight"))?,
+                z: matrix(t("linear_attn.in_proj_z.weight"))?,
+                b: matrix(t("linear_attn.in_proj_b.weight"))?,
+                a: matrix(t("linear_attn.in_proj_a.weight"))?,
+                out: matrix(t("linear_attn.out_proj.weight"))?,
+                conv: GpuTensor::from_ndarray(context, &conv.as_standard_layout().to_owned())?,
+                params: upload(&params)?,
+                norm: upload(&vector(t("linear_attn.norm.weight"))?)?,
+                slot,
+            })
+        }
+    };
+    Ok(Layer {
+        input_norm: norm(t("input_layernorm.weight"))?,
+        mixer,
+        post_norm: norm(t("post_attention_layernorm.weight"))?,
+        mlp: GpuSwiGLUFFNWeights::new(
+            matrix(t("mlp.gate_proj.weight"))?,
+            matrix(t("mlp.up_proj.weight"))?,
+            matrix(t("mlp.down_proj.weight"))?,
+        )?,
+    })
+}
+
+/// Qwen 3.5's multi-token-prediction head on the GPU; see the CPU's
+/// [`Qwen3_5Mtp`](super::mtp::Qwen3_5Mtp). `fc` is kept as its two halves, the
+/// one that takes the embedding and the one that takes the hidden state, so
+/// the two are projected and summed with no concatenation.
+struct GpuMtp {
+    fc_embedding: GpuTensor,
+    fc_hidden: GpuTensor,
+    pre_fc_norm_embedding: GpuRMSNormWeights,
+    pre_fc_norm_hidden: GpuRMSNormWeights,
+    layer: Layer,
+    norm: GpuRMSNormWeights,
+}
+
+impl GpuMtp {
+    fn load(
+        context: &Arc<WgpuContext>,
+        weights: &ModelWeights,
+        c: &Qwen3_5Config,
+        target_dtype: Option<DType>,
+    ) -> Result<Option<Self>> {
+        if !weights.contains("mtp.fc.weight") {
+            return Ok(None);
+        }
+        let norm = |name: &str| -> Result<GpuRMSNormWeights> {
+            let w = weights
+                .get_array1(name)
+                .with_context(|| format!("loading {name}"))?;
+            let w = if c.norm_offset { w + 1.0 } else { w };
+            GpuRMSNormWeights::new(GpuTensor::from_ndarray(context, &w)?)
+        };
+        let fc = weights
+            .get_array2("mtp.fc.weight")
+            .context("loading mtp.fc.weight")?;
+        let h = c.hidden_size;
+        ensure!(
+            fc.dim() == (h, 2 * h),
+            "mtp.fc.weight is {:?}; expected ({h}, {})",
+            fc.dim(),
+            2 * h
+        );
+        let half = |from: usize| {
+            GpuTensor::from_ndarray(
+                context,
+                &fc.slice(ndarray::s![.., from..from + h])
+                    .as_standard_layout()
+                    .to_owned(),
+            )
+        };
+        Ok(Some(Self {
+            fc_embedding: half(0)?,
+            fc_hidden: half(h)?,
+            pre_fc_norm_embedding: norm("mtp.pre_fc_norm_embedding.weight")?,
+            pre_fc_norm_hidden: norm("mtp.pre_fc_norm_hidden.weight")?,
+            layer: build_layer(
+                context,
+                weights,
+                c,
+                LayerKind::FullAttention,
+                &|n: &str| format!("mtp.layers.0.{n}"),
+                0,
+                target_dtype,
+            )?,
+            norm: norm("mtp.norm.weight")?,
+        }))
+    }
 }
 
 impl Qwen3_5GpuDecoder {
@@ -247,6 +409,7 @@ impl Qwen3_5GpuDecoder {
         config: Arc<Qwen3_5Config>,
         rope: Arc<GpuRoPE>,
         target_dtype: Option<DType>,
+        load_mtp: bool,
     ) -> Result<Self> {
         let c = &config;
         ensure!(
@@ -258,10 +421,6 @@ impl Qwen3_5GpuDecoder {
             "the GPU kernels take key heads of up to {MAX_KEY_DIM} and convolutions of up to {MAX_CONV_KERNEL}"
         );
         let eps = c.rms_norm_eps;
-        let matrix = |name: String| -> Result<GpuTensor> {
-            GpuTensor::from_model_weights(context, weights, &name, target_dtype, &name)
-                .with_context(|| format!("loading {name}"))
-        };
         let vector = |name: String| -> Result<Array1<f32>> {
             weights
                 .get_array1(&name)
@@ -278,77 +437,26 @@ impl Qwen3_5GpuDecoder {
         let (mut attention_slot, mut state_slot) = (0, 0);
         let mut layers = Vec::with_capacity(c.num_hidden_layers);
         for (i, kind) in c.layer_kinds.iter().enumerate() {
-            let t = |name: &str| c.layer_tensor(i, name);
-            let mixer = match kind {
-                LayerKind::FullAttention => {
-                    let head_norm = |name: &str| -> Result<GpuTensor> {
-                        let w = vector(t(name))?;
-                        upload(&if c.norm_offset { w + 1.0 } else { w })
-                    };
-                    attention_slot += 1;
-                    Mixer::Attention(Attention {
-                        q: matrix(t("self_attn.q_proj.weight"))?,
-                        k: matrix(t("self_attn.k_proj.weight"))?,
-                        v: matrix(t("self_attn.v_proj.weight"))?,
-                        o: matrix(t("self_attn.o_proj.weight"))?,
-                        q_norm: head_norm("self_attn.q_norm.weight")?,
-                        k_norm: head_norm("self_attn.k_norm.weight")?,
-                        slot: attention_slot - 1,
-                    })
-                }
-                LayerKind::LinearAttention => {
-                    let name = t("linear_attn.conv1d.weight");
-                    let conv: Array2<f32> = if c.llama_cpp_layout {
-                        weights.get_array2(&name)
-                    } else {
-                        weights.get_array3(&name).and_then(|w| {
-                            let (channels, _, kernel) = w.dim();
-                            Ok(w.into_shape_with_order((channels, kernel))?)
-                        })
-                    }
-                    .with_context(|| format!("loading {name}"))?;
-                    ensure!(
-                        conv.dim() == (c.conv_dim(), c.conv_kernel),
-                        "{name} is {:?}; expected {} channels of {}",
-                        conv.dim(),
-                        c.conv_dim(),
-                        c.conv_kernel
-                    );
-                    let a_log = vector(t("linear_attn.A_log"))?;
-                    let neg_a = if c.llama_cpp_layout {
-                        a_log
-                    } else {
-                        a_log.mapv(|v| -v.exp())
-                    };
-                    let params = concatenate![Axis(0), neg_a, vector(t("linear_attn.dt_bias"))?];
-                    state_slot += 2;
-                    Mixer::DeltaNet(DeltaNet {
-                        qkv: matrix(t("linear_attn.in_proj_qkv.weight"))?,
-                        z: matrix(t("linear_attn.in_proj_z.weight"))?,
-                        b: matrix(t("linear_attn.in_proj_b.weight"))?,
-                        a: matrix(t("linear_attn.in_proj_a.weight"))?,
-                        out: matrix(t("linear_attn.out_proj.weight"))?,
-                        conv: GpuTensor::from_ndarray(
-                            context,
-                            &conv.as_standard_layout().to_owned(),
-                        )?,
-                        params: upload(&params)?,
-                        norm: upload(&vector(t("linear_attn.norm.weight"))?)?,
-                        slot: state_slot - 2,
-                    })
-                }
+            let (slot, step) = match kind {
+                LayerKind::FullAttention => (&mut attention_slot, 1),
+                LayerKind::LinearAttention => (&mut state_slot, 2),
             };
-            layers.push(Layer {
-                input_norm: norm(t("input_layernorm.weight"))?,
-                mixer,
-                post_norm: norm(t("post_attention_layernorm.weight"))?,
-                mlp: GpuSwiGLUFFNWeights::new(
-                    matrix(t("mlp.gate_proj.weight"))?,
-                    matrix(t("mlp.up_proj.weight"))?,
-                    matrix(t("mlp.down_proj.weight"))?,
-                )?,
-            });
+            layers.push(build_layer(
+                context,
+                weights,
+                c,
+                *kind,
+                &|name: &str| c.layer_tensor(i, name),
+                *slot,
+                target_dtype,
+            )?);
+            *slot += step;
         }
+        let mtp = if load_mtp {
+            GpuMtp::load(context, weights, c, target_dtype)?
+        } else {
+            None
+        };
 
         let embeddings = LoadedEmbeddings::new(
             Some(context),
@@ -378,6 +486,7 @@ impl Qwen3_5GpuDecoder {
             rope,
             kernels: Kernels::new(&context.device, context.f16_kv_cache),
             config,
+            mtp,
         })
     }
 
@@ -413,6 +522,107 @@ impl Qwen3_5GpuDecoder {
             kv_dtype,
         )?
         .with_recurrent(recurrent))
+    }
+
+    /// Whether the multi-token-prediction head is loaded.
+    pub fn has_mtp(&self) -> bool {
+        self.mtp.is_some()
+    }
+
+    /// A KV cache for the head's attention layer.
+    pub fn new_mtp_cache(&self, capacity: usize) -> Result<GpuKVCache> {
+        let c = &self.config;
+        GpuKVCache::with_dtype(
+            &self.context,
+            1,
+            1,
+            c.num_key_value_heads,
+            c.head_dim,
+            capacity,
+            GpuDecoder::kv_cache_dtype(self),
+        )
+    }
+
+    /// Runs the head over `tokens`, each with `hidden`, the model's final
+    /// hidden state at the position before it (`[tokens, hidden]`), on from
+    /// where `cache` ends. Returns the head's normalised output, `[1, tokens,
+    /// hidden]`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn mtp_forward(
+        &self,
+        encoder: &mut kjarni_transformers::gpu::GpuEncoder,
+        pool: &mut GpuTensorPool,
+        tokens: ModelInput<'_>,
+        hidden: &GpuTensor,
+        attention_mask: &GpuTensor,
+        cache: &mut GpuKVCache,
+    ) -> Result<GpuTensor> {
+        let head = self
+            .mtp
+            .as_ref()
+            .ok_or_else(|| anyhow!("the multi-token-prediction head is not loaded"))?;
+        let offset = cache.get_seq_length();
+        let embedded = self.embed(encoder, pool, tokens, offset)?;
+        let (batch, seq, width) = embedded.dims3();
+        let rows = batch * seq;
+        let embedded = embedded.view(vec![rows, width]);
+
+        let normed_embedding = pool.get(vec![rows, width]);
+        self.norm.encode(
+            encoder,
+            &head.pre_fc_norm_embedding,
+            &embedded,
+            &normed_embedding,
+        );
+        let normed_hidden = pool.get(vec![rows, width]);
+        self.norm
+            .encode(encoder, &head.pre_fc_norm_hidden, hidden, &normed_hidden);
+        let from_embedding = self.linear(encoder, pool, &normed_embedding, &head.fc_embedding);
+        let from_hidden = self.linear(encoder, pool, &normed_hidden, &head.fc_hidden);
+        let x = pool.get(vec![rows, width]);
+        self.add
+            .encode(encoder, &[&from_embedding, &from_hidden], &x);
+
+        let normed = pool.get(vec![rows, width]);
+        self.norm
+            .encode(encoder, &head.layer.input_norm, &x, &normed);
+        let Mixer::Attention(attention) = &head.layer.mixer else {
+            return Err(anyhow!("the head's layer is an attention layer"));
+        };
+        let mixed = self.attention(
+            encoder,
+            pool,
+            attention,
+            &normed.view(vec![batch, seq, width]),
+            attention_mask,
+            batch,
+            seq,
+            offset,
+            cache,
+        )?;
+        let mixed_in = pool.get(vec![rows, width]);
+        let normed = pool.get(vec![rows, width]);
+        self.norm.encode_add(
+            encoder,
+            &head.layer.post_norm,
+            &x,
+            &mixed.view(vec![rows, width]),
+            &mixed_in,
+            &normed,
+        );
+        let mlp = pool.get(vec![rows, width]);
+        self.ffn
+            .encode(encoder, &head.layer.mlp, &normed, &mlp, pool);
+        let summed = pool.get(vec![rows, width]);
+        self.add.encode(encoder, &[&mixed_in, &mlp], &summed);
+        let out = pool.get(vec![batch, seq, width]);
+        self.norm.encode(
+            encoder,
+            &head.norm,
+            &summed.view(vec![batch, seq, width]),
+            &out,
+        );
+        Ok(out)
     }
 
     fn linear(

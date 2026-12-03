@@ -12,8 +12,8 @@ pub use crate::cpu::decoder::{
     gqa_projection::GQAProjection,
     rope_decoder_layer::CpuRoPEDecoderLayer,
     speculation::{
-        DraftModelContext, SpeculationStats, run_prompt_lookup_generation_loop,
-        run_speculative_generation_loop,
+        DraftModelContext, SpeculationStats, run_mtp_generation_loop,
+        run_prompt_lookup_generation_loop, run_speculative_generation_loop,
     },
 };
 

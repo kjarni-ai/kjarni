@@ -108,6 +108,13 @@ pub struct SpeculationParams {
     /// Propose tokens from earlier in the text instead of with a draft model, matching
     /// up to this many tokens at the end of it.
     pub prompt_lookup: Option<usize>,
+
+    /// Propose tokens with the model's own multi-token-prediction head, which
+    /// must be loaded ([`ModelLoadConfig::multi_token_prediction`]). Takes
+    /// precedence over prompt lookup and a draft model.
+    ///
+    /// [`ModelLoadConfig::multi_token_prediction`]: crate::models::base::ModelLoadConfig::multi_token_prediction
+    pub multi_token_prediction: bool,
 }
 
 impl Default for SpeculationParams {
@@ -115,6 +122,7 @@ impl Default for SpeculationParams {
         Self {
             num_tokens: 4,
             prompt_lookup: None,
+            multi_token_prediction: false,
         }
     }
 }

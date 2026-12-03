@@ -163,6 +163,11 @@ var (
 	// Subtitle helpers: optional so an un-rebuilt embedded binary still loads.
 	_transcriptionToSRTSym uintptr
 	_transcriptionToVTTSym uintptr
+	// Newer than the rest: a library without them still loads, and the
+	// functions that need them say what is missing.
+	_transcriptionSRTSym uintptr
+	_transcriptionVTTSym uintptr
+	_indexRemoveSym      uintptr
 
 	// Summarizer
 	_summarizerNewSym       uintptr
@@ -399,6 +404,9 @@ func initFFI() error {
 	_liveFreeSym, _ = symbol(handle, "kjarni_live_free")
 	_liveWordsFreeSym, _ = symbol(handle, "kjarni_live_words_free")
 	_transcriptionToVTTSym, _ = symbol(handle, "kjarni_transcription_to_vtt")
+	_transcriptionSRTSym, _ = symbol(handle, "kjarni_transcription_srt")
+	_transcriptionVTTSym, _ = symbol(handle, "kjarni_transcription_vtt")
+	_indexRemoveSym, _ = symbol(handle, "kjarni_index_remove")
 
 	// Summarizer
 	if _summarizerNewSym, err = symbol(handle, "kjarni_summarizer_new"); err != nil {

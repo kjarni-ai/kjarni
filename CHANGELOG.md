@@ -20,6 +20,12 @@
   each of its last positions, so rejected tokens are cut back exactly, on the
   CPU and the GPU.
 
+- **Go: remove files from an index, and subtitles from the C API.**
+  `kjarni.RemoveFromIndex(indexPath, paths)` drops the chunks of the given
+  files, or of every file under the given folders, without loading a model,
+  as the other bindings do. `Transcript.ToSRT` and `ToVTT` call
+  `kjarni_transcription_srt` and `_vtt`, so a transcript with no segments
+  gets the same single cue in Go as in Python, C# and C++.
 - **Whisper in the browser.** `kjarni-wasm` has `WasmTranscriber`: load a Whisper
   `.kjq`, then `transcribe(samples, language, translate, timestamps)` on 16 kHz
   mono samples, or `transcribe_with_progress` with a callback per 30-second

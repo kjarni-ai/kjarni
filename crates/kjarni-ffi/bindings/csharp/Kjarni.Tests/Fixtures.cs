@@ -13,6 +13,9 @@ namespace Kjarni.Tests
 
         public static string SpeechWav => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "speech.wav");
 
+        /// <summary>Kennedy, a LibriVox reader, then Kennedy again; 35 seconds.</summary>
+        public static string TwoSpeakers => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "two_speakers.flac");
+
         public static string Photos => Path.Combine(RepoRoot, "tests", "fixtures", "clip", "photos");
 
         private static string FindRoot()

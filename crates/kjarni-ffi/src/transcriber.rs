@@ -30,6 +30,14 @@ pub struct KjarniTranscriberConfig {
     /// Folder holding a Whisper model in the Hugging Face layout, used instead of
     /// `model_name`. Null uses the registry.
     pub model_path: *const c_char,
+    /// Non-zero times each word: a transcript then has `words`. Whisper times
+    /// its words on the CPU only.
+    pub word_timestamps: i32,
+    /// Non-zero says who speaks: each segment and word gets a speaker, and a
+    /// segment is split where its speaker changes. Loads NVIDIA's Nemotron 3
+    /// Diarization with the model (a 400 MB download on first use), and times
+    /// words as `word_timestamps` does.
+    pub speakers: i32,
 }
 
 /// Get default transcriber configuration.
@@ -42,6 +50,8 @@ pub extern "C" fn kjarni_transcriber_config_default() -> KjarniTranscriberConfig
         translate: 0,
         quiet: 0,
         model_path: ptr::null(),
+        word_timestamps: 0,
+        speakers: 0,
     }
 }
 
@@ -59,6 +69,27 @@ pub struct KjarniTranscriptionSegment {
     /// End, in seconds from the beginning of the audio.
     pub end: f32,
     pub text: *mut c_char,
+    /// Who speaks, numbered from 0 in the order they are first heard, with
+    /// `speakers` on; otherwise -1.
+    pub speaker: i32,
+}
+
+/// One timed word of a transcript. `text` is owned by the enclosing
+/// [`KjarniTranscription`].
+#[repr(C)]
+pub struct KjarniTranscriptionWord {
+    /// Start, in seconds from the beginning of the audio.
+    pub start: f32,
+    /// End, in seconds from the beginning of the audio.
+    pub end: f32,
+    /// The word with its leading space and attached punctuation, as in the
+    /// segment's text.
+    pub text: *mut c_char,
+    /// Who says it, as in [`KjarniTranscriptionSegment::speaker`]; -1 without
+    /// `speakers`.
+    pub speaker: i32,
+    /// The index in `segments` of the segment the word is in.
+    pub segment: usize,
 }
 
 /// A transcript. Free with [`kjarni_transcription_free`].
@@ -72,6 +103,10 @@ pub struct KjarniTranscription {
     pub duration_secs: f32,
     pub segments: *mut KjarniTranscriptionSegment,
     pub len: usize,
+    /// Every segment's words, in order, with `word_timestamps` or `speakers`;
+    /// otherwise null. Null too where the model did not time its words.
+    pub words: *mut KjarniTranscriptionWord,
+    pub words_len: usize,
 }
 
 impl KjarniTranscription {
@@ -82,6 +117,8 @@ impl KjarniTranscription {
             duration_secs: 0.0,
             segments: ptr::null_mut(),
             len: 0,
+            words: ptr::null_mut(),
+            words_len: 0,
         }
     }
 
@@ -94,29 +131,85 @@ impl KjarniTranscription {
     }
 
     fn from_result(result: TranscriptionResult) -> Self {
-        let mut segments: Vec<KjarniTranscriptionSegment> = result
+        let segments: Vec<KjarniTranscriptionSegment> = result
             .segments
             .iter()
             .map(|s| KjarniTranscriptionSegment {
                 start: s.start,
                 end: s.end,
                 text: Self::c_string(&s.text),
+                speaker: speaker_number(s.speaker),
             })
             .collect();
-        segments.shrink_to_fit();
-        let len = segments.len();
-        let segments_ptr = if len == 0 {
-            ptr::null_mut()
-        } else {
-            Box::into_raw(segments.into_boxed_slice()) as *mut KjarniTranscriptionSegment
-        };
+        let words: Vec<KjarniTranscriptionWord> = result
+            .segments
+            .iter()
+            .enumerate()
+            .flat_map(|(i, s)| {
+                s.words.iter().map(move |w| KjarniTranscriptionWord {
+                    start: w.start,
+                    end: w.end,
+                    text: Self::c_string(&w.text),
+                    speaker: speaker_number(w.speaker),
+                    segment: i,
+                })
+            })
+            .collect();
+        let (segments, len) = into_c_array(segments);
+        let (words, words_len) = into_c_array(words);
         Self {
             text: Self::c_string(&result.text),
             language: Self::c_string(&result.language),
             duration_secs: result.duration_secs,
-            segments: segments_ptr,
+            segments,
             len,
+            words,
+            words_len,
         }
+    }
+}
+
+/// A speaker as C sees it: -1 for none.
+fn speaker_number(speaker: Option<usize>) -> i32 {
+    speaker.map_or(-1, |s| s as i32)
+}
+
+/// `items` as a pointer and length for C, freed with [`free_c_array`]; null
+/// when empty.
+fn into_c_array<T>(items: Vec<T>) -> (*mut T, usize) {
+    let len = items.len();
+    if len == 0 {
+        return (ptr::null_mut(), 0);
+    }
+    (Box::into_raw(items.into_boxed_slice()) as *mut T, len)
+}
+
+/// Frees an array from [`into_c_array`], after `free_item` has seen each item.
+///
+/// # Safety
+///
+/// `items` and `len` must come from one [`into_c_array`] call, not freed before.
+unsafe fn free_c_array<T>(items: *mut T, len: usize, free_item: impl Fn(&mut T)) {
+    if items.is_null() || len == 0 {
+        return;
+    }
+    unsafe {
+        let slice = std::slice::from_raw_parts_mut(items, len);
+        for item in slice.iter_mut() {
+            free_item(item);
+        }
+        let _ = Box::from_raw(slice as *mut [T]);
+    }
+}
+
+/// Frees a string from [`KjarniTranscription::c_string`], if there is one.
+///
+/// # Safety
+///
+/// `text` must be null or such a string, not freed before.
+unsafe fn free_c_string(text: *mut c_char) {
+    if !text.is_null() {
+        let _ = unsafe { CString::from_raw(text) };
     }
 }
 
@@ -135,15 +228,12 @@ pub unsafe extern "C" fn kjarni_transcription_free(transcription: KjarniTranscri
         if !transcription.language.is_null() {
             let _ = CString::from_raw(transcription.language);
         }
-        if !transcription.segments.is_null() && transcription.len > 0 {
-            let slice = std::slice::from_raw_parts_mut(transcription.segments, transcription.len);
-            for segment in slice.iter_mut() {
-                if !segment.text.is_null() {
-                    let _ = CString::from_raw(segment.text);
-                }
-            }
-            let _ = Box::from_raw(slice as *mut [KjarniTranscriptionSegment]);
-        }
+        free_c_array(transcription.segments, transcription.len, |s| {
+            free_c_string(s.text)
+        });
+        free_c_array(transcription.words, transcription.words_len, |w| {
+            free_c_string(w.text)
+        });
     })
 }
 
@@ -173,7 +263,8 @@ unsafe fn read_segments(
             start: raw.start,
             end: raw.end,
             text,
-            ..Default::default()
+            words: Vec::new(),
+            speaker: usize::try_from(raw.speaker).ok(),
         });
     }
     Ok(rust_segments)
@@ -305,6 +396,9 @@ pub unsafe extern "C" fn kjarni_transcription_vtt(
 
 /// Format transcription segments as SubRip (`.srt`) subtitle text.
 ///
+/// A segment whose `speaker` is 0 or more has its cues labelled `Speaker 1: `,
+/// numbered from 1.
+///
 /// Long segments are wrapped on word boundaries at 42 characters per line and at
 /// most 2 lines per cue, with timestamps distributed proportionally.
 ///
@@ -333,6 +427,9 @@ pub unsafe extern "C" fn kjarni_transcription_to_srt(
 }
 
 /// Format transcription segments as WebVTT (`.vtt`) subtitle text.
+///
+/// A segment whose `speaker` is 0 or more has its cues labelled `<v Speaker 1>`,
+/// numbered from 1.
 ///
 /// Always begins with the `WEBVTT` header. Long segments are wrapped on word
 /// boundaries at 42 characters per line and at most 2 lines per cue, with
@@ -432,6 +529,9 @@ pub unsafe extern "C" fn kjarni_transcriber_new(
                 if config.quiet != 0 {
                     builder = builder.quiet();
                 }
+                builder = builder
+                    .word_timestamps(config.word_timestamps != 0)
+                    .speakers(config.speakers != 0);
 
                 match get_runtime().block_on(builder.build()) {
                     Ok(inner) => {
@@ -721,6 +821,116 @@ mod tests {
         }
     }
 
+    /// The sizes the C#, Go and Python bindings mirror by hand, and test the
+    /// same numbers against.
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn struct_sizes_match_the_bindings() {
+        use std::mem::size_of;
+        assert_eq!(size_of::<KjarniTranscriptionSegment>(), 24);
+        assert_eq!(size_of::<KjarniTranscriptionWord>(), 32);
+        assert_eq!(size_of::<KjarniTranscription>(), 56);
+        assert_eq!(size_of::<KjarniTranscriberConfig>(), 48);
+    }
+
+    #[test]
+    fn subtitle_cues_name_a_segment_s_speaker() {
+        let text = CString::new("Ask not.").unwrap();
+        let segs = [KjarniTranscriptionSegment {
+            start: 0.0,
+            end: 1.5,
+            text: text.as_ptr() as *mut c_char,
+            speaker: 1,
+        }];
+        unsafe {
+            let mut srt = ptr::null_mut();
+            assert_eq!(
+                kjarni_transcription_to_srt(segs.as_ptr(), segs.len(), &mut srt),
+                KjarniErrorCode::Ok
+            );
+            assert_eq!(
+                CStr::from_ptr(srt).to_str().unwrap(),
+                "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 2: Ask not.\n\n"
+            );
+            crate::kjarni_string_free(srt);
+        }
+    }
+
+    #[test]
+    fn a_transcript_carries_its_words_and_speakers() {
+        use kjarni::transcriber::TranscriptionWord;
+        let word = |text: &str, start: f32, speaker: usize| TranscriptionWord {
+            text: text.into(),
+            start,
+            end: start + 0.5,
+            speaker: Some(speaker),
+        };
+        let result = TranscriptionResult {
+            text: " Ask not. Four score.".into(),
+            segments: vec![
+                TranscriptionSegment {
+                    start: 0.0,
+                    end: 1.0,
+                    text: " Ask not.".into(),
+                    words: vec![word(" Ask", 0.0, 0), word(" not.", 0.5, 0)],
+                    speaker: Some(0),
+                },
+                TranscriptionSegment {
+                    start: 1.0,
+                    end: 2.0,
+                    text: " Four score.".into(),
+                    words: vec![word(" Four", 1.0, 1), word(" score.", 1.5, 1)],
+                    speaker: Some(1),
+                },
+                TranscriptionSegment {
+                    start: 2.0,
+                    end: 3.0,
+                    text: " Hm.".into(),
+                    ..Default::default()
+                },
+            ],
+            language: "en".into(),
+            duration_secs: 3.0,
+        };
+        let t = KjarniTranscription::from_result(result);
+        unsafe {
+            let segments = std::slice::from_raw_parts(t.segments, t.len);
+            let speakers: Vec<i32> = segments.iter().map(|s| s.speaker).collect();
+            assert_eq!(speakers, [0, 1, -1]);
+            let words = std::slice::from_raw_parts(t.words, t.words_len);
+            let got: Vec<(&str, f32, i32, usize)> = words
+                .iter()
+                .map(|w| {
+                    let text = CStr::from_ptr(w.text).to_str().unwrap();
+                    (text, w.start, w.speaker, w.segment)
+                })
+                .collect();
+            assert_eq!(
+                got,
+                [
+                    (" Ask", 0.0, 0, 0),
+                    (" not.", 0.5, 0, 0),
+                    (" Four", 1.0, 1, 1),
+                    (" score.", 1.5, 1, 1),
+                ]
+            );
+            kjarni_transcription_free(t);
+        }
+        // Without words, the array is null.
+        let t = KjarniTranscription::from_result(TranscriptionResult {
+            text: " Hi.".into(),
+            segments: vec![TranscriptionSegment {
+                text: " Hi.".into(),
+                ..Default::default()
+            }],
+            language: "en".into(),
+            duration_secs: 1.0,
+        });
+        assert!(t.words.is_null());
+        assert_eq!(t.words_len, 0);
+        unsafe { kjarni_transcription_free(t) };
+    }
+
     #[test]
     fn subtitle_c_api_formats_segments_and_rejects_invalid_utf8() {
         let first = CString::new("From A --> B").unwrap();
@@ -730,16 +940,19 @@ mod tests {
                 start: 0.0,
                 end: 1.5,
                 text: first.as_ptr() as *mut c_char,
+                speaker: -1,
             },
             KjarniTranscriptionSegment {
                 start: 1.5,
                 end: 2.0,
                 text: ptr::null_mut(),
+                speaker: -1,
             },
             KjarniTranscriptionSegment {
                 start: 2.0,
                 end: 5.0,
                 text: third.as_ptr() as *mut c_char,
+                speaker: -1,
             },
         ];
 
@@ -775,6 +988,7 @@ mod tests {
                 start: 0.0,
                 end: 1.0,
                 text: bad_utf8.as_ptr() as *mut c_char,
+                speaker: -1,
             }];
             let mut err_out = ptr::dangling_mut::<c_char>();
             assert_eq!(
@@ -799,6 +1013,7 @@ mod tests {
                 start: *start,
                 end: *end,
                 text: t.as_ptr() as *mut c_char,
+                speaker: -1,
             })
             .collect();
         let t = KjarniTranscription {
@@ -813,6 +1028,8 @@ mod tests {
                 segs.as_mut_ptr()
             },
             len: segs.len(),
+            words: ptr::null_mut(),
+            words_len: 0,
         };
         unsafe {
             let mut srt = ptr::null_mut();

@@ -577,6 +577,16 @@ void test_subtitles() {
            "00:01:01.250 --> 01:02:05.004\nGeneral Kenobi.\n\n",
        "short VTT has header and dot separator");
 
+    kjarni::Segment asked{0.0f, 1.5f, " Ask not."};
+    asked.speaker = 1;
+    auto voiced_srt = kjarni::to_srt(std::vector<kjarni::Segment>{asked});
+    ok(voiced_srt && *voiced_srt == "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 2: Ask not.\n\n",
+       "an SRT cue names its segment's speaker, from 1");
+    auto voiced_vtt = kjarni::to_vtt(std::vector<kjarni::Segment>{asked});
+    ok(voiced_vtt && *voiced_vtt ==
+           "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 2>Ask not.\n\n",
+       "a VTT cue puts its speaker in a voice tag");
+
     const std::vector<kjarni::Segment> wrap_seg{
         {0.0f, 4.0f, "This is a moderately long subtitle line that should wrap onto two lines."},
     };

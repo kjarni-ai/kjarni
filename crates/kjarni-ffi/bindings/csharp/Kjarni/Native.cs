@@ -885,6 +885,8 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public int Translate;
             public int Quiet;
             public IntPtr ModelPath;
+            public int WordTimestamps;
+            public int Speakers;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -893,6 +895,17 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public float Start;
             public float End;
             public IntPtr Text;
+            public int Speaker;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniTranscriptionWord
+        {
+            public float Start;
+            public float End;
+            public IntPtr Text;
+            public int Speaker;
+            public UIntPtr Segment;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -903,6 +916,8 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public float DurationSecs;
             public IntPtr Segments;
             public UIntPtr Len;
+            public IntPtr Words;
+            public UIntPtr WordsLen;
         }
 
         [StructLayout(LayoutKind.Sequential)]

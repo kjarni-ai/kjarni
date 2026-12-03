@@ -947,11 +947,27 @@ private:
 
 // ─── Transcriber ─────────────────────────────────────────────────
 
+/// A word of a transcript and when it was spoken, in seconds from the start.
+struct Word {
+    /// The word with its leading space and attached punctuation.
+    std::string text;
+    float start{};
+    float end{};
+    /// Who said it, as in `Segment::speaker`.
+    std::optional<int> speaker;
+};
+
 /// One timed piece of a transcript, in seconds from the start.
 struct Segment {
     float start{};
     float end{};
     std::string text;
+    /// Who said it, numbered from 0 in the order speakers are first heard,
+    /// with `TranscriberOptions::speakers`. Subtitles label a segment with a
+    /// speaker as `Speaker 1`, numbered from 1.
+    std::optional<int> speaker;
+    /// Its words, with `TranscriberOptions::word_timestamps` or `speakers`.
+    std::vector<Word> words;
 };
 
 struct Transcript {
@@ -969,7 +985,8 @@ inline Result<std::string> format_subtitles(std::span<const Segment> segments) {
     std::vector<KjarniTranscriptionSegment> raw;
     raw.reserve(segments.size());
     for (const auto& s : segments) {
-        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str())});
+        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str()),
+                                                 s.speaker.value_or(-1)});
     }
     char* out = nullptr;
     if (auto e = check(Fn(raw.empty() ? nullptr : raw.data(), raw.size(), &out)); !e) {
@@ -983,10 +1000,11 @@ inline Result<std::string> format_transcript(const Transcript& t) {
     std::vector<KjarniTranscriptionSegment> raw;
     raw.reserve(t.segments.size());
     for (const auto& s : t.segments) {
-        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str())});
+        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str()),
+                                                 s.speaker.value_or(-1)});
     }
     const KjarniTranscription c{const_cast<char*>(t.text.c_str()), nullptr, t.duration_secs,
-                                raw.empty() ? nullptr : raw.data(), raw.size()};
+                                raw.empty() ? nullptr : raw.data(), raw.size(), nullptr, 0};
     char* out = nullptr;
     if (auto e = check(Fn(&c, &out)); !e) {
         return std::unexpected(e.error());
@@ -1082,6 +1100,13 @@ struct TranscriberOptions {
     bool translate = false;
     bool gpu = false;
     bool quiet = true;
+    /// Times each word: segments then have `words`. Whisper times its words
+    /// on the CPU only.
+    bool word_timestamps = false;
+    /// Says who speaks: each segment and word gets a `speaker`, and a segment
+    /// is split where its speaker changes. Loads NVIDIA's Nemotron 3
+    /// Diarization with the model (a 400 MB download on first use).
+    bool speakers = false;
 };
 
 /// Speech to text with Whisper.
@@ -1097,6 +1122,8 @@ public:
         cfg.translate = opts.translate ? 1 : 0;
         cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
         cfg.quiet = opts.quiet ? 1 : 0;
+        cfg.word_timestamps = opts.word_timestamps ? 1 : 0;
+        cfg.speakers = opts.speakers ? 1 : 0;
 
         KjarniTranscriber* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_new(&cfg, &raw)); !e) {
@@ -1145,9 +1172,19 @@ private:
     static Transcript transcript(const KjarniTranscription& raw) {
         Transcript t{raw.text ? raw.text : "", raw.language ? raw.language : "", raw.duration_secs, {}};
         t.segments.reserve(raw.len);
+        const auto speaker = [](std::int32_t s) {
+            return s >= 0 ? std::optional<int>{s} : std::nullopt;
+        };
         for (std::size_t i = 0; i < raw.len; ++i) {
             const auto& s = raw.segments[i];
-            t.segments.push_back({s.start, s.end, s.text ? s.text : ""});
+            t.segments.push_back({s.start, s.end, s.text ? s.text : "", speaker(s.speaker), {}});
+        }
+        for (std::size_t i = 0; i < raw.words_len; ++i) {
+            const auto& w = raw.words[i];
+            if (w.segment < t.segments.size()) {
+                t.segments[w.segment].words.push_back(
+                    {w.text ? w.text : "", w.start, w.end, speaker(w.speaker)});
+            }
         }
         return t;
     }

@@ -231,6 +231,44 @@ func TestIndexAndSearch(t *testing.T) {
 	}
 }
 
+func TestTranscriberSpeakers(t *testing.T) {
+	skipHeavy(t)
+	audio := repoFixture(t, "crates/kjarni/tests/fixtures/two_speakers.flac")
+
+	tr, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithSpeakers(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+	got, err := tr.TranscribeFile(audio)
+	if err != nil {
+		t.Fatalf("TranscribeFile: %v", err)
+	}
+	var turns []int
+	country := false
+	for _, s := range got.Segments {
+		if s.Speaker == nil || len(s.Words) == 0 {
+			t.Fatalf("segment without a speaker or words: %+v", s)
+		}
+		for _, w := range s.Words {
+			if w.Speaker == nil || *w.Speaker != *s.Speaker {
+				t.Errorf("word %q is not its segment's speaker's", w.Text)
+			}
+			country = country || (w.Text == " country." && *w.Speaker == 0)
+		}
+		if len(turns) == 0 || turns[len(turns)-1] != *s.Speaker {
+			turns = append(turns, *s.Speaker)
+		}
+	}
+	// Kennedy, the reader, then Kennedy again.
+	if len(turns) != 3 || turns[0] != 0 || turns[1] != 1 || turns[2] != 0 {
+		t.Errorf("turns = %v, want [0 1 0]", turns)
+	}
+	if !country {
+		t.Error(`" country." is not Kennedy's`)
+	}
+}
+
 func TestTranscriber(t *testing.T) {
 	skipHeavy(t)
 	wav := repoFixture(t, "crates/kjarni/tests/fixtures/speech.wav")

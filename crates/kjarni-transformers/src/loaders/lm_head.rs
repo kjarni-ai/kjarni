@@ -164,6 +164,22 @@ impl LoadedLMHead {
         })
     }
 
+    /// An LM head on weights already loaded, such as tied word embeddings.
+    /// CPU only.
+    #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+    pub fn from_shared_weights(
+        cpu_weights: LinearLayer,
+        bias: Option<Array2<f32>>,
+        config: LMHeadConfig,
+    ) -> Result<Self> {
+        Ok(Self {
+            cpu_weights: Some(cpu_weights),
+            bias,
+            vocab_size: config.vocab_size,
+            hidden_size: config.hidden_size,
+        })
+    }
+
     pub fn vocab_size(&self) -> usize {
         self.vocab_size
     }

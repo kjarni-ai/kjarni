@@ -9,12 +9,16 @@
 <script type="module">
   import init, {
     WasmModel, WasmReranker, WasmClassifier, WasmChat, WasmSearch, WasmIndexBuilder,
+    WasmTranscriber, decode_audio_file,
   } from "/pkg/kjarni_wasm.js";
 
   // Named exports are checked by reference: a bundle built from stale sources
   // is missing them, which is exactly how the live site ran for days without
   // classification or chat while looking fine.
-  const EXPORTS = { WasmModel, WasmReranker, WasmClassifier, WasmChat, WasmSearch, WasmIndexBuilder };
+  const EXPORTS = {
+    WasmModel, WasmReranker, WasmClassifier, WasmChat, WasmSearch, WasmIndexBuilder,
+    WasmTranscriber, decode_audio_file,
+  };
 
   window.__run = async () => {
     await init();

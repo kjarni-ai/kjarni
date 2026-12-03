@@ -229,6 +229,8 @@ def quantize_model(model_dir: Path, output_path: Path, fmt: str = "kjq1"):
     #   KJQ1  one f32 scale per tensor. The loader dequantises to f32 on read,
     #         which is the right choice for small encoders where f32 matmul is
     #         faster and the memory never mattered.
+    #   f32   KJQ1 with every tensor kept f32: the model exactly as trained,
+    #         for output that matches a native run, at four bytes a weight.
     #   KJQ8  GGUF-compatible BlockQ8_0, one f16 scale per 32 values. The loader
     #         keeps these quantised, so a model needs roughly a quarter of the
     #         memory. That is the difference between a 0.5B decoder running in a
@@ -281,7 +283,7 @@ def quantize_model(model_dir: Path, output_path: Path, fmt: str = "kjq1"):
                 blocks = tensor.shape[0] * (tensor.shape[1] // Q8_0_BLOCK_SIZE)
                 print(f"  Q8_0 {name:59s} shape={str(tensor.shape):20s} "
                       f"{blocks} blocks")
-            elif fmt != "kjq8" and should_quantize(name):
+            elif fmt == "kjq1" and should_quantize(name):
                 # Quantized path
                 f.write(struct.pack("B", 1))  # quantized = true
                 q_data, scale = quantize_tensor(tensor)
@@ -381,9 +383,10 @@ if __name__ == "__main__":
                         help="Directory containing model.safetensors and config.json")
     parser.add_argument("--output", type=str, default=None,
                         help="Output .kjq file path (default: model_q8.kjq in model dir)")
-    parser.add_argument("--format", choices=["kjq1", "kjq8"], default="kjq1",
+    parser.add_argument("--format", choices=["kjq1", "kjq8", "f32"], default="kjq1",
                         help="kjq1 keeps one scale per tensor and dequantises on load; "
-                             "kjq8 writes BlockQ8_0 and stays quantised in memory")
+                             "kjq8 writes BlockQ8_0 and stays quantised in memory; "
+                             "f32 quantises nothing")
     parser.add_argument("--verify", action="store_true",
                         help="Verify quantization accuracy after saving")
     

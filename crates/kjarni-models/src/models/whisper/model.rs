@@ -1,5 +1,6 @@
 // whisper/model.rs
 
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use tokenizers::Tokenizer;
 
 use super::config::WhisperConfig;
 
+#[cfg(not(target_arch = "wasm32"))]
 use kjarni_transformers::models::get_default_cache_dir;
 use kjarni_transformers::{
     LanguageModel, ModelType, WgpuContext,
@@ -17,9 +19,12 @@ use kjarni_transformers::{
     cache::{Cache, CpuBeamKVCache},
     common::{DecodingStrategy, GenerationConfig, HFGenerationConfig, HFGenerationDefaults},
     cpu::{
-        encoder::{CpuEncoderOps, GpuEncoderOps, prelude::*, traits::CpuEncoder},
+        encoder::{
+            CpuEncoderOps,
+            prelude::*,
+            traits::{CpuEncoder, GpuEncoder},
+        },
         encoder_decoder::{
-            Seq2SeqGPUDecoder, Seq2SeqGPUEncoder,
             cpu_decoder::{Seq2SeqCPUDecoder, Seq2SeqDecoderConfig},
             cpu_encoder::{Seq2SeqCPUEncoder, Seq2SeqEncoderConfig},
         },
@@ -28,11 +33,19 @@ use kjarni_transformers::{
         CpuCrossDecoder, CpuEncoderDecoderOps, EncoderDecoderLanguageModel, GpuCrossDecoder,
         GpuEncoderDecoderOps,
     },
-    gpu::{GpuTensor, GpuTensorPool, cache::GpuBeamKVCache},
-    models::base::{ModelInput, ModelLoadConfig},
-    pipeline::{EncoderDecoderModelFactory, EncoderDecoderPipeline, EncoderDecoderPipelineBuilder},
+    models::base::ModelLoadConfig,
+    pipeline::{EncoderDecoderModelFactory, EncoderDecoderPipeline},
     traits::{Device, InferenceModel, ModelConfig as _, ModelLayout, ModelMetadata},
     weights::ModelWeights,
+};
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+use kjarni_transformers::{
+    cpu::{
+        encoder::GpuEncoderOps,
+        encoder_decoder::{Seq2SeqGPUDecoder, Seq2SeqGPUEncoder},
+    },
+    gpu::{GpuTensor, GpuTensorPool, cache::GpuBeamKVCache},
+    models::base::ModelInput,
 };
 
 pub struct WhisperModel {
@@ -45,6 +58,7 @@ pub struct WhisperModel {
 
 impl WhisperModel {
     /// Load from Hugging Face model registry.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn from_registry(
         model_type: ModelType,
         cache_dir: Option<PathBuf>,
@@ -79,6 +93,7 @@ impl WhisperModel {
     }
 
     /// Load from local pretrained model directory.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_pretrained(
         model_path: &std::path::Path,
         device: Device,
@@ -87,26 +102,60 @@ impl WhisperModel {
         generation_config: HFGenerationConfig,
     ) -> Result<Self> {
         let weights = ModelWeights::new(model_path)?;
+        let tokenizer = kjarni_transformers::tokenizer::load_model_tokenizer(model_path)?;
+        Self::from_weights(
+            &weights,
+            tokenizer,
+            device,
+            context,
+            load_config,
+            generation_config,
+        )
+    }
 
+    /// Load from a `.kjq` container, as the browser has no files: the weights,
+    /// `config.json` and `tokenizer.json` all travel inside it. Generation
+    /// settings are Whisper's own defaults from `config.json`.
+    pub fn from_kjq(
+        unpacked: &kjarni_transformers::weights::kjq::KjqUnpacked,
+        load_config: ModelLoadConfig,
+    ) -> Result<Self> {
+        let weights = ModelWeights::from_kjq(unpacked)?;
+        let mut tokenizer = Tokenizer::from_bytes(unpacked.tokenizer_json.as_bytes())
+            .map_err(|e| anyhow!("Failed to load tokenizer: {e}"))?;
+        kjarni_transformers::tokenizer::match_sentencepiece_whitespace(&mut tokenizer);
+        Self::from_weights(
+            &weights,
+            tokenizer,
+            Device::Cpu,
+            None,
+            load_config,
+            HFGenerationConfig::default(),
+        )
+    }
+
+    /// Load from weights already read and a tokenizer already built.
+    pub fn from_weights(
+        weights: &ModelWeights,
+        tokenizer: Tokenizer,
+        device: Device,
+        context: Option<Arc<WgpuContext>>,
+        load_config: ModelLoadConfig,
+        generation_config: HFGenerationConfig,
+    ) -> Result<Self> {
         // Load config
         let config: WhisperConfig = serde_json::from_str(weights.config_json())?;
         let config = Arc::new(config);
         let meta = config.metadata();
         let layout = config.layout();
 
-        // Load tokenizer
-        let tokenizer = kjarni_transformers::tokenizer::load_model_tokenizer(model_path)?;
-
         // Load audio frontend (Whisper-specific)
-        let audio_frontend = AudioConvFrontend::from_weights(
-            &weights,
-            "model.encoder",
-            config.max_source_positions,
-        )?;
+        let audio_frontend =
+            AudioConvFrontend::from_weights(weights, "model.encoder", config.max_source_positions)?;
 
         // Build encoder/decoder backends
         let (cpu_enc, gpu_enc, cpu_dec, gpu_dec) = Self::build_backends(
-            &weights,
+            weights,
             &meta,
             &layout,
             &config,
@@ -116,11 +165,14 @@ impl WhisperModel {
         )?;
 
         // Build pipeline with audio encoder flag
-        let mut builder = EncoderDecoderPipelineBuilder::new(&weights, config.clone())
-            .with_load_config(load_config)
-            .with_context(context)
-            .with_encoder_backends(cpu_enc, gpu_enc)
-            .with_decoder_backends(cpu_dec, gpu_dec);
+        let mut builder = kjarni_transformers::pipeline::EncoderDecoderPipelineBuilder::new(
+            weights,
+            config.clone(),
+        )
+        .with_load_config(load_config)
+        .with_context(context)
+        .with_encoder_backends(cpu_enc, gpu_enc)
+        .with_decoder_backends(cpu_dec, gpu_dec);
 
         builder.is_audio_encoder = true; // Skip encoder token embeddings
 
@@ -188,6 +240,12 @@ impl EncoderDecoderModelFactory for WhisperModel {
         Option<Box<dyn CpuCrossDecoder>>,
         Option<Box<dyn GpuCrossDecoder>>,
     )> {
+        #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+        if device.is_gpu() {
+            let _ = context;
+            return Err(anyhow!("Whisper runs on the CPU in this WebAssembly build"));
+        }
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         if device.is_gpu() {
             let context = context.ok_or_else(|| anyhow!("Whisper on a GPU needs a context"))?;
             let encoder = Seq2SeqGPUEncoder::new(
@@ -240,6 +298,7 @@ impl InferenceModel for WhisperModel {
         self.pipeline.plan().layers
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     fn context(&self) -> Option<Arc<WgpuContext>> {
         self.pipeline.context().cloned()
     }
@@ -328,6 +387,7 @@ impl LanguageModel for WhisperModel {
         num_beams: usize,
     ) -> Result<Box<dyn Cache>> {
         let effective_batch = if num_beams > 0 { num_beams } else { batch_size };
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         if let Some(context) = self.context() {
             let heads = self.config.decoder_attention_heads;
             return Ok(Box::new(GpuBeamKVCache::new(
@@ -389,6 +449,7 @@ impl CpuEncoderDecoderOps for WhisperModel {
     }
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 impl GpuEncoderOps for WhisperModel {
     fn encoder(&self) -> &dyn GpuEncoder {
         self.pipeline.gpu_encoder().expect("GPU Encoder not active")
@@ -420,6 +481,7 @@ impl EncoderLanguageModel for WhisperModel {
         }
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     fn encoder_gpu_ops(&self) -> Option<&dyn GpuEncoderOps> {
         if self.pipeline.gpu_encoder().is_some() {
             Some(self)
@@ -429,6 +491,7 @@ impl EncoderLanguageModel for WhisperModel {
     }
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 impl GpuEncoderDecoderOps for WhisperModel {
     fn decoder(&self) -> &dyn GpuCrossDecoder {
         self.pipeline.gpu_decoder().expect("GPU Decoder not active")
@@ -504,11 +567,11 @@ impl EncoderDecoderLanguageModel for WhisperModel {
     }
 
     fn encoder_decoder_gpu_ops(&self) -> Option<&dyn GpuEncoderDecoderOps> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         if self.pipeline.gpu_decoder().is_some() {
-            Some(self)
-        } else {
-            None
+            return Some(self);
         }
+        None
     }
 
     fn decoder_start_token_id(&self) -> u32 {

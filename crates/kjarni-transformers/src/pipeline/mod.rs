@@ -8,16 +8,11 @@
 mod cpu_factory;
 mod encoder;
 
-#[cfg(not(target_arch = "wasm32"))]
 mod audio;
 mod decoder;
-#[cfg(not(target_arch = "wasm32"))]
 mod encoder_decoder;
-#[cfg(not(target_arch = "wasm32"))]
 mod encoder_decoder_builder;
-#[cfg(not(target_arch = "wasm32"))]
 mod encoder_decoder_loader;
-#[cfg(not(target_arch = "wasm32"))]
 mod seq2seq_cpu_factory;
 
 pub use cpu_factory::CpuLayerFactory;
@@ -26,13 +21,9 @@ pub use decoder::{
     DecoderLoader, DecoderModelFactory, DecoderPipeline, DecoderPipelineBuilder,
     DecoderPipelineConfig,
 };
-#[cfg(not(target_arch = "wasm32"))]
 pub use encoder_decoder::{EncoderDecoderPipeline, EncoderDecoderPipelineConfig};
-#[cfg(not(target_arch = "wasm32"))]
 pub use encoder_decoder_builder::EncoderDecoderPipelineBuilder;
-#[cfg(not(target_arch = "wasm32"))]
 pub use encoder_decoder_loader::{EncoderDecoderModelFactory, Seq2SeqLoader};
-#[cfg(not(target_arch = "wasm32"))]
 pub use seq2seq_cpu_factory::Seq2SeqFactory;
 
 pub use encoder::{

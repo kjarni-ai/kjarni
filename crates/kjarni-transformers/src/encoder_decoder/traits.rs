@@ -3,8 +3,11 @@ use crate::cache::Cache;
 use crate::common::GenerationConfig;
 use crate::cpu::encoder::prelude::EncoderLanguageModel;
 use crate::cpu::encoder_decoder::CrossDecoderLayer;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use crate::gpu::{GpuFrameContext, GpuTensor, GpuTensorPool};
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use crate::gpu_ops::blocks::layers::GpuCrossDecoderLayer;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use crate::models::base::ModelInput;
 use crate::pipeline::EncoderDecoderPipeline;
 use anyhow::Result;
@@ -16,6 +19,7 @@ use ndarray::{Array2, Array3, Array4};
 pub struct CpuCrossAttentionKVCache(pub Vec<(Array4<f32>, Array4<f32>)>);
 
 /// A container for the pre-computed cross-attention Key/Value cache on the GPU.
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 #[derive(Debug, Default)]
 pub struct GpuCrossAttentionKVCache(pub Vec<(GpuTensor, GpuTensor)>);
 
@@ -27,6 +31,7 @@ pub struct CpuCrossDecoderOutput {
 }
 
 /// The output of a single step from a `GpuCrossDecoder`.
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub struct GpuCrossDecoderOutput {
     /// The final hidden states on the GPU. Shape: `[batch, seq, hidden]`.
     pub last_hidden_state: GpuTensor,
@@ -84,6 +89,13 @@ pub trait CpuCrossDecoder: Send + Sync {
     fn hidden_size(&self) -> usize;
 }
 
+/// Placeholder GPU decoder for wasm builds without a GPU: the pipeline keeps
+/// `Option<Box<dyn GpuCrossDecoder>>` fields, always `None` there. See
+/// `cpu::encoder::traits::GpuEncoder`.
+#[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+pub trait GpuCrossDecoder: Send + Sync {}
+
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 #[async_trait]
 pub trait GpuCrossDecoder: Send + Sync {
     #[deprecated]
@@ -180,6 +192,12 @@ pub trait CpuEncoderDecoderOps: Send + Sync {
     fn get_decoder_mask(&self, seq_len: usize, past_len: usize) -> Option<Array2<f32>>;
 }
 
+/// Placeholder GPU operations for wasm builds without a GPU. See
+/// [`GpuCrossDecoder`].
+#[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+pub trait GpuEncoderDecoderOps: Send + Sync {}
+
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub trait GpuEncoderDecoderOps: Send + Sync {
     fn decoder(&self) -> &dyn GpuCrossDecoder;
     fn embed_decoder_tokens(

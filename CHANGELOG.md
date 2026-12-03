@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Whisper in the browser.** `kjarni-wasm` has `WasmTranscriber`: load a Whisper
+  `.kjq`, then `transcribe(samples, language, translate, timestamps)` on 16 kHz
+  mono samples, or `transcribe_with_progress` with a callback per 30-second
+  window. It returns the text, the language and timed segments, and for the same
+  weights it is the transcript the native library writes. `decode_audio_file`
+  reads WAV, MP3, FLAC and OGG Vorbis into those samples. `quantize_model.py
+  --format f32` packs a model unquantized; whisper-tiny and base run at 4x and
+  2x real time in Chromium, and whisper-small, packed as `kjq8`, at half real
+  time. `examples/transcribe.html` transcribes a dropped file in a worker. In
+  Rust, `WhisperModel::transcribe_samples` does a whole recording the way the
+  `Transcriber` does, and `WhisperModel::from_kjq` loads from a `.kjq`.
+- **Fixed:** an encoder with quantized attention weights and a hidden size of
+  512 or less, such as whisper-tiny from a `kjq8` file, panicked while loading.
+
 - **Live speech to text from the microphone.** `kjarni listen` transcribes the
   microphone with `kyutai-stt-1b-en-fr`, printing each word about half a
   second after it is spoken and a sentence to a line, until Ctrl-C. `--gpu`,

@@ -2,12 +2,16 @@ pub mod cpu_decoder;
 pub mod cpu_encoder;
 pub mod decoder_cross_attn;
 pub mod decoder_cross_attn_layer;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub mod gpu_decoder;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub mod gpu_encoder;
 pub use crate::cpu::relative_position_bias;
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub use gpu_encoder::Seq2SeqGPUEncoder;
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub use gpu_decoder::Seq2SeqGPUDecoder;
 
 pub use cpu_decoder::{DecoderOutput, Seq2SeqCPUDecoder};

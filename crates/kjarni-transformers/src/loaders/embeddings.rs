@@ -279,6 +279,32 @@ impl LoadedEmbeddings {
         })
     }
 
+    /// [`Self::new`] with the word embeddings already loaded, shared with
+    /// another table, such as an encoder's and a decoder's. CPU only.
+    #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+    pub fn with_shared_words(
+        weights: &ModelWeights,
+        config: EmbeddingConfig,
+        shared_word_cpu: crate::EmbeddingData,
+    ) -> Result<Self> {
+        let pos_emb = config
+            .position_embedding
+            .as_ref()
+            .filter(|k| !k.is_empty())
+            .map(|k| weights.get_array2(k))
+            .transpose()?;
+        let type_emb = config
+            .type_embedding
+            .as_ref()
+            .filter(|k| !k.is_empty())
+            .map(|k| weights.get_array2(k))
+            .transpose()?;
+        Ok(Self {
+            cpu: Some(Embeddings::new(shared_word_cpu, pos_emb, type_emb)),
+            config,
+        })
+    }
+
     /// Returns the raw word embedding weights for CPU weight sharing.
     pub fn word_embeddings_cpu(&self) -> Option<LinearLayer> {
         self.cpu

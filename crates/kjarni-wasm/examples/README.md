@@ -2,7 +2,8 @@
 
 `index.html` covers every capability the WASM bindings expose, in the same order as
 the [C++](../../kjarni-ffi/examples/cpp) and C# examples: embeddings, reranking,
-classification, search and chat.
+classification, search and chat. Speech to text has a page of its own,
+`transcribe.html`.
 
 ## Running it
 
@@ -86,6 +87,52 @@ const searcher = WasmSearch.load(modelBytes, builder.finish());
 searcher.search_keywords(query, 5);   // BM25
 searcher.search_semantic(query, 5);   // embeddings
 searcher.search(query, 5);            // hybrid, the default
+```
+
+## Speech to text
+
+`transcribe.html` transcribes a dropped audio file with Whisper, in a Web Worker
+(`transcribe-worker.js`) so the page stays responsive. Serve the crate as above and
+open `http://localhost:8000/examples/transcribe.html`, then drop a Whisper `.kjq` and
+an audio file. WAV, MP3, FLAC and OGG Vorbis are decoded in Rust, as the native
+library decodes them; anything else the browser can play, such as M4A, is decoded
+by the browser and resampled to 16 kHz.
+
+Make the model from a Hugging Face checkpoint with the packing script:
+
+```bash
+pip install -r scripts/requirements.txt huggingface_hub
+hf download openai/whisper-tiny config.json tokenizer.json model.safetensors \
+  --local-dir whisper-tiny
+python scripts/quantize_model.py --model-dir whisper-tiny --format f32 \
+  --output whisper-tiny-f32.kjq
+```
+
+`--format f32` keeps the weights as trained, and the transcript is the one the
+native library writes, word for word. `--format kjq8` makes the file a quarter of the
+size; whisper-small needs it (254 MB instead of 967 MB) to fit in a browser's
+memory, and on the clip below differed from full precision by one comma.
+
+| Model | File | Speed, 40 s of English |
+| ----- | ---- | ---------------------- |
+| whisper-tiny, `f32` | 146 MB | 4.2x real time |
+| whisper-base, `f32` | 279 MB | 2.1x real time |
+| whisper-small, `kjq8` | 254 MB | 0.5x real time |
+
+Measured in headless Chromium on an Intel Core i7-13700, one thread, on the CPU.
+In a `wasm-gpu` build Whisper still runs on the CPU.
+
+```js
+import init, { WasmTranscriber, decode_audio_file } from "../pkg/kjarni_wasm.js";
+await init();
+
+const whisper = WasmTranscriber.load(kjqBytes);
+const samples = decode_audio_file(mp3Bytes, "mp3");   // 16 kHz mono Float32Array
+const result = whisper.transcribe(samples, undefined, false, true);
+// { text, language, segments: [{ start, end, text }] }
+// arguments: samples, language ("en"; undefined detects it), translate, timestamps
+whisper.transcribe_with_progress(samples, "en", false, false,
+  (stage, done, total) => console.log(stage, done, total));
 ```
 
 ## Tests

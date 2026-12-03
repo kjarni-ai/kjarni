@@ -1,20 +1,22 @@
 use anyhow::Result;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tokenizers::Tokenizer;
 
 use crate::Device;
 use crate::common::HFGenerationConfig;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::models::{
+    ModelType, download_model_files, get_default_cache_dir, registry::WeightsFormat,
+};
 use crate::{
     WgpuContext,
     common::HFGenerationDefaults,
-    cpu::encoder::{CpuEncoder, GpuEncoder},
+    cpu::encoder::{CpuEncoder, traits::GpuEncoder},
     encoder_decoder::traits::{CpuCrossDecoder, GpuCrossDecoder},
-    models::{
-        ModelType, base::ModelLoadConfig, download_model_files, get_default_cache_dir,
-        registry::WeightsFormat,
-    },
-    pipeline::{EncoderDecoderPipeline, EncoderDecoderPipelineBuilder},
+    models::base::ModelLoadConfig,
+    pipeline::EncoderDecoderPipeline,
     traits::{ModelConfig, ModelLayout, ModelMetadata},
     weights::ModelWeights,
 };
@@ -51,6 +53,7 @@ pub trait EncoderDecoderModelFactory: Sized {
 pub struct Seq2SeqLoader;
 
 impl Seq2SeqLoader {
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn load_from_registry<M: EncoderDecoderModelFactory>(
         model_type: ModelType,
         cache_dir: Option<PathBuf>,
@@ -76,6 +79,7 @@ impl Seq2SeqLoader {
         Self::load_from_pretrained::<M>(&model_dir, device, context, load_config, generation_config)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn load_from_pretrained<M: EncoderDecoderModelFactory>(
         model_path: &Path,
         device: Device,
@@ -105,12 +109,13 @@ impl Seq2SeqLoader {
         )?;
 
         // Build Pipeline
-        let pipeline = EncoderDecoderPipelineBuilder::new(&weights, config.clone())
-            .with_load_config(load_config)
-            .with_context(context)
-            .with_encoder_backends(cpu_enc, gpu_enc)
-            .with_decoder_backends(cpu_dec, gpu_dec)
-            .build()?;
+        let pipeline =
+            crate::pipeline::EncoderDecoderPipelineBuilder::new(&weights, config.clone())
+                .with_load_config(load_config)
+                .with_context(context)
+                .with_encoder_backends(cpu_enc, gpu_enc)
+                .with_decoder_backends(cpu_dec, gpu_dec)
+                .build()?;
 
         // Generation Defaults
         let gen_defaults =

@@ -77,8 +77,9 @@ struct ConvInfo {
     seq: u32,
     channels: u32,
     kernel: u32,
-    capture: u32,
-    _pad: [u32; 3],
+    capture_from: u32,
+    capture_count: u32,
+    _pad: [u32; 2],
 }
 
 #[repr(C)]
@@ -91,10 +92,11 @@ struct DeltaInfo {
     key_dim: u32,
     value_dim: u32,
     tiled: u32,
-    capture: u32,
+    capture_from: u32,
     channels: u32,
     scale: f32,
-    _pad: [u32; 2],
+    capture_count: u32,
+    _pad: u32,
 }
 
 #[repr(C)]
@@ -539,7 +541,7 @@ impl Qwen3_5GpuDecoder {
 
     /// Runs `x` on from the layer's states in `states` (its window, then its
     /// delta-rule state), writing into `captured` as well the states after
-    /// `capture` tokens when that is set.
+    /// each count of tokens in `capture`: from its first, its second of them.
     #[allow(clippy::too_many_arguments)]
     fn delta_net(
         &self,
@@ -551,7 +553,7 @@ impl Qwen3_5GpuDecoder {
         seq: usize,
         states: &[GpuTensor],
         captured: Option<&[GpuTensor]>,
-        capture: usize,
+        capture: (usize, usize),
     ) -> GpuTensor {
         let c = &self.config;
         let rows = batch * seq;
@@ -580,8 +582,9 @@ impl Qwen3_5GpuDecoder {
             seq: seq as u32,
             channels: channels as u32,
             kernel: c.conv_kernel as u32,
-            capture: capture as u32,
-            _pad: [0; 3],
+            capture_from: capture.0 as u32,
+            capture_count: capture.1 as u32,
+            _pad: [0; 2],
         };
         self.kernels.conv.encode(
             &self.context,
@@ -601,10 +604,11 @@ impl Qwen3_5GpuDecoder {
             key_dim: dk as u32,
             value_dim: dv as u32,
             tiled: c.llama_cpp_layout as u32,
-            capture: capture as u32,
+            capture_from: capture.0 as u32,
             channels: channels as u32,
             scale: (dk as f32).powf(-0.5),
-            _pad: [0; 2],
+            capture_count: capture.1 as u32,
+            _pad: 0,
         };
         let delta = if seq == 1 {
             &self.kernels.delta_step
@@ -686,7 +690,8 @@ impl GpuDecoder for Qwen3_5GpuDecoder {
     /// Positions are causal by construction in the recurrence, and the
     /// attention layers read the mask as every other GPU decoder does. A pass
     /// over all layers that prefills more than one token leaves snapshots of the
-    /// recurrent state at its end and just before, as the CPU decoder does.
+    /// recurrent state at its end and just before, as the CPU decoder does;
+    /// with rewind points on, the states after its last few tokens instead.
     fn forward_layers(
         &self,
         encoder: &mut kjarni_transformers::gpu::GpuEncoder,
@@ -703,21 +708,20 @@ impl GpuDecoder for Qwen3_5GpuDecoder {
         })?;
         let (batch, seq, hidden) = hidden_states.dims3();
         let whole = start_layer == 0 && end_layer == self.layers.len();
-        let capture = if whole && seq > SNAPSHOT_TAIL {
-            seq - SNAPSHOT_TAIL
-        } else {
-            0
-        };
 
         let recurrent = cache
             .recurrent_mut()
             .ok_or_else(|| anyhow!("Qwen 3.5 needs a cache with recurrent states"))?;
         recurrent.check_usable()?;
         let states = recurrent.states().to_vec();
-        let captured = if capture > 0 {
-            Some(recurrent.take_slot()?)
-        } else {
-            None
+        // One range of positions is captured per pass: the trail's when the
+        // cache keeps rewind points, otherwise the prefill's tail snapshot.
+        let rewind = whole.then(|| recurrent.rewind_range(seq)).flatten();
+        let tail = (whole && rewind.is_none() && seq > SNAPSHOT_TAIL).then(|| seq - SNAPSHOT_TAIL);
+        let (captured, capture) = match (rewind, tail) {
+            (Some(range), _) => (Some(recurrent.trail_buffers()?), range),
+            (None, Some(at)) => (Some(recurrent.take_slot()?), (at, 1)),
+            (None, None) => (None, (0, 0)),
         };
 
         let rows = batch * seq;
@@ -796,8 +800,10 @@ impl GpuDecoder for Qwen3_5GpuDecoder {
             let recurrent = cache
                 .recurrent_mut()
                 .expect("checked above that the cache has recurrent states");
-            if let Some(slot) = captured {
-                recurrent.keep(start + capture, slot);
+            match (rewind, captured) {
+                (Some((from, count)), _) => recurrent.set_trail(start + from, count),
+                (None, Some(slot)) => recurrent.keep(start + capture.0, slot),
+                (None, None) => {}
             }
             if seq > 1 {
                 recurrent.snapshot(encoder, start + seq)?;
@@ -903,10 +909,11 @@ mod tests {
                     key_dim: dk as u32,
                     value_dim: dv as u32,
                     tiled,
-                    capture: 1,
+                    capture_from: 1,
                     channels: channels as u32,
                     scale: (dk as f32).powf(-0.5),
-                    _pad: [0; 2],
+                    capture_count: 1,
+                    _pad: 0,
                 };
                 let mut encoder = kjarni_transformers::gpu::GpuEncoder::from_encoder(
                     ctx.device.create_command_encoder(&Default::default()),

@@ -247,9 +247,20 @@ impl Qwen3_5CpuDecoder {
         cache.check_usable()?;
         let seq = hidden_states.shape()[1];
         let whole = start_layer == 0 && end_layer == self.layers.len();
-        // A prefill also keeps the state from just before its end; see the cache.
-        let capture = (whole && seq > SNAPSHOT_TAIL).then(|| seq - SNAPSHOT_TAIL);
-        let mut captured: Vec<LinearState> = Vec::new();
+        // A prefill also keeps the state from just before its end, and a pass
+        // the state after each of its last few tokens when the cache is asked
+        // to; see the cache.
+        let tail = (whole && seq > SNAPSHOT_TAIL).then(|| seq - SNAPSHOT_TAIL);
+        let rewind = if whole {
+            cache.rewind_positions(seq)
+        } else {
+            Vec::new()
+        };
+        let mut capture: Vec<usize> = rewind.iter().copied().chain(tail).collect();
+        capture.sort_unstable();
+        capture.dedup();
+        // [point][layer]
+        let mut captured: Vec<Vec<LinearState>> = vec![Vec::new(); capture.len()];
         let mut hidden = hidden_states.clone();
         let (kv, states) = cache.parts_mut();
         for layer in &self.layers[start_layer..end_layer] {
@@ -260,8 +271,10 @@ impl Qwen3_5CpuDecoder {
                     attention.forward(&normed, k, v, position_offset, &self.rope)?
                 }
                 Mixer::DeltaNet(net, slot) => {
-                    let (out, kept) = net.forward(&normed, &mut states[*slot], capture)?;
-                    captured.extend(kept);
+                    let (out, kept) = net.forward(&normed, &mut states[*slot], &capture)?;
+                    for (point, state) in captured.iter_mut().zip(kept) {
+                        point.push(state);
+                    }
                     out
                 }
             };
@@ -270,10 +283,17 @@ impl Qwen3_5CpuDecoder {
             hidden += &layer.mlp.forward(&normed)?;
         }
         if end_layer == self.layers.len() {
-            if let Some(c) = capture {
-                let at = cache.get_seq_length() + c;
-                cache.keep_snapshot(at, captured);
+            let start = cache.get_seq_length();
+            let mut trail = Vec::with_capacity(rewind.len());
+            for (&n, states) in capture.iter().zip(captured) {
+                if rewind.contains(&n) {
+                    trail.push(states.clone());
+                }
+                if tail == Some(n) {
+                    cache.keep_snapshot(start + n, states);
+                }
             }
+            cache.keep_trail(start, &rewind, trail);
             cache.increment_len(seq);
             if seq > 1 {
                 cache.snapshot();

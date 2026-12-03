@@ -6,6 +6,7 @@
 
 use kjarni_models::models::llama::LlamaModel;
 use kjarni_models::models::qwen::QwenModel;
+use kjarni_models::models::qwen3_5::Qwen3_5Model;
 use kjarni_transformers::common::stream::TokenType;
 use kjarni_transformers::common::{DecodingStrategy, GenerationConfig, SpeculationParams};
 use kjarni_transformers::cpu::decoder::{
@@ -462,6 +463,43 @@ async fn assert_speculation_is_exact(device: Device) {
     }
 }
 
+async fn load_qwen3_5(mt: ModelType, device: Device) -> DynModel {
+    Arc::new(
+        Qwen3_5Model::from_registry(mt, None, device, None, None)
+            .await
+            .expect("load"),
+    )
+}
+
+/// Qwen 3.5's Gated DeltaNet layers keep a recurrent state, which a rejected
+/// token cannot be cut out of; the cache keeps the state after each checked
+/// position instead. The text must still be plain greedy's, to the token.
+async fn assert_qwen3_5_lookup_is_exact(device: Device) {
+    let target = load_qwen3_5(ModelType::Qwen3_5_0_8B, device).await;
+    for prompt in [FREE_PROMPT, COPY_PROMPT] {
+        let ids = encode(&target, prompt);
+        for config in [greedy(40), greedy_penalised(40)] {
+            let plain = run_plain(&target, &ids, config.clone()).await;
+            for depth in [1, 4, 8] {
+                let looked_up = run_lookup(&target, &ids, config.clone(), depth).await;
+                assert_eq!(looked_up.text, plain.text, "lookup, depth {depth}");
+            }
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "loads qwen3.5-0.8b from the local cache"]
+async fn qwen3_5_prompt_lookup_is_exact_on_the_cpu() {
+    assert_qwen3_5_lookup_is_exact(Device::Cpu).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a GPU and qwen3.5-0.8b in the local cache"]
+async fn qwen3_5_prompt_lookup_is_exact_on_the_gpu() {
+    assert_qwen3_5_lookup_is_exact(Device::Wgpu).await;
+}
+
 #[tokio::test]
 #[ignore = "loads two real models from the local cache"]
 async fn speculation_is_exact_on_the_cpu() {
@@ -570,7 +608,13 @@ async fn load_bench_model(name: &str, device: Device) -> DynModel {
             use_gguf: true,
             ..Default::default()
         });
-    if name.starts_with("qwen") {
+    if name.starts_with("qwen3.5") {
+        Arc::new(
+            Qwen3_5Model::from_registry(model_type, None, device, None, config)
+                .await
+                .expect("load"),
+        )
+    } else if name.starts_with("qwen") {
         Arc::new(
             QwenModel::from_registry(model_type, None, device, None, config)
                 .await

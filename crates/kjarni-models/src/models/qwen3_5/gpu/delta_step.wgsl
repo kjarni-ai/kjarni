@@ -16,10 +16,10 @@ struct Info {
     key_dim: u32,
     value_dim: u32,
     tiled: u32,
-    capture: u32,
+    capture_from: u32,
     channels: u32,
     scale: f32,
-    _pad0: u32,
+    capture_count: u32,
     _pad1: u32,
 }
 
@@ -113,7 +113,7 @@ fn main(
         if (owns && i < dk) {
             let updated = s[m] + k_s[i] * delta;
             state[state_base + i * dv] = updated;
-            if (info.capture == 1u) {
+            if (info.capture_from == 1u && info.capture_count > 0u) {
                 captured[state_base + i * dv] = updated;
             }
             o += updated * q_s[i];

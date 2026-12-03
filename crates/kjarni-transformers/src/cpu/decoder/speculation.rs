@@ -328,6 +328,9 @@ async fn run_loop(
 
     let capacity = cache_capacity(&input_tokens, &config, spec_params);
     let mut target_cache = target.new_cache(1, capacity, 1)?;
+    // A pass checks the last accepted token and the proposed ones, and is cut
+    // back to anywhere among them.
+    target_cache.keep_rewind_points(spec_params.num_tokens + 1);
 
     let mut all_tokens = input_tokens.clone();
     // Bytes of the generated text already sent.

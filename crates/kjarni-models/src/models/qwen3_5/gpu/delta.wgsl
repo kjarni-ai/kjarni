@@ -17,11 +17,12 @@ struct Info {
     /// Value head h reads key head h % k_heads when 1 (llama.cpp's order), or
     /// h / (v_heads / k_heads) when 0 (Hugging Face's).
     tiled: u32,
-    /// Also keep the state as it stood after this many tokens; 0 for none.
-    capture: u32,
+    /// Also keep the state as it stood after each count of tokens from
+    /// capture_from on, capture_count of them, in that order.
+    capture_from: u32,
     channels: u32,
     scale: f32,
-    _pad0: u32,
+    capture_count: u32,
     _pad1: u32,
 }
 
@@ -34,7 +35,7 @@ const MAX_KEY_DIM: u32 = 128u;
 @group(0) @binding(3) var<storage, read> b: array<f32>;              // [B * S, Hv]
 @group(0) @binding(4) var<storage, read> params: array<f32>;         // [2 * Hv]: -exp(A_log), then dt_bias
 @group(0) @binding(5) var<storage, read_write> state: array<f32>;    // [B, Hv, Dk, Dv]
-@group(0) @binding(6) var<storage, read_write> captured: array<f32>; // [B, Hv, Dk, Dv]
+@group(0) @binding(6) var<storage, read_write> captured: array<f32>; // [count, B, Hv, Dk, Dv]
 @group(0) @binding(7) var<storage, read_write> out: array<f32>;      // [B * S, Hv * Dv]
 
 var<workgroup> q_s: array<f32, MAX_KEY_DIM>;
@@ -117,9 +118,10 @@ fn main(
                 o += s[i] * (q_s[i] * q_inv * info.scale);
             }
             out[r * info.v_heads * dv + head * dv + j] = o;
-            if (t + 1u == info.capture) {
+            if (t + 1u >= info.capture_from && t + 1u < info.capture_from + info.capture_count) {
+                let slot = (t + 1u - info.capture_from) * info.batch * info.v_heads * dk * dv;
                 for (var i = 0u; i < dk; i++) {
-                    captured[state_base + i * dv] = s[i];
+                    captured[slot + state_base + i * dv] = s[i];
                 }
             }
         }

@@ -26,6 +26,12 @@ pub trait Cache: Send + Sync {
     fn reusable_prefix(&self, len: usize) -> usize {
         len
     }
+
+    /// Asks the cache to stay exact when cut back by up to `points` tokens
+    /// from the end of any pass, as speculative decoding cuts it after every
+    /// check. A KV cache can be cut anywhere already; a recurrent state keeps
+    /// copies of itself after each of a pass's last `points` tokens.
+    fn keep_rewind_points(&mut self, _points: usize) {}
 }
 
 #[cfg(test)]

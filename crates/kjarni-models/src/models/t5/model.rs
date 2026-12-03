@@ -40,10 +40,14 @@ use kjarni_transformers::{
 
 pub struct T5Model {
     tokenizer: Tokenizer,
+    uses_byt5: bool,
     config: Arc<T5Config>,
     pub pipeline: EncoderDecoderPipeline,
     generation_config: HFGenerationConfig,
 }
+
+const NON_SQUARE_GPU_ERROR: &str =
+    "T5 models with non-square attention run on the CPU only; use CPU inference";
 
 impl T5Model {
     pub fn meta(&self) -> ModelMetadata {
@@ -63,6 +67,11 @@ impl EncoderDecoderModelFactory for T5Model {
         Ok(Arc::new(config))
     }
 
+    fn configure_tokenizer(&mut self, dir: &std::path::Path) -> Result<()> {
+        self.uses_byt5 = kjarni_transformers::tokenizer::from_dir::uses_byt5(dir)?;
+        Ok(())
+    }
+
     fn build_backends(
         weights: &ModelWeights,
         _meta: &ModelMetadata,
@@ -77,6 +86,11 @@ impl EncoderDecoderModelFactory for T5Model {
         Option<Box<dyn CpuCrossDecoder>>,
         Option<Box<dyn GpuCrossDecoder>>,
     )> {
+        anyhow::ensure!(
+            !device.is_gpu() || config.d_model == config.num_heads * config.d_kv,
+            NON_SQUARE_GPU_ERROR
+        );
+
         let mut cpu_enc = None;
         let mut cpu_dec = None;
         let gpu_enc = None; // TODO: GPU T5
@@ -123,6 +137,7 @@ impl EncoderDecoderModelFactory for T5Model {
         Self {
             pipeline,
             tokenizer,
+            uses_byt5: false,
             config,
             generation_config,
         }
@@ -137,6 +152,11 @@ impl T5Model {
         context: Option<Arc<WgpuContext>>,
         load_config: Option<ModelLoadConfig>,
     ) -> Result<Self> {
+        anyhow::ensure!(
+            model_type != ModelType::ByT5G2p || !device.is_gpu(),
+            NON_SQUARE_GPU_ERROR
+        );
+
         kjarni_transformers::pipeline::Seq2SeqLoader::load_from_registry::<Self>(
             model_type,
             cache_dir,
@@ -342,7 +362,7 @@ impl LanguageModel for T5Model {
                     num_decoder_layers,
                     effective_batch,
                     max_len,
-                    self.config.d_model,
+                    self.config.num_heads * self.config.d_kv,
                 )))
             }
             Device::Wgpu => {
@@ -466,6 +486,31 @@ impl GpuEncoderDecoderOps for T5Model {
 
 #[async_trait]
 impl EncoderDecoderLanguageModel for T5Model {
+    fn encode_input(&self, text: &str) -> Result<Vec<u32>> {
+        let byt5 = self.uses_byt5;
+        // The ByT5 post-processor appends </s> unconditionally. Add it only
+        // if the input does not already end with that token.
+        let encoded = self.tokenizer.encode(text, !byt5).map_err(|e| anyhow!(e))?;
+        let mut ids = encoded.get_ids().to_vec();
+        if byt5 && ids.last() != Some(&1) {
+            ids.push(1);
+        }
+        Ok(ids)
+    }
+
+    fn decode_output(&self, ids: &[u32]) -> Result<String> {
+        if self.uses_byt5 {
+            // Transformers decodes ByT5 byte runs with errors="ignore". This also
+            // keeps an unfinished UTF-8 character out of the streamed prefix.
+            let bytes: Vec<u8> = ids
+                .iter()
+                .filter_map(|id| u8::try_from(id.checked_sub(3)?).ok())
+                .collect();
+            return Ok(bytes.utf8_chunks().map(|chunk| chunk.valid()).collect());
+        }
+        self.tokenizer.decode(ids, true).map_err(|e| anyhow!(e))
+    }
+
     /// Get generation config for a specific input (auto-detects task)
     fn get_generation_config_for_input(&self, input: &str) -> GenerationConfig {
         let task = T5Task::from_input(input);

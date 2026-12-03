@@ -65,13 +65,13 @@ impl EncoderSelfAttention {
         position_bias: Option<&ndarray::Array4<f32>>,
         rope: Option<&RoPE>,
     ) -> Result<Array3<f32>> {
-        let (batch, seq_len, _) = hidden_states.dim();
+        let (batch, seq_len, model_dim) = hidden_states.dim();
         let hidden_dim = self.num_heads * self.head_dim;
 
         // Flatten & Project
         let hidden_2d = hidden_states
             .view()
-            .into_shape_with_order((batch * seq_len, hidden_dim))?;
+            .into_shape_with_order((batch * seq_len, model_dim))?;
 
         let (q, k, v) = self.qkv_proj.forward(&hidden_2d);
 
@@ -134,7 +134,7 @@ impl EncoderSelfAttention {
         let output_3d = output
             .as_standard_layout()
             .into_owned()
-            .into_shape_with_order((batch, seq_len, hidden_dim))?;
+            .into_shape_with_order((batch, seq_len, model_dim))?;
 
         Ok(output_3d)
     }

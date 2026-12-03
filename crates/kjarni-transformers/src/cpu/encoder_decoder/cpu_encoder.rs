@@ -496,7 +496,10 @@ impl CpuEncoder for Seq2SeqCPUEncoder {
         // norms, tiled attention, nothing allocated per layer. On Whisper's
         // 1500 audio positions it is about three times as fast. Layers whose
         // feed-forward has no buffered form keep the allocating path.
-        if self.layers.iter().all(|l| l.feedforward.supports_noalloc()) {
+        // The reusable Q/K/V buffers are model-width. ByT5 projects into narrower heads.
+        if self.meta.hidden_size == self.meta.num_attention_heads * self.meta.head_dim
+            && self.layers.iter().all(|l| l.feedforward.supports_noalloc())
+        {
             let (batch, seq, _) = hidden.dim();
             let mut buffers = self.create_buffers(batch, seq);
             for layer in layers {

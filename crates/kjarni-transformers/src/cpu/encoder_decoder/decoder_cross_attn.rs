@@ -48,10 +48,10 @@ impl DecoderCrossAttention {
         &self,
         encoder_hidden_states: &Array3<f32>,
     ) -> Result<(Array4<f32>, Array4<f32>)> {
-        let (batch, seq_len, _) = encoder_hidden_states.dim();
+        let (batch, seq_len, model_dim) = encoder_hidden_states.dim();
         let enc_2d = encoder_hidden_states
             .view()
-            .into_shape_with_order((batch * seq_len, self.num_heads * self.head_dim))?;
+            .into_shape_with_order((batch * seq_len, model_dim))?;
         let k = self.k_proj.matmul(&enc_2d);
         let v = self.v_proj.matmul(&enc_2d);
         let k_heads_t = k
@@ -74,11 +74,11 @@ impl DecoderCrossAttention {
         encoder_v: &Array4<f32>,
         attention_mask: Option<&Array2<f32>>,
     ) -> Result<Array3<f32>> {
-        let (batch, seq_len, _) = hidden_states.dim();
+        let (batch, seq_len, model_dim) = hidden_states.dim();
         // Project Q from Decoder Hidden States
         let hidden_2d = hidden_states
             .view()
-            .into_shape_with_order((batch * seq_len, self.num_heads * self.head_dim))?;
+            .into_shape_with_order((batch * seq_len, model_dim))?;
         let q = self.q_proj.matmul(&hidden_2d);
         let q_heads = q
             .into_shape_with_order((batch, seq_len, self.num_heads, self.head_dim))?
@@ -109,8 +109,7 @@ impl DecoderCrossAttention {
             .to_owned();
 
         let output = self.o_proj.matmul(&context_flat.view());
-        let output_3d =
-            output.into_shape_with_order((batch, seq_len, self.num_heads * self.head_dim))?;
+        let output_3d = output.into_shape_with_order((batch, seq_len, model_dim))?;
 
         Ok(output_3d)
     }

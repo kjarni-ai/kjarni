@@ -56,12 +56,12 @@ impl DecoderSelfAttention {
         past_kv: Option<(ArrayView3<f32>, ArrayView3<f32>)>,
         position_bias: Option<&Array4<f32>>,
     ) -> Result<(Array3<f32>, Array3<f32>, Array3<f32>)> {
-        let (batch, seq_len, _) = hidden_states.dim();
+        let (batch, seq_len, model_dim) = hidden_states.dim();
         let hidden_size = self.num_heads * self.head_dim;
 
         let hidden_2d = hidden_states
             .view()
-            .into_shape_with_order((batch * seq_len, hidden_size))?;
+            .into_shape_with_order((batch * seq_len, model_dim))?;
 
         let q = self.q_proj.matmul(&hidden_2d);
         let k = self.k_proj.matmul(&hidden_2d);
@@ -141,7 +141,7 @@ impl DecoderSelfAttention {
             .to_owned();
 
         let output = self.o_proj.matmul(&context_flat.view());
-        let output_3d = output.into_shape_with_order((batch, seq_len, hidden_size))?;
+        let output_3d = output.into_shape_with_order((batch, seq_len, model_dim))?;
 
         Ok((output_3d, k_3d, v_3d))
     }

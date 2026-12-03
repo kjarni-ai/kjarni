@@ -634,19 +634,64 @@ mod tests {
         }
     }
 
-    /// Another job on the model ends a live session, and says so, rather
-    /// than the session carrying on from the other job's state.
+    /// Live sessions and a file on one transcriber each get the reference
+    /// transcript, their audio interleaved: every job is a stream of its own.
     #[tokio::test]
     #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
-    async fn kyutai_live_session_ends_when_the_model_is_used_elsewhere() {
+    async fn kyutai_live_sessions_and_files_run_side_by_side() {
         let transcriber = kyutai(false).await;
         let audio = fixture_at(24_000);
-        let mut live = transcriber.live(24_000).unwrap();
-        live.push(&audio[..24_000]).unwrap();
-        transcriber.transcribe_audio(&audio, 24_000).unwrap();
-        let error = live.push(&audio[24_000..48_000]).unwrap_err();
-        assert!(error.to_string().contains("start a new one"), "{error}");
+        let mut first = transcriber.live(24_000).unwrap();
+        let mut words = vec![Vec::new(), Vec::new()];
+        words[0].extend(first.push(&audio[..24_000]).unwrap());
+        let mut second = transcriber.live(24_000).unwrap();
+        let file = transcriber.transcribe_audio(&audio, 24_000).unwrap();
+        assert_eq!(file.text, KYUTAI_KENNEDY);
+        for (i, piece) in audio.chunks(4_800).enumerate() {
+            words[1].extend(second.push(piece).unwrap());
+            if i * 4_800 >= 24_000 {
+                words[0].extend(first.push(piece).unwrap());
+            }
+        }
+        words[0].extend(first.finish().unwrap());
+        words[1].extend(second.finish().unwrap());
+        for w in &words {
+            let text: Vec<&str> = w.iter().map(|w| w.text.as_str()).collect();
+            assert_eq!(text.join(" "), KYUTAI_KENNEDY);
+        }
         assert!(transcriber.live(0).is_err());
+    }
+
+    /// On the GPU the model has room for `max_streams` streams: a live
+    /// session past that is refused until one closes, and files wait their
+    /// turn.
+    #[tokio::test]
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB) and needs a GPU"]
+    async fn kyutai_gpu_streams_are_limited() {
+        let transcriber = Transcriber::builder("kyutai-stt-1b-en-fr")
+            .quiet()
+            .gpu()
+            .max_streams(2)
+            .build()
+            .await
+            .unwrap();
+        let audio = fixture_at(24_000);
+        let a = transcriber.live(24_000).unwrap();
+        let b = transcriber.live(24_000).unwrap();
+        let error = transcriber.live(24_000).err().expect("a third session");
+        assert!(error.to_string().contains("in use"), "{error}");
+        drop(a);
+        let c = transcriber.live(24_000).unwrap();
+        drop((b, c));
+        // Three files on two streams, from three threads.
+        std::thread::scope(|scope| {
+            let jobs: Vec<_> = (0..3)
+                .map(|_| scope.spawn(|| transcriber.transcribe_audio(&audio, 24_000).unwrap()))
+                .collect();
+            for job in jobs {
+                assert_eq!(job.join().unwrap().text, KYUTAI_KENNEDY);
+            }
+        });
     }
 
     /// Whisper and Qwen3-ASR hear whole pieces, so they cannot run live.

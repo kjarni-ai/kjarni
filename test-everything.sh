@@ -220,6 +220,25 @@ CHECK
             --output "$KJQ_DIR/$out.partial" >/dev/null || return 1
         mv "$KJQ_DIR/$out.partial" "$KJQ_DIR/$out"
     done
+
+    # whisper-tiny is not in the registry. The browser transcriber's tests pin
+    # their transcripts to this revision, packed unquantized as CI packs it.
+    local whisper="$KJQ_DIR/whisper-tiny-f32.kjq"
+    if [ -f "$whisper" ]; then
+        dim "  have whisper-tiny-f32.kjq"
+    else
+        local rev=169d4a4341b33bc18d8881c4b69c2e104e1cc0af
+        local w="${HOME}/.cache/kjarni-test/whisper-tiny-$rev"
+        mkdir -p "$w"
+        for f in config.json tokenizer.json model.safetensors; do
+            [ -f "$w/$f" ] || curl -fsSL -o "$w/$f" \
+                "https://huggingface.co/openai/whisper-tiny/resolve/$rev/$f" || return 1
+        done
+        echo "  building whisper-tiny-f32.kjq (f32)"
+        "$py" crates/kjarni-wasm/scripts/quantize_model.py \
+            --model-dir "$w" --format f32 --output "$whisper.partial" >/dev/null || return 1
+        mv "$whisper.partial" "$whisper"
+    fi
 }
 
 # CLIP parity fixtures and the checkpoint they are generated against.

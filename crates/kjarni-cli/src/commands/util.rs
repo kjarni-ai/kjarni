@@ -7,6 +7,20 @@ use std::path::Path;
 /// The `--draft` value that drafts with the model's own multi-token-prediction head.
 pub const MTP_DRAFT: &str = "mtp";
 
+/// Why `--draft mtp` cannot run on `model`. A GGUF file never carries the head,
+/// even for a model whose original weights do.
+pub fn no_mtp_head_error(model: &str, gguf: bool) -> String {
+    if gguf {
+        format!(
+            "the GGUF file for '{model}' has no multi-token-prediction head; drop --gguf to use --draft mtp"
+        )
+    } else {
+        format!(
+            "'{model}' has no multi-token-prediction head; --draft mtp needs a model trained with one, such as Qwen 3.5"
+        )
+    }
+}
+
 use kjarni::ModelType;
 
 /// Resolve input from: direct text, file path, or stdin
@@ -325,6 +339,20 @@ pub(crate) fn free_vram_bytes() -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_gguf_without_the_head_is_named_as_the_reason() {
+        let gguf = super::no_mtp_head_error("qwen3.5-0.8b", true);
+        assert!(
+            gguf.contains("GGUF") && gguf.contains("drop --gguf"),
+            "{gguf}"
+        );
+        let other = super::no_mtp_head_error("qwen2.5-0.5b-instruct", false);
+        assert!(
+            !other.contains("GGUF") && other.contains("trained with one"),
+            "{other}"
+        );
+    }
+
     use super::*;
 
     #[test]

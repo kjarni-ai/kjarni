@@ -90,7 +90,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/kjarni
-          key: kjarni-models-test-v6
+          key: kjarni-models-test-v7
 
       # Built under the same profile as the tests below so the two share
       # artifacts instead of compiling the dependency graph twice.
@@ -112,6 +112,7 @@ jobs:
           $CLI model download distilbert-base
           $CLI model download flan-t5-base
           $CLI model download byt5-g2p
+          $CLI model download nemotron-diarization
           $CLI model download opus-mt-en-de
           $CLI model download distilbart-cnn
           $CLI model download qwen2.5-0.5b-instruct

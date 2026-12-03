@@ -24,10 +24,17 @@ fn samples(name: &str) -> Vec<f32> {
     load_audio(path, &config).unwrap().samples
 }
 
-async fn model() -> NemotronDiarizer {
-    NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, true)
+/// The model, loaded once for every test here. Tests run in parallel, and
+/// each loading it would download it into the same folder at once.
+async fn model() -> &'static NemotronDiarizer {
+    static MODEL: tokio::sync::OnceCell<NemotronDiarizer> = tokio::sync::OnceCell::const_new();
+    MODEL
+        .get_or_init(|| async {
+            NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, true)
+                .await
+                .expect("Nemotron 3 Diarization loads")
+        })
         .await
-        .expect("Nemotron 3 Diarization loads")
 }
 
 #[tokio::test]

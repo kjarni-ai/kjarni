@@ -3,7 +3,6 @@
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 use ndarray::{Array2, Array3, Array4};
-use std::sync::Arc;
 
 pub use crate::encoder_decoder::config::{PositionEncodingType, Seq2SeqDecoderConfig};
 
@@ -12,7 +11,7 @@ use crate::cpu::encoder_decoder::{
 };
 
 use crate::{
-    Embeddings, Normalization, WgpuContext,
+    Embeddings, Normalization,
     cache::{Cache, CpuBeamKVCache},
     encoder_decoder::traits::{CpuCrossAttentionKVCache, CpuCrossDecoder, CpuCrossDecoderOutput},
     models::base::ModelLoadConfig,
@@ -362,7 +361,8 @@ impl InferenceModel for Seq2SeqCPUDecoder {
         Device::Cpu
     }
 
-    fn context(&self) -> Option<Arc<WgpuContext>> {
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    fn context(&self) -> Option<std::sync::Arc<crate::WgpuContext>> {
         None
     }
 

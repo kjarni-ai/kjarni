@@ -7,6 +7,7 @@ use ndarray::{Array1, Array2, ArrayView2, s};
 
 use crate::cpu::encoder::buffers::EncoderBuffers;
 use crate::linear_layer::LinearLayer;
+use crate::tensor::DType;
 
 /// QKV Projection supporting both fused (1 matmul) and separate (3 matmul) strategies.
 pub struct QKVProjection {
@@ -33,7 +34,10 @@ impl QKVProjection {
         // Heuristic based on benchmarks:
         // - Fused wins for hidden <= 512 across most token counts
         // - Separate wins for hidden >= 768 with large batches
-        if hidden_size <= 512 {
+        // Fusing copies f32 weights into one matrix, so quantized projections,
+        // such as whisper-tiny's from a KJQ8 file, stay separate.
+        let all_f32 = [&q, &k, &v].iter().all(|l| l.dtype() == DType::F32);
+        if hidden_size <= 512 && all_f32 {
             Self::new_fused(q, k, v)
         } else {
             Self::new_separate(q, k, v)
@@ -328,6 +332,27 @@ mod tests {
             create_test_layer(768, 768),
         );
         assert!(!large.is_fused());
+    }
+
+    #[test]
+    fn quantized_small_projections_stay_separate_and_match() {
+        let hidden = 384;
+        let q8 = |l: LinearLayer| l.to_quantized(DType::Q8_0).expect("quantize");
+        let (q, k, v) = (
+            q8(create_test_layer(hidden, hidden)),
+            q8(create_test_layer(hidden, hidden)),
+            q8(create_test_layer(hidden, hidden)),
+        );
+        let x = Array2::from_shape_fn((4, hidden), |(i, j)| ((i * 7 + j) % 13) as f32 / 13.0 - 0.5);
+        let want = (
+            q.matmul(&x.view()),
+            k.matmul(&x.view()),
+            v.matmul(&x.view()),
+        );
+        let qkv = QKVProjection::new(q, k, v);
+        assert!(!qkv.is_fused());
+        let (gq, gk, gv) = qkv.forward(&x.view());
+        assert_eq!((gq, gk, gv), want);
     }
 
     #[test]

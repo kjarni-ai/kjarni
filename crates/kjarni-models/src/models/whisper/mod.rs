@@ -5,8 +5,9 @@ mod transcriber;
 pub use config::WhisperConfig;
 pub use model::WhisperModel;
 pub use transcriber::{
-    AudioChunk, WHISPER_CHUNK_LENGTH_SECS, WHISPER_CHUNK_SAMPLES, WHISPER_SAMPLE_RATE,
-    WhisperChunkResult, WhisperSegment, WhisperTask, WhisperTranscriberConfig,
+    AudioChunk, DECODE_BATCH, WHISPER_CHUNK_LENGTH_SECS, WHISPER_CHUNK_SAMPLES,
+    WHISPER_SAMPLE_RATE, WhisperChunkResult, WhisperProgress, WhisperSegment, WhisperTask,
+    WhisperTranscriberConfig, WhisperTranscription,
 };
 
 // #[derive(Debug, Clone, PartialEq)]

@@ -640,6 +640,201 @@ impl WasmClassifier {
     }
 }
 
+// ─── WasmTranscriber ─────────────────────────────────────────────
+
+/// A stretch of a transcript and where it is in the audio, in seconds.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct TranscriptSegment {
+    pub start: f32,
+    pub end: f32,
+    pub text: String,
+}
+
+/// A whole recording transcribed.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct Transcript {
+    pub text: String,
+    /// The language asked for, or the one Whisper heard in the first 30 seconds.
+    pub language: String,
+    /// Timed segments with `timestamps`; otherwise one per 30-second window.
+    pub segments: Vec<TranscriptSegment>,
+}
+
+/// Speech to text with Whisper, on the CPU, in the page.
+///
+/// A call blocks until the whole recording is transcribed: run it in a Web
+/// Worker, or the tab freezes. The transcript is the one the native library
+/// gives for the same weights and samples.
+#[wasm_bindgen]
+pub struct WasmTranscriber {
+    model: kjarni_models::models::whisper::WhisperModel,
+}
+
+#[wasm_bindgen]
+impl WasmTranscriber {
+    /// Load Whisper from a `.kjq` container.
+    #[wasm_bindgen]
+    pub fn load(data: &[u8]) -> Result<WasmTranscriber, JsValue> {
+        WasmTranscriber::load_core(data).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Transcribe 16 kHz mono samples, such as a `Float32Array` from an
+    /// `OfflineAudioContext` at 16000 Hz. `language` is a code such as `"en"`;
+    /// without one, Whisper decides from the first 30 seconds. `translate` writes
+    /// English whatever the language spoken.
+    #[wasm_bindgen]
+    pub fn transcribe(
+        &self,
+        samples: &[f32],
+        language: Option<String>,
+        translate: bool,
+        timestamps: bool,
+    ) -> Result<JsValue, JsValue> {
+        let out = self
+            .transcribe_core(samples, language, translate, timestamps, |_, _, _| {})
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// `transcribe`, calling `on_progress(stage, done, total)` before each
+    /// 30-second window is encoded (`"encoding"`) and each batch is decoded
+    /// (`"decoding"`), counted in windows.
+    ///
+    /// Browser-only: `js_sys::Function` has no native equivalent. The work is in
+    /// `transcribe_core`, which builds and is tested natively.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen]
+    pub fn transcribe_with_progress(
+        &self,
+        samples: &[f32],
+        language: Option<String>,
+        translate: bool,
+        timestamps: bool,
+        on_progress: &js_sys::Function,
+    ) -> Result<JsValue, JsValue> {
+        let this = JsValue::NULL;
+        let out = self
+            .transcribe_core(
+                samples,
+                language,
+                translate,
+                timestamps,
+                |stage, done, total| {
+                    let _ = on_progress.call3(
+                        &this,
+                        &JsValue::from_str(stage),
+                        &JsValue::from(done as u32),
+                        &JsValue::from(total as u32),
+                    );
+                },
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Whether the model knows languages other than English.
+    #[wasm_bindgen]
+    pub fn is_multilingual(&self) -> bool {
+        self.model.is_multilingual()
+    }
+}
+
+/// Decodes a WAV, MP3, FLAC or OGG Vorbis file, named by `format`, to the
+/// 16 kHz mono samples `WasmTranscriber` takes, as the native library reads
+/// a file.
+#[wasm_bindgen]
+pub fn decode_audio_file(bytes: &[u8], format: &str) -> Result<Vec<f32>, JsValue> {
+    decode_audio(bytes, format).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Decodes a whole audio file to 16 kHz mono samples, as the native
+/// transcriber reads one: not normalised, not cut.
+pub fn decode_audio(bytes: &[u8], format: &str) -> anyhow::Result<Vec<f32>> {
+    use kjarni_transformers::audio::{AudioLoaderConfig, load_audio_bytes};
+    let config = AudioLoaderConfig {
+        target_sample_rate: 16_000,
+        mono: true,
+        normalize: false,
+        max_duration_secs: None,
+        target_duration_secs: None,
+    };
+    Ok(load_audio_bytes(bytes, format, &config)?.samples)
+}
+
+/// The transcriber's logic, in plain Rust, so it can be asserted on the host.
+impl WasmTranscriber {
+    /// Load Whisper from a `.kjq` container.
+    pub fn load_core(data: &[u8]) -> anyhow::Result<WasmTranscriber> {
+        let t0 = now_ms();
+        let unpacked = kjq::unpack(data)?;
+        let arch = serde_json::from_str::<serde_json::Value>(&unpacked.config_json)
+            .ok()
+            .and_then(|v| {
+                v.get("model_type")
+                    .and_then(|m| m.as_str().map(String::from))
+            })
+            .unwrap_or_default();
+        if arch != "whisper" {
+            anyhow::bail!("this is a '{arch}' model, not Whisper");
+        }
+        let model =
+            kjarni_models::models::whisper::WhisperModel::from_kjq(&unpacked, Default::default())?;
+        klog!("WasmTranscriber::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmTranscriber { model })
+    }
+
+    /// Transcribe 16 kHz mono samples, calling `progress(stage, done, total)`.
+    pub fn transcribe_core(
+        &self,
+        samples: &[f32],
+        language: Option<String>,
+        translate: bool,
+        timestamps: bool,
+        mut progress: impl FnMut(&str, usize, usize),
+    ) -> anyhow::Result<Transcript> {
+        use kjarni_models::models::whisper::{
+            WhisperProgress, WhisperTask, WhisperTranscriberConfig,
+        };
+        let config = WhisperTranscriberConfig {
+            language: language.filter(|l| !l.is_empty()),
+            task: if translate {
+                WhisperTask::Translate
+            } else {
+                WhisperTask::Transcribe
+            },
+            timestamps,
+            ..Default::default()
+        };
+        let t0 = now_ms();
+        let result = self
+            .model
+            .transcribe_samples(samples, &config, |p| match p {
+                WhisperProgress::Encoding { chunk, total } => progress("encoding", chunk, total),
+                WhisperProgress::Decoding { first, total, .. } => {
+                    progress("decoding", first, total)
+                }
+            })?;
+        klog!(
+            "WasmTranscriber::transcribe: {:.1}s of audio in {:.1}ms",
+            samples.len() as f32 / 16000.0,
+            now_ms() - t0
+        );
+        Ok(Transcript {
+            text: result.text.trim().to_string(),
+            language: result.language,
+            segments: result
+                .segments
+                .into_iter()
+                .map(|s| TranscriptSegment {
+                    start: s.start,
+                    end: s.end,
+                    text: s.text.trim().to_string(),
+                })
+                .collect(),
+        })
+    }
+}
+
 // ─── WasmChat ────────────────────────────────────────────────────
 
 /// A local language model running in the browser.

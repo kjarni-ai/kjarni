@@ -1,9 +1,8 @@
 use crate::{
     WgpuContext,
-    cpu::encoder::{CpuEncoder, GpuEncoder},
+    cpu::encoder::{CpuEncoder, traits::GpuEncoder},
     encoder_decoder::traits::{CpuCrossDecoder, GpuCrossDecoder},
     execution::ExecutionPlan,
-    gpu::GpuTensor,
     loaders::{LMHeadConfig, LoadedLMHead},
     models::base::ModelLoadConfig,
     pipeline::{EncoderDecoderPipeline, EncoderDecoderPipelineConfig},
@@ -12,6 +11,8 @@ use crate::{
     {EmbeddingConfig, EmbeddingData, LoadedEmbeddings},
 };
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+use crate::gpu::GpuTensor;
 use anyhow::{Result, anyhow};
 use std::sync::Arc;
 
@@ -75,6 +76,7 @@ impl<'a> EncoderDecoderPipelineBuilder<'a> {
         self
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     fn load_shared_word_embeddings(
         &self,
         key: &str,
@@ -107,6 +109,7 @@ impl<'a> EncoderDecoderPipelineBuilder<'a> {
         Ok((cpu, gpu))
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     pub fn build(self) -> Result<EncoderDecoderPipeline> {
         let meta = self.config.metadata();
         let layout = self.config.layout();
@@ -207,6 +210,86 @@ impl<'a> EncoderDecoderPipelineBuilder<'a> {
                 plan.lm_head == Device::Wgpu,
                 target_dt,
             )?
+        };
+
+        EncoderDecoderPipeline::new(
+            encoder_embeddings,
+            decoder_embeddings,
+            self.cpu_decoder_backend,
+            self.gpu_decoder_backend,
+            self.cpu_encoder_backend,
+            self.gpu_encoder_backend,
+            lm_head,
+            None,
+            plan,
+            self.context.clone(),
+            EncoderDecoderPipelineConfig {
+                num_layers: meta.num_layers,
+                hidden_size: meta.hidden_size,
+                vocab_size: meta.vocab_size,
+            },
+        )
+    }
+
+    /// The pipeline on the CPU, the only device in a WebAssembly build
+    /// without a GPU. The encoder and decoder share one word embedding table,
+    /// and a tied LM head uses it too.
+    #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+    pub fn build(self) -> Result<EncoderDecoderPipeline> {
+        let meta = self.config.metadata();
+        let layout = self.config.layout();
+        let enc_layout = layout.encoder.as_ref();
+        let dec_layout = layout
+            .decoder
+            .as_ref()
+            .ok_or_else(|| anyhow!("Decoder layout required"))?;
+        let target_dt = self.load_config.target_dtype;
+        let plan = ExecutionPlan::from_load_config(Device::Cpu, &self.load_config);
+        let tied_weights = layout.lm_head == layout.token_embedding;
+        let shared_word =
+            EmbeddingData::F32(self.weights.get_shared_array2(&layout.token_embedding)?);
+
+        let encoder_embeddings = match enc_layout {
+            Some(enc) if !self.is_audio_encoder => {
+                let mut enc_emb_builder =
+                    EmbeddingConfig::builder(&layout.token_embedding, meta.hidden_size)
+                        .position_offset(meta.extra_pos_embeddings)
+                        .scale_embeddings(meta.scale_embeddings);
+                if let Some(pos) = &enc.position_embedding {
+                    enc_emb_builder = enc_emb_builder.position_embedding(pos);
+                }
+                Some(LoadedEmbeddings::with_shared_words(
+                    self.weights,
+                    enc_emb_builder.build(),
+                    shared_word.clone(),
+                )?)
+            }
+            _ => None,
+        };
+
+        let dec_config = EmbeddingConfig::builder(&layout.token_embedding, meta.hidden_size)
+            .position_embedding(dec_layout.position_embedding.as_deref().unwrap_or_default())
+            .position_offset(meta.extra_pos_embeddings)
+            .scale_embeddings(meta.scale_embeddings)
+            .build();
+        let decoder_embeddings =
+            LoadedEmbeddings::with_shared_words(self.weights, dec_config, shared_word.clone())?;
+
+        let final_logits_bias = self
+            .weights
+            .get_array2("final_logits_bias")
+            .ok()
+            .map(|t| t.into_dimensionality::<ndarray::Ix2>())
+            .transpose()?;
+        let head_config = LMHeadConfig::new(&layout.lm_head, meta.vocab_size, meta.hidden_size);
+        let lm_head = if tied_weights {
+            LoadedLMHead::from_shared_weights(
+                shared_word.to_linear_layer(),
+                final_logits_bias,
+                head_config,
+            )?
+        } else {
+            LoadedLMHead::new(self.weights, final_logits_bias, head_config, target_dt)?
         };
 
         EncoderDecoderPipeline::new(

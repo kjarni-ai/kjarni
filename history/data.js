@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796283704931,
+  "lastUpdate": 1796284971144,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6192,6 +6192,66 @@ window.BENCHMARK_DATA = {
             "value": 26.61,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.024"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "8be848c245dc970c6df942bd379912a388b97c01",
+          "message": "Many live Kyutai streams on one model (#298)\n\n* Many live Kyutai streams on one model\n\nKyutaiModel holds the weights, shared by any number of streams; each\nKyutaiStream keeps its own Mimi convolution states, attention windows and\ntext state. push_batch steps many streams together: Mimi's convolutions\nper stream in parallel, its transformer and the quantizer once over every\nstream's rows, and the language model once per frame for all of them.\n\nOn the GPU each layer keeps a window per slot, keys transposed so\nattention reads them coalesced, and a bf16 product kernel applies each\nweight row to every stream's row, summing a row in the same order\nwhatever the batch, so each stream gets exactly the words it gets alone.\nKyutaiOptions::max_streams sets the slots; a stream frees its slot when\ndropped. KyutaiStt keeps its API as one stream on its own model.\n\nCloses #288.\n\n* Live transcription over a WebSocket in kjarni serve (#299)\n\n/v1/audio/live takes mono 16-bit or float samples at any sample rate\nand sends each word as JSON as soon as it is heard; {\"type\":\"finish\"}\nends a session with the remaining words and \"done\".\n\nKyutai transcribers now share one model through a stepping thread:\nevery live session and file job is a stream of its own, stepped\ntogether in rounds of at most 160 ms of audio, so jobs no longer end\neach other and many clients share the GPU. TranscriberBuilder gains\nmax_streams; kjarni serve gains --live-streams (default 4).\n\nPart of #175.",
+          "timestamp": "2026-12-03T07:35:21Z",
+          "tree_id": "d94e29ed2415a731e32b34a33b22e14abef7b83f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/8be848c245dc970c6df942bd379912a388b97c01"
+        },
+        "date": 1796284970239,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 697.63,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.006"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.19,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.004"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 1004.34,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.046"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 53.85,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.045"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 471.61,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.12,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
           }
         ]
       }

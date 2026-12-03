@@ -1,20 +1,26 @@
 //! Whisper transcription logic: chunking, greedy decode, timestamp parsing
+#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
 use ndarray::{Array2, Array3, Axis, s};
 
-use kjarni_transformers::gpu::{GpuFrameContext, GpuTensor};
-use kjarni_transformers::models::base::ModelInput;
 use kjarni_transformers::{
-    Cache, LanguageModel, WgpuContext,
+    Cache, LanguageModel,
     audio::compute_mel_spectrogram,
     cache::CpuBeamKVCache,
-    cpu::encoder::{CpuEncoderOps, GpuEncoderOps, prelude::EncoderLanguageModel},
+    cpu::encoder::CpuEncoderOps,
     encoder_decoder::traits::{
         CpuCrossAttentionKVCache, CpuEncoderDecoderOps, EncoderDecoderLanguageModel,
-        GpuCrossAttentionKVCache, GpuEncoderDecoderOps,
     },
+};
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::{
+    WgpuContext,
+    cpu::encoder::{GpuEncoderOps, prelude::EncoderLanguageModel},
+    encoder_decoder::traits::{GpuCrossAttentionKVCache, GpuEncoderDecoderOps},
+    gpu::{GpuFrameContext, GpuTensor},
+    models::base::ModelInput,
     traits::InferenceModel,
 };
 
@@ -115,6 +121,36 @@ pub struct WhisperChunkResult {
     pub text: String,
 }
 
+/// Windows decoded together. Decoding reads all the decoder's weights for
+/// every token, which is what bounds its speed, and a batch shares each read:
+/// four windows together decode in half the time of four one after another,
+/// with the same output. Past four, each more adds its own cross-attention
+/// cache to every step and the gain is small.
+pub const DECODE_BATCH: usize = 4;
+
+/// Where [`WhisperModel::transcribe_samples`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WhisperProgress {
+    /// Encoding window `chunk` of `total`, counted from 0.
+    Encoding { chunk: usize, total: usize },
+    /// Decoding `count` windows from `first` on, of `total`.
+    Decoding {
+        first: usize,
+        count: usize,
+        total: usize,
+    },
+}
+
+/// A whole recording transcribed by [`WhisperModel::transcribe_samples`].
+#[derive(Debug, Clone)]
+pub struct WhisperTranscription {
+    pub text: String,
+    /// Timed segments with `config.timestamps`; otherwise one per window.
+    pub segments: Vec<WhisperSegment>,
+    /// The language asked for, or the one Whisper heard in the first window.
+    pub language: String,
+}
+
 /// One window of audio for Whisper: up to 30 seconds of it, zero-padded to 30.
 #[derive(Debug, Clone)]
 pub struct AudioChunk {
@@ -200,6 +236,7 @@ pub(super) enum DecoderSteps<'a> {
         cross_kv: CpuCrossAttentionKVCache,
         cache: Box<dyn Cache>,
     },
+    #[cfg(not(target_arch = "wasm32"))]
     Gpu {
         ops: &'a dyn GpuEncoderDecoderOps,
         context: Arc<WgpuContext>,
@@ -247,6 +284,7 @@ impl DecoderSteps<'_> {
                 cache.increment_len(input_ids.ncols());
                 ops.project_to_logits(&output.last_hidden_state)
             }
+            #[cfg(not(target_arch = "wasm32"))]
             DecoderSteps::Gpu {
                 ops,
                 context,
@@ -350,6 +388,7 @@ impl WhisperModel {
         // Transformer encoder
         let seq_len = embedded.dim().1;
         let attention_mask = Array2::<f32>::ones((1, seq_len));
+        #[cfg(not(target_arch = "wasm32"))]
         if self.encoder_gpu_ops().is_some() {
             return pollster::block_on(self.encode_on_gpu(&embedded, &attention_mask));
         }
@@ -359,6 +398,7 @@ impl WhisperModel {
         Ok(output.last_hidden_state)
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     async fn encode_on_gpu(
         &self,
         embedded: &Array3<f32>,
@@ -404,6 +444,19 @@ impl WhisperModel {
                 cache,
             });
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.gpu_decoder_steps(encoder_hidden_states, cache);
+        #[cfg(target_arch = "wasm32")]
+        Err(anyhow!("Whisper loaded without a CPU decoder"))
+    }
+
+    /// [`Self::decoder_steps`] on the GPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn gpu_decoder_steps(
+        &self,
+        encoder_hidden_states: &Array3<f32>,
+        cache: Box<dyn Cache>,
+    ) -> Result<DecoderSteps<'_>> {
         let ops = self
             .encoder_decoder_gpu_ops()
             .ok_or_else(|| anyhow!("Whisper loaded without a decoder"))?;
@@ -927,6 +980,79 @@ impl WhisperModel {
         }
 
         segments
+    }
+
+    /// Transcribes a whole recording, 16 kHz mono: windows cut at pauses,
+    /// encoded, then decoded [`DECODE_BATCH`] at a time. Without a language in
+    /// `config`, Whisper picks one from the first window and the whole
+    /// recording uses it. Windows are decoded with timestamps either way:
+    /// they mark where Whisper's text runs past the audio in a window, which
+    /// is how invented text is told from speech.
+    pub fn transcribe_samples(
+        &self,
+        samples: &[f32],
+        config: &WhisperTranscriberConfig,
+        mut progress: impl FnMut(WhisperProgress),
+    ) -> Result<WhisperTranscription> {
+        let timestamps = config.timestamps;
+        let mut config = config.clone();
+        config.timestamps = true;
+        let mel_config = self.expected_mel_config();
+        let chunks = Self::chunk_audio(samples, WHISPER_SAMPLE_RATE);
+        let total = chunks.len();
+        let mut chunk_results = Vec::with_capacity(total);
+
+        for (group, batch) in chunks.chunks(DECODE_BATCH).enumerate() {
+            let first = group * DECODE_BATCH;
+            let mut encoded = Vec::with_capacity(batch.len());
+            for (j, chunk) in batch.iter().enumerate() {
+                progress(WhisperProgress::Encoding {
+                    chunk: first + j,
+                    total,
+                });
+                let mel = compute_mel_spectrogram(&chunk.samples, &mel_config)?;
+                encoded.push(self.encode_mel(&mel)?);
+            }
+            if config.language.is_none() {
+                config.language = Some(self.detect_language(&encoded[0])?);
+            }
+            progress(WhisperProgress::Decoding {
+                first,
+                count: batch.len(),
+                total,
+            });
+            let results = self.decode_chunks(&encoded, &config, batch)?;
+            // A window is padded to 30 seconds of audio. Whisper can carry on
+            // into the silence, continuing a phrase it expects; a segment that
+            // starts there is invented and dropped, and none runs past the end.
+            for (mut result, chunk) in results.into_iter().zip(batch) {
+                self.transcribe_rest(samples, &config, chunk, &mut result, None)?;
+                let end = chunk.start_secs + chunk.duration_secs;
+                // Whisper writes [BLANK_AUDIO] for a stretch of silence.
+                result
+                    .segments
+                    .retain(|s| s.start < end && s.text.trim() != "[BLANK_AUDIO]");
+                for segment in &mut result.segments {
+                    segment.end = segment.end.min(end);
+                }
+                result.text = result.segments.iter().map(|s| s.text.as_str()).collect();
+                if !timestamps && !result.segments.is_empty() {
+                    result.segments = vec![WhisperSegment {
+                        start: chunk.start_secs,
+                        end,
+                        text: result.text.clone(),
+                    }];
+                }
+                chunk_results.push(result);
+            }
+        }
+
+        let (text, segments) = Self::stitch_segments(chunk_results);
+        Ok(WhisperTranscription {
+            text,
+            segments,
+            language: config.language.unwrap_or_else(|| "en".to_string()),
+        })
     }
 
     /// Stitch results from multiple chunks into a single transcription.

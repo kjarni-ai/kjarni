@@ -17,7 +17,6 @@ pub mod execution;
 pub mod common;
 pub mod constraint;
 pub mod decoder;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod encoder_decoder;
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub mod gpu;

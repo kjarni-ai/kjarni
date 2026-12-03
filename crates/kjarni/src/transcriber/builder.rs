@@ -1,12 +1,13 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use kjarni_models::models::kyutai_stt::{KyutaiOptions, KyutaiStt};
+use kjarni_models::models::kyutai_stt::{KyutaiModel, KyutaiOptions};
 use kjarni_models::models::qwen3_asr::Qwen3AsrModel;
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::{Device, ModelArchitecture, ModelType, WgpuContext};
 
+use super::kyutai_engine::KyutaiEngine;
 use super::model::{Engine, ModelKind, Transcriber};
 use super::types::{Task, TranscriberError, TranscriberResult, TranscriptionProgressCallback};
 use super::validation;
@@ -22,6 +23,7 @@ pub struct TranscriberBuilder {
     timestamps: bool,
     max_tokens_per_chunk: usize,
     quiet: bool,
+    max_streams: usize,
     progress_callback: Option<TranscriptionProgressCallback>,
 }
 
@@ -39,6 +41,7 @@ impl TranscriberBuilder {
             timestamps: false,
             max_tokens_per_chunk: 448,
             quiet: false,
+            max_streams: 1,
             progress_callback: None,
         }
     }
@@ -96,6 +99,16 @@ impl TranscriberBuilder {
     /// Maximum tokens per 30-second chunk (default: 448).
     pub fn max_tokens(mut self, n: usize) -> Self {
         self.max_tokens_per_chunk = n;
+        self
+    }
+
+    /// How many streams a Kyutai model on the GPU has room for at once: live
+    /// sessions and files, each its own stream, stepped together. Each takes
+    /// about 200 MB of GPU memory for `kyutai-stt-1b-en-fr`. Default 1; a
+    /// file waits for a free stream, a live session started when all are in
+    /// use is an error. On the CPU there is no limit. Other models ignore it.
+    pub fn max_streams(mut self, n: usize) -> Self {
+        self.max_streams = n.max(1);
         self
     }
 
@@ -187,15 +200,17 @@ impl TranscriberBuilder {
                 .is_none()
                 .then_some(kjarni_transformers::tensor::DType::Q8_0),
             gpu: context.clone(),
+            max_streams: self.max_streams,
         };
-        let kyutai_engine = |m: KyutaiStt| Engine::Kyutai(Arc::new(std::sync::Mutex::new(m)));
+        let limit = context.is_some().then_some(self.max_streams);
+        let kyutai_engine = |m: KyutaiModel| Engine::Kyutai(Arc::new(KyutaiEngine::new(m, limit)));
         let (model, model_name) = match (&self.model_path, model_type) {
             (Some(path), _) if kind == ModelKind::Kyutai => (
-                KyutaiStt::from_folder_with(path, &kyutai).map(kyutai_engine),
+                KyutaiModel::from_folder_with(path, &kyutai).map(kyutai_engine),
                 crate::common::folder_name(path),
             ),
             (None, Some(mt)) if kind == ModelKind::Kyutai => (
-                KyutaiStt::from_registry(mt, None, &kyutai, self.quiet)
+                KyutaiModel::from_registry(mt, None, &kyutai, self.quiet)
                     .await
                     .map(kyutai_engine),
                 mt.cli_name().to_string(),

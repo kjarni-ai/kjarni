@@ -144,6 +144,7 @@ pub struct Models {
     default_chat: RwLock<String>,
     device: KjarniDevice,
     prefix_cache: bool,
+    live_streams: usize,
     decoders: Pool<LoadedDecoder>,
     embedders: Pool<Embedder>,
     classifiers: Pool<Classifier>,
@@ -202,6 +203,7 @@ impl Models {
                 KjarniDevice::Cpu
             },
             prefix_cache,
+            live_streams: 1,
             decoders: Pool::new(),
             embedders: Pool::new(),
             classifiers: Pool::new(),
@@ -316,11 +318,19 @@ impl Models {
             .await
     }
 
+    /// How many live streams, and other jobs, a streaming speech model on
+    /// the GPU has room for at once.
+    pub fn with_live_streams(mut self, streams: usize) -> Self {
+        self.live_streams = streams.max(1);
+        self
+    }
+
     pub async fn transcriber(&self, name: &str) -> Result<Arc<Transcriber>, ApiError> {
         let gpu = self.gpu();
+        let streams = self.live_streams;
         self.transcribers
             .get(name, || async move {
-                let builder = Transcriber::builder(name).quiet();
+                let builder = Transcriber::builder(name).quiet().max_streams(streams);
                 let builder = if gpu { builder.gpu() } else { builder.cpu() };
                 compute(builder.build()).await.map_err(|e| e.to_string())
             })

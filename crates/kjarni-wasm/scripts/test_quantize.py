@@ -90,6 +90,20 @@ class Quantization(unittest.TestCase):
         # the entire reason it exists.
         self.assertLess(out.stat().st_size, big.nbytes)
 
+    def test_f32_format_keeps_every_tensor_exactly(self):
+        big = np.linspace(-1.0, 1.0, 4096, dtype=np.float32).reshape(64, 64)
+        d = self._model_dir({"encoder.weight": big})
+        out = d / "model.kjq"
+        quantize_model.quantize_model(d, out, fmt="f32")
+
+        data = out.read_bytes()
+        self.assertEqual(data[:4], b"KJQ1")
+        # The flag before the tensor's bytes says "not quantised", and the f32
+        # bytes follow unchanged.
+        tail = data[-(big.nbytes + 1):]
+        self.assertEqual(tail[0], 0)
+        self.assertEqual(tail[1:], big.tobytes())
+
     def test_config_and_tokenizer_survive_verbatim(self):
         d = self._model_dir({"w": np.zeros((8, 8), dtype=np.float32)})
         out = d / "model.kjq"

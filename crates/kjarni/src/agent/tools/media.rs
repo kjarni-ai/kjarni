@@ -146,7 +146,7 @@ impl Tool for Transcribe {
     fn spec(&self) -> ToolSpec {
         ToolSpec::new(
             "transcribe",
-            "Turn speech in an audio file (wav, mp3, flac, ogg) into text with timestamps, on this computer. \
+            "Turn speech in an audio file (wav, mp3, flac, ogg, m4a, mp4, aac) into text with timestamps, on this computer. \
              Detects the language. Takes about a tenth of the recording's length.",
             json!({
                 "type": "object",

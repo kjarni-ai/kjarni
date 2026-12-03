@@ -1,8 +1,9 @@
 use crate::LoadedEmbeddings;
 use crate::WgpuContext;
-use crate::cpu::encoder::{CpuEncoder, GpuEncoder};
+use crate::cpu::encoder::{CpuEncoder, traits::GpuEncoder};
 use crate::encoder_decoder::traits::{CpuCrossDecoder, GpuCrossDecoder};
 use crate::execution::ExecutionPlan;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use crate::gpu_ops::primitives::broadcast::GpuBroadcast;
 use crate::loaders::LoadedLMHead;
 use crate::prelude::Device;
@@ -26,6 +27,7 @@ pub struct EncoderDecoderPipeline {
     lm_head: LoadedLMHead,
     final_logits_bias: Option<Array2<f32>>, // todo: inside LMHead?
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     gpu_broadcast: Option<GpuBroadcast>,
 
     // Configuration
@@ -62,6 +64,7 @@ impl EncoderDecoderPipeline {
         context: Option<Arc<WgpuContext>>,
         config: EncoderDecoderPipelineConfig,
     ) -> Result<Self> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         let gpu_broadcast = if let Some(ctx) = &context {
             Some(GpuBroadcast::new(ctx)?)
         } else {
@@ -76,6 +79,7 @@ impl EncoderDecoderPipeline {
             gpu_encoder,
             lm_head,
             final_logits_bias,
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             gpu_broadcast,
             plan,
             context,
@@ -108,6 +112,8 @@ impl EncoderDecoderPipeline {
                     "Plan requires CPU embeddings but decoder embeddings not loaded on CPU"
                 ));
             }
+            // No wasm plan without a GPU selects Wgpu.
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             Device::Wgpu if !self.decoder_embeddings.is_gpu() => {
                 return Err(anyhow!(
                     "Plan requires GPU embeddings but decoder embeddings not loaded on GPU"
@@ -124,6 +130,7 @@ impl EncoderDecoderPipeline {
                         "Plan requires CPU embeddings but encoder embeddings not loaded on CPU"
                     ));
                 }
+                #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
                 Device::Wgpu if !enc_emb.is_gpu() => {
                     return Err(anyhow!(
                         "Plan requires GPU embeddings but encoder embeddings not loaded on GPU"
@@ -149,6 +156,7 @@ impl EncoderDecoderPipeline {
             Device::Cpu if !self.lm_head.has_cpu() => {
                 return Err(anyhow!("Plan requires CPU LM head but not loaded"));
             }
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             Device::Wgpu if !self.lm_head.has_gpu() => {
                 return Err(anyhow!("Plan requires GPU LM head but not loaded"));
             }
@@ -183,6 +191,7 @@ impl EncoderDecoderPipeline {
         &self.lm_head
     }
 
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     pub fn gpu_broadcast(&self) -> Option<&GpuBroadcast> {
         self.gpu_broadcast.as_ref()
     }

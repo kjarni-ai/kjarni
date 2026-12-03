@@ -138,6 +138,13 @@ jobs:
           $Q --model-dir "$C/cross-encoder_ms-marco-MiniLM-L-6-v2"                     --output /tmp/kjq/ms-marco-MiniLM-L-6-v2-q8.kjq
           $Q --model-dir "$C/distilbert_distilbert-base-uncased-finetuned-sst-2-english" --output /tmp/kjq/distilbert-sentiment-q8.kjq
           $Q --model-dir "$C/Qwen_Qwen2.5-0.5B-Instruct"                               --output /tmp/kjq/qwen05b-q8.kjq
+          # whisper-tiny is not in the registry; its transcripts are pinned to this revision.
+          W=/tmp/whisper-tiny
+          mkdir -p "$W"
+          for f in config.json tokenizer.json model.safetensors; do
+            curl -fsSL -o "$W/$f" "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/$f"
+          done
+          $Q --format f32 --model-dir "$W" --output /tmp/kjq/whisper-tiny-f32.kjq
           ls -la /tmp/kjq
 
       # Run from the scripts directory: `discover -s <nested/path>` fails with

@@ -16,12 +16,14 @@ use crate::encoder_decoder::traits::{
     EncoderDecoderGenerationBackend, EncoderDecoderLanguageModel,
 };
 use crate::encoder_decoder::{run_beam_search, run_beam_search_stream};
+#[cfg(not(target_arch = "wasm32"))]
 use crate::gpu::{GpuEncoderDecoderBackend, GpuSeq2SeqState};
 use crate::prelude::*;
 
 #[derive(Debug)]
 pub enum AnyEncoderDecoderBackend {
     Cpu(CpuBackend),
+    #[cfg(not(target_arch = "wasm32"))]
     Gpu(GpuEncoderDecoderBackend),
 }
 
@@ -40,6 +42,7 @@ impl EncoderDecoderGenerationBackend for AnyEncoderDecoderBackend {
                 let tensor = b.encode(model, tokens, num_beams).await?;
                 Ok(Box::new(tensor))
             }
+            #[cfg(not(target_arch = "wasm32"))]
             AnyEncoderDecoderBackend::Gpu(b) => {
                 let tensor = b.encode(model, tokens, num_beams).await?;
                 Ok(Box::new(tensor))
@@ -64,6 +67,7 @@ impl EncoderDecoderGenerationBackend for AnyEncoderDecoderBackend {
                     .ok_or_else(|| anyhow!("mismatched tensor type for cpu backend"))?;
                 b.decode_step(model, tokens, state, cache).await
             }
+            #[cfg(not(target_arch = "wasm32"))]
             AnyEncoderDecoderBackend::Gpu(b) => {
                 let tokens = decoder_tokens
                     .downcast_ref::<GpuSeq2SeqState>()
@@ -82,6 +86,7 @@ impl EncoderDecoderGenerationBackend for AnyEncoderDecoderBackend {
                 let tensor = b.create_token_tensor(tokens, num_beams)?;
                 Ok(Box::new(tensor))
             }
+            #[cfg(not(target_arch = "wasm32"))]
             AnyEncoderDecoderBackend::Gpu(b) => {
                 let tensor = b.create_token_tensor(tokens, num_beams)?;
                 Ok(Box::new(tensor))
@@ -97,6 +102,7 @@ impl EncoderDecoderGenerationBackend for AnyEncoderDecoderBackend {
                     .ok_or_else(|| anyhow!("mismatched tensor type for cpu backend"))?;
                 b.update_token_tensor(concrete_tensor, new_tokens)
             }
+            #[cfg(not(target_arch = "wasm32"))]
             AnyEncoderDecoderBackend::Gpu(b) => {
                 let concrete_tensor = tensor
                     .downcast_mut::<GpuSeq2SeqState>()
@@ -109,6 +115,7 @@ impl EncoderDecoderGenerationBackend for AnyEncoderDecoderBackend {
     fn reorder_cache(&self, cache: &mut dyn Cache, indices: &[usize]) -> Result<()> {
         match self {
             AnyEncoderDecoderBackend::Cpu(b) => b.reorder_cache(cache, indices),
+            #[cfg(not(target_arch = "wasm32"))]
             AnyEncoderDecoderBackend::Gpu(b) => b.reorder_cache(cache, indices),
         }
     }
@@ -130,11 +137,18 @@ impl EncoderDecoderGenerator {
     pub fn new(model: Box<dyn EncoderDecoderLanguageModel>) -> Result<Self> {
         let backend = match model.device() {
             Device::Cpu => AnyEncoderDecoderBackend::Cpu(CpuBackend),
+            #[cfg(not(target_arch = "wasm32"))]
             Device::Wgpu => {
                 let context = model
                     .context()
                     .ok_or_else(|| anyhow!("gpu model missing WgpuContext"))?;
                 AnyEncoderDecoderBackend::Gpu(GpuEncoderDecoderBackend::new(context)?)
+            }
+            #[cfg(target_arch = "wasm32")]
+            Device::Wgpu => {
+                return Err(anyhow!(
+                    "GPU generation is not available in this WebAssembly build"
+                ));
             }
         };
         Ok(Self { model, backend })

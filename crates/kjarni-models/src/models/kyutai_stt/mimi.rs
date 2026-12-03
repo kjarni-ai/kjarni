@@ -9,7 +9,9 @@ use kjarni_transformers::{
 };
 use ndarray::{Array1, Array2, ArrayView1, ArrayView2, Axis, s};
 
-use super::stream::{SlidingCache, StreamingConv, elu, rope_interleaved};
+use std::sync::Arc;
+
+use super::stream::{ConvState, SlidingCache, StreamingConv, elu, rope_interleaved};
 
 pub const SAMPLE_RATE: usize = 24_000;
 /// Samples per latent frame.
@@ -65,10 +67,9 @@ struct Layer {
     linear1: LinearLayer,
     linear2: LinearLayer,
     scale2: Array1<f32>,
-    cache: SlidingCache,
 }
 
-/// The parts of the encoder that hold stream state.
+/// The encoder's weights, shared by every stream.
 struct Parts {
     first: StreamingConv,
     blocks: Vec<(Residual, StreamingConv)>,
@@ -77,11 +78,22 @@ struct Parts {
     downsample: StreamingConv,
 }
 
-/// The streaming encoder; [`MimiEncoder::reset`] starts a new stream.
+/// The streaming encoder. Its weights are shared; each stream is a
+/// [`MimiStream`] from [`MimiEncoder::stream`].
+#[derive(Clone)]
 pub struct MimiEncoder {
-    weights: ModelWeights,
-    parts: Parts,
-    /// Samples received but not yet a whole frame.
+    parts: Arc<Parts>,
+}
+
+/// One stream's state: what each convolution carries over, each layer's
+/// window of keys, and samples received but not yet a whole frame.
+pub struct MimiStream {
+    first: ConvState,
+    /// Per block: its residual's two convolutions, then its downsample.
+    blocks: Vec<[ConvState; 3]>,
+    last: ConvState,
+    caches: Vec<SlidingCache>,
+    downsample: ConvState,
     pending: Vec<f32>,
 }
 
@@ -138,7 +150,6 @@ impl Parts {
                     linear1: lin("linear1")?,
                     linear2: lin("linear2")?,
                     scale2: w.get_array1(&format!("{l}layer_scale_2.scale"))?,
-                    cache: SlidingCache::new(CONTEXT, D_MODEL),
                 })
             })
             .collect::<Result<_>>()?;
@@ -155,57 +166,121 @@ impl Parts {
 impl MimiEncoder {
     pub fn load(weights: &ModelWeights) -> Result<Self> {
         Ok(Self {
-            parts: Parts::load(weights)?,
-            weights: weights.clone(),
-            pending: Vec::new(),
+            parts: Arc::new(Parts::load(weights)?),
         })
     }
 
-    pub fn reset(&mut self) -> Result<()> {
-        self.parts = Parts::load(&self.weights)?;
-        self.pending.clear();
-        Ok(())
-    }
-
-    /// Adds `pcm`, 24 kHz mono, and returns the latent frames, `[n, 512]`,
-    /// of every whole 80 ms it completes.
-    pub fn push(&mut self, pcm: &[f32]) -> Result<Array2<f32>> {
-        self.pending.extend_from_slice(pcm);
-        let whole = self.pending.len() / FRAME * FRAME;
-        if whole == 0 {
-            return Ok(Array2::zeros((0, D_MODEL)));
+    /// A new stream, at the start of its audio.
+    pub fn stream(&self) -> MimiStream {
+        let p = &self.parts;
+        MimiStream {
+            first: p.first.state(),
+            blocks: p
+                .blocks
+                .iter()
+                .map(|(r, down)| [r.conv1.state(), r.conv2.state(), down.state()])
+                .collect(),
+            last: p.last.state(),
+            caches: (0..p.layers.len())
+                .map(|_| SlidingCache::new(CONTEXT, D_MODEL))
+                .collect(),
+            downsample: p.downsample.state(),
+            pending: Vec::new(),
         }
-        let samples: Vec<f32> = self.pending.drain(..whole).collect();
-        let x = Array2::from_shape_vec((whole, 1), samples)?;
-        self.encode_frames(x.view())
     }
 
-    fn encode_frames(&mut self, x: ArrayView2<f32>) -> Result<Array2<f32>> {
-        ensure!(x.nrows().is_multiple_of(FRAME), "whole frames only");
-        let p = &mut self.parts;
-        let mut h = p.first.forward(x);
-        for (residual, down) in &mut p.blocks {
+    /// Adds `pcm`, 24 kHz mono, to `stream` and returns the latent frames,
+    /// `[n, 512]`, of every whole 80 ms it completes.
+    pub fn push(&self, stream: &mut MimiStream, pcm: &[f32]) -> Result<Array2<f32>> {
+        Ok(self
+            .push_many(&mut [stream], &[pcm])?
+            .pop()
+            .expect("one stream"))
+    }
+
+    /// [`Self::push`] for several streams, `pcm[i]` to `streams[i]`: the
+    /// convolutions run per stream in parallel, and the transformer once over
+    /// every stream's rows, so its weights are read once per call.
+    pub fn push_many(
+        &self,
+        streams: &mut [&mut MimiStream],
+        pcm: &[&[f32]],
+    ) -> Result<Vec<Array2<f32>>> {
+        use rayon::prelude::*;
+        ensure!(streams.len() == pcm.len(), "one piece of audio per stream");
+        let p = &*self.parts;
+        let h: Vec<Array2<f32>> = streams
+            .par_iter_mut()
+            .zip(pcm)
+            .map(|(st, pcm)| {
+                st.pending.extend_from_slice(pcm);
+                let whole = st.pending.len() / FRAME * FRAME;
+                let samples: Vec<f32> = st.pending.drain(..whole).collect();
+                let x = Array2::from_shape_vec((whole, 1), samples)?;
+                Ok(self.convolutions(st, x.view()))
+            })
+            .collect::<Result<_>>()?;
+        let h = self.transformer(streams, h);
+        Ok(streams
+            .par_iter_mut()
+            .zip(h)
+            .map(|(st, h)| p.downsample.forward(&mut st.downsample, h.view()))
+            .collect())
+    }
+
+    /// The convolutions from audio to the transformer's rows, two per frame.
+    fn convolutions(&self, st: &mut MimiStream, x: ArrayView2<f32>) -> Array2<f32> {
+        let p = &*self.parts;
+        let mut h = p.first.forward(&mut st.first, x);
+        for ((residual, down), [s1, s2, sd]) in p.blocks.iter().zip(&mut st.blocks) {
             let mut y = h.mapv(elu);
-            y = residual.conv1.forward(y.view());
-            y.par_mapv_inplace(elu);
-            y = residual.conv2.forward(y.view());
+            y = residual.conv1.forward(s1, y.view());
+            y.mapv_inplace(elu);
+            y = residual.conv2.forward(s2, y.view());
             h += &y;
-            h.par_mapv_inplace(elu);
-            h = down.forward(h.view());
+            h.mapv_inplace(elu);
+            h = down.forward(sd, h.view());
         }
-        h.par_mapv_inplace(elu);
-        let mut h = p.last.forward(h.view());
+        h.mapv_inplace(elu);
+        p.last.forward(&mut st.last, h.view())
+    }
 
-        for layer in &mut p.layers {
-            let offset = layer.cache.next_position();
+    /// The transformer over each stream's rows `h[i]`, stacked: every
+    /// product runs once for all of them, attention per stream on its own
+    /// window.
+    fn transformer(&self, st: &mut [&mut MimiStream], h: Vec<Array2<f32>>) -> Vec<Array2<f32>> {
+        use rayon::prelude::*;
+        let p = &*self.parts;
+        let rows: Vec<usize> = h.iter().map(|x| x.nrows()).collect();
+        let starts: Vec<usize> = rows
+            .iter()
+            .scan(0, |at, n| {
+                let start = *at;
+                *at += n;
+                Some(start)
+            })
+            .collect();
+        let views: Vec<_> = h.iter().map(|x| x.view()).collect();
+        let mut h = ndarray::concatenate(Axis(0), &views).expect("same width");
+        for (l, layer) in p.layers.iter().enumerate() {
             let normed = layer.norm1.forward(&h);
             let qkv = layer.in_proj.matmul(&normed.view());
-            let mut q = qkv.slice(s![.., ..D_MODEL]).to_owned();
-            let mut k = qkv.slice(s![.., D_MODEL..2 * D_MODEL]).to_owned();
-            let v = qkv.slice(s![.., 2 * D_MODEL..]).to_owned();
-            rope_interleaved(&mut q, HEADS, offset, MAX_PERIOD);
-            rope_interleaved(&mut k, HEADS, offset, MAX_PERIOD);
-            let attended = layer.cache.attend(&q, &k, &v, HEADS);
+            let attended: Vec<Array2<f32>> = st
+                .par_iter_mut()
+                .zip(starts.par_iter().zip(&rows))
+                .map(|(stream, (&at, &t))| {
+                    let cache = &mut stream.caches[l];
+                    let offset = cache.next_position();
+                    let mut q = qkv.slice(s![at..at + t, ..D_MODEL]).to_owned();
+                    let mut k = qkv.slice(s![at..at + t, D_MODEL..2 * D_MODEL]).to_owned();
+                    let v = qkv.slice(s![at..at + t, 2 * D_MODEL..]).to_owned();
+                    rope_interleaved(&mut q, HEADS, offset, MAX_PERIOD);
+                    rope_interleaved(&mut k, HEADS, offset, MAX_PERIOD);
+                    cache.attend(&q, &k, &v, HEADS)
+                })
+                .collect();
+            let views: Vec<_> = attended.iter().map(|x| x.view()).collect();
+            let attended = ndarray::concatenate(Axis(0), &views).expect("same width");
             let mut a = layer.out_proj.matmul(&attended.view());
             a *= &layer.scale1;
             h += &a;
@@ -217,7 +292,11 @@ impl MimiEncoder {
             f *= &layer.scale2;
             h += &f;
         }
-        Ok(p.downsample.forward(h.view()))
+        starts
+            .iter()
+            .zip(&rows)
+            .map(|(&at, &t)| h.slice(s![at..at + t, ..]).to_owned())
+            .collect()
     }
 }
 
@@ -281,6 +360,54 @@ impl Rvq {
             codes.push(best as u32);
         }
     }
+
+    /// [`Self::encode`] for each row of `latents`, `codes[r]` for row `r`:
+    /// one matrix product per codebook for all the rows.
+    fn encode_rows(&self, latents: ArrayView2<f32>, codes: &mut [Vec<u32>]) {
+        use rayon::prelude::*;
+        /// Codes scored per thread.
+        const CHUNK: usize = 256;
+        let mut residual = latents.dot(&self.proj.t());
+        for (book, norms) in self.codebooks.iter().zip(&self.norms) {
+            // Each range of codes scored on its own thread; the nearest code
+            // of each range, per row, then the nearest of those, in order.
+            let nearest: Vec<Vec<(usize, f32)>> = (0..book.nrows().div_ceil(CHUNK))
+                .into_par_iter()
+                .map(|c| {
+                    let lo = c * CHUNK;
+                    let hi = (lo + CHUNK).min(book.nrows());
+                    let scores = residual.dot(&book.slice(s![lo..hi, ..]).t());
+                    scores
+                        .rows()
+                        .into_iter()
+                        .map(|scores| {
+                            scores
+                                .iter()
+                                .zip(&norms.as_slice().unwrap()[lo..hi])
+                                .enumerate()
+                                .fold((lo, f32::INFINITY), |(bi, bd), (i, (s, n))| {
+                                    let d = n - 2.0 * s;
+                                    if d < bd { (lo + i, d) } else { (bi, bd) }
+                                })
+                        })
+                        .collect()
+                })
+                .collect();
+            for (r, codes) in codes.iter_mut().enumerate() {
+                let (best, _) =
+                    nearest
+                        .iter()
+                        .map(|c| c[r])
+                        .fold(
+                            (0, f32::INFINITY),
+                            |(bi, bd), (i, d)| if d < bd { (i, d) } else { (bi, bd) },
+                        );
+                let mut row = residual.row_mut(r);
+                row -= &book.row(best);
+                codes.push(best as u32);
+            }
+        }
+    }
 }
 
 impl MimiQuantizer {
@@ -298,6 +425,14 @@ impl MimiQuantizer {
         let mut codes = Vec::with_capacity(1 + self.rest.codebooks.len());
         self.first.encode(latent, &mut codes);
         self.rest.encode(latent, &mut codes);
+        codes
+    }
+
+    /// [`Self::encode`] for every row of `latents`, `[frames, 512]`, at once.
+    pub fn encode_rows(&self, latents: ArrayView2<f32>) -> Vec<Vec<u32>> {
+        let mut codes = vec![Vec::with_capacity(1 + self.rest.codebooks.len()); latents.nrows()];
+        self.first.encode_rows(latents, &mut codes);
+        self.rest.encode_rows(latents, &mut codes);
         codes
     }
 }

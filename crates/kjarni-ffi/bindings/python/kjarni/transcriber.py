@@ -237,7 +237,7 @@ class Transcriber:
             self._handle = None
 
     def transcribe_file(self, path: str) -> Transcript:
-        """Transcribe a wav, mp3, flac or ogg file."""
+        """Transcribe a wav, mp3, flac, ogg, m4a, mp4 or aac file."""
         raw = KjarniTranscription()
         check_error(_lib.kjarni_transcriber_transcribe_file(self._handle, str(path).encode("utf-8"), byref(raw)))
         return self._take(raw)

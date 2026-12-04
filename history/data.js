@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796342424631,
+  "lastUpdate": 1796372567494,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6792,6 +6792,66 @@ window.BENCHMARK_DATA = {
             "value": 51.54,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "88837de9943eea4bda3837e14cbb5ff7dd524b55",
+          "message": "Progress and cancel for transcription, in Rust, C and every binding (#309)\n\nTranscribeControl carries a per-call progress callback and a cancel flag.\nWhisper checks the flag before each token and window, the diarizer before\neach chunk, and the call returns Cancelled. A new Diarizing stage reports\nthe diarizer's chunks. The C API adds transcribe_file_with and\ntranscribe_pcm_with, taking a progress function with plain arguments and a\ncancel token. C# gets TranscribeFileAsync with IProgress and a\nCancellationToken, Python on_progress and cancel, Go a context, and C++ a\nstop_token. An exception or panic in a handler cancels the work and is\nraised once the call returns.",
+          "timestamp": "2026-12-04T07:33:43Z",
+          "tree_id": "029900c30e502ba93f6dc0c5202d1355a807dcc1",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/88837de9943eea4bda3837e14cbb5ff7dd524b55"
+        },
+        "date": 1796372566858,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 493.6,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.95,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 506.73,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.097"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 21.64,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.724"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 555.49,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.988"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 36.99,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.984"
           }
         ]
       }

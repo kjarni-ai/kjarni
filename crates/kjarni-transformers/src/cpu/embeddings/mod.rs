@@ -18,6 +18,10 @@ mod tests;
 pub enum EmbeddingData {
     F32(Arc<Array2<f32>>),
     BF16(Arc<Array2<bf16>>),
+    /// An f32 table left in the memory-mapped weight file; rows are copied out
+    /// as tokens look them up, so only the rows in use become resident.
+    #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+    MappedF32(Arc<crate::weights::MappedF32Table>),
     Q8_0(Arc<QuantizedMatrix<BlockQ8_0>>),
     /// A GGUF file's table as stored, its rows dequantized as tokens look
     /// them up: a fraction of the memory of an F32 copy.
@@ -29,6 +33,8 @@ impl EmbeddingData {
         match self {
             EmbeddingData::F32(arc) => LinearLayer::from_arc_f32(arc.clone(), None),
             EmbeddingData::BF16(arc) => LinearLayer::from_arc_bf16(arc.clone(), None),
+            #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+            EmbeddingData::MappedF32(t) => LinearLayer::from_arc_f32(t.to_array2(), None),
             EmbeddingData::Q8_0(arc) => LinearLayer::from_arc_q8_0(arc.clone(), None),
             EmbeddingData::KQuant(m) => LinearLayer::from_k_quant(m.clone(), None),
         }
@@ -37,6 +43,8 @@ impl EmbeddingData {
         match self {
             EmbeddingData::F32(_) => DType::F32,
             EmbeddingData::BF16(_) => DType::BF16,
+            #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+            EmbeddingData::MappedF32(_) => DType::F32,
             EmbeddingData::Q8_0(_) => DType::Q8_0,
             EmbeddingData::KQuant(m) => m.dtype(),
         }
@@ -89,6 +97,55 @@ impl Embeddings {
         type_embedding_name: Option<&str>,
         target_dtype: Option<DType>,
     ) -> Result<Self> {
+        // An f32 table stays in the mapped file when f32 is what is wanted.
+        #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+        let mapped = if matches!(target_dtype, None | Some(DType::F32)) {
+            weights.get_mapped_f32(word_embedding_name)
+        } else {
+            None
+        };
+        #[cfg(not(all(not(target_arch = "wasm32"), target_endian = "little")))]
+        let mapped: Option<()> = None;
+
+        let word_embeddings = if let Some(table) = mapped {
+            log::info!("Mapping f32 word embeddings from the weight file");
+            EmbeddingData::MappedF32(Arc::new(table))
+        } else {
+            Self::load_word_embeddings(weights, word_embedding_name, target_dtype)?
+        };
+
+        let position_embeddings = if let Some(name) = pos_embedding_name {
+            if weights.contains(name) {
+                Some(weights.get_array2(name)?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        let token_type_embeddings = if let Some(name) = type_embedding_name {
+            if weights.contains(name) {
+                Some(weights.get_array2(name)?)
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+
+        Ok(Self::new(
+            word_embeddings,
+            position_embeddings,
+            token_type_embeddings,
+        ))
+    }
+
+    fn load_word_embeddings(
+        weights: &ModelWeights,
+        word_embedding_name: &str,
+        target_dtype: Option<DType>,
+    ) -> Result<EmbeddingData> {
         let word_tensor = weights.get_typed_tensor(word_embedding_name)?;
         let effective_dtype = target_dtype.unwrap_or(word_tensor.dtype());
 
@@ -145,37 +202,15 @@ impl Embeddings {
             }
         };
 
-        let position_embeddings = if let Some(name) = pos_embedding_name {
-            if weights.contains(name) {
-                Some(weights.get_array2(name)?)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        let token_type_embeddings = if let Some(name) = type_embedding_name {
-            if weights.contains(name) {
-                Some(weights.get_array2(name)?)
-            } else {
-                None
-            }
-        } else {
-            None
-        };
-
-        Ok(Self::new(
-            word_embeddings,
-            position_embeddings,
-            token_type_embeddings,
-        ))
+        Ok(word_embeddings)
     }
 
     fn vocab_size(&self) -> usize {
         match &self.word_embeddings {
             EmbeddingData::F32(w) => w.shape()[0],
             EmbeddingData::BF16(w) => w.shape()[0],
+            #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+            EmbeddingData::MappedF32(t) => t.shape()[0],
             EmbeddingData::Q8_0(w) => w.shape[0],
             EmbeddingData::KQuant(m) => m.shape()[0],
         }
@@ -185,6 +220,8 @@ impl Embeddings {
         match &self.word_embeddings {
             EmbeddingData::F32(w) => w.shape()[1],
             EmbeddingData::BF16(w) => w.shape()[1],
+            #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+            EmbeddingData::MappedF32(t) => t.shape()[1],
             EmbeddingData::Q8_0(w) => w.shape[1],
             EmbeddingData::KQuant(m) => m.shape()[1],
         }
@@ -269,6 +306,24 @@ impl Embeddings {
                                 hidden_slice
                                     .slice_mut(s![j, ..])
                                     .assign(&word_embeddings.row(token_id));
+                            }
+                        }
+                    });
+            }
+            #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+            EmbeddingData::MappedF32(table) => {
+                hidden
+                    .axis_iter_mut(Axis(0))
+                    .into_par_iter()
+                    .zip(input_ids.axis_iter(Axis(0)))
+                    .for_each(|(mut hidden_slice, ids)| {
+                        for (j, &token_id) in ids.iter().enumerate() {
+                            let token_id = token_id as usize;
+                            if token_id < vocab_size {
+                                let out_row = hidden_slice.slice_mut(s![j, ..]);
+                                let out =
+                                    out_row.into_slice().expect("Non-contiguous output slice");
+                                table.copy_row(token_id, out);
                             }
                         }
                     });

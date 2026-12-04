@@ -259,6 +259,24 @@ impl WeightLoader for SafeTensorsLoader {
         })
     }
 
+    #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+    fn mapped_f32(&self, name: &str) -> Option<crate::weights::MappedF32Table> {
+        let shard = &self.shards[*self.tensor_to_shard.get(name)?];
+        let BackingMemory::Mmap(mmap) = &shard._backing else {
+            return None;
+        };
+        let view = shard.tensors.tensor(name).ok()?;
+        if view.dtype() != safetensors::Dtype::F32 || view.shape().len() != 2 {
+            return None;
+        }
+        crate::weights::MappedF32Table::new(
+            mmap.clone(),
+            view.data(),
+            view.shape()[0],
+            view.shape()[1],
+        )
+    }
+
     fn contains(&self, name: &str) -> bool {
         self.tensor_to_shard.contains_key(name)
     }

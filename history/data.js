@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796382970657,
+  "lastUpdate": 1796385050921,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7092,6 +7092,66 @@ window.BENCHMARK_DATA = {
             "value": 27.54,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "57c34381aba4c4fd0ccfc4f033f5e7c9c36696e7",
+          "message": "Transcriber: a prompt, a speaker limit, word probabilities, and Windows on ARM (#319)\n\n* Transcriber: a prompt, a speaker limit, and each word's probability\n\nA prompt gives the model names and terms to expect: Whisper reads it after\n<|startofprev|> before each window, as OpenAI's transcribe does with\ninitial_prompt and carry_initial_prompt; Qwen3-ASR reads it as its context.\nmax_speakers keeps the voices heard longest. Whisper's timed words carry the\nmean probability of their tokens. In Rust, C, C#, Python, Go, C++, the CLI and\nkjarni serve's prompt field.\n\n* Windows on ARM, and transcription on Windows in CI\n\nA native aarch64-pc-windows-msvc build with the ARM kernel tests and the smoke\ntest, shipped in the release, the NuGet package (win-arm64) and a win_arm64\nwheel. The C# transcriber and model tests run on Windows, x64 and ARM, against\nthe DLL each build ships.\n\n* Potential fix for pull request finding 'CodeQL / Workflow does not contain permissions'\n\nCo-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>\n\n---------\n\nCo-authored-by: Copilot Autofix powered by AI <62310815+github-advanced-security[bot]@users.noreply.github.com>",
+          "timestamp": "2026-12-04T11:26:22Z",
+          "tree_id": "5d00fd3b90a3dd199ec3eca4d2a2693d861db761",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/57c34381aba4c4fd0ccfc4f033f5e7c9c36696e7"
+        },
+        "date": 1796385050260,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 452.09,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.34,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 356.37,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.982"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 19.22,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.933"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 626.28,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.999"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 25.94,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.989"
           }
         ]
       }

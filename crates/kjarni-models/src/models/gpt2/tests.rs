@@ -56,7 +56,7 @@ async fn test_distilgpt2_architectural_properties() -> Result<()> {
     assert_eq!(config.n_embd, 768); // hidden size
     assert_eq!(config.n_layer, 6);
     assert_eq!(config.n_head, 12);
-    assert_eq!(config.n_ctx, 1024);
+    assert_eq!(config.max_positions(), 1024);
     assert_eq!(model.vocab_size(), 50257);
     assert_eq!(model.hidden_size(), 768);
     assert_eq!(model.num_layers(), 6);
@@ -122,4 +122,48 @@ async fn test_distilgpt2_generation_parity_cpu_gpu() -> Result<()> {
     assert_eq!(generated_text.trim(), generated_text_2.trim());
 
     Ok(())
+}
+
+/// transformers writes the position count only as `n_positions`.
+#[test]
+fn a_config_without_n_ctx_reads_n_positions() {
+    use crate::models::gpt2::config::Gpt2Config;
+    use kjarni_transformers::traits::ModelConfig;
+    let json = r#"{"vocab_size": 256, "n_embd": 48, "n_layer": 2, "n_head": 3,
+        "n_positions": 512, "layer_norm_epsilon": 1e-5}"#;
+    let config = Gpt2Config::from_json(json).unwrap();
+    assert_eq!(config.max_positions(), 512);
+    assert_eq!(config.metadata().max_seq_len, 512);
+}
+
+/// GPT2 against transformers, on the tiny checkpoint in `testdata`.
+mod tiny {
+    use std::path::PathBuf;
+
+    use kjarni_transformers::Device;
+    use kjarni_transformers::models::ModelType;
+
+    use super::super::Gpt2Model;
+    use crate::models::tiny_fixture::assert_matches_transformers;
+
+    fn dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/models/gpt2/testdata")
+    }
+
+    #[test]
+    fn logits_and_greedy_decoding_match_transformers() {
+        let model =
+            Gpt2Model::from_pretrained(&dir(), ModelType::Gpt2, Device::Cpu, None, None).unwrap();
+        assert_matches_transformers(&model, &dir(), 1e-4);
+    }
+
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn logits_and_greedy_decoding_match_transformers_on_the_gpu() {
+        let ctx = kjarni_transformers::WgpuContext::new().await.unwrap();
+        let model =
+            Gpt2Model::from_pretrained(&dir(), ModelType::Gpt2, Device::Wgpu, Some(ctx), None)
+                .unwrap();
+        crate::models::tiny_fixture::assert_matches_transformers_on_gpu(&model, &dir(), 1e-4).await;
+    }
 }

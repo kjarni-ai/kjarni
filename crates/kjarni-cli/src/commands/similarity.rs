@@ -6,7 +6,16 @@ use colored::*;
 use std::fs;
 use std::path::Path;
 
-use kjarni::{Device, ModelArchitecture, ModelType, SentenceEncoder, registry};
+use kjarni::{Device, ModelType, SentenceEncoder, registry};
+
+/// The registry model `model`, if it gives sentence embeddings: the same
+/// models `Embedder` takes, BERT, NomicBERT and MPNet among them.
+fn embedding_model(model: &str) -> Result<ModelType> {
+    let model_type =
+        ModelType::from_cli_name(model).ok_or_else(|| anyhow!("Unknown model: '{}'", model))?;
+    kjarni::embedder::is_embedding_model(model).map_err(|e| anyhow!("{e}"))?;
+    Ok(model_type)
+}
 
 pub async fn run(text1: &str, text2: &str, model: &str, gpu: bool, quiet: bool) -> Result<()> {
     let content1 = resolve_text(text1)?;
@@ -14,12 +23,7 @@ pub async fn run(text1: &str, text2: &str, model: &str, gpu: bool, quiet: bool) 
 
     let device = if gpu { Device::Wgpu } else { Device::Cpu };
 
-    let model_type =
-        ModelType::from_cli_name(model).ok_or_else(|| anyhow!("Unknown model: '{}'", model))?;
-
-    if model_type.architecture() != ModelArchitecture::Bert {
-        return Err(anyhow!("Model '{}' is not an encoder.", model));
-    }
+    let model_type = embedding_model(model)?;
 
     if !registry::is_model_downloaded(model)? {
         if !quiet {
@@ -107,6 +111,30 @@ fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_embedding_architecture_is_accepted() {
+        for model in [
+            "minilm-l6-v2",
+            "mpnet-base-v2",
+            "nomic-embed-text",
+            "multilingual-e5-small",
+            "bge-m3",
+        ] {
+            assert!(
+                embedding_model(model).is_ok(),
+                "{model}: {:?}",
+                embedding_model(model).err()
+            );
+        }
+    }
+
+    #[test]
+    fn a_model_that_is_not_an_embedder_is_refused() {
+        assert!(embedding_model("qwen2.5-0.5b-instruct").is_err());
+        assert!(embedding_model("whisper-small").is_err());
+        assert!(embedding_model("no-such-model").is_err());
+    }
     use std::io::Write;
     use tempfile::NamedTempFile;
     #[test]

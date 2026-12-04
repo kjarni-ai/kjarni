@@ -487,7 +487,7 @@ void test_models() {
     section("model cache");
     ok(!kjarni::models::is_downloaded("no-such-model").has_value(), "an unknown model is an error");
     auto bytes = kjarni::models::download_bytes(kjarni::models::speaker_model);
-    ok(bytes && *bytes == 400'000'000, "the registry gives a model's size");
+    ok(bytes && *bytes == 397'000'000, "the registry gives a model's size");
     auto have = kjarni::models::is_downloaded("whisper-small");
     if (have && *have) {
         int reports = 0;

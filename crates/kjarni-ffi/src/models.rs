@@ -218,7 +218,7 @@ mod tests {
                 kjarni_model_download_bytes(c"nemotron-diarization".as_ptr(), &mut bytes),
                 KjarniErrorCode::Ok
             );
-            assert_eq!(bytes, 400_000_000);
+            assert_eq!(bytes, 397_000_000);
         }
     }
 

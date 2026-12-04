@@ -30,7 +30,7 @@ func TestUnknownModelsAreErrors(t *testing.T) {
 
 func TestTheRegistryGivesAModelsSize(t *testing.T) {
 	requireModelCache(t)
-	if n, err := ModelDownloadBytes(SpeakerModel); err != nil || n != 400_000_000 {
+	if n, err := ModelDownloadBytes(SpeakerModel); err != nil || n != 397_000_000 {
 		t.Errorf("ModelDownloadBytes = (%d, %v)", n, err)
 	}
 }

@@ -17,7 +17,7 @@ namespace Kjarni.Tests
         [Fact]
         public void TheRegistryGivesAModelsSize()
         {
-            Assert.Equal(400_000_000, Models.DownloadBytes(Models.SpeakerModel));
+            Assert.Equal(397_000_000, Models.DownloadBytes(Models.SpeakerModel));
         }
 
         [SkippableFact]

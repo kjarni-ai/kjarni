@@ -385,6 +385,9 @@ jobs:
         with:
           go-version-file: crates/kjarni-ffi/bindings/go/go.mod
       - uses: dtolnay/rust-toolchain@stable
+      - name: Test the reference generator
+        working-directory: scripts
+        run: python3 -m unittest test_reference_native -v
       - run: ./scripts/gen-reference.sh target/reference
       - run: tar -czf kjarni-reference.tar.gz -C target/reference .
       - uses: actions/upload-artifact@v7

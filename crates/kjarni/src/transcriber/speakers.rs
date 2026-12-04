@@ -1,9 +1,29 @@
 //! Who says each word: the diarizer's speaker probabilities, 100 frames a
 //! second, summed over the time a word was spoken.
 
+use std::sync::Arc;
+
+use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
+use kjarni_transformers::models::registry::ModelType;
 use ndarray::{Array2, s};
 
 use super::types::{TranscriptionResult, TranscriptionSegment, TranscriptionWord};
+use super::{TranscriberError, TranscriberResult};
+
+/// The speaker model, Nemotron 3 Diarization, loaded once and shared by any
+/// number of transcribers through [`Transcriber::with_speakers`](super::Transcriber::with_speakers).
+#[derive(Clone)]
+pub struct Diarizer(pub(super) Arc<NemotronDiarizer>);
+
+impl Diarizer {
+    /// Loads the speaker model, downloading it on first use.
+    pub async fn load(quiet: bool) -> TranscriberResult<Self> {
+        NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, quiet)
+            .await
+            .map(|d| Self(Arc::new(d)))
+            .map_err(TranscriberError::ModelLoadFailed)
+    }
+}
 
 /// Seconds per frame of the diarizer's probabilities.
 const FRAME_SECONDS: f32 = 0.01;

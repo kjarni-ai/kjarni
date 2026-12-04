@@ -34,6 +34,7 @@ pub use kjarni_transformers::audio::AUDIO_EXTENSIONS;
 pub use live::{LiveTranscription, LiveWord};
 pub use model::Transcriber;
 pub use presets::TranscriberPreset;
+pub use speakers::Diarizer;
 pub use subtitle::{DEFAULT_MAX_LINE_CHARS, DEFAULT_MAX_LINES, segments_to_srt, segments_to_vtt};
 pub use types::{
     Task, TranscribeControl, TranscribedToken, TranscriberError, TranscriberResult,

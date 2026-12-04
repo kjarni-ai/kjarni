@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.8
 
 - **A prompt for names and terms.** `.prompt(text)` on the transcriber
   builder, `kjarni transcribe --prompt`, and `prompt` in every binding and in

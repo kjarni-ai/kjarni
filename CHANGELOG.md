@@ -28,6 +28,15 @@
   transcribed 14 minutes of a meeting, word times included, at 9.4 times
   real time on the GPU and 4 times on the CPU, against 6.9 for whisper-small
   on the CPU.
+- **Fixed: Whisper wrote sound effects as words.** Kjarni let Whisper pick
+  the symbols every `generation_config.json` suppresses (`*`, `[`, `♪` and
+  some 80 more), and a blank or the end as the first token without
+  timestamps. On the noise opening an AMI meeting, whisper-large-v3-turbo
+  wrote "\*Squeak\*" over 28 seconds where transformers hears "The
+  microphone is supposed to be to your right"; across the 14-minute meeting
+  15 of its segments were "\*Squeak\*", and now none are. The list is found
+  from the tokenizer as OpenAI's code finds it, and matches the
+  generation configs of whisper-small and large-v3.
 - **Fixed: Whisper on a GPU could hang inside async code.** Each decoded
   token takes the GPU pool's tokio lock; called from a tokio task, as
   `kjarni transcribe --gpu --timestamps` does, the task's cooperative budget

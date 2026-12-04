@@ -1482,6 +1482,91 @@ private:
     return v ? std::string_view{v} : std::string_view{};
 }
 
+// ─── Model cache ─────────────────────────────────────────────────
+
+/// What is in the model cache, and downloads with progress, for an app that
+/// fetches its models on first run rather than inside `create`.
+namespace models {
+
+/// The model `TranscriberOptions::speakers` loads to tell speakers apart.
+inline constexpr std::string_view speaker_model = "nemotron-diarization";
+
+/// How far a model download has got.
+struct DownloadProgress {
+    /// The file arriving.
+    std::string_view file;
+    /// Its bytes on disk, including any from an earlier, interrupted download.
+    std::uint64_t file_done;
+    /// Its size; 0 when the server does not say.
+    std::uint64_t file_total;
+    /// Bytes this download has fetched so far, across all its files.
+    std::uint64_t done;
+};
+
+/// Whether the model `name`, such as "whisper-small", is in the model cache.
+[[nodiscard]] inline Result<bool> is_downloaded(std::string_view name) {
+    const std::string n{name};
+    std::int32_t out = 0;
+    if (auto e = detail::check(kjarni_model_is_downloaded(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out != 0;
+}
+
+/// About how many bytes downloading `name` fetches.
+[[nodiscard]] inline Result<std::uint64_t> download_bytes(std::string_view name) {
+    const std::string n{name};
+    std::uint64_t out = 0;
+    if (auto e = detail::check(kjarni_model_download_bytes(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out;
+}
+
+namespace detail {
+struct DownloadState {
+    const std::function<void(const DownloadProgress&)>* handler;
+    KjarniCancelToken* token;
+    std::exception_ptr error;
+};
+
+inline void on_download(const char* file, std::uint64_t file_done, std::uint64_t file_total,
+                        std::uint64_t done, void* user_data) noexcept {
+    auto* state = static_cast<DownloadState*>(user_data);
+    if (state->error) return;
+    try {
+        (*state->handler)(DownloadProgress{file ? file : "", file_done, file_total, done});
+    } catch (...) {
+        state->error = std::current_exception();
+        kjarni_cancel_token_cancel(state->token);
+    }
+}
+}  // namespace detail
+
+/// Downloads `name` into the model cache unless it is there, resuming an
+/// interrupted or cancelled download. `on_progress` is told about every
+/// megabyte. A stop request ends it with `KJARNI_ERROR_CODE_CANCELLED` and
+/// keeps what arrived. An exception from `on_progress` stops it and is
+/// rethrown.
+[[nodiscard]] inline std::expected<void, Error> download(
+    std::string_view name, const std::function<void(const DownloadProgress&)>& on_progress = {},
+    std::stop_token stop = {}) {
+    const std::string n{name};
+    std::unique_ptr<KjarniCancelToken, decltype(&kjarni_cancel_token_free)> token{
+        kjarni_cancel_token_new(), &kjarni_cancel_token_free};
+    detail::DownloadState state{&on_progress, token.get(), nullptr};
+    KjarniErrorCode code;
+    {
+        std::stop_callback on_stop{stop, [&] { kjarni_cancel_token_cancel(token.get()); }};
+        code = kjarni_model_download(n.c_str(), on_progress ? &detail::on_download : nullptr, &state,
+                                     token.get());
+    }
+    if (state.error) std::rethrow_exception(state.error);
+    return ::kjarni::detail::check(code);
+}
+
+}  // namespace models
+
 }  // namespace kjarni
 
 #endif  // KJARNI_HPP

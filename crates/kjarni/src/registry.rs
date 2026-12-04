@@ -1,6 +1,8 @@
 //! Model registry and management
 
 use anyhow::{Result, anyhow};
+use kjarni_transformers::models::watch_downloads;
+pub use kjarni_transformers::models::{DownloadCancelled, DownloadProgress, DownloadWatch};
 use kjarni_transformers::models::{
     ModelArchitecture, ModelType, download_model_files, format_params, format_size,
     get_default_cache_dir, registry::WeightsFormat,
@@ -158,6 +160,24 @@ pub fn is_model_downloaded(name: &str) -> Result<bool> {
 
     let cache_dir = get_default_cache_dir();
     Ok(model_type.is_downloaded(&cache_dir))
+}
+
+/// About how many bytes a model's download is, from the registry.
+pub fn model_download_bytes(name: &str) -> Result<u64> {
+    let model_type =
+        ModelType::from_cli_name(name).ok_or_else(|| anyhow!("Unknown model: '{}'", name))?;
+    Ok(model_type.info().size_mb as u64 * 1_000_000)
+}
+
+/// [`download_model`], reporting to and stopped by `watch`. A cancelled
+/// download fails with [`DownloadCancelled`]; what arrived stays, and the next
+/// download resumes from it.
+pub async fn download_model_watched(
+    name: &str,
+    prefer_gguf: bool,
+    watch: std::sync::Arc<DownloadWatch>,
+) -> Result<()> {
+    watch_downloads(watch, download_model(name, prefer_gguf, true)).await
 }
 
 /// Get the cache directory for all models

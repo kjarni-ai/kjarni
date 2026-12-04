@@ -174,6 +174,10 @@ var (
 	_cancelTokenNewSym                uintptr
 	_cancelTokenCancelSym             uintptr
 	_cancelTokenFreeSym               uintptr
+	// The model cache.
+	_modelIsDownloadedSym  uintptr
+	_modelDownloadBytesSym uintptr
+	_modelDownloadSym      uintptr
 
 	// Summarizer
 	_summarizerNewSym       uintptr
@@ -418,6 +422,9 @@ func initFFI() error {
 	_cancelTokenNewSym, _ = symbol(handle, "kjarni_cancel_token_new")
 	_cancelTokenCancelSym, _ = symbol(handle, "kjarni_cancel_token_cancel")
 	_cancelTokenFreeSym, _ = symbol(handle, "kjarni_cancel_token_free")
+	_modelIsDownloadedSym, _ = symbol(handle, "kjarni_model_is_downloaded")
+	_modelDownloadBytesSym, _ = symbol(handle, "kjarni_model_download_bytes")
+	_modelDownloadSym, _ = symbol(handle, "kjarni_model_download")
 
 	// Summarizer
 	if _summarizerNewSym, err = symbol(handle, "kjarni_summarizer_new"); err != nil {

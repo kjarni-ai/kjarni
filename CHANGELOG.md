@@ -28,6 +28,11 @@
   transcribed 14 minutes of a meeting, word times included, at 9.4 times
   real time on the GPU and 4 times on the CPU, against 6.9 for whisper-small
   on the CPU.
+- **Fixed: Whisper on a GPU could hang inside async code.** Each decoded
+  token takes the GPU pool's tokio lock; called from a tokio task, as
+  `kjarni transcribe --gpu --timestamps` does, the task's cooperative budget
+  ran out after about 128 tokens and the lock spun at 100% of a core for
+  good. Two minutes of audio never finished; they now take 15 seconds.
 - **Model downloads with progress, for a first-run screen.** C#
   `Models.DownloadAsync(name, progress, cancellationToken)`, with
   `Models.IsDownloaded` and `Models.DownloadBytes` for the bar's total;

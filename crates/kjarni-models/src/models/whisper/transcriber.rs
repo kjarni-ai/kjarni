@@ -371,8 +371,9 @@ impl DecoderSteps<'_> {
                     rows[r].get(j).or(rows[r].last()).copied().unwrap_or(0)
                 });
                 let frames: Vec<usize> = chunks.iter().map(|c| audio_frames(c)).collect();
-                let attention = pollster::block_on(gpu_alignment_attention(
-                    *ops, context, cross_kv, &tokens, &heads, &frames,
+                // Unconstrained for the reason `step` gives.
+                let attention = pollster::block_on(tokio::task::unconstrained(
+                    gpu_alignment_attention(*ops, context, cross_kv, &tokens, &heads, &frames),
                 ))?;
                 Ok(attention
                     .into_iter()
@@ -430,6 +431,10 @@ impl DecoderSteps<'_> {
                 cache.increment_len(input_ids.ncols());
                 ops.project_to_logits(&output.last_hidden_state)
             }
+            // Unconstrained: each token takes the GPU pool's tokio lock. Called
+            // from inside a tokio task, each take spends that task's cooperative
+            // budget, which `block_on` never gives back to tokio to refill, and
+            // once it is spent the lock spins as pending.
             #[cfg(not(target_arch = "wasm32"))]
             DecoderSteps::Gpu {
                 ops,
@@ -437,7 +442,7 @@ impl DecoderSteps<'_> {
                 encoder,
                 cross_kv,
                 cache,
-            } => pollster::block_on(async {
+            } => pollster::block_on(tokio::task::unconstrained(async {
                 // The GPU KV cache appends one token per call, so a prompt goes in
                 // one token at a time and only the last position's logits are read.
                 let mut last = None;
@@ -480,7 +485,7 @@ impl DecoderSteps<'_> {
                 last.ok_or_else(|| anyhow!("no tokens to decode"))?
                     .to_ndarray_3d()
                     .await
-            }),
+            })),
         }
     }
 }
@@ -536,7 +541,10 @@ impl WhisperModel {
         let attention_mask = Array2::<f32>::ones((1, seq_len));
         #[cfg(not(target_arch = "wasm32"))]
         if self.encoder_gpu_ops().is_some() {
-            return pollster::block_on(self.encode_on_gpu(&embedded, &attention_mask));
+            // Unconstrained for the reason `DecoderSteps::step` gives.
+            return pollster::block_on(tokio::task::unconstrained(
+                self.encode_on_gpu(&embedded, &attention_mask),
+            ));
         }
         let encoder = CpuEncoderOps::encoder(self);
         let output = encoder.forward(&embedded, &attention_mask)?;
@@ -610,7 +618,8 @@ impl WhisperModel {
             .context()
             .ok_or_else(|| anyhow!("Whisper on a GPU has no GPU context"))?;
         let encoder = GpuTensor::from_ndarray(&context, encoder_hidden_states)?;
-        let cross_kv = pollster::block_on(async {
+        // Unconstrained for the reason `DecoderSteps::step` gives.
+        let cross_kv = pollster::block_on(tokio::task::unconstrained(async {
             let pool = context.get_inference_pool();
             let pool_guard = pool.lock().await;
             let mut frame = GpuFrameContext::new(&context, pool_guard);
@@ -620,7 +629,7 @@ impl WhisperModel {
                 .precompute_cross_attention_kv(cmd, pool, &encoder);
             frame.finish();
             kv
-        })?;
+        }))?;
         Ok(DecoderSteps::Gpu {
             ops,
             context,

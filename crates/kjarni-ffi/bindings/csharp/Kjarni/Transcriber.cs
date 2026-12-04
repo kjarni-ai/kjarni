@@ -222,7 +222,7 @@ namespace Kjarni
         /// <summary>
         /// Load a Whisper model, downloading it on first use.
         /// </summary>
-        /// <param name="model">Model name, e.g. "whisper-small" (the default) or "whisper-large-v3".</param>
+        /// <param name="model">Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo" or "whisper-large-v3".</param>
         /// <param name="language">ISO code such as "en" or "is"; null detects it from the audio.</param>
         /// <param name="translate">Translate the speech into English instead of transcribing it.</param>
         /// <param name="device">Compute device - "cpu" or "gpu".</param>

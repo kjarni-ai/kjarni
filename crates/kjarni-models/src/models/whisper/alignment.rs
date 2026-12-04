@@ -142,6 +142,8 @@ pub(super) fn alignment_heads(
             (24, 1),
             (25, 6),
         ],
+        // whisper-large-v3-turbo
+        (4, 1280, 51866) => vec![(2, 4), (2, 11), (3, 3), (3, 6), (3, 11), (3, 14)],
         _ => (layers / 2..layers)
             .flat_map(|l| (0..heads).map(move |h| (l, h)))
             .collect(),

@@ -500,6 +500,7 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Emotion (28-class) | `roberta-emotions` | `SamLowe/roberta-base-go_emotions` | 125 MB |
 | Speech-to-text | `whisper-small` | `openai/whisper-small` | 244 MB |
 | Speech-to-text | `whisper-large-v3` | `openai/whisper-large-v3` | 3.1 GB |
+| Speech-to-text | `whisper-large-v3-turbo` | `openai/whisper-large-v3-turbo` | 1.6 GB |
 | Speech-to-text (30 languages) | `qwen3-asr-0.6b` | `Qwen/Qwen3-ASR-0.6B-hf` | 1.6 GB |
 | Speech-to-text (30 languages) | `qwen3-asr-1.7b` | `Qwen/Qwen3-ASR-1.7B-hf` | 4.1 GB |
 | Speech-to-text (English, French), streaming; live from the microphone with `kjarni listen` | `kyutai-stt-1b-en-fr` | `kyutai/stt-1b-en_fr` | 2.4 GB |

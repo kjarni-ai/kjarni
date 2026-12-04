@@ -21,6 +21,13 @@
   Whisper's words get the right speaker, against 86 to 97% when each Whisper
   segment gets one speaker. On a desktop CPU it adds 20 to 25% to a
   transcription's time.
+- **Whisper large-v3 turbo.** `whisper-large-v3-turbo` (or `turbo`) is
+  large-v3's encoder with a 4-layer decoder: 1.6 GB instead of 3.1. On a
+  test clip its text is transformers' word for word, on the CPU and the GPU,
+  and its word times come from its own alignment heads. On one desktop it
+  transcribed 14 minutes of a meeting, word times included, at 9.4 times
+  real time on the GPU and 4 times on the CPU, against 6.9 for whisper-small
+  on the CPU.
 - **Model downloads with progress, for a first-run screen.** C#
   `Models.DownloadAsync(name, progress, cancellationToken)`, with
   `Models.IsDownloaded` and `Models.DownloadBytes` for the bar's total;

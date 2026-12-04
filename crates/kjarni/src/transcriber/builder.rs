@@ -178,7 +178,7 @@ impl TranscriberBuilder {
                     .or_else(|| resolve_model_type(&self.model_id))
                     .ok_or_else(|| {
                         TranscriberError::InvalidConfig(format!(
-                            "Unknown model: '{}'. Try 'whisper-small', 'whisper-large-v3' or 'qwen3-asr-0.6b'.",
+                            "Unknown model: '{}'. Try 'whisper-small', 'whisper-large-v3-turbo', 'whisper-large-v3' or 'qwen3-asr-0.6b'.",
                             self.model_id
                         ))
                     })?,
@@ -335,11 +335,44 @@ fn resolve_model_type(id: &str) -> Option<ModelType> {
         "whisper-large-v3" | "whisper_large_v3" | "large-v3" | "large" => {
             Some(ModelType::WhisperLargeV3)
         }
+        "whisper-large-v3-turbo" | "whisper_large_v3_turbo" | "large-v3-turbo" | "turbo" => {
+            Some(ModelType::WhisperLargeV3Turbo)
+        }
         other => ModelType::from_cli_name(other).filter(|m| {
             matches!(
                 m.architecture(),
                 ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt
             )
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whisper_names_and_their_short_forms_resolve() {
+        for (names, model) in [
+            (&["whisper-small", "small"][..], ModelType::WhisperSmall),
+            (
+                &["whisper-large-v3", "large-v3", "large"][..],
+                ModelType::WhisperLargeV3,
+            ),
+            (
+                &[
+                    "whisper-large-v3-turbo",
+                    "large-v3-turbo",
+                    "turbo",
+                    "Whisper-Large-V3-Turbo",
+                ][..],
+                ModelType::WhisperLargeV3Turbo,
+            ),
+        ] {
+            for name in names {
+                assert_eq!(resolve_model_type(name), Some(model), "{name}");
+            }
+        }
+        assert_eq!(resolve_model_type("minilm-l6-v2"), None);
     }
 }

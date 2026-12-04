@@ -2,7 +2,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use kjarni_models::models::kyutai_stt::{KyutaiModel, KyutaiOptions};
-use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
 use kjarni_models::models::qwen3_asr::Qwen3AsrModel;
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_transformers::models::base::ModelLoadConfig;
@@ -307,11 +306,7 @@ impl TranscriberBuilder {
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
         model.check(self.language.as_deref(), self.task)?;
         let diarizer = if self.speakers {
-            let diarizer =
-                NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, self.quiet)
-                    .await
-                    .map_err(TranscriberError::ModelLoadFailed)?;
-            Some(Arc::new(diarizer))
+            Some(super::speakers::Diarizer::load(self.quiet).await?.0)
         } else {
             None
         };

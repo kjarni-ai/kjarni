@@ -362,6 +362,57 @@ mod tests {
         );
     }
 
+    /// Speakers and word times set for one job, with a shared `Diarizer`,
+    /// give the transcript the builder's settings give. A limit without a
+    /// diarizer is refused.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn per_job_speakers_and_words_match_the_builder() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let build = |speakers: bool, words: bool| async move {
+            Transcriber::builder("whisper-small")
+                .cpu()
+                .language("en")
+                .speakers(speakers)
+                .word_timestamps(words)
+                .quiet()
+                .build()
+                .await
+                .expect("Failed to build transcriber")
+        };
+        let plain = build(false, false).await;
+        let diarizer = Diarizer::load(true)
+            .await
+            .expect("Failed to load the diarizer");
+
+        let shared = plain
+            .with_settings(Some("en"), Task::Transcribe, false)
+            .unwrap()
+            .with_speakers(Some(&diarizer), None)
+            .unwrap()
+            .transcribe_file(&path)
+            .unwrap();
+        let built = build(true, false).await.transcribe_file(&path).unwrap();
+        assert_eq!(shared.segments, built.segments);
+
+        let timed = plain
+            .with_settings(Some("en"), Task::Transcribe, false)
+            .unwrap()
+            .with_word_timestamps(true)
+            .transcribe_file(&path)
+            .unwrap();
+        let built = build(false, true).await.transcribe_file(&path).unwrap();
+        assert_eq!(timed.segments, built.segments);
+        assert!(timed.segments.iter().all(|s| !s.words.is_empty()));
+
+        let refused = plain
+            .with_settings(Some("en"), Task::Transcribe, false)
+            .unwrap()
+            .with_speakers(None, Some(2));
+        assert!(refused.is_err());
+    }
+
     #[tokio::test]
     async fn kyutai_refuses_a_prompt() {
         let err = Transcriber::builder("kyutai-stt-1b-en-fr")

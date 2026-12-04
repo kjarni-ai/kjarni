@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Speakers and word times from `kjarni serve`.** `/v1/audio/transcriptions`
+  takes `speakers` and `max_speakers`, and `timestamp_granularities[]=word`
+  adds `words` to `verbose_json` as OpenAI's API does, with each word's speaker
+  and probability. One speaker model serves every transcriber.
+  `Transcriber::with_speakers` and `with_word_timestamps` set both for one job,
+  and `Diarizer` loads the speaker model to share.
+
 - **A prompt for names and terms.** `.prompt(text)` on the transcriber
   builder, `kjarni transcribe --prompt`, and `prompt` in every binding and in
   `kjarni serve`'s `/v1/audio/transcriptions` give the model text to expect,

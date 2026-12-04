@@ -12,7 +12,7 @@ use kjarni::generator::Generator;
 use kjarni::ner::EntityRecognizer;
 use kjarni::reranker::{Reranker, RerankerBuilder};
 use kjarni::summarizer::Summarizer;
-use kjarni::transcriber::Transcriber;
+use kjarni::transcriber::{Diarizer, Transcriber};
 use kjarni::translator::Translator;
 use kjarni::{ModelTask, ModelType};
 use tokio::sync::{OnceCell, Semaphore};
@@ -138,6 +138,9 @@ impl<T> Pool<T> {
     }
 }
 
+/// The speaker model's registry name.
+pub const SPEAKER_MODEL: &str = "nemotron-diarization";
+
 pub struct Models {
     pub defaults: Defaults,
     /// The chat model a request naming none gets; starts as `defaults.chat`.
@@ -150,6 +153,8 @@ pub struct Models {
     classifiers: Pool<Classifier>,
     rerankers: Pool<Reranker>,
     transcribers: Pool<Transcriber>,
+    /// The speaker model, one for every transcriber.
+    diarizers: Pool<Diarizer>,
     translators: Pool<Translator>,
     summarizers: Pool<Summarizer>,
     recognizers: Pool<EntityRecognizer>,
@@ -209,6 +214,7 @@ impl Models {
             classifiers: Pool::new(),
             rerankers: Pool::new(),
             transcribers: Pool::new(),
+            diarizers: Pool::new(),
             translators: Pool::new(),
             summarizers: Pool::new(),
             recognizers: Pool::new(),
@@ -225,6 +231,7 @@ impl Models {
         names.extend(self.classifiers.loaded());
         names.extend(self.rerankers.loaded());
         names.extend(self.transcribers.loaded());
+        names.extend(self.diarizers.loaded());
         names.extend(self.translators.loaded());
         names.extend(self.summarizers.loaded());
         names.extend(self.recognizers.loaded());
@@ -333,6 +340,17 @@ impl Models {
                 let builder = Transcriber::builder(name).quiet().max_streams(streams);
                 let builder = if gpu { builder.gpu() } else { builder.cpu() };
                 compute(builder.build()).await.map_err(|e| e.to_string())
+            })
+            .await
+    }
+
+    /// The speaker model, loaded on the first request that asks for speakers.
+    pub async fn diarizer(&self) -> Result<Arc<Diarizer>, ApiError> {
+        self.diarizers
+            .get(SPEAKER_MODEL, || async move {
+                compute(Diarizer::load(true))
+                    .await
+                    .map_err(|e| e.to_string())
             })
             .await
     }

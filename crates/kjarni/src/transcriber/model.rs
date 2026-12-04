@@ -261,6 +261,33 @@ impl Transcriber {
         })
     }
 
+    /// This transcriber with each word timed (`true`), or with the word times
+    /// it was built with, as [`TranscriberBuilder::word_timestamps`] sets
+    /// them. Speakers always time words.
+    pub fn with_word_timestamps(mut self, on: bool) -> Self {
+        self.word_timestamps |= on;
+        self
+    }
+
+    /// This transcriber saying who speaks with `diarizer`, keeping at most
+    /// `max_speakers` of them, as [`TranscriberBuilder::speakers`] and
+    /// [`TranscriberBuilder::max_speakers`] do; `None` for no speakers. One
+    /// [`Diarizer`](super::Diarizer) can serve many transcribers.
+    pub fn with_speakers(
+        mut self,
+        diarizer: Option<&super::Diarizer>,
+        max_speakers: Option<usize>,
+    ) -> TranscriberResult<Self> {
+        validation::validate_speakers(diarizer.is_some(), max_speakers)?;
+        self.diarizer = diarizer.map(|d| d.0.clone());
+        self.max_speakers = max_speakers;
+        if self.diarizer.is_some() {
+            self.timestamps = true;
+            self.word_timestamps = true;
+        }
+        Ok(self)
+    }
+
     /// This transcriber with `prompt` in place of the one it was built with,
     /// as [`TranscriberBuilder::prompt`] takes it; `None` or blank for none.
     pub fn with_prompt(mut self, prompt: Option<&str>) -> TranscriberResult<Self> {

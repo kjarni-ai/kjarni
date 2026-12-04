@@ -23,6 +23,10 @@ type options struct {
 	maxSpeakers    int
 	prompt         string
 
+	// Classifier
+	labels     []string
+	multiLabel bool
+
 	// Translator
 	from, to string
 
@@ -191,4 +195,20 @@ func boolToInt(b bool) int32 {
 		return 1
 	}
 	return 0
+}
+// WithLabels names a Classifier's labels, in the order of the model's output.
+// With a zero-shot model such as "minilm-zeroshot", they are the labels to
+// choose from instead, any number of them.
+func WithLabels(labels ...string) Option {
+	return func(o *options) {
+		o.labels = labels
+	}
+}
+
+// WithMultiLabel makes a Classifier score each label on its own (sigmoid)
+// instead of all together (softmax).
+func WithMultiLabel(on bool) Option {
+	return func(o *options) {
+		o.multiLabel = on
+	}
 }

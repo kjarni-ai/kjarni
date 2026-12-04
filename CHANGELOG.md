@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Zero-shot classification from every binding.** Labels given to a
+  `Classifier` with a zero-shot model such as `minilm-zeroshot` are now the
+  labels to choose from, any number of them. Before, they renamed the model's
+  three inference outputs, so Python and C# gave wrong answers with three labels
+  and refused any other number. Go gains `WithLabels` and `WithMultiLabel`, and
+  C++ `ClassifierOptions::labels` and `multi_label`.
+
 - **Speakers and word times from `kjarni serve`.** `/v1/audio/transcriptions`
   takes `speakers` and `max_speakers`, and `timestamp_granularities[]=word`
   adds `words` to `verbose_json` as OpenAI's API does, with each word's speaker

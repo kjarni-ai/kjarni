@@ -32,6 +32,10 @@ pub struct Classifier {
     /// Custom labels (overrides model labels).
     custom_labels: Option<Vec<String>>,
 
+    /// With a natural-language-inference model, the labels given to the
+    /// builder: `classify` picks among them by zero-shot classification.
+    candidates: Option<Vec<String>>,
+
     /// Classification mode.
     mode: ClassificationMode,
 
@@ -137,8 +141,18 @@ impl Classifier {
             .await?
         };
 
-        // Resolve labels
-        let custom_labels = builder.label_config.map(|c| c.labels);
+        // Resolve labels. A natural-language-inference model takes them as
+        // the labels to choose from, for zero-shot classification.
+        let mut custom_labels = builder.label_config.map(|c| c.labels);
+        let candidates = if custom_labels.is_some()
+            && inner
+                .labels()
+                .is_some_and(|l| zero_shot::NliLabels::of(l).is_ok())
+        {
+            custom_labels.take()
+        } else {
+            None
+        };
 
         // Validate label count if custom labels provided
         if let Some(ref labels) = custom_labels {
@@ -160,6 +174,7 @@ impl Classifier {
             model_id,
             model_type,
             custom_labels,
+            candidates,
             mode: if builder.mode_explicitly_set {
                 builder.mode
             } else if is_multi_label {
@@ -355,6 +370,12 @@ impl Classifier {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
+        if let Some(candidates) = &self.candidates {
+            let labels: Vec<&str> = candidates.iter().map(String::as_str).collect();
+            let options =
+                ZeroShotOptions::default().multi_label(self.mode == ClassificationMode::MultiLabel);
+            return self.zero_shot_batch(texts, &labels, &options).await;
+        }
         let merged = self.merge_overrides(overrides);
         let labels = self.get_labels()?;
 
@@ -536,7 +557,7 @@ impl Classifier {
     /// Get the effective labels (custom or model).
     fn get_labels(&self) -> ClassifierResult<Vec<String>> {
         // Custom labels take precedence
-        if let Some(ref labels) = self.custom_labels {
+        if let Some(labels) = self.candidates.as_ref().or(self.custom_labels.as_ref()) {
             return Ok(labels.clone());
         }
 

@@ -33,5 +33,29 @@ class ClassifyBatchTest(unittest.TestCase):
         self.assertEqual(labels, ["POSITIVE", "NEGATIVE"])
 
 
+class ZeroShotLabelsTest(unittest.TestCase):
+    """With a zero-shot model, labels= gives the labels to choose from. Scores are
+    transformers 4.57's zero-shot pipeline with cross-encoder/nli-MiniLM2-L6-H768."""
+
+    def test_labels_are_the_choices(self):
+        c = Classifier(model="minilm-zeroshot", labels=["sizing", "shipping", "price", "quality"], quiet=True)
+        r = c.classify("Arrived two weeks late and the box was crushed.")
+        want = [("shipping", 0.496644), ("price", 0.215547), ("quality", 0.178925), ("sizing", 0.108884)]
+        self.assertEqual([l for l, _ in r.all_scores], [l for l, _ in want])
+        for (_, got), (label, score) in zip(r.all_scores, want):
+            self.assertAlmostEqual(got, score, delta=1e-4, msg=label)
+
+    def test_multi_label(self):
+        c = Classifier(
+            model="minilm-zeroshot",
+            labels=["sizing", "shipping", "price", "quality", "customer service"],
+            multi_label=True,
+            quiet=True,
+        )
+        r = c.classify("I emailed support three times and nobody answered.")
+        self.assertEqual(r.label, "customer service")
+        self.assertAlmostEqual(r.score, 0.844133, delta=1e-4)
+
+
 if __name__ == "__main__":
     unittest.main()

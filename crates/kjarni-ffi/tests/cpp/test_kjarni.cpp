@@ -886,12 +886,31 @@ void test_version() {
 
 }  // namespace
 
+// With a zero-shot model, the labels are the ones to choose from. Scores are
+// transformers 4.57's zero-shot pipeline with cross-encoder/nli-MiniLM2-L6-H768.
+void test_zero_shot_labels() {
+    section("zero-shot labels");
+
+    auto classifier = kjarni::Classifier::create(
+        {.model = "minilm-zeroshot", .labels = {"sizing", "shipping", "price", "quality"}});
+    ok(classifier.has_value(), "zero-shot classifier loads with four labels");
+    if (!classifier) return;
+
+    auto labels = classifier->classify("Arrived two weeks late and the box was crushed.");
+    ok(labels.has_value() && labels->size() == 4, "every given label is scored");
+    if (!labels || labels->size() != 4) return;
+    ok(labels->front().name == "shipping", "a late parcel is about shipping");
+    ok_near(labels->front().score, 0.496644f, 1e-4f, "shipping scores as in transformers");
+    ok((*labels)[3].name == "sizing", "sizing comes last");
+}
+
 int main() {
     test_errors();
     test_embedder();
     test_embedder_batch();
     test_similarity();
     test_classifier();
+    test_zero_shot_labels();
     test_reranker();
     test_ownership();
     test_index_and_search();

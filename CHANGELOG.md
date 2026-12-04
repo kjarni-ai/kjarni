@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+- **A prompt for names and terms.** `.prompt(text)` on the transcriber
+  builder, `kjarni transcribe --prompt`, and `prompt` in every binding and in
+  `kjarni serve`'s `/v1/audio/transcriptions` give the model text to expect,
+  such as names spelled as they should be written. Whisper reads it after
+  `<|startofprev|>` before each 30-second window, as OpenAI's transcribe does
+  with `initial_prompt` and `carry_initial_prompt`; Qwen3-ASR reads it as its
+  context.
+- **At most this many speakers.** `.max_speakers(n)`, `--max-speakers` and
+  `max_speakers` in the bindings keep the `n` voices heard longest, for a
+  recording known to have that few; the words of the others go to whoever is
+  heard nearest them.
+- **How sure Whisper was of each word.** Timed words carry a `probability`,
+  0 to 1: the mean probability of the word's tokens, as OpenAI's transcribe
+  gives it. In C it is -1 where a model gives none, as Kyutai.
+  `KjarniTranscriberConfig` gained `prompt` and `max_speakers`, so code that
+  builds it by hand must be recompiled against the new header;
+  `KjarniTranscriptionWord` keeps its size and layout.
+- **Windows on ARM.** Releases ship `kjarni-aarch64-windows.zip`, built and
+  tested on an ARM runner, and the NuGet package and Python wheels carry it
+  for `win-arm64`. CI now transcribes through the C# binding on Windows, x64
+  and ARM, with the DLL each build ships.
+
 ## 0.8.7
 
 - **Who speaks when: NVIDIA's Nemotron 3 Diarization.** `nemotron-diarization`

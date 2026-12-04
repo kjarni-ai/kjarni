@@ -33,7 +33,10 @@ namespace Kjarni
     /// <param name="Start">Start, in seconds from the beginning of the audio.</param>
     /// <param name="End">End, in seconds from the beginning of the audio.</param>
     /// <param name="Speaker">Who said it, as in <see cref="TranscriptSegment.Speaker"/>.</param>
-    public record TranscriptWord(string Text, float Start, float End, int? Speaker = null);
+    /// <param name="Probability">How sure the model was of the word, 0 to 1: Whisper's mean
+    /// probability of the word's tokens. Null for models that give none (Kyutai). A low one marks a
+    /// word worth checking.</param>
+    public record TranscriptWord(string Text, float Start, float End, int? Speaker = null, float? Probability = null);
 
     /// <summary>
     /// What a transcription is doing.
@@ -232,6 +235,13 @@ namespace Kjarni
         /// <param name="speakers">Say who speaks: each segment and word gets a <c>Speaker</c>, and a segment is
         /// split where its speaker changes. Loads NVIDIA's Nemotron 3 Diarization with the model (a 400 MB
         /// download on first use), and times words as <paramref name="wordTimestamps"/> does.</param>
+        /// <param name="prompt">Text the model should expect, such as the names, places and terms in the
+        /// recording, spelled as they should be written. Whisper reads it as if it were said just before
+        /// each 30-second window; a sentence in the style of the transcript works better than a bare list.
+        /// Qwen3-ASR reads it as its context. Kyutai takes no prompt.</param>
+        /// <param name="maxSpeakers">With <paramref name="speakers"/>, at most this many speakers, for a
+        /// recording known to have that few: the voices heard longest are kept, and the words of the
+        /// others go to whoever is heard nearest them. 0 for no limit.</param>
         public Transcriber(
             string? model = null,
             string? language = null,
@@ -240,7 +250,9 @@ namespace Kjarni
             bool quiet = false,
             string? modelPath = null,
             bool wordTimestamps = false,
-            bool speakers = false)
+            bool speakers = false,
+            string? prompt = null,
+            int maxSpeakers = 0)
         {
             var config = Native.kjarni_transcriber_config_default();
             config.Device = device == "gpu" ? KjarniDevice.Gpu : KjarniDevice.Cpu;
@@ -248,13 +260,16 @@ namespace Kjarni
             config.Quiet = quiet ? 1 : 0;
             config.WordTimestamps = wordTimestamps ? 1 : 0;
             config.Speakers = speakers ? 1 : 0;
+            config.MaxSpeakers = maxSpeakers;
 
             var modelPtr = Native.Utf8OrNull(model);
             var languagePtr = Native.Utf8OrNull(language);
             var modelPathPtr = Native.Utf8OrNull(modelPath);
+            var promptPtr = Native.Utf8OrNull(prompt);
             try
             {
                 config.ModelPath = modelPathPtr;
+                config.Prompt = promptPtr;
                 if (modelPtr != IntPtr.Zero) config.ModelName = modelPtr;
                 config.Language = languagePtr;
                 Native.CheckError(Native.kjarni_transcriber_new(ref config, out _handle));
@@ -264,6 +279,7 @@ namespace Kjarni
                 Marshal.FreeCoTaskMem(modelPtr);
                 Marshal.FreeCoTaskMem(languagePtr);
                 Marshal.FreeCoTaskMem(modelPathPtr);
+                Marshal.FreeCoTaskMem(promptPtr);
             }
         }
 
@@ -444,7 +460,7 @@ namespace Kjarni
                     var w = Marshal.PtrToStructure<Native.KjarniTranscriptionWord>(IntPtr.Add(raw.Words, i * wordSize));
                     var segment = (int)w.Segment;
                     if (segment < len)
-                        words[segment].Add(new TranscriptWord(PtrToString(w.Text), w.Start, w.End, Speaker(w.Speaker)));
+                        words[segment].Add(new TranscriptWord(PtrToString(w.Text), w.Start, w.End, Speaker(w.Speaker), w.Probability < 0 ? null : w.Probability));
                 }
                 var segments = new TranscriptSegment[len];
                 var size = Marshal.SizeOf<Native.KjarniTranscriptionSegment>();

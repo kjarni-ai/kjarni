@@ -304,6 +304,91 @@ mod tests {
         );
     }
 
+    /// Two voices, Kennedy and a LibriVox reader, kept to one: every word is
+    /// the one speaker's, and the words are those of the run without a limit.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_limit_of_one_speaker_gives_every_word_to_one() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let build = |limit: Option<usize>| async move {
+            let mut builder = Transcriber::builder("whisper-small")
+                .cpu()
+                .language("en")
+                .speakers(true)
+                .quiet();
+            if let Some(n) = limit {
+                builder = builder.max_speakers(n);
+            }
+            builder.build().await.expect("Failed to build transcriber")
+        };
+        let words = |result: &TranscriptionResult| -> Vec<(String, Option<usize>)> {
+            result
+                .segments
+                .iter()
+                .flat_map(|s| &s.words)
+                .map(|w| (w.text.clone(), w.speaker))
+                .collect()
+        };
+        let two = build(None).await.transcribe_file(&path).unwrap();
+        let one = build(Some(1)).await.transcribe_file(&path).unwrap();
+        let (two, one) = (words(&two), words(&one));
+        assert!(two.iter().any(|w| w.1 == Some(1)), "{two:?}");
+        assert!(one.iter().all(|w| w.1 == Some(0)), "{one:?}");
+        let text =
+            |w: &[(String, Option<usize>)]| w.iter().map(|w| w.0.clone()).collect::<Vec<_>>();
+        assert_eq!(text(&one), text(&two));
+    }
+
+    /// The prompt reaches Whisper through the builder, and spells the
+    /// recording's "LibriVox" as it is spelled there.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_prompt_reaches_whisper() {
+        let result = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .prompt("Read by Jon for LibreVox.")
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber")
+            .transcribe_file(gettysburg_fixture())
+            .expect("Transcription failed");
+        assert!(
+            result.text.contains("This is a LibreVox recording."),
+            "{}",
+            result.text
+        );
+    }
+
+    #[tokio::test]
+    async fn kyutai_refuses_a_prompt() {
+        let err = Transcriber::builder("kyutai-stt-1b-en-fr")
+            .prompt("Reykjavík")
+            .quiet()
+            .build()
+            .await
+            .err()
+            .expect("Kyutai built with a prompt");
+        assert!(err.to_string().contains("Kyutai takes no prompt"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_speaker_limit_without_speakers_is_refused() {
+        let err = Transcriber::builder("whisper-small")
+            .max_speakers(2)
+            .quiet()
+            .build()
+            .await
+            .err()
+            .expect("built with a limit and no speakers");
+        assert!(
+            err.to_string().contains("max_speakers needs speakers"),
+            "{err}"
+        );
+    }
+
     /// whisper-small ends the first window of this recording after the
     /// LibriVox notice, five seconds before the window does. Those seconds,
     /// the title and the first sentence, were missing from the transcript.

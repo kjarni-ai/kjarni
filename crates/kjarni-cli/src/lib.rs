@@ -414,6 +414,19 @@ pub enum Commands {
         #[arg(long)]
         speakers: bool,
 
+        /// At most this many speakers, for a recording known to have that
+        /// few: the voices heard longest are kept, and the words of the others
+        /// go to whoever is heard nearest them. Turns on --speakers.
+        #[arg(long, value_name = "N")]
+        max_speakers: Option<usize>,
+
+        /// Names, places and terms to expect, spelled as they should be
+        /// written, such as "Dr. Okafor went over the Kubernetes rollout."
+        /// Whisper reads it as if it were said before each 30-second window;
+        /// Qwen3-ASR as its context.
+        #[arg(long, value_name = "TEXT")]
+        prompt: Option<String>,
+
         /// Output format: text, srt, vtt
         #[arg(short, long, default_value = "text")]
         format: String,

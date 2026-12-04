@@ -47,6 +47,7 @@ const SOT_TOKEN: u32 = 50258; // <|startoftranscript|>
 const TRANSCRIBE_TOKEN: u32 = 50359; // <|transcribe|>
 const TRANSLATE_TOKEN: u32 = 50358; // <|translate|>
 const NO_TIMESTAMPS_TOKEN: u32 = 50363; // <|notimestamps|>
+const START_OF_PREV_TOKEN: u32 = 50361; // <|startofprev|>
 const TIMESTAMP_BEGIN: u32 = 50364; // <|0.00|>
 const FIRST_SPECIAL_TOKEN: u32 = 50257;
 
@@ -64,6 +65,19 @@ const LANGUAGES: &[&str] = &[
 
 /// Each timestamp token represents 0.02 seconds.
 const TIMESTAMP_RESOLUTION: f32 = 0.02;
+
+/// The most tokens of a prompt kept, from its end: half the decoder's 448
+/// positions less `<|startofprev|>`, as OpenAI's transcribe keeps.
+pub const MAX_PROMPT_TOKENS: usize = 223;
+
+/// How likely the model rated `id` among every token, from its `logits`.
+fn token_probability(logits: &ndarray::ArrayView1<f32>, id: u32) -> f32 {
+    let max = logits.iter().fold(f32::NEG_INFINITY, |m, &x| m.max(x));
+    let sum: f32 = logits.iter().map(|&x| (x - max).exp()).sum();
+    logits
+        .get(id as usize)
+        .map_or(0.0, |&x| (x - max).exp() / sum)
+}
 
 /// The least audio left in a window for a new segment to open: half a second.
 const MIN_SEGMENT_TOKENS: u32 = 25;
@@ -90,6 +104,11 @@ pub struct WhisperTranscriberConfig {
     /// Stops the transcription with [`Cancelled`] once set, checked before
     /// each token and each window.
     pub cancel: Option<Arc<AtomicBool>>,
+    /// Text Whisper reads as if it came before each window, such as names and
+    /// terms it should spell as given. It goes in after `<|startofprev|>`, as
+    /// OpenAI's `initial_prompt` with `carry_initial_prompt` does, and its
+    /// last [`MAX_PROMPT_TOKENS`] tokens are kept.
+    pub prompt: Option<String>,
 }
 
 /// The error a transcription returns when its `cancel` flag was set.
@@ -123,6 +142,7 @@ impl Default for WhisperTranscriberConfig {
             max_tokens_per_chunk: 448,
             word_timestamps: false,
             cancel: None,
+            prompt: None,
         }
     }
 }
@@ -656,8 +676,9 @@ impl WhisperModel {
             .eos_token_id()
             .unwrap_or_else(|| self.first_special_token());
         let prompt_tokens = self.build_prompt_tokens(config);
+        let max_new = self.max_new_tokens(config, prompt_tokens.len());
 
-        let max_len = prompt_tokens.len() + config.max_tokens_per_chunk;
+        let max_len = prompt_tokens.len() + max_new;
         let mut steps = self.decoder_steps(encoder_hidden_states, max_len)?;
 
         // First predicted token from the last prompt position
@@ -675,6 +696,7 @@ impl WhisperModel {
             &self.suppressed,
         );
         let mut generated_ids: Vec<u32> = vec![next_token];
+        let mut probs: Vec<f32> = vec![token_probability(&last_logits, next_token)];
 
         // Notify callback
         if let Some(ref mut cb) = on_token
@@ -686,10 +708,16 @@ impl WhisperModel {
                     .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)?
                     .pop()
                     .flatten();
-                return self.finalize_chunk(generated_ids, config, chunk_time_offset, times);
+                return self.finalize_chunk(
+                    generated_ids,
+                    &probs,
+                    config,
+                    chunk_time_offset,
+                    times,
+                );
             }
         }
-        for _step in 0..config.max_tokens_per_chunk {
+        for _step in 1..max_new {
             config.check_cancelled()?;
             if next_token == eos_token_id {
                 break;
@@ -709,6 +737,7 @@ impl WhisperModel {
                 &self.suppressed,
             );
             generated_ids.push(next_token);
+            probs.push(token_probability(&last_logits, next_token));
             if let Some(keep) = looping_tail(&generated_ids, timestamp_begin) {
                 generated_ids.truncate(keep);
                 break;
@@ -728,7 +757,7 @@ impl WhisperModel {
             .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)?
             .pop()
             .flatten();
-        self.finalize_chunk(generated_ids, config, chunk_time_offset, times)
+        self.finalize_chunk(generated_ids, &probs, config, chunk_time_offset, times)
     }
 
     /// [`DecoderSteps::token_times`] for each row, when `config` asks for word
@@ -827,17 +856,19 @@ impl WhisperModel {
             .eos_token_id()
             .unwrap_or_else(|| self.first_special_token());
         let prompt_tokens = self.build_prompt_tokens(config);
+        let max_new = self.max_new_tokens(config, prompt_tokens.len());
         let views: Vec<_> = encoder_hidden_states.iter().map(|e| e.view()).collect();
         let encoder = ndarray::concatenate(Axis(0), &views)?;
-        let max_len = prompt_tokens.len() + config.max_tokens_per_chunk;
+        let max_len = prompt_tokens.len() + max_new;
         let mut steps = self.decoder_steps(&encoder, max_len)?;
 
         let timestamp_begin = self.timestamp_begin();
         let mut input_ids =
             Array2::from_shape_fn((n, prompt_tokens.len()), |(_, j)| prompt_tokens[j]);
         let mut generated: Vec<Vec<u32>> = vec![Vec::new(); n];
+        let mut probs: Vec<Vec<f32>> = vec![Vec::new(); n];
         let mut done = vec![false; n];
-        for _ in 0..=config.max_tokens_per_chunk {
+        for _ in 0..max_new {
             config.check_cancelled()?;
             let logits = steps.step(&input_ids)?;
             let mut next = vec![eos_token_id; n];
@@ -845,8 +876,9 @@ impl WhisperModel {
                 if done[b] {
                     continue;
                 }
+                let row = logits.slice(s![b, -1_i32, ..]);
                 next[b] = Self::pick_token(
-                    &logits.slice(s![b, -1_i32, ..]),
+                    &row,
                     &generated[b],
                     config,
                     eos_token_id,
@@ -855,6 +887,7 @@ impl WhisperModel {
                     &self.suppressed,
                 );
                 generated[b].push(next[b]);
+                probs[b].push(token_probability(&row, next[b]));
                 done[b] = next[b] == eos_token_id;
                 if let Some(keep) = looping_tail(&generated[b], timestamp_begin) {
                     generated[b].truncate(keep);
@@ -876,9 +909,12 @@ impl WhisperModel {
         )?;
         generated
             .into_iter()
+            .zip(probs)
             .zip(chunks)
             .zip(times)
-            .map(|((ids, chunk), times)| self.finalize_chunk(ids, config, chunk.start_secs, times))
+            .map(|(((ids, probs), chunk), times)| {
+                self.finalize_chunk(ids, &probs, config, chunk.start_secs, times)
+            })
             .collect()
     }
 
@@ -1005,7 +1041,8 @@ impl WhisperModel {
 
     /// Build the decoder prompt token sequence for the given config.
     fn build_prompt_tokens(&self, config: &WhisperTranscriberConfig) -> Vec<u32> {
-        let mut tokens = vec![self.start_of_transcript()];
+        let mut tokens = self.previous_text_tokens(config);
+        tokens.push(self.start_of_transcript());
         // English-only models take no language or task token.
         if !self.is_multilingual() {
             if !config.timestamps {
@@ -1034,6 +1071,37 @@ impl WhisperModel {
         }
 
         tokens
+    }
+
+    /// `<|startofprev|>` and the prompt's tokens, which go before
+    /// `<|startoftranscript|>`: none without a prompt. The prompt is read
+    /// with a leading space, as OpenAI's transcribe encodes it.
+    fn previous_text_tokens(&self, config: &WhisperTranscriberConfig) -> Vec<u32> {
+        let Some(prompt) = config.prompt.as_deref().map(str::trim) else {
+            return Vec::new();
+        };
+        if prompt.is_empty() {
+            return Vec::new();
+        }
+        let ids = self
+            .tokenizer()
+            .encode(format!(" {prompt}"), false)
+            .map(|e| e.get_ids().to_vec())
+            .unwrap_or_default();
+        let kept = &ids[ids.len().saturating_sub(MAX_PROMPT_TOKENS)..];
+        let mut tokens = vec![self.special_token("<|startofprev|>", START_OF_PREV_TOKEN)];
+        tokens.extend_from_slice(kept);
+        tokens
+    }
+
+    /// The most tokens one window may write: `max_tokens_per_chunk`, less
+    /// what the prompt takes of the decoder's positions.
+    fn max_new_tokens(&self, config: &WhisperTranscriberConfig, prompt_len: usize) -> usize {
+        let positions = self.config().max_target_positions;
+        config
+            .max_tokens_per_chunk
+            .min(positions.saturating_sub(prompt_len))
+            .max(1)
     }
 
     /// A special token's id in this model's tokenizer.
@@ -1073,6 +1141,7 @@ impl WhisperModel {
     fn finalize_chunk(
         &self,
         generated_ids: Vec<u32>,
+        probs: &[f32],
         config: &WhisperTranscriberConfig,
         chunk_offset: f32,
         times: Option<Vec<f32>>,
@@ -1085,6 +1154,7 @@ impl WhisperModel {
                 self.timestamp_begin(),
                 self.first_special_token(),
                 times.as_deref(),
+                probs,
             );
             let mut words: Vec<&mut WhisperWord> = segments
                 .iter_mut()
@@ -1132,6 +1202,7 @@ impl WhisperModel {
         timestamp_begin: u32,
         first_special: u32,
         times: Option<&[f32]>,
+        probs: &[f32],
     ) -> Vec<WhisperSegment> {
         let mut segments = Vec::new();
         let mut current_start: Option<f32> = None;
@@ -1147,10 +1218,18 @@ impl WhisperModel {
                 .map(|(text, indices)| {
                     let first = positions[indices[0]];
                     let after = positions[*indices.last().expect("a word has tokens")] + 1;
+                    // As OpenAI's word probability: the mean of its tokens'.
+                    let word_probs: Vec<f32> = indices
+                        .iter()
+                        .filter_map(|&i| probs.get(positions[i]).copied())
+                        .collect();
+                    let probability = (!word_probs.is_empty())
+                        .then(|| word_probs.iter().sum::<f32>() / word_probs.len() as f32);
                     WhisperWord {
                         text,
                         start: times[first],
                         end: times[after.min(times.len() - 1)],
+                        probability,
                     }
                 })
                 .collect()
@@ -1629,6 +1708,21 @@ mod tests {
 
     /// Without timestamps, as transformers' `begin_suppress_tokens`: the
     /// first token is neither a blank nor the end.
+    #[test]
+    fn a_token_s_probability_is_its_softmax_over_every_token() {
+        let logits = ndarray::arr1(&[1.0f32, 3.0, 0.5, -2.0]);
+        let total: f32 = logits.iter().map(|x| x.exp()).sum();
+        for id in 0..4u32 {
+            let want = logits[id as usize].exp() / total;
+            let got = token_probability(&logits.view(), id);
+            assert!((got - want).abs() < 1e-6, "{id}: {got} vs {want}");
+        }
+        // Large logits do not overflow.
+        let big = ndarray::arr1(&[1000.0f32, 1000.0]);
+        assert!((token_probability(&big.view(), 0) - 0.5).abs() < 1e-6);
+        assert_eq!(token_probability(&big.view(), 7), 0.0);
+    }
+
     #[test]
     fn a_transcript_opens_with_a_word() {
         let config = WhisperTranscriberConfig::default();

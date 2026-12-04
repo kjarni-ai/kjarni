@@ -24,6 +24,8 @@ pub struct TranscriberBuilder {
     timestamps: bool,
     word_timestamps: bool,
     speakers: bool,
+    max_speakers: Option<usize>,
+    prompt: Option<String>,
     max_tokens_per_chunk: usize,
     quiet: bool,
     max_streams: usize,
@@ -44,6 +46,8 @@ impl TranscriberBuilder {
             timestamps: false,
             word_timestamps: false,
             speakers: false,
+            max_speakers: None,
+            prompt: None,
             max_tokens_per_chunk: 448,
             quiet: false,
             max_streams: 1,
@@ -103,9 +107,9 @@ impl TranscriberBuilder {
 
     /// Time each word: segments then carry their words, each with a start
     /// and an end. Whisper times its words from the attention of its decoder,
-    /// as OpenAI's own transcribe does, on the CPU; on a GPU Whisper's
-    /// segments have no words. Kyutai hears each word's start, and a word
-    /// ends where the next begins. Qwen3-ASR does not time its words.
+    /// as OpenAI's own transcribe does, and gives each a probability. Kyutai
+    /// hears each word's start, and a word ends where the next begins.
+    /// Qwen3-ASR does not time its words.
     pub fn word_timestamps(mut self, enabled: bool) -> Self {
         self.word_timestamps = enabled;
         self
@@ -120,6 +124,28 @@ impl TranscriberBuilder {
     /// Qwen3-ASR, a whole segment gets the speaker heard most during it.
     pub fn speakers(mut self, enabled: bool) -> Self {
         self.speakers = enabled;
+        self
+    }
+
+    /// At most `n` speakers, for a recording known to have that few: the
+    /// diarizer can hear one voice as two, and the `n` voices heard longest
+    /// are kept. The words of the others go to whoever is heard nearest to
+    /// them in time. Needs [`speakers`](Self::speakers); the diarizer tells
+    /// apart 8 voices at most, so `n` above 8 changes nothing.
+    pub fn max_speakers(mut self, n: usize) -> Self {
+        self.max_speakers = Some(n);
+        self
+    }
+
+    /// Text the model should expect, such as the names, places and terms in a
+    /// recording, spelled as they should be written. Whisper reads it as if it
+    /// were said just before each 30-second window, as OpenAI's
+    /// `initial_prompt` with `carry_initial_prompt`; its last 223 tokens are
+    /// kept. Qwen3-ASR reads it as its context. A prompt in the style of the
+    /// transcript, such as "Dr. Okafor went over the Kubernetes rollout.",
+    /// works better than a bare list. Kyutai takes no prompt.
+    pub fn prompt(mut self, text: &str) -> Self {
+        self.prompt = Some(text.to_string()).filter(|t| !t.trim().is_empty());
         self
     }
 
@@ -201,6 +227,12 @@ impl TranscriberBuilder {
 
         validation::validate_config(self.language.as_deref(), self.max_tokens_per_chunk)?;
         super::model::check_settings(kind, self.language.as_deref(), self.task)?;
+        validation::validate_speakers(self.speakers, self.max_speakers)?;
+        if self.prompt.is_some() && kind == ModelKind::Kyutai {
+            return Err(TranscriberError::InvalidConfig(
+                "Kyutai takes no prompt; use a Whisper or Qwen3-ASR model to give one".into(),
+            ));
+        }
 
         let context = if self.device == Device::Wgpu {
             if let Some(ctx) = self.context {
@@ -292,6 +324,8 @@ impl TranscriberBuilder {
             self.timestamps || self.speakers,
             self.word_timestamps || self.speakers,
             diarizer,
+            self.max_speakers,
+            self.prompt,
             self.max_tokens_per_chunk,
             self.device,
             self.quiet,

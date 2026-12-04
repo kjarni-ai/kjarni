@@ -94,6 +94,23 @@ fn smooth_short_turns(words: &mut [&mut TranscriptionWord]) {
     }
 }
 
+/// `probs` with only the `n` speakers heard longest, the time each is
+/// active weighted by probability. The others' columns are cleared, so their
+/// words go to whoever is heard nearest them, as a pause does.
+pub(super) fn keep_speakers(mut probs: Array2<f32>, n: usize) -> Array2<f32> {
+    let heard: Vec<f32> = probs
+        .columns()
+        .into_iter()
+        .map(|c| c.iter().filter(|&&p| p > ACTIVE).sum())
+        .collect();
+    let mut order: Vec<usize> = (0..heard.len()).collect();
+    order.sort_by(|&a, &b| heard[b].total_cmp(&heard[a]).then(a.cmp(&b)));
+    for &dropped in order.iter().skip(n) {
+        probs.column_mut(dropped).fill(0.0);
+    }
+    probs
+}
+
 /// Labels `result` with speakers from `probs`, `[frames, speakers]` at 100
 /// frames a second: each word, and each segment without words, gets the
 /// speaker most likely heard while it was spoken, and a turn of a word or
@@ -192,6 +209,7 @@ mod tests {
             start,
             end,
             speaker: None,
+            probability: None,
         }
     }
 
@@ -201,6 +219,70 @@ mod tests {
             (true, 3) | (false, 5) => 0.9,
             _ => 0.01,
         })
+    }
+
+    #[test]
+    fn a_speaker_limit_keeps_the_voices_heard_longest() {
+        // Four seconds: speaker 2 for 1.5 s, speaker 6 for 0.5 s, speaker 4
+        // for 2 s.
+        let probs = Array2::from_shape_fn((400, 8), |(f, s)| match (f, s) {
+            (0..150, 2) | (150..200, 6) | (200..400, 4) => 0.9,
+            _ => 0.01,
+        });
+        let kept = keep_speakers(probs.clone(), 2);
+        assert!(kept.column(6).iter().all(|&p| p == 0.0));
+        assert_eq!(kept.column(2), probs.column(2));
+        assert_eq!(kept.column(4), probs.column(4));
+        // A limit at or above the voices heard keeps them all.
+        let all = keep_speakers(probs.clone(), 3);
+        for heard in [2, 4, 6] {
+            assert_eq!(all.column(heard), probs.column(heard));
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_dropped_voice_go_to_the_voice_nearest_them() {
+        // Speaker 2 to 1.5 s, a half second heard as speaker 6, then speaker
+        // 4: the half second is most likely speaker 2 heard as someone else.
+        let probs = Array2::from_shape_fn((400, 8), |(f, s)| match (f, s) {
+            (0..150, 2) | (150..200, 6) | (200..400, 4) => 0.9,
+            _ => 0.01,
+        });
+        let words = vec![
+            word(" One", 0.2, 0.6),
+            word(" two", 0.7, 1.2),
+            word(" three", 1.3, 1.45),
+            word(" four", 1.55, 1.9),
+            word(" Five", 2.5, 3.0),
+        ];
+        let transcript = || TranscriptionResult {
+            text: words.iter().map(|w| w.text.as_str()).collect(),
+            segments: vec![TranscriptionSegment {
+                start: 0.0,
+                end: 4.0,
+                text: words.iter().map(|w| w.text.as_str()).collect(),
+                words: words.clone(),
+                speaker: None,
+            }],
+            language: "en".into(),
+            duration_secs: 4.0,
+        };
+        let speakers = |result: &TranscriptionResult| -> Vec<usize> {
+            result
+                .segments
+                .iter()
+                .flat_map(|s| &s.words)
+                .map(|w| w.speaker.unwrap())
+                .collect()
+        };
+
+        let mut all = transcript();
+        label_speakers(&mut all, &probs);
+        assert_eq!(speakers(&all), [0, 0, 0, 1, 2]);
+
+        let mut two = transcript();
+        label_speakers(&mut two, &keep_speakers(probs, 2));
+        assert_eq!(speakers(&two), [0, 0, 0, 0, 1]);
     }
 
     #[test]

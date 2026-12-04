@@ -906,6 +906,8 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public IntPtr ModelPath;
             public int WordTimestamps;
             public int Speakers;
+            public IntPtr Prompt;
+            public int MaxSpeakers;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -924,6 +926,7 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public float End;
             public IntPtr Text;
             public int Speaker;
+            public float Probability;
             public UIntPtr Segment;
         }
 

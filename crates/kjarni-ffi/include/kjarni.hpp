@@ -968,6 +968,9 @@ struct Word {
     float end{};
     /// Who said it, as in `Segment::speaker`.
     std::optional<int> speaker;
+    /// How sure the model was of the word, 0 to 1: Whisper's mean probability
+    /// of its tokens. Empty for models that give none (Kyutai).
+    std::optional<float> probability;
 };
 
 /// One timed piece of a transcript, in seconds from the start.
@@ -1119,6 +1122,15 @@ struct TranscriberOptions {
     /// is split where its speaker changes. Loads NVIDIA's Nemotron 3
     /// Diarization with the model (a 400 MB download on first use).
     bool speakers = false;
+    /// With `speakers`, at most this many speakers: the voices heard longest
+    /// are kept, and the words of the others go to whoever is heard nearest
+    /// them. 0 for no limit.
+    int max_speakers = 0;
+    /// Text the model should expect, such as the names, places and terms in
+    /// the recording, spelled as they should be written. Whisper reads it as
+    /// if it were said just before each 30-second window; Qwen3-ASR as its
+    /// context. Empty for none. Kyutai takes no prompt.
+    std::string prompt;
 };
 
 /// Speech to text with Whisper.
@@ -1136,6 +1148,8 @@ public:
         cfg.quiet = opts.quiet ? 1 : 0;
         cfg.word_timestamps = opts.word_timestamps ? 1 : 0;
         cfg.speakers = opts.speakers ? 1 : 0;
+        cfg.max_speakers = opts.max_speakers;
+        cfg.prompt = detail::or_null(opts.prompt);
 
         KjarniTranscriber* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_new(&cfg, &raw)); !e) {
@@ -1262,7 +1276,8 @@ private:
             const auto& w = raw.words[i];
             if (w.segment < t.segments.size()) {
                 t.segments[w.segment].words.push_back(
-                    {w.text ? w.text : "", w.start, w.end, speaker(w.speaker)});
+                    {w.text ? w.text : "", w.start, w.end, speaker(w.speaker),
+                     w.probability < 0 ? std::nullopt : std::optional<float>{w.probability}});
             }
         }
         return t;

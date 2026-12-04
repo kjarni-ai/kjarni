@@ -169,6 +169,10 @@ pub struct Transcriber {
     word_timestamps: bool,
     /// Says who speaks, with `TranscriberBuilder::speakers`.
     diarizer: Option<Arc<NemotronDiarizer>>,
+    /// The most speakers a transcript names, with `TranscriberBuilder::max_speakers`.
+    max_speakers: Option<usize>,
+    /// Names and terms to expect, with `TranscriberBuilder::prompt`.
+    prompt: Option<String>,
     max_tokens_per_chunk: usize,
     device: Device,
     quiet: bool,
@@ -205,6 +209,8 @@ impl Transcriber {
         timestamps: bool,
         word_timestamps: bool,
         diarizer: Option<Arc<NemotronDiarizer>>,
+        max_speakers: Option<usize>,
+        prompt: Option<String>,
         max_tokens_per_chunk: usize,
         device: Device,
         quiet: bool,
@@ -218,6 +224,8 @@ impl Transcriber {
             timestamps,
             word_timestamps,
             diarizer,
+            max_speakers,
+            prompt,
             max_tokens_per_chunk,
             device,
             quiet,
@@ -244,11 +252,26 @@ impl Transcriber {
             timestamps: timestamps || self.diarizer.is_some(),
             word_timestamps: self.word_timestamps,
             diarizer: self.diarizer.clone(),
+            max_speakers: self.max_speakers,
+            prompt: self.prompt.clone(),
             max_tokens_per_chunk: self.max_tokens_per_chunk,
             device: self.device,
             quiet: self.quiet,
             progress_callback: None,
         })
+    }
+
+    /// This transcriber with `prompt` in place of the one it was built with,
+    /// as [`TranscriberBuilder::prompt`] takes it; `None` or blank for none.
+    pub fn with_prompt(mut self, prompt: Option<&str>) -> TranscriberResult<Self> {
+        let prompt = prompt.map(str::trim).filter(|p| !p.is_empty());
+        if prompt.is_some() && self.model.kind() == ModelKind::Kyutai {
+            return Err(TranscriberError::InvalidConfig(
+                "Kyutai takes no prompt; use a Whisper or Qwen3-ASR model to give one".into(),
+            ));
+        }
+        self.prompt = prompt.map(str::to_string);
+        Ok(self)
     }
 
     /// Starts transcribing audio as it arrives, such as from a microphone:
@@ -419,6 +442,10 @@ impl Transcriber {
                         .map_err(|_| Cancelled.into())
                 })
                 .map_err(failed_or_cancelled)?;
+            let probs = match self.max_speakers {
+                Some(n) => super::speakers::keep_speakers(probs, n),
+                None => probs,
+            };
             super::speakers::label_speakers(&mut result, &probs);
         }
         Ok(result)
@@ -486,6 +513,7 @@ impl Transcriber {
                             start: w.start,
                             end: w.end,
                             speaker: None,
+                            probability: w.probability,
                         })
                         .collect(),
                     speaker: None,
@@ -509,6 +537,7 @@ impl Transcriber {
         let pieces = qwen_pieces(samples, self.timestamps);
         let options = AsrOptions {
             language: self.language.clone(),
+            context: self.prompt.clone(),
             ..Default::default()
         };
         let rate = WHISPER_SAMPLE_RATE as f32;
@@ -787,6 +816,7 @@ impl Transcriber {
             max_tokens_per_chunk: self.max_tokens_per_chunk,
             word_timestamps: self.word_timestamps,
             cancel: None,
+            prompt: self.prompt.clone(),
         }
     }
 
@@ -958,6 +988,7 @@ pub(super) fn kyutai_segments(
                         start: w.start as f32,
                         end: word_end(offset + k),
                         speaker: None,
+                        probability: None,
                     })
                     .collect()
             } else {

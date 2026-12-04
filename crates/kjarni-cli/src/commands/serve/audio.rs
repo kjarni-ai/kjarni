@@ -149,7 +149,7 @@ async fn run(
     let bad_form =
         |e: axum::extract::multipart::MultipartError| ApiError::bad_request(e.body_text());
     let mut file: Option<(Option<String>, Vec<u8>)> = None;
-    let (mut model, mut language, mut format) = (None, None, Format::Json);
+    let (mut model, mut language, mut prompt, mut format) = (None, None, None, Format::Json);
     while let Some(field) = form.next_field().await.map_err(bad_form)? {
         match field.name().unwrap_or_default() {
             "file" => {
@@ -158,11 +158,12 @@ async fn run(
             }
             "model" => model = Some(field.text().await.map_err(bad_form)?),
             "language" => language = Some(field.text().await.map_err(bad_form)?),
+            "prompt" => prompt = Some(field.text().await.map_err(bad_form)?),
             "response_format" => {
                 format = Format::parse(field.text().await.map_err(bad_form)?.trim())?
             }
-            // prompt, temperature and timestamp_granularities: accepted and
-            // not used. Whisper here decodes greedily without a prompt.
+            // temperature and timestamp_granularities: accepted and not used.
+            // Whisper here decodes greedily.
             _ => {}
         }
     }
@@ -180,7 +181,9 @@ async fn run(
     let language = language.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let job = transcriber
         .with_settings(language, task, format.needs_timestamps())
-        .map_err(|e| ApiError::invalid("language", e.to_string()))?;
+        .map_err(|e| ApiError::invalid("language", e.to_string()))?
+        .with_prompt(prompt.as_deref())
+        .map_err(|e| ApiError::invalid("prompt", e.to_string()))?;
 
     let result = tokio::task::spawn_blocking(move || {
         let mut temp = tempfile::Builder::new()

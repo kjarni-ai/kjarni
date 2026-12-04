@@ -103,6 +103,10 @@ pub struct WhisperWord {
     /// Seconds from the start of the recording.
     pub start: f32,
     pub end: f32,
+    /// How sure the model was of the word, 0 to 1: the mean probability of
+    /// its tokens, as OpenAI's transcribe gives it. `None` where no
+    /// probabilities were kept.
+    pub probability: Option<f32>,
 }
 
 /// The `(layer, head)` pairs whose cross-attention follows the audio, as
@@ -558,6 +562,7 @@ mod tests {
             text: text.into(),
             start,
             end,
+            probability: None,
         };
         let mut words = [
             word(" Ask", 0.0, 0.3),

@@ -16,6 +16,9 @@ namespace Kjarni.Tests
         /// <summary>Kennedy, a LibriVox reader, then Kennedy again; 35 seconds.</summary>
         public static string TwoSpeakers => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "two_speakers.flac");
 
+        /// <summary>A LibriVox reading of the Gettysburg Address, its first 40 seconds.</summary>
+        public static string Gettysburg => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "gettysburg_40s.mp3");
+
         public static string Photos => Path.Combine(RepoRoot, "tests", "fixtures", "clip", "photos");
 
         private static string FindRoot()

@@ -10,6 +10,7 @@ use ndarray::{Array2, Array3};
 use tokenizers::Tokenizer;
 
 use super::config::WhisperConfig;
+use super::suppress::Suppressed;
 
 #[cfg(not(target_arch = "wasm32"))]
 use kjarni_transformers::models::get_default_cache_dir;
@@ -54,6 +55,8 @@ pub struct WhisperModel {
     pipeline: EncoderDecoderPipeline,
     audio_frontend: AudioConvFrontend,
     generation_config: HFGenerationConfig,
+    /// Tokens greedy decoding may not pick.
+    pub(super) suppressed: Suppressed,
 }
 
 impl WhisperModel {
@@ -179,6 +182,7 @@ impl WhisperModel {
         let pipeline = builder.build()?;
 
         Ok(Self {
+            suppressed: Suppressed::from_tokenizer(&tokenizer),
             tokenizer,
             config,
             pipeline,

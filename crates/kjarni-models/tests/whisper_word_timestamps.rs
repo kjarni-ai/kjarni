@@ -220,3 +220,64 @@ async fn turbo_times_its_words_on(device: Device) {
         );
     }
 }
+
+/// The GPU decoder takes the inference pool's tokio lock once a token. Inside
+/// a tokio task, as `kjarni transcribe --gpu --timestamps` runs, each take
+/// spends the task's cooperative budget, which blocking on the decode never
+/// gives back, and past about 128 tokens the lock spun as pending for good.
+/// Three passes over a 30-second window are some 300 tokens.
+#[test]
+#[ignore = "needs a GPU and whisper-small in the local model cache"]
+fn decoding_inside_a_tokio_task_does_not_spin_on_the_gpu() {
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let texts = runtime.block_on(async {
+            let model = WhisperModel::from_registry(
+                ModelType::WhisperSmall,
+                None,
+                Device::Wgpu,
+                None,
+                None,
+            )
+            .await
+            .unwrap();
+            let mut audio = samples("two_speakers.flac");
+            audio.truncate(30 * 16_000);
+            let chunk = AudioChunk {
+                samples: audio,
+                start_secs: 0.0,
+                duration_secs: 30.0,
+            };
+            let mel =
+                compute_mel_spectrogram(&chunk.samples, &model.expected_mel_config()).unwrap();
+            let encoded = model.encode_mel(&mel).unwrap();
+            let config = WhisperTranscriberConfig {
+                language: Some("en".into()),
+                timestamps: true,
+                ..Default::default()
+            };
+            (0..3)
+                .map(|_| {
+                    model
+                        .decode_chunk(&encoded, &config, &chunk, None)
+                        .unwrap()
+                        .text
+                })
+                .collect::<Vec<_>>()
+        });
+        let _ = done.send(texts);
+    });
+    let texts = finished
+        .recv_timeout(std::time::Duration::from_secs(180))
+        .expect("decoding did not finish: the GPU lock spun");
+    assert!(
+        texts[0].contains("ask not what your country can do for you"),
+        "{}",
+        texts[0]
+    );
+    assert!(texts.iter().all(|t| t == &texts[0]));
+}

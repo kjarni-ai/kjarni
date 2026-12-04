@@ -30,6 +30,7 @@ use super::alignment::gpu_alignment_attention;
 use super::alignment::{
     WhisperWord, alignment_attention, alignment_heads, row_times, split_words, truncate_long_words,
 };
+use super::suppress::Suppressed;
 
 /// Whisper native sample rate.
 pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
@@ -371,8 +372,9 @@ impl DecoderSteps<'_> {
                     rows[r].get(j).or(rows[r].last()).copied().unwrap_or(0)
                 });
                 let frames: Vec<usize> = chunks.iter().map(|c| audio_frames(c)).collect();
-                let attention = pollster::block_on(gpu_alignment_attention(
-                    *ops, context, cross_kv, &tokens, &heads, &frames,
+                // Unconstrained for the reason `step` gives.
+                let attention = pollster::block_on(tokio::task::unconstrained(
+                    gpu_alignment_attention(*ops, context, cross_kv, &tokens, &heads, &frames),
                 ))?;
                 Ok(attention
                     .into_iter()
@@ -430,6 +432,10 @@ impl DecoderSteps<'_> {
                 cache.increment_len(input_ids.ncols());
                 ops.project_to_logits(&output.last_hidden_state)
             }
+            // Unconstrained: each token takes the GPU pool's tokio lock. Called
+            // from inside a tokio task, each take spends that task's cooperative
+            // budget, which `block_on` never gives back to tokio to refill, and
+            // once it is spent the lock spins as pending.
             #[cfg(not(target_arch = "wasm32"))]
             DecoderSteps::Gpu {
                 ops,
@@ -437,7 +443,7 @@ impl DecoderSteps<'_> {
                 encoder,
                 cross_kv,
                 cache,
-            } => pollster::block_on(async {
+            } => pollster::block_on(tokio::task::unconstrained(async {
                 // The GPU KV cache appends one token per call, so a prompt goes in
                 // one token at a time and only the last position's logits are read.
                 let mut last = None;
@@ -480,7 +486,7 @@ impl DecoderSteps<'_> {
                 last.ok_or_else(|| anyhow!("no tokens to decode"))?
                     .to_ndarray_3d()
                     .await
-            }),
+            })),
         }
     }
 }
@@ -536,7 +542,10 @@ impl WhisperModel {
         let attention_mask = Array2::<f32>::ones((1, seq_len));
         #[cfg(not(target_arch = "wasm32"))]
         if self.encoder_gpu_ops().is_some() {
-            return pollster::block_on(self.encode_on_gpu(&embedded, &attention_mask));
+            // Unconstrained for the reason `DecoderSteps::step` gives.
+            return pollster::block_on(tokio::task::unconstrained(
+                self.encode_on_gpu(&embedded, &attention_mask),
+            ));
         }
         let encoder = CpuEncoderOps::encoder(self);
         let output = encoder.forward(&embedded, &attention_mask)?;
@@ -610,7 +619,8 @@ impl WhisperModel {
             .context()
             .ok_or_else(|| anyhow!("Whisper on a GPU has no GPU context"))?;
         let encoder = GpuTensor::from_ndarray(&context, encoder_hidden_states)?;
-        let cross_kv = pollster::block_on(async {
+        // Unconstrained for the reason `DecoderSteps::step` gives.
+        let cross_kv = pollster::block_on(tokio::task::unconstrained(async {
             let pool = context.get_inference_pool();
             let pool_guard = pool.lock().await;
             let mut frame = GpuFrameContext::new(&context, pool_guard);
@@ -620,7 +630,7 @@ impl WhisperModel {
                 .precompute_cross_attention_kv(cmd, pool, &encoder);
             frame.finish();
             kv
-        })?;
+        }))?;
         Ok(DecoderSteps::Gpu {
             ops,
             context,
@@ -662,6 +672,7 @@ impl WhisperModel {
             eos_token_id,
             audio_end,
             timestamp_begin,
+            &self.suppressed,
         );
         let mut generated_ids: Vec<u32> = vec![next_token];
 
@@ -695,6 +706,7 @@ impl WhisperModel {
                 eos_token_id,
                 audio_end,
                 timestamp_begin,
+                &self.suppressed,
             );
             generated_ids.push(next_token);
             if let Some(keep) = looping_tail(&generated_ids, timestamp_begin) {
@@ -840,6 +852,7 @@ impl WhisperModel {
                     eos_token_id,
                     audio_end_timestamp(&chunks[b], timestamp_begin),
                     timestamp_begin,
+                    &self.suppressed,
                 );
                 generated[b].push(next[b]);
                 done[b] = next[b] == eos_token_id;
@@ -891,8 +904,7 @@ impl WhisperModel {
             .ok_or_else(|| anyhow!("this model has no language tokens"))
     }
 
-    /// Greedy argmax over logits, suppressing special tokens as configured.
-    /// The next token, greedily. With timestamps on, Whisper's own rules
+    /// The next token, greedily, never a special token or one of `suppressed`. With timestamps on, Whisper's own rules
     /// apply (`ApplyTimestampRules` in OpenAI's decoding.py): a segment opens
     /// with a timestamp in the first second, timestamps come in pairs and never
     /// go back, and one is taken whenever the timestamps together are likelier
@@ -909,6 +921,7 @@ impl WhisperModel {
         eos_token_id: u32,
         audio_end: u32,
         timestamp_begin: u32,
+        suppressed: &Suppressed,
     ) -> u32 {
         let argmax = |allowed: &dyn Fn(u32) -> bool| {
             logits
@@ -919,9 +932,18 @@ impl WhisperModel {
                 .map_or(eos_token_id, |(id, _)| id as u32)
         };
         // <|endoftext|> is the first special token in every Whisper vocabulary.
-        let is_text = |id: u32| id < eos_token_id;
+        // Nor are non-speech symbols, or a blank or the end as the first token.
+        let first = generated.is_empty();
+        let is_text = |id: u32| {
+            id < eos_token_id
+                && !(if first {
+                    suppressed.at_start(id)
+                } else {
+                    suppressed.always(id)
+                })
+        };
         if !config.timestamps {
-            return argmax(&|id| is_text(id) || id == eos_token_id);
+            return argmax(&|id| is_text(id) || (id == eos_token_id && !first));
         }
 
         let is_ts = |id: u32| id >= timestamp_begin;
@@ -1469,6 +1491,7 @@ mod tests {
             EOT_TOKEN,
             audio_end,
             TIMESTAMP_BEGIN,
+            &Suppressed::default(),
         )
     }
 
@@ -1508,6 +1531,7 @@ mod tests {
             EOT_TOKEN,
             LARGE_V3_BEGIN + 1500,
             LARGE_V3_BEGIN,
+            &Suppressed::default(),
         );
 
         assert_eq!(token, LARGE_V3_BEGIN + 3);
@@ -1571,5 +1595,59 @@ mod tests {
         // Distinct timestamps keep the same word from counting as a loop.
         let stamped: Vec<u32> = (0..8).flat_map(|i| [TIMESTAMP_BEGIN + i, 42]).collect();
         assert_eq!(looping_tail(&stamped, TIMESTAMP_BEGIN), None);
+    }
+
+    /// " *" (1853) is whisper's likeliest first word on the noise opening an
+    /// AMI meeting, from which it went on to "*Squeak*" to the end of the
+    /// window; transformers never picks a non-speech token.
+    #[test]
+    fn a_non_speech_token_is_never_picked() {
+        let suppressed = Suppressed::of(&[1853]);
+        let mut logits = ndarray::Array1::<f32>::zeros(VOCAB);
+        logits[1853] = 10.0;
+        logits[1097] = 8.0;
+        logits[(TIMESTAMP_BEGIN + 5) as usize] = 1.0;
+        let opened = [TIMESTAMP_BEGIN];
+        for timestamps in [true, false] {
+            let config = WhisperTranscriberConfig {
+                timestamps,
+                ..Default::default()
+            };
+            let generated: &[u32] = if timestamps { &opened } else { &[400] };
+            let token = WhisperModel::pick_token(
+                &logits.view(),
+                generated,
+                &config,
+                EOT_TOKEN,
+                TIMESTAMP_BEGIN + 1500,
+                TIMESTAMP_BEGIN,
+                &suppressed,
+            );
+            assert_eq!(token, 1097, "timestamps {timestamps}");
+        }
+    }
+
+    /// Without timestamps, as transformers' `begin_suppress_tokens`: the
+    /// first token is neither a blank nor the end.
+    #[test]
+    fn a_transcript_opens_with_a_word() {
+        let config = WhisperTranscriberConfig::default();
+        let mut logits = ndarray::Array1::<f32>::zeros(VOCAB);
+        logits[EOT_TOKEN as usize] = 10.0;
+        logits[220] = 9.0;
+        logits[400] = 1.0;
+        let pick = |generated: &[u32]| {
+            WhisperModel::pick_token(
+                &logits.view(),
+                generated,
+                &config,
+                EOT_TOKEN,
+                TIMESTAMP_BEGIN + 1500,
+                TIMESTAMP_BEGIN,
+                &Suppressed::of(&[]),
+            )
+        };
+        assert_eq!(pick(&[]), 400);
+        assert_eq!(pick(&[400]), EOT_TOKEN);
     }
 }

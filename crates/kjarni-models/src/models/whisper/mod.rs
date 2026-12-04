@@ -1,6 +1,7 @@
 mod alignment;
 mod config;
 mod model;
+mod suppress;
 mod transcriber;
 
 pub use alignment::WhisperWord;

@@ -25,6 +25,8 @@ use kjarni_transformers::{
 };
 
 use super::WhisperModel;
+#[cfg(not(target_arch = "wasm32"))]
+use super::alignment::gpu_alignment_attention;
 use super::alignment::{
     WhisperWord, alignment_attention, alignment_heads, row_times, split_words, truncate_long_words,
 };
@@ -82,8 +84,7 @@ pub struct WhisperTranscriberConfig {
     pub timestamps: bool,
     /// Maximum tokens to generate per 30-second chunk.
     pub max_tokens_per_chunk: usize,
-    /// Whether to time each word, from the decoder's cross-attention. Only a
-    /// model on the CPU can; elsewhere segments have no words.
+    /// Whether to time each word, from the decoder's cross-attention.
     pub word_timestamps: bool,
     /// Stops the transcription with [`Cancelled`] once set, checked before
     /// each token and each window.
@@ -282,35 +283,46 @@ pub(super) enum DecoderSteps<'a> {
     },
 }
 
+/// Encoder frames of `chunk` that hold audio rather than padding.
+fn audio_frames(chunk: &AudioChunk) -> usize {
+    (chunk.duration_secs * WHISPER_SAMPLE_RATE as f32 / 320.0) as usize
+}
+
+/// When each generated token was spoken, in seconds from the start of the
+/// recording, from the alignment heads' attention over the prompt and the
+/// tokens read: `[tokens, frames]` per head.
+fn times_from_attention(
+    attention: Vec<Array2<f32>>,
+    prompt_len: usize,
+    chunk: &AudioChunk,
+) -> Vec<f32> {
+    let generated_rows: Vec<Array2<f32>> = attention
+        .into_iter()
+        .map(|a| a.slice(s![prompt_len.., ..]).to_owned())
+        .collect();
+    let mut times: Vec<f32> = row_times(&generated_rows)
+        .into_iter()
+        .map(|t| t + chunk.start_secs)
+        .collect();
+    // The last token is never read as input, so it takes the time before it.
+    let last = times.last().copied().unwrap_or(chunk.start_secs);
+    times.push(last);
+    times
+}
+
 impl DecoderSteps<'_> {
-    /// When each of `generated` was spoken, in seconds from the start of the
-    /// recording, for row `row` of the batch: one pass of the decoder over
-    /// the prompt and the generated tokens, with the alignment heads'
-    /// attention read on the way. `None` on the GPU.
+    /// When each token of each row of `generated` was spoken, in seconds from
+    /// the start of the recording: one pass of the decoder over the prompt and
+    /// the generated tokens, with the alignment heads' attention read on the
+    /// way. On the CPU each row is a pass of its own; on the GPU the batch is
+    /// one.
     pub(super) fn token_times(
         &self,
         model: &WhisperModel,
-        row: usize,
         prompt: &[u32],
-        generated: &[u32],
-        chunk: &AudioChunk,
-    ) -> Result<Option<Vec<f32>>> {
-        #[cfg_attr(
-            target_arch = "wasm32",
-            allow(
-                irrefutable_let_patterns,
-                reason = "WebAssembly builds decode on the CPU only"
-            )
-        )]
-        let DecoderSteps::Cpu { ops, cross_kv, .. } = self else {
-            return Ok(None);
-        };
-        if generated.is_empty() {
-            return Ok(Some(Vec::new()));
-        }
-        // The last token is never read as input, as in generation.
-        let mut tokens = prompt.to_vec();
-        tokens.extend_from_slice(&generated[..generated.len() - 1]);
+        generated: &[&[u32]],
+        chunks: &[&AudioChunk],
+    ) -> Result<Vec<Vec<f32>>> {
         let c = model.config();
         let heads = alignment_heads(
             c.decoder_layers,
@@ -318,20 +330,67 @@ impl DecoderSteps<'_> {
             c.d_model,
             c.vocab_size,
         );
-        // Encoder frames that hold audio rather than padding.
-        let frames = (chunk.duration_secs * WHISPER_SAMPLE_RATE as f32 / 320.0) as usize;
-        let attention = alignment_attention(*ops, cross_kv, row, &tokens, &heads, frames)?;
-        let generated_rows: Vec<Array2<f32>> = attention
-            .into_iter()
-            .map(|a| a.slice(s![prompt.len().., ..]).to_owned())
-            .collect();
-        let mut times: Vec<f32> = row_times(&generated_rows)
-            .into_iter()
-            .map(|t| t + chunk.start_secs)
-            .collect();
-        let last = times.last().copied().unwrap_or(chunk.start_secs);
-        times.push(last);
-        Ok(Some(times))
+        // The last token of a row is never read as input, as in generation.
+        let read = |ids: &[u32]| {
+            let mut tokens = prompt.to_vec();
+            tokens.extend_from_slice(&ids[..ids.len().saturating_sub(1)]);
+            tokens
+        };
+        match self {
+            DecoderSteps::Cpu { ops, cross_kv, .. } => generated
+                .iter()
+                .zip(chunks)
+                .enumerate()
+                .map(|(row, (ids, chunk))| {
+                    if ids.is_empty() {
+                        return Ok(Vec::new());
+                    }
+                    let attention = alignment_attention(
+                        *ops,
+                        cross_kv,
+                        row,
+                        &read(ids),
+                        &heads,
+                        audio_frames(chunk),
+                    )?;
+                    Ok(times_from_attention(attention, prompt.len(), chunk))
+                })
+                .collect(),
+            #[cfg(not(target_arch = "wasm32"))]
+            DecoderSteps::Gpu {
+                ops,
+                context,
+                cross_kv,
+                ..
+            } => {
+                let rows: Vec<Vec<u32>> = generated.iter().map(|ids| read(ids)).collect();
+                let longest = rows.iter().map(Vec::len).max().unwrap_or(0);
+                // Rows are padded at the end, which the causal mask keeps from
+                // changing what comes before.
+                let tokens = Array2::from_shape_fn((rows.len(), longest), |(r, j)| {
+                    rows[r].get(j).or(rows[r].last()).copied().unwrap_or(0)
+                });
+                let frames: Vec<usize> = chunks.iter().map(|c| audio_frames(c)).collect();
+                let attention = pollster::block_on(gpu_alignment_attention(
+                    *ops, context, cross_kv, &tokens, &heads, &frames,
+                ))?;
+                Ok(attention
+                    .into_iter()
+                    .zip(generated.iter().zip(chunks))
+                    .map(|(heads, (ids, chunk))| {
+                        if ids.is_empty() {
+                            return Vec::new();
+                        }
+                        let read = prompt.len() + ids.len() - 1;
+                        let heads = heads
+                            .into_iter()
+                            .map(|a| a.slice(s![..read, ..]).to_owned())
+                            .collect();
+                        times_from_attention(heads, prompt.len(), chunk)
+                    })
+                    .collect())
+            }
+        }
     }
 
     /// Feeds `input_ids`, `[batch, tokens]`, and returns logits whose last
@@ -612,8 +671,10 @@ impl WhisperModel {
         {
             let text = tokenizer.decode(&[next_token], false).unwrap_or_default();
             if !cb(next_token, &text) {
-                let times =
-                    self.word_times(&steps, 0, &prompt_tokens, &generated_ids, chunk, config)?;
+                let times = self
+                    .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)?
+                    .pop()
+                    .flatten();
                 return self.finalize_chunk(generated_ids, config, chunk_time_offset, times);
             }
         }
@@ -651,24 +712,31 @@ impl WhisperModel {
             }
         }
 
-        let times = self.word_times(&steps, 0, &prompt_tokens, &generated_ids, chunk, config)?;
+        let times = self
+            .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)?
+            .pop()
+            .flatten();
         self.finalize_chunk(generated_ids, config, chunk_time_offset, times)
     }
 
-    /// [`DecoderSteps::token_times`] when `config` asks for word times.
+    /// [`DecoderSteps::token_times`] for each row, when `config` asks for word
+    /// times.
     fn word_times(
         &self,
         steps: &DecoderSteps<'_>,
-        row: usize,
         prompt: &[u32],
-        generated: &[u32],
-        chunk: &AudioChunk,
+        generated: &[&[u32]],
+        chunks: &[&AudioChunk],
         config: &WhisperTranscriberConfig,
-    ) -> Result<Option<Vec<f32>>> {
+    ) -> Result<Vec<Option<Vec<f32>>>> {
         if !config.word_timestamps {
-            return Ok(None);
+            return Ok(vec![None; generated.len()]);
         }
-        steps.token_times(self, row, prompt, generated, chunk)
+        Ok(steps
+            .token_times(self, prompt, generated, chunks)?
+            .into_iter()
+            .map(Some)
+            .collect())
     }
 
     /// Decodes the speech at the end of `chunk` that `result` stops short of,
@@ -786,14 +854,18 @@ impl WhisperModel {
             input_ids = Array2::from_shape_vec((n, 1), next)?;
         }
 
+        let times = self.word_times(
+            &steps,
+            &prompt_tokens,
+            &generated.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+            &chunks.iter().collect::<Vec<_>>(),
+            config,
+        )?;
         generated
             .into_iter()
             .zip(chunks)
-            .enumerate()
-            .map(|(b, (ids, chunk))| {
-                let times = self.word_times(&steps, b, &prompt_tokens, &ids, chunk, config)?;
-                self.finalize_chunk(ids, config, chunk.start_secs, times)
-            })
+            .zip(times)
+            .map(|((ids, chunk), times)| self.finalize_chunk(ids, config, chunk.start_secs, times))
             .collect()
     }
 

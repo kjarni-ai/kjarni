@@ -32,8 +32,7 @@ pub struct KjarniTranscriberConfig {
     /// Folder holding a Whisper model in the Hugging Face layout, used instead of
     /// `model_name`. Null uses the registry.
     pub model_path: *const c_char,
-    /// Non-zero times each word: a transcript then has `words`. Whisper times
-    /// its words on the CPU only.
+    /// Non-zero times each word: a transcript then has `words`.
     pub word_timestamps: i32,
     /// Non-zero says who speaks: each segment and word gets a speaker, and a
     /// segment is split where its speaker changes. Loads NVIDIA's Nemotron 3

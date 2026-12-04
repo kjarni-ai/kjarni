@@ -228,8 +228,7 @@ namespace Kjarni
         /// <param name="device">Compute device - "cpu" or "gpu".</param>
         /// <param name="quiet">Suppress progress output.</param>
         /// <param name="modelPath">A local folder holding a Whisper model in the Hugging Face layout. Used instead of <paramref name="model"/> when given.</param>
-        /// <param name="wordTimestamps">Time each word: segments then have <see cref="TranscriptSegment.Words"/>.
-        /// Whisper times its words on the CPU only.</param>
+        /// <param name="wordTimestamps">Time each word: segments then have <see cref="TranscriptSegment.Words"/>.</param>
         /// <param name="speakers">Say who speaks: each segment and word gets a <c>Speaker</c>, and a segment is
         /// split where its speaker changes. Loads NVIDIA's Nemotron 3 Diarization with the model (a 400 MB
         /// download on first use), and times words as <paramref name="wordTimestamps"/> does.</param>

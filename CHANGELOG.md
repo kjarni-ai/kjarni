@@ -60,8 +60,9 @@
   finds them: from the cross-attention of the decoder heads that follow the
   audio, aligned to the tokens by dynamic time warping. On a test clip all 53
   words match transformers' token timestamps to the hundredth of a second.
-  They take about 10% more time, on the CPU only for now: on a GPU segments
-  have no words, and speaker labels fall back to one per segment. Kyutai's
+  They take about 10% more time, on the CPU and the GPU alike: the GPU reads
+  the heads' attention in one pass over each batch of windows, and lands
+  within 0.015 s of transformers on the same clip. Kyutai's
   words come with their start times; Qwen3-ASR does not time its words.
 - **ByT5 on the CPU.** `byt5-g2p` in the registry converts spelling to
   pronunciation (grapheme to phoneme) in about 100 languages, and a ByT5

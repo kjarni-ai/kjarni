@@ -68,6 +68,28 @@ impl GpuCrossAttention {
         encoder_mask: Option<&GpuTensor>,
         pool: &mut GpuTensorPool,
     ) -> GpuTensor {
+        self.forward_with_probs(
+            encoder,
+            decoder_hidden_states,
+            precomputed_kv,
+            weights,
+            encoder_mask,
+            pool,
+        )
+        .0
+    }
+
+    /// [`Self::forward`], and the attention probabilities it used:
+    /// `[batch, heads, decoder tokens, encoder frames]`.
+    pub fn forward_with_probs(
+        &self,
+        encoder: &mut crate::gpu::GpuEncoder,
+        decoder_hidden_states: &GpuTensor,
+        precomputed_kv: &(GpuTensor, GpuTensor),
+        weights: &GpuAttentionWeights,
+        encoder_mask: Option<&GpuTensor>,
+        pool: &mut GpuTensorPool,
+    ) -> (GpuTensor, GpuTensor) {
         let (precomputed_k, precomputed_v) = precomputed_kv;
 
         // Project Q from decoder states
@@ -101,12 +123,13 @@ impl GpuCrossAttention {
         // Merge heads and output projection
         let context_merged = self.ops.merge_heads(encoder, &context, pool);
 
-        self.ops.project(
+        let output = self.ops.project(
             encoder,
             &context_merged,
             &weights.output_weight,
             weights.output_bias.as_ref(),
             pool,
-        )
+        );
+        (output, scores)
     }
 }

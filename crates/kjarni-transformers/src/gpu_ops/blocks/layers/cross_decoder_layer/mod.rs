@@ -165,6 +165,34 @@ impl GpuCrossDecoderLayer {
         cache_len: usize,
         pool: &mut GpuTensorPool,
     ) -> Result<(GpuTensor, GpuTensor, GpuTensor)> {
+        let (output, k, v, _) = self.forward_prenorm_with_cross_probs(
+            encoder,
+            hidden_states,
+            cross_kv,
+            decoder_mask,
+            encoder_mask,
+            cached_kv,
+            cache_len,
+            pool,
+        )?;
+        Ok((output, k, v))
+    }
+
+    /// [`Self::forward_prenorm`], and the cross-attention probabilities:
+    /// `[batch, heads, tokens, encoder frames]`. Whisper's word times are read
+    /// from them.
+    #[allow(clippy::too_many_arguments)]
+    pub fn forward_prenorm_with_cross_probs(
+        &self,
+        encoder: &mut crate::gpu::GpuEncoder,
+        hidden_states: &GpuTensor,
+        cross_kv: &(GpuTensor, GpuTensor),
+        decoder_mask: &GpuTensor,
+        encoder_mask: Option<&GpuTensor>,
+        cached_kv: Option<(&GpuTensor, &GpuTensor)>,
+        cache_len: usize,
+        pool: &mut GpuTensorPool,
+    ) -> Result<(GpuTensor, GpuTensor, GpuTensor, GpuTensor)> {
         let shape = hidden_states.shape().to_vec();
 
         let norm1 = pool.get(shape.clone());
@@ -189,7 +217,7 @@ impl GpuCrossDecoderLayer {
         let norm2 = pool.get(shape.clone());
         self.cross_attn_norm
             .encode(encoder, &self.cross_attn_norm_weights, &after_self, &norm2);
-        let cross_attn_out = self.cross_attn.forward(
+        let (cross_attn_out, cross_probs) = self.cross_attn.forward_with_probs(
             encoder,
             &norm2,
             cross_kv,
@@ -210,7 +238,12 @@ impl GpuCrossDecoderLayer {
         let output = pool.get(shape);
         self.add.encode(encoder, &[&after_cross, &ffn_out], &output);
 
-        Ok((output, self_attn_out.new_k, self_attn_out.new_v))
+        Ok((
+            output,
+            self_attn_out.new_k,
+            self_attn_out.new_v,
+            cross_probs,
+        ))
     }
 }
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.7
 
 - **Who speaks when: NVIDIA's Nemotron 3 Diarization.** `nemotron-diarization`
   in the registry, and `NemotronDiarizer` in `kjarni-models`, give 16 kHz

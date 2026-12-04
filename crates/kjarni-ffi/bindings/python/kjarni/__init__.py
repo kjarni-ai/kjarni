@@ -18,6 +18,8 @@ from .ner import EntityRecognizer, Entity
 from .indexer import Indexer, IndexStats, IndexInfo, Progress, CancelToken
 from .searcher import Searcher, SearchResult, SearchMode
 from .chat import Chat, Conversation, Turn
+from . import models
+from .models import DownloadProgress
 from .transcriber import Transcriber, Transcript, Segment, Word, TranscriptionProgress, TranscriptionStage, LiveTranscription, LiveWord, segments_to_srt, segments_to_vtt
 from .summarizer import Summarizer
 from .translator import Translator
@@ -50,6 +52,8 @@ __all__ = [
     "Transcript",
     "Segment",
     "Word",
+    "models",
+    "DownloadProgress",
     "TranscriptionProgress",
     "TranscriptionStage",
     "LiveTranscription",

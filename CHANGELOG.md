@@ -21,6 +21,18 @@
   Whisper's words get the right speaker, against 86 to 97% when each Whisper
   segment gets one speaker. On a desktop CPU it adds 20 to 25% to a
   transcription's time.
+- **Model downloads with progress, for a first-run screen.** C#
+  `Models.DownloadAsync(name, progress, cancellationToken)`, with
+  `Models.IsDownloaded` and `Models.DownloadBytes` for the bar's total;
+  Python `kjarni.models.download(name, on_progress=..., cancel=...)`; Go
+  `DownloadModel(ctx, name, onProgress)`; C++ `kjarni::models::download`; and
+  `kjarni_model_download`, `kjarni_model_is_downloaded` and
+  `kjarni_model_download_bytes` in C. Progress comes about every megabyte. A
+  cancel keeps what arrived, and the next download resumes from it. In Rust,
+  `registry::download_model_watched` takes a `DownloadWatch`.
+- **Fixed: a model without a tokenizer never counted as downloaded.**
+  `is_downloaded` asked every model for a tokenizer, so the diarizer showed as
+  missing however often it was fetched.
 - **Progress and cancel for transcription.** A long transcription can show
   where it is and be stopped. C# has
   `TranscribeFileAsync(path, progress, cancellationToken)`, Python

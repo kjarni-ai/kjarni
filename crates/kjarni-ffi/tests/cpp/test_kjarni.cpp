@@ -483,6 +483,19 @@ void test_transcriber() {
        "Whisper cannot run live");
 }
 
+void test_models() {
+    section("model cache");
+    ok(!kjarni::models::is_downloaded("no-such-model").has_value(), "an unknown model is an error");
+    auto bytes = kjarni::models::download_bytes(kjarni::models::speaker_model);
+    ok(bytes && *bytes == 400'000'000, "the registry gives a model's size");
+    auto have = kjarni::models::is_downloaded("whisper-small");
+    if (have && *have) {
+        int reports = 0;
+        auto r = kjarni::models::download("whisper-small", [&](const kjarni::models::DownloadProgress&) { ++reports; });
+        ok(r.has_value() && reports == 0, "a downloaded model is not fetched again");
+    }
+}
+
 void test_transcription_progress() {
     section("transcription progress");
 
@@ -865,6 +878,7 @@ int main() {
     test_index_and_search();
     test_transcriber();
     test_transcription_progress();
+    test_models();
     test_live_transcription();
     test_subtitles();
     test_summarizer();

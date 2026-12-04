@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.8
 
 - **Whisper on a full GPU returns an error instead of panicking.** A GPU
   that ran out of memory while transcribing, after the model had loaded,

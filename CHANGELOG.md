@@ -19,6 +19,11 @@
   `KjarniTranscriberConfig` gained `prompt` and `max_speakers`, so code that
   builds it by hand must be recompiled against the new header;
   `KjarniTranscriptionWord` keeps its size and layout.
+- **Windows on ARM.** Releases ship `kjarni-aarch64-windows.zip`, built and
+  tested on an ARM runner, and the NuGet package and Python wheels carry it
+  for `win-arm64`. CI now transcribes through the C# binding on Windows, x64
+  and ARM, with the DLL each build ships.
+
 ## 0.8.7
 
 - **Who speaks when: NVIDIA's Nemotron 3 Diarization.** `nemotron-diarization`

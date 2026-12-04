@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -171,6 +173,62 @@ namespace Kjarni.Tests
             var words = t.Segments.SelectMany(s => s.Words).ToList();
             Assert.Contains(words, w => w.Text == " country." && w.Speaker == 0);
             Assert.True(words.Zip(words.Skip(1)).All(p => p.First.Start <= p.Second.Start));
+        }
+
+        [SkippableFact]
+        public async Task ReportsProgressAndStopsWhenCancelled()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true);
+
+            var stages = new List<TranscriptionStage>();
+            var t = transcriber.TranscribeFile(Fixtures.TwoSpeakers, p => stages.Add(p.Stage));
+            Assert.NotEmpty(t.Segments);
+            foreach (var stage in Enum.GetValues(typeof(TranscriptionStage)).Cast<TranscriptionStage>())
+                Assert.Contains(stage, stages);
+
+            // Cancelled once decoding starts: it stops well before the end.
+            using (var cts = new CancellationTokenSource())
+            {
+                var seen = new List<TranscriptionStage>();
+                Assert.Throws<OperationCanceledException>(() => transcriber.TranscribeFile(
+                    Fixtures.TwoSpeakers,
+                    p =>
+                    {
+                        seen.Add(p.Stage);
+                        if (p.Stage == TranscriptionStage.Decoding) cts.Cancel();
+                    },
+                    cts.Token));
+                Assert.DoesNotContain(TranscriptionStage.FindingSpeakers, seen);
+            }
+
+            // A handler's exception stops the work and comes back as itself.
+            var thrown = Assert.Throws<InvalidOperationException>(() => transcriber.TranscribeFile(
+                Fixtures.TwoSpeakers, _ => throw new InvalidOperationException("from the handler")));
+            Assert.Equal("from the handler", thrown.Message);
+
+            // A token cancelled up front stops it before it starts.
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    transcriber.TranscribeFileAsync(Fixtures.TwoSpeakers, null, cancelled.Token));
+            }
+
+            // And the transcriber still works, asynchronously, reporting progress.
+            var reported = 0;
+            var again = await transcriber.TranscribeFileAsync(
+                Fixtures.TwoSpeakers, new SyncProgress(_ => Interlocked.Increment(ref reported)));
+            Assert.Equal(t.Text, again.Text);
+            Assert.True(reported > 0);
+        }
+
+        /// <summary>Reports on the calling thread, unlike <see cref="Progress{T}"/>.</summary>
+        private sealed class SyncProgress : IProgress<TranscriptionProgress>
+        {
+            private readonly Action<TranscriptionProgress> _report;
+            public SyncProgress(Action<TranscriptionProgress> report) => _report = report;
+            public void Report(TranscriptionProgress value) => _report(value);
         }
 
         [Fact]

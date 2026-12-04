@@ -1,6 +1,6 @@
 //! Whisper transcription logic: chunking, greedy decode, timestamp parsing
-#[cfg(not(target_arch = "wasm32"))]
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Result, anyhow};
 use ndarray::{Array2, Array3, Axis, s};
@@ -85,6 +85,31 @@ pub struct WhisperTranscriberConfig {
     /// Whether to time each word, from the decoder's cross-attention. Only a
     /// model on the CPU can; elsewhere segments have no words.
     pub word_timestamps: bool,
+    /// Stops the transcription with [`Cancelled`] once set, checked before
+    /// each token and each window.
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+/// The error a transcription returns when its `cancel` flag was set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cancelled;
+
+impl std::fmt::Display for Cancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the transcription was cancelled")
+    }
+}
+
+impl std::error::Error for Cancelled {}
+
+impl WhisperTranscriberConfig {
+    /// [`Cancelled`] once the `cancel` flag is set.
+    pub fn check_cancelled(&self) -> Result<()> {
+        match &self.cancel {
+            Some(flag) if flag.load(Ordering::Relaxed) => Err(Cancelled.into()),
+            _ => Ok(()),
+        }
+    }
 }
 
 impl Default for WhisperTranscriberConfig {
@@ -95,6 +120,7 @@ impl Default for WhisperTranscriberConfig {
             timestamps: false,
             max_tokens_per_chunk: 448,
             word_timestamps: false,
+            cancel: None,
         }
     }
 }
@@ -592,6 +618,7 @@ impl WhisperModel {
             }
         }
         for _step in 0..config.max_tokens_per_chunk {
+            config.check_cancelled()?;
             if next_token == eos_token_id {
                 break;
             }
@@ -731,6 +758,7 @@ impl WhisperModel {
         let mut generated: Vec<Vec<u32>> = vec![Vec::new(); n];
         let mut done = vec![false; n];
         for _ in 0..=config.max_tokens_per_chunk {
+            config.check_cancelled()?;
             let logits = steps.step(&input_ids)?;
             let mut next = vec![eos_token_id; n];
             for b in 0..n {
@@ -1122,6 +1150,7 @@ impl WhisperModel {
             let first = group * DECODE_BATCH;
             let mut encoded = Vec::with_capacity(batch.len());
             for (j, chunk) in batch.iter().enumerate() {
+                config.check_cancelled()?;
                 progress(WhisperProgress::Encoding {
                     chunk: first + j,
                     total,

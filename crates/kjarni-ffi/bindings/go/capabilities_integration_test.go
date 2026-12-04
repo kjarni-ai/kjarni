@@ -3,6 +3,7 @@
 package kjarni
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -266,6 +267,56 @@ func TestTranscriberSpeakers(t *testing.T) {
 	}
 	if !country {
 		t.Error(`" country." is not Kennedy's`)
+	}
+}
+
+func TestTranscriberProgressAndCancel(t *testing.T) {
+	skipHeavy(t)
+	audio := repoFixture(t, "crates/kjarni/tests/fixtures/two_speakers.flac")
+	tr, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithSpeakers(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+
+	seen := map[TranscriptionStage]bool{}
+	full, err := tr.TranscribeFileContext(context.Background(), audio, func(p TranscriptionProgress) { seen[p.Stage] = true })
+	if err != nil {
+		t.Fatalf("TranscribeFileContext: %v", err)
+	}
+	for s := StageLoadingAudio; s <= StageFindingSpeakers; s++ {
+		if !seen[s] {
+			t.Errorf("stage %d not reported: %v", s, seen)
+		}
+	}
+
+	// Cancelled once decoding starts: it stops before finding speakers.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	speakers := false
+	_, err = tr.TranscribeFileContext(ctx, audio, func(p TranscriptionProgress) {
+		if p.Stage == StageDecoding {
+			cancel()
+		}
+		speakers = speakers || p.Stage == StageFindingSpeakers
+	})
+	if !errors.Is(err, context.Canceled) || speakers {
+		t.Errorf("cancelled transcription: err %v, found speakers %v", err, speakers)
+	}
+
+	// A panic in the handler stops the work and comes back as itself.
+	func() {
+		defer func() {
+			if v := recover(); v != "from the handler" {
+				t.Errorf("recovered %v", v)
+			}
+		}()
+		_, _ = tr.TranscribeFileContext(context.Background(), audio, func(TranscriptionProgress) { panic("from the handler") })
+	}()
+
+	again, err := tr.TranscribeFileContext(context.Background(), audio, nil)
+	if err != nil || again.Text != full.Text {
+		t.Errorf("after a cancel: %v, %q", err, again.Text)
 	}
 }
 

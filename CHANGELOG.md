@@ -21,6 +21,18 @@
   Whisper's words get the right speaker, against 86 to 97% when each Whisper
   segment gets one speaker. On a desktop CPU it adds 20 to 25% to a
   transcription's time.
+- **Progress and cancel for transcription.** A long transcription can show
+  where it is and be stopped. C# has
+  `TranscribeFileAsync(path, progress, cancellationToken)`, Python
+  `transcribe_file(path, on_progress=..., cancel=CancelToken())`, Go
+  `TranscribeFileContext(ctx, path, onProgress)`, C++ `transcribe_file(path,
+  on_progress, stop_token)`, and Rust `Transcriber::transcribe_file_with` with a
+  `TranscribeControl`. The C API adds `kjarni_transcriber_transcribe_file_with`
+  and `_pcm_with`. Progress names the stage (loading, encoding, decoding,
+  stitching, finding speakers) and how far it is through it. A cancel stops
+  Whisper within a token, about a quarter of a second, and the diarizer at its
+  next chunk; the transcriber can be used again straight away. An exception or
+  panic in a progress handler stops the work and is raised to the caller.
 - **Speakers and word times in every binding.** C#
   (`new Transcriber(speakers: true)`), Python (`Transcriber(speakers=True)`),
   Go (`WithSpeakers(true)`), C++ (`.speakers = true`) and the C API

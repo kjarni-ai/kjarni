@@ -1,7 +1,10 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace Kjarni
 {
@@ -31,6 +34,33 @@ namespace Kjarni
     /// <param name="End">End, in seconds from the beginning of the audio.</param>
     /// <param name="Speaker">Who said it, as in <see cref="TranscriptSegment.Speaker"/>.</param>
     public record TranscriptWord(string Text, float Start, float End, int? Speaker = null);
+
+    /// <summary>
+    /// What a transcription is doing.
+    /// </summary>
+    public enum TranscriptionStage
+    {
+        /// <summary>Reading and resampling the file.</summary>
+        LoadingAudio = 0,
+        /// <summary>Encoding 30-second window <c>Current</c> of <c>Total</c>.</summary>
+        Encoding = 1,
+        /// <summary>Decoding from window <c>Current</c>, of <c>Total</c>. Most of the time
+        /// goes here.</summary>
+        Decoding = 2,
+        /// <summary>Joining the windows' text.</summary>
+        Stitching = 3,
+        /// <summary>Finding who speaks, chunk <c>Current</c> of <c>Total</c>, with
+        /// <c>speakers: true</c>.</summary>
+        FindingSpeakers = 4,
+    }
+
+    /// <summary>
+    /// How far a transcription has got.
+    /// </summary>
+    /// <param name="Stage">What it is doing.</param>
+    /// <param name="Current">Items of this stage done, counted from 0.</param>
+    /// <param name="Total">Items in this stage; 0 when not known.</param>
+    public record TranscriptionProgress(TranscriptionStage Stage, int Current, int Total);
 
     /// <summary>
     /// The result of transcribing audio.
@@ -249,6 +279,38 @@ namespace Kjarni
         }
 
         /// <summary>
+        /// Transcribe a file as <see cref="TranscribeFile(string)"/> does, telling
+        /// <paramref name="onProgress"/> how far it has got, on the calling thread, and
+        /// stopping with <see cref="OperationCanceledException"/> when
+        /// <paramref name="cancellationToken"/> is cancelled: within a token while Whisper
+        /// decodes, and at the next chunk otherwise. An exception thrown by
+        /// <paramref name="onProgress"/> stops the transcription and is rethrown.
+        /// </summary>
+        public Transcript TranscribeFile(
+            string path,
+            Action<TranscriptionProgress>? onProgress,
+            CancellationToken cancellationToken = default)
+        {
+            if (path is null) throw new ArgumentNullException(nameof(path));
+            return Controlled(onProgress, cancellationToken,
+                (Native.KjarniTranscriptionProgressCallback? cb, IntPtr data, IntPtr cancel,
+                    out Native.KjarniTranscription raw) =>
+                    Native.kjarni_transcriber_transcribe_file_with(_handle, path, cb, data, cancel, out raw));
+        }
+
+        /// <summary>
+        /// <see cref="TranscribeFile(string, Action{TranscriptionProgress}?, CancellationToken)"/>
+        /// on a thread-pool thread. <paramref name="progress"/> is told how far it has got;
+        /// a <see cref="Progress{T}"/> made on a UI thread reports back on that thread.
+        /// </summary>
+        public Task<Transcript> TranscribeFileAsync(
+            string path,
+            IProgress<TranscriptionProgress>? progress = null,
+            CancellationToken cancellationToken = default) =>
+            Task.Run(() => TranscribeFile(path, progress is null ? null : progress.Report, cancellationToken),
+                cancellationToken);
+
+        /// <summary>
         /// Transcribe mono samples in -1..1 at any sample rate; they are resampled to 16 kHz.
         /// </summary>
         public Transcript Transcribe(float[] samples, int sampleRate)
@@ -259,6 +321,100 @@ namespace Kjarni
             Native.CheckError(Native.kjarni_transcriber_transcribe_pcm(
                 _handle, samples, (UIntPtr)samples.Length, (uint)sampleRate, out var raw));
             return Take(raw);
+        }
+
+        /// <summary>
+        /// Transcribe samples as <see cref="Transcribe(float[], int)"/> does, with progress
+        /// and cancellation as for
+        /// <see cref="TranscribeFile(string, Action{TranscriptionProgress}?, CancellationToken)"/>.
+        /// </summary>
+        public Transcript Transcribe(
+            float[] samples,
+            int sampleRate,
+            Action<TranscriptionProgress>? onProgress,
+            CancellationToken cancellationToken = default)
+        {
+            if (samples is null) throw new ArgumentNullException(nameof(samples));
+            if (sampleRate <= 0)
+                throw new ArgumentOutOfRangeException(nameof(sampleRate), "sample rate must be positive");
+            return Controlled(onProgress, cancellationToken,
+                (Native.KjarniTranscriptionProgressCallback? cb, IntPtr data, IntPtr cancel,
+                    out Native.KjarniTranscription raw) =>
+                    Native.kjarni_transcriber_transcribe_pcm_with(
+                        _handle, samples, (UIntPtr)samples.Length, (uint)sampleRate, cb, data, cancel, out raw));
+        }
+
+        /// <summary>
+        /// <see cref="Transcribe(float[], int, Action{TranscriptionProgress}?, CancellationToken)"/>
+        /// on a thread-pool thread, reporting to <paramref name="progress"/>.
+        /// </summary>
+        public Task<Transcript> TranscribeAsync(
+            float[] samples,
+            int sampleRate,
+            IProgress<TranscriptionProgress>? progress = null,
+            CancellationToken cancellationToken = default) =>
+            Task.Run(() => Transcribe(samples, sampleRate, progress is null ? null : progress.Report,
+                cancellationToken), cancellationToken);
+
+        private delegate KjarniErrorCode ControlledCall(
+            Native.KjarniTranscriptionProgressCallback? callback,
+            IntPtr userData,
+            IntPtr cancelToken,
+            out Native.KjarniTranscription raw);
+
+        /// <summary>
+        /// Runs <paramref name="call"/> with a native cancel token tied to
+        /// <paramref name="cancellationToken"/> and, when there is a handler, the progress
+        /// callback with the handler's state as its user data.
+        /// </summary>
+        private Transcript Controlled(
+            Action<TranscriptionProgress>? onProgress,
+            CancellationToken cancellationToken,
+            ControlledCall call)
+        {
+            ThrowIfDisposed();
+            cancellationToken.ThrowIfCancellationRequested();
+            using var token = new CancelToken();
+            using var registration = cancellationToken.Register(token.Cancel);
+            var state = onProgress is null ? null : new ProgressState(onProgress, token);
+            var handle = state is null ? default : GCHandle.Alloc(state);
+            try
+            {
+                var code = call(
+                    state is null ? null : TranscriptionProgressStream.Callback,
+                    state is null ? IntPtr.Zero : GCHandle.ToIntPtr(handle),
+                    token.Handle,
+                    out var raw);
+                if (state?.Error is { } error)
+                {
+                    Native.kjarni_transcription_free(raw);
+                    ExceptionDispatchInfo.Capture(error).Throw();
+                }
+                if (code == KjarniErrorCode.Cancelled)
+                {
+                    Native.kjarni_transcription_free(raw);
+                    throw new OperationCanceledException(cancellationToken);
+                }
+                Native.CheckError(code);
+                return Take(raw);
+            }
+            finally
+            {
+                if (handle.IsAllocated) handle.Free();
+            }
+        }
+
+        internal sealed class ProgressState
+        {
+            internal ProgressState(Action<TranscriptionProgress> handler, CancelToken token)
+            {
+                Handler = handler;
+                Token = token;
+            }
+
+            internal Action<TranscriptionProgress> Handler { get; }
+            internal CancelToken Token { get; }
+            internal Exception? Error { get; set; }
         }
 
         /// <summary>
@@ -346,6 +502,34 @@ namespace Kjarni
     /// A word heard live, and when it was spoken, in seconds from the session's start.
     /// </summary>
     public record LiveWord(string Text, float Start);
+
+    /// <summary>
+    /// The one callback native code is given for transcription progress. As with
+    /// <see cref="ProgressStream"/>, the handler travels in <c>user_data</c>, so this
+    /// works where only delegates to static methods can be handed to native code. An
+    /// exception from the handler is kept and the transcription cancelled, since it
+    /// cannot cross into native code.
+    /// </summary>
+    internal static class TranscriptionProgressStream
+    {
+        internal static readonly Native.KjarniTranscriptionProgressCallback Callback = OnProgress;
+
+        [AOT.MonoPInvokeCallback(typeof(Native.KjarniTranscriptionProgressCallback))]
+        private static void OnProgress(TranscriptionStage stage, UIntPtr current, UIntPtr total, IntPtr userData)
+        {
+            var state = (Transcriber.ProgressState)GCHandle.FromIntPtr(userData).Target!;
+            if (state.Error != null) return;
+            try
+            {
+                state.Handler(new TranscriptionProgress(stage, (int)current, (int)total));
+            }
+            catch (Exception e)
+            {
+                state.Error = e;
+                state.Token.Cancel();
+            }
+        }
+    }
 
     /// <summary>
     /// A transcription fed audio as it is recorded, from <see cref="Transcriber.Live"/>.

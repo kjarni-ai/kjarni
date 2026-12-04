@@ -127,6 +127,32 @@ typedef enum KjarniSearchMode {
 } KjarniSearchMode;
 
 /**
+ * Where a transcription is, as its progress callback is told.
+ */
+typedef enum KjarniTranscriptionStage {
+  /**
+   * Reading and resampling the file.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_LOADING_AUDIO = 0,
+  /**
+   * Encoding 30-second window `current` of `total`.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_ENCODING = 1,
+  /**
+   * Decoding from window `current`, of `total`; most of the time goes here.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_DECODING = 2,
+  /**
+   * Joining the windows' text.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_STITCHING = 3,
+  /**
+   * Finding who speaks: chunk `current` of `total`.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_DIARIZING = 4,
+} KjarniTranscriptionStage;
+
+/**
  * Cancellation token
  */
 typedef struct KjarniCancelToken KjarniCancelToken;
@@ -836,6 +862,16 @@ typedef struct KjarniTranscription {
   struct KjarniTranscriptionWord *words;
   uintptr_t words_len;
 } KjarniTranscription;
+
+/**
+ * Receives how far a transcription has got: its `stage`, a
+ * `KjarniTranscriptionStage`; the items of that stage done, counted from 0;
+ * the items in it, 0 when not known; and the caller's `user_data`.
+ */
+typedef void (*KjarniTranscriptionProgressFn)(enum KjarniTranscriptionStage stage,
+                                              uintptr_t current,
+                                              uintptr_t total,
+                                              void *user_data);
 
 /**
  * Configuration for a Translator.
@@ -2234,6 +2270,30 @@ enum KjarniErrorCode kjarni_transcriber_transcribe_file(const struct KjarniTrans
                                                         struct KjarniTranscription *out);
 
 /**
+ * [`kjarni_transcriber_transcribe_file`], reporting progress to `progress`
+ * and stopped by `cancel_token`.
+ *
+ * `progress` is called on the calling thread, with `user_data`, as the work
+ * advances; it may be null. Once `cancel_token` is cancelled, from any
+ * thread, the call returns `KJARNI_ERROR_CANCELLED`: within a token while
+ * Whisper decodes, and at the next chunk otherwise. It may be null.
+ *
+ * # Safety
+ *
+ * - As for `kjarni_transcriber_transcribe_file`.
+ * - `progress`, if not null, must be safe to call with `user_data` for the
+ *   length of the call.
+ * - `cancel_token` must be null, or a live handle from
+ *   `kjarni_cancel_token_new` that is not freed during the call.
+ */
+enum KjarniErrorCode kjarni_transcriber_transcribe_file_with(const struct KjarniTranscriber *transcriber,
+                                                             const char *path,
+                                                             KjarniTranscriptionProgressFn progress,
+                                                             void *user_data,
+                                                             const struct KjarniCancelToken *cancel_token,
+                                                             struct KjarniTranscription *out);
+
+/**
  * Transcribe raw mono PCM samples in -1..1 at any sample rate; they are
  * resampled to 16 kHz.
  *
@@ -2249,6 +2309,25 @@ enum KjarniErrorCode kjarni_transcriber_transcribe_pcm(const struct KjarniTransc
                                                        uintptr_t len,
                                                        uint32_t sample_rate,
                                                        struct KjarniTranscription *out);
+
+/**
+ * [`kjarni_transcriber_transcribe_pcm`], reporting progress and stopped as
+ * [`kjarni_transcriber_transcribe_file_with`] is.
+ *
+ * # Safety
+ *
+ * - As for `kjarni_transcriber_transcribe_pcm`.
+ * - `progress`, `user_data` and `cancel_token` as for
+ *   `kjarni_transcriber_transcribe_file_with`.
+ */
+enum KjarniErrorCode kjarni_transcriber_transcribe_pcm_with(const struct KjarniTranscriber *transcriber,
+                                                            const float *samples,
+                                                            uintptr_t len,
+                                                            uint32_t sample_rate,
+                                                            KjarniTranscriptionProgressFn progress,
+                                                            void *user_data,
+                                                            const struct KjarniCancelToken *cancel_token,
+                                                            struct KjarniTranscription *out);
 
 /**
  * Get default translator configuration.

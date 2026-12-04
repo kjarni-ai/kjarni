@@ -189,6 +189,77 @@ mod tests {
     /// before the reader starts, and Whisper times its end at the next
     /// token, past the reader's first words, unless a sentence's last word is
     /// kept from running through the pause after it.
+    /// A call reports every stage to its own callback, a cancel stops it in
+    /// Whisper's decoding or in the diarizer, and the transcriber still works
+    /// afterwards.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_call_reports_progress_and_can_be_cancelled() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .speakers(true)
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+
+        // Cancels when `stop_at` is reached, and records the stages seen.
+        let run = |stop_at: Option<TranscriptionStage>| {
+            let stages = Arc::new(Mutex::new(Vec::new()));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let control = TranscribeControl {
+                on_progress: Some(Arc::new({
+                    let (stages, cancel) = (stages.clone(), cancel.clone());
+                    move |p: &TranscriptionProgress, _: Option<&str>| {
+                        stages.lock().unwrap().push(p.stage);
+                        if Some(p.stage) == stop_at {
+                            cancel.store(true, Ordering::Relaxed);
+                        }
+                    }
+                })),
+                cancel: Some(cancel),
+            };
+            let result = transcriber.transcribe_file_with(&path, &control);
+            let stages = stages.lock().unwrap().clone();
+            (result, stages)
+        };
+
+        let (result, stages) = run(None);
+        assert!(result.is_ok());
+        for stage in [
+            TranscriptionStage::LoadingAudio,
+            TranscriptionStage::Encoding,
+            TranscriptionStage::Decoding,
+            TranscriptionStage::Stitching,
+            TranscriptionStage::Diarizing,
+        ] {
+            assert!(stages.contains(&stage), "no {stage:?} in {stages:?}");
+        }
+
+        let (result, stages) = run(Some(TranscriptionStage::Decoding));
+        assert!(matches!(result, Err(TranscriberError::Cancelled)));
+        assert!(!stages.contains(&TranscriptionStage::Stitching));
+
+        let (result, stages) = run(Some(TranscriptionStage::Diarizing));
+        assert!(matches!(result, Err(TranscriberError::Cancelled)));
+        let diarizing = stages
+            .iter()
+            .filter(|s| **s == TranscriptionStage::Diarizing)
+            .count();
+        assert_eq!(diarizing, 1, "the diarizer went on after the cancel");
+
+        let after = transcriber
+            .transcribe_file(&path)
+            .expect("transcribes again");
+        assert!(after.text.contains("country"));
+    }
+
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn each_turn_is_labelled_with_its_speaker() {

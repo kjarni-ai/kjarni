@@ -2,6 +2,8 @@
 
 use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // Task
 
@@ -94,6 +96,8 @@ pub enum TranscriptionStage {
     Decoding,
     /// Stitching segments from all chunks.
     Stitching,
+    /// Finding who speaks, chunk by chunk of the diarizer's frames.
+    Diarizing,
 }
 
 impl fmt::Display for TranscriptionStage {
@@ -103,7 +107,40 @@ impl fmt::Display for TranscriptionStage {
             TranscriptionStage::Encoding => write!(f, "Encoding"),
             TranscriptionStage::Decoding => write!(f, "Decoding"),
             TranscriptionStage::Stitching => write!(f, "Stitching"),
+            TranscriptionStage::Diarizing => write!(f, "Finding speakers"),
         }
+    }
+}
+
+/// Progress and cancellation for one call to
+/// [`Transcriber::transcribe_file_with`](super::Transcriber::transcribe_file_with)
+/// or [`Transcriber::transcribe_audio_with`](super::Transcriber::transcribe_audio_with).
+#[derive(Clone, Default)]
+pub struct TranscribeControl {
+    /// Called as the work advances, in place of the builder's progress
+    /// callback and its printing.
+    pub on_progress: Option<Arc<dyn Fn(&TranscriptionProgress, Option<&str>) + Send + Sync>>,
+    /// Once set, the call stops with [`TranscriberError::Cancelled`]: within
+    /// a token while Whisper decodes, and at the next chunk or piece
+    /// otherwise.
+    pub cancel: Option<Arc<AtomicBool>>,
+}
+
+impl TranscribeControl {
+    /// Whether `cancel` is set.
+    pub fn is_cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(Ordering::Relaxed))
+    }
+}
+
+impl fmt::Debug for TranscribeControl {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TranscribeControl")
+            .field("on_progress", &self.on_progress.is_some())
+            .field("cancel", &self.cancel)
+            .finish()
     }
 }
 

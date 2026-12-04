@@ -26,6 +26,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -482,6 +483,42 @@ void test_transcriber() {
        "Whisper cannot run live");
 }
 
+void test_transcription_progress() {
+    section("transcription progress");
+
+    auto t = kjarni::Transcriber::create({.language = "en"});
+    if (!t) { ok(false, "whisper loads"); return; }
+    const auto wav = (repo_root() / "crates/kjarni/tests/fixtures/speech.wav").string();
+
+    std::vector<KjarniTranscriptionStage> seen;
+    auto r = t->transcribe_file(wav, [&](const kjarni::TranscriptionProgress& p) { seen.push_back(p.stage); });
+    ok(r.has_value(), "a file is transcribed with a progress handler");
+    ok(std::ranges::find(seen, KJARNI_TRANSCRIPTION_STAGE_DECODING) != seen.end(), "decoding is reported");
+    ok(!seen.empty() && seen.back() == KJARNI_TRANSCRIPTION_STAGE_STITCHING, "stitching comes last");
+
+    std::stop_source source;
+    auto stopped = t->transcribe_file(
+        wav,
+        [&](const kjarni::TranscriptionProgress& p) {
+            if (p.stage == KJARNI_TRANSCRIPTION_STAGE_DECODING) source.request_stop();
+        },
+        source.get_token());
+    ok(!stopped && stopped.error().code() == KJARNI_ERROR_CODE_CANCELLED, "a stop request cancels it");
+
+    bool rethrown = false;
+    try {
+        (void)t->transcribe_file(wav, [](const kjarni::TranscriptionProgress&) {
+            throw std::runtime_error("from the handler");
+        });
+    } catch (const std::runtime_error& e) {
+        rethrown = std::string_view{e.what()} == "from the handler";
+    }
+    ok(rethrown, "the handler's exception is rethrown");
+
+    auto again = t->transcribe_file(wav);
+    ok(again && r && again->text == r->text, "it transcribes again afterwards");
+}
+
 /// The fixture, a 16-bit mono WAV, as floats in -1..1, and its rate.
 static std::pair<std::vector<float>, std::uint32_t> read_wav(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
@@ -827,6 +864,7 @@ int main() {
     test_ownership();
     test_index_and_search();
     test_transcriber();
+    test_transcription_progress();
     test_live_transcription();
     test_subtitles();
     test_summarizer();

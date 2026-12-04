@@ -1,12 +1,15 @@
 """High-level Transcriber API."""
 
 import os
-from typing import List, NamedTuple, Optional, Sequence, Union
+from enum import IntEnum
+from typing import Callable, List, NamedTuple, Optional, Sequence, Union
 from ctypes import (
-    c_void_p, c_char_p, c_int, c_int32, c_float, c_size_t, c_uint32, byref, POINTER, Structure,
+    CFUNCTYPE, c_void_p, c_char_p, c_int, c_int32, c_float, c_size_t, c_uint32, byref, POINTER,
+    Structure,
 )
 
 from ._ffi import _lib, check_error, encode_or_none, take_string, KjarniDevice
+from .indexer import CancelToken
 
 
 class KjarniTranscriberConfig(Structure):
@@ -65,6 +68,16 @@ _lib.kjarni_transcriber_transcribe_pcm.restype = c_int
 _lib.kjarni_transcriber_transcribe_pcm.argtypes = [
     c_void_p, POINTER(c_float), c_size_t, c_uint32, POINTER(KjarniTranscription)
 ]
+_PROGRESS_FN = CFUNCTYPE(None, c_int, c_size_t, c_size_t, c_void_p)
+_lib.kjarni_transcriber_transcribe_file_with.restype = c_int
+_lib.kjarni_transcriber_transcribe_file_with.argtypes = [
+    c_void_p, c_char_p, _PROGRESS_FN, c_void_p, c_void_p, POINTER(KjarniTranscription)
+]
+_lib.kjarni_transcriber_transcribe_pcm_with.restype = c_int
+_lib.kjarni_transcriber_transcribe_pcm_with.argtypes = [
+    c_void_p, POINTER(c_float), c_size_t, c_uint32, _PROGRESS_FN, c_void_p, c_void_p,
+    POINTER(KjarniTranscription),
+]
 _lib.kjarni_transcription_free.restype = None
 _lib.kjarni_transcription_free.argtypes = [KjarniTranscription]
 _lib.kjarni_transcription_to_srt.restype = c_int
@@ -105,6 +118,29 @@ _lib.kjarni_transcription_srt.restype = c_int
 _lib.kjarni_transcription_srt.argtypes = [POINTER(KjarniTranscription), POINTER(c_void_p)]
 _lib.kjarni_transcription_vtt.restype = c_int
 _lib.kjarni_transcription_vtt.argtypes = [POINTER(KjarniTranscription), POINTER(c_void_p)]
+
+
+class TranscriptionStage(IntEnum):
+    """What a transcription is doing."""
+    #: Reading and resampling the file.
+    LOADING_AUDIO = 0
+    #: Encoding 30-second window ``current`` of ``total``.
+    ENCODING = 1
+    #: Decoding from window ``current``, of ``total``; most of the time goes here.
+    DECODING = 2
+    #: Joining the windows' text.
+    STITCHING = 3
+    #: Finding who speaks, chunk ``current`` of ``total``, with ``speakers=True``.
+    FINDING_SPEAKERS = 4
+
+
+class TranscriptionProgress(NamedTuple):
+    """How far a transcription has got."""
+    stage: TranscriptionStage
+    #: Items of this stage done, counted from 0.
+    current: int
+    #: Items in this stage; 0 when not known.
+    total: int
 
 
 class LiveWord(NamedTuple):
@@ -278,24 +314,78 @@ class Transcriber:
             _lib.kjarni_transcriber_free(self._handle)
             self._handle = None
 
-    def transcribe_file(self, path: str) -> Transcript:
-        """Transcribe a wav, mp3, flac, ogg, m4a, mp4 or aac file."""
-        raw = KjarniTranscription()
-        check_error(_lib.kjarni_transcriber_transcribe_file(self._handle, str(path).encode("utf-8"), byref(raw)))
-        return self._take(raw)
+    def transcribe_file(
+        self,
+        path: str,
+        *,
+        on_progress: Optional[Callable[[TranscriptionProgress], None]] = None,
+        cancel: Optional[CancelToken] = None,
+    ) -> Transcript:
+        """Transcribe a wav, mp3, flac, ogg, m4a, mp4 or aac file.
 
-    def transcribe(self, samples: Sequence[float], sample_rate: int) -> Transcript:
+        Args:
+            on_progress: Told how far the transcription has got, on the calling
+                thread. An exception from it stops the transcription, through
+                ``cancel`` when given, and is raised.
+            cancel: Cancelling it, from another thread, stops the transcription
+                with a ``KjarniException``: within a token while Whisper
+                decodes, and at the next chunk otherwise.
+        """
+        path_bytes = str(path).encode("utf-8")
+        return self._controlled(
+            on_progress, cancel,
+            lambda cb, token, raw: _lib.kjarni_transcriber_transcribe_file_with(
+                self._handle, path_bytes, cb, None, token, raw))
+
+    def transcribe(
+        self,
+        samples: Sequence[float],
+        sample_rate: int,
+        *,
+        on_progress: Optional[Callable[[TranscriptionProgress], None]] = None,
+        cancel: Optional[CancelToken] = None,
+    ) -> Transcript:
         """Transcribe mono samples in -1..1 at any sample rate.
 
         Accepts a list or any buffer of float32, such as a NumPy array, which is
-        passed without copying.
+        passed without copying. ``on_progress`` and ``cancel`` are as for
+        :meth:`transcribe_file`.
         """
         if sample_rate <= 0:
             raise ValueError("sample_rate must be positive")
         buf = _float_buffer(samples)
+        return self._controlled(
+            on_progress, cancel,
+            lambda cb, token, raw: _lib.kjarni_transcriber_transcribe_pcm_with(
+                self._handle, buf, len(buf), sample_rate, cb, None, token, raw))
+
+    def _controlled(self, on_progress, cancel, call) -> Transcript:
+        """Runs ``call(callback, token, raw)`` with ``on_progress`` as the
+        callback, kept alive for the call, and a token that ``cancel`` or an
+        exception from ``on_progress`` cancels."""
+        errors = []
+        # An exception cannot cross into native code: it is kept, the work
+        # cancelled through a token of our own, and raised afterwards.
+        own = CancelToken() if on_progress is not None and cancel is None else None
+        token = cancel or own
+
+        def report(stage, current, total, _user_data):
+            if errors:
+                return
+            try:
+                on_progress(TranscriptionProgress(TranscriptionStage(stage), current, total))
+            except BaseException as e:  # noqa: BLE001, raised after the call
+                errors.append(e)
+                if token is not None:
+                    token.cancel()
+
+        callback = _PROGRESS_FN(report) if on_progress is not None else _PROGRESS_FN()
         raw = KjarniTranscription()
-        check_error(_lib.kjarni_transcriber_transcribe_pcm(
-            self._handle, buf, len(buf), sample_rate, byref(raw)))
+        code = call(callback, token._handle if token is not None else None, byref(raw))
+        if errors:
+            _lib.kjarni_transcription_free(raw)
+            raise errors[0]
+        check_error(code)
         return self._take(raw)
 
     def live(self, sample_rate: int) -> "LiveTranscription":

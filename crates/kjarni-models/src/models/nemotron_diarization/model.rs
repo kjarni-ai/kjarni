@@ -199,6 +199,17 @@ impl NemotronDiarizer {
     /// Speaker probabilities for 16 kHz mono audio: `[frames, speakers]`, one
     /// row per 10 ms.
     pub fn speaker_probabilities(&self, audio: &[f32]) -> Result<Array2<f32>> {
+        self.speaker_probabilities_with(audio, |_, _| Ok(()))
+    }
+
+    /// [`Self::speaker_probabilities`], calling `on_chunk(done, total)`
+    /// before each chunk of the encoder's frames. An error from it stops the
+    /// work and is returned, which is how a caller cancels.
+    pub fn speaker_probabilities_with(
+        &self,
+        audio: &[f32],
+        mut on_chunk: impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<Array2<f32>> {
         let a = &self.config.audio_config;
         let factor = a.subsampling_factor;
         let (features, valid) = nemo_log_mel(audio, a.num_mel_bins)?;
@@ -224,7 +235,9 @@ impl NemotronDiarizer {
             c.speaker_cache_update_period,
         );
         let mut logits: Vec<Array2<f32>> = Vec::new();
+        let chunks = groups.div_ceil(c.chunk_length);
         for start in (0..groups).step_by(c.chunk_length) {
+            on_chunk(start / c.chunk_length, chunks)?;
             let end = (start + c.chunk_length).min(groups);
             let context_start = start.saturating_sub(c.chunk_left_context);
             let lookback = start - context_start;

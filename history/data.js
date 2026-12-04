@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796411764815,
+  "lastUpdate": 1796422979374,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7260,6 +7260,66 @@ window.BENCHMARK_DATA = {
             "value": 27.62,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.022"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "eece7e7dc7cc472b256627030088ba156ba2f18e",
+          "message": "Tiny Llama, Qwen2 and GPT-2 checked against transformers, and on the GPU (#332)\n\nEach decoder gets a 2-layer random checkpoint with the script that wrote it\nand transformers 4.57's logits and greedy tokens, as Mistral, Phi-3 and\nQwen3.5 have. All six also run on the GPU.\n\nTwo bugs they found:\n- GpuRoPE had only LongRoPE's short tables, so Phi-3.5 on the GPU drifted\n  from transformers once a pass reached past 4,096 tokens.\n- GPT-2 checkpoints saved by transformers did not load: the tensors carry a\n  transformer. prefix and the context length is only in n_positions.",
+          "timestamp": "2026-12-04T21:58:37Z",
+          "tree_id": "877d8f07670247f44262cdc2160dd2db34c83bb1",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/eece7e7dc7cc472b256627030088ba156ba2f18e"
+        },
+        "date": 1796422978669,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 682.78,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.005"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 60.57,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.988"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 417.62,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.027"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 24.52,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.947"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 473.4,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.78,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
           }
         ]
       }

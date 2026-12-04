@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **`kjarni similarity` takes every embedding model.** It refused MPNet and
+  NomicBERT models (`mpnet-base-v2`, `nomic-embed-text`) as "not an encoder";
+  it now accepts the same models as `Embedder`, with the same scores.
+
 - **Speakers and word times from `kjarni serve`.** `/v1/audio/transcriptions`
   takes `speakers` and `max_speakers`, and `timestamp_granularities[]=word`
   adds `words` to `verbose_json` as OpenAI's API does, with each word's speaker

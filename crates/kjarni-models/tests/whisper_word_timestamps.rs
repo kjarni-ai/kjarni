@@ -153,3 +153,70 @@ async fn batched_windows_time_their_own_words_on(device: Device) {
         }
     }
 }
+
+/// whisper-large-v3-turbo, f32 on the CPU, and the same pass on the GPU. Its
+/// text is transformers 5.24.1's greedy output for this window, and every
+/// word starts within 0.02 s of the time transformers gives its first token
+/// (`return_token_timestamps=True`), but for " 1863": it runs from the end of
+/// one sentence to the start of the next, and is cut to twice the median
+/// word, as OpenAI's transcribe does.
+#[tokio::test]
+#[ignore = "requires whisper-large-v3-turbo (1.6 GB)"]
+async fn turbo_times_its_words() {
+    turbo_times_its_words_on(Device::Cpu).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a GPU and whisper-large-v3-turbo (1.6 GB)"]
+async fn turbo_times_its_words_on_the_gpu() {
+    turbo_times_its_words_on(Device::Wgpu).await;
+}
+
+async fn turbo_times_its_words_on(device: Device) {
+    const TEXT: &str = " And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty and dedicated to the proposition that all men are created equally.";
+    let model =
+        WhisperModel::from_registry(ModelType::WhisperLargeV3Turbo, None, device, None, None)
+            .await
+            .unwrap();
+    let mut audio = samples("two_speakers.flac");
+    audio.truncate(30 * 16_000);
+    let chunk = AudioChunk {
+        samples: audio,
+        start_secs: 0.0,
+        duration_secs: 30.0,
+    };
+    let mel = compute_mel_spectrogram(&chunk.samples, &model.expected_mel_config()).unwrap();
+    let encoded = model.encode_mel(&mel).unwrap();
+    let config = WhisperTranscriberConfig {
+        language: Some("en".into()),
+        timestamps: true,
+        word_timestamps: true,
+        ..Default::default()
+    };
+    let result = model.decode_chunk(&encoded, &config, &chunk, None).unwrap();
+    assert_eq!(result.text, TEXT);
+    let words: Vec<_> = result.segments.iter().flat_map(|s| &s.words).collect();
+    assert_eq!(words.len(), 53, "{words:?}");
+    let want = [
+        (0, " And", 0.52, 0.86),
+        (4, " Americans,", 2.10, 3.76),
+        (6, " not", 4.24, 5.54),
+        (13, " you,", 7.42, 8.52),
+        (21, " country.", 10.38, 11.22),
+        (22, " 1863", 12.50, 13.34),
+        (23, " Four", 15.72, 16.30),
+        (38, " nation,", 22.06, 23.14),
+        (46, " proposition", 26.48, 27.30),
+        (52, " equally.", 29.22, 29.98),
+    ];
+    for (i, text, start, end) in want {
+        let w = words[i];
+        assert_eq!(w.text, text);
+        assert!(
+            (w.start - start).abs() < 0.015 && (w.end - end).abs() < 0.015,
+            "{text} is {}..{}",
+            w.start,
+            w.end
+        );
+    }
+}

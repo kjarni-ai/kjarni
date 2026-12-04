@@ -280,7 +280,7 @@ class Transcriber:
         """Load a Whisper model, downloading it on first use.
 
         Args:
-            model: e.g. "whisper-small" (the default) or "whisper-large-v3"
+            model: e.g. "whisper-small" (the default), "whisper-large-v3-turbo" or "whisper-large-v3"
             language: ISO code such as "en" or "is"; None detects it from the audio
             translate: Translate the speech into English instead of transcribing it
             device: "cpu" or "gpu"

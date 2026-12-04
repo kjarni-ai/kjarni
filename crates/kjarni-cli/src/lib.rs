@@ -387,7 +387,7 @@ pub enum Commands {
         /// Path to audio file (wav, mp3, flac, ogg, m4a, mp4, aac)
         file: String,
 
-        /// Model to use (whisper-small, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b)
+        /// Model to use (whisper-small, whisper-large-v3-turbo, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b)
         #[arg(short, long, default_value = "whisper-small")]
         model: String,
 

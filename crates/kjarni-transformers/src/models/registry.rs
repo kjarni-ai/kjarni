@@ -226,6 +226,7 @@ pub enum ModelType {
     OpusMtDeEn,
     WhisperSmall,
     WhisperLargeV3,
+    WhisperLargeV3Turbo,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
     KyutaiStt1bEnFr,
@@ -379,6 +380,7 @@ impl ModelType {
             Self::OpusMtDeEn => "opus-mt-de-en",
             Self::WhisperSmall => "whisper-small",
             Self::WhisperLargeV3 => "whisper-large-v3",
+            Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
@@ -1103,6 +1105,23 @@ impl ModelType {
                 params_millions: 1550,
             },
 
+            Self::WhisperLargeV3Turbo => ModelInfo {
+                architecture: ModelArchitecture::Whisper,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "OpenAI Whisper large v3 turbo: large v3's encoder with a 4-layer decoder, for near large-v3 accuracy several times faster.",
+                size_mb: 1618,
+                params_millions: 809,
+            },
+
             Self::Qwen3Asr0_6B => ModelInfo {
                 architecture: ModelArchitecture::Qwen3Asr,
                 task: ModelTask::SpeechToText,
@@ -1321,6 +1340,9 @@ impl ModelType {
             "opus-mt-de-en" | "helsinki-nlp/opus-mt-de-en" => Some(Self::OpusMtDeEn),
             "whisper-small" | "openai/whisper-small" => Some(Self::WhisperSmall),
             "whisper-large-v3" | "openai/whisper-large-v3" => Some(Self::WhisperLargeV3),
+            "whisper-large-v3-turbo" | "openai/whisper-large-v3-turbo" => {
+                Some(Self::WhisperLargeV3Turbo)
+            }
             "qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b-hf" => {
                 Some(Self::Qwen3Asr0_6B)
             }
@@ -2305,6 +2327,7 @@ mod tests {
             ("opus-mt-de-en", "kjarni-ai_opus-mt-de-en"),
             ("whisper-small", "openai_whisper-small"),
             ("whisper-large-v3", "openai_whisper-large-v3"),
+            ("whisper-large-v3-turbo", "openai_whisper-large-v3-turbo"),
             ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),

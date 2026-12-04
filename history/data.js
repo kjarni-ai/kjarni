@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796372567494,
+  "lastUpdate": 1796374177595,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -6852,6 +6852,66 @@ window.BENCHMARK_DATA = {
             "value": 36.99,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.984"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6c5dcc99571900683e1874333f39d9ec71f6745e",
+          "message": "Whisper: suppress non-speech tokens, and no GPU hang inside tokio (#313)\n\n* Whisper on a GPU no longer hangs inside a tokio task\n\nThe GPU decoder blocks on the inference pool's tokio lock once a token.\nInside a tokio task each take spends the task's cooperative budget,\nwhich block_on never returns to tokio, so after about 128 tokens the\nlock spun as pending for good: kjarni transcribe --gpu --timestamps\nnever finished two minutes of audio. The blocking calls now run\nunconstrained, as Qwen3-ASR's already do.\n\n* Whisper never picks a non-speech token\n\ntransformers applies each Whisper generation_config's suppress_tokens,\nthe symbols OpenAI's tokenizer calls non-speech, and its\nbegin_suppress_tokens; Kjarni applied neither. On the noise opening an\nAMI meeting turbo's likeliest first word is \" *\", and from it Kjarni\nwrote \"*Squeak*\" for 28 seconds where transformers wrote speech. The\nlist comes from the tokenizer as OpenAI's code builds it and matches\nthe generation configs of whisper-small and whisper-large-v3.",
+          "timestamp": "2026-12-04T07:40:31Z",
+          "tree_id": "01c4128fbd03eb0e74013550676820c8a8ea93d6",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/6c5dcc99571900683e1874333f39d9ec71f6745e"
+        },
+        "date": 1796374176961,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 670.74,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.993"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 59.3,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 637.93,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.038"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 39.5,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.014"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 467.77,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.03,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.995"
           }
         ]
       }

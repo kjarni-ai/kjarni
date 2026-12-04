@@ -93,6 +93,12 @@ impl RoPE {
         }
     }
 
+    /// LongRoPE's long tables and the position count past which a pass uses
+    /// them, for a model with long factors.
+    pub fn long_tables(&self) -> Option<(usize, &Array2<f32>, &Array2<f32>)> {
+        self.long.as_ref().map(|l| (l.from, &l.cos, &l.sin))
+    }
+
     /// The cos and sin tables for a pass whose last position is `end - 1`.
     fn tables(&self, end: usize) -> (&Array2<f32>, &Array2<f32>) {
         match &self.long {

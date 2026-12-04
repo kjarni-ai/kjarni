@@ -10,3 +10,6 @@ pub mod model;
 
 pub use config::QwenConfig;
 pub use model::QwenModel;
+
+#[cfg(test)]
+mod tests;

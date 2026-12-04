@@ -115,6 +115,7 @@ impl Gpt2Model {
                 // Special handling for DistilGPT2's unique weight naming convention.
                 cfg.set_model_type("distilgpt2".to_string());
             };
+            cfg.transformer_prefix = weights.contains("transformer.wte.weight");
             Arc::new(cfg)
         };
 
@@ -397,7 +398,7 @@ mod tests {
             assert_eq!(config.n_embd, 768); // hidden size
             assert_eq!(config.n_layer, 6);
             assert_eq!(config.n_head, 12);
-            assert_eq!(config.n_ctx, 1024); // max_position_embeddings
+            assert_eq!(config.max_positions(), 1024); // max_position_embeddings
 
             assert_eq!(model.vocab_size(), 50257);
             assert_eq!(model.hidden_size(), 768);

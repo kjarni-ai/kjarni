@@ -370,3 +370,17 @@ fn a_model_without_a_tokenizer_counts_as_downloaded() {
     assert!(ModelType::NemotronDiarization.is_downloaded(base.path()));
     assert!(!ModelType::WhisperSmall.is_downloaded(base.path()));
 }
+
+/// A first-run progress bar fills against `size_mb`, so for the speech
+/// models it is the size of their weights on Hugging Face, in decimal
+/// megabytes.
+#[test]
+fn speech_models_give_their_download_size() {
+    for (model, mb) in [
+        (ModelType::WhisperSmall, 967),
+        (ModelType::WhisperLargeV3, 3087),
+        (ModelType::NemotronDiarization, 397),
+    ] {
+        assert_eq!(model.info().size_mb, mb, "{model:?}");
+    }
+}

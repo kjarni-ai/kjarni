@@ -1082,7 +1082,7 @@ impl ModelType {
                     preprocessor_url: None,
                 },
                 description: "OpenAI Whisper small for speech-to-text transcription.",
-                size_mb: 1500,
+                size_mb: 967,
                 params_millions: 244,
             },
 
@@ -1099,7 +1099,7 @@ impl ModelType {
                     preprocessor_url: None,
                 },
                 description: "OpenAI Whisper large v3 for high-accuracy speech-to-text transcription.",
-                size_mb: 7700,
+                size_mb: 3087,
                 params_millions: 1550,
             },
 
@@ -1164,7 +1164,7 @@ impl ModelType {
                     preprocessor_url: None,
                 },
                 description: "NVIDIA Nemotron 3 Diarization: who speaks when, for up to eight speakers, from one 100M-parameter model.",
-                size_mb: 400,
+                size_mb: 397,
                 params_millions: 100,
             },
 

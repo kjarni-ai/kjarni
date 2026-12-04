@@ -11,7 +11,7 @@ class ModelsTest(unittest.TestCase):
                 call("no-such-model")
 
     def test_the_registry_gives_a_model_s_size(self):
-        self.assertEqual(models.download_bytes(models.SPEAKER_MODEL), 400_000_000)
+        self.assertEqual(models.download_bytes(models.SPEAKER_MODEL), 397_000_000)
 
     @heavy
     def test_a_downloaded_model_is_not_fetched_again(self):

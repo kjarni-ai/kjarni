@@ -603,6 +603,19 @@ typedef struct KjarniLiveWords {
 } KjarniLiveWords;
 
 /**
+ * Receives how far a model download has got: the file arriving, its bytes on
+ * disk, its size (0 when not known), the bytes fetched by this call so far
+ * across all its files, and the caller's `user_data`. Called on the calling
+ * thread, about every megabyte and at the end of each file. `file` is valid
+ * only during the call.
+ */
+typedef void (*KjarniDownloadProgressFn)(const char *file,
+                                         uint64_t file_done,
+                                         uint64_t file_total,
+                                         uint64_t done,
+                                         void *user_data);
+
+/**
  * One entity found in a text.
  */
 typedef struct KjarniEntity {
@@ -776,8 +789,7 @@ typedef struct KjarniTranscriberConfig {
    */
   const char *model_path;
   /**
-   * Non-zero times each word: a transcript then has `words`. Whisper times
-   * its words on the CPU only.
+   * Non-zero times each word: a transcript then has `words`.
    */
   int32_t word_timestamps;
   /**
@@ -1789,6 +1801,46 @@ enum KjarniErrorCode kjarni_live_finish(struct KjarniLiveTranscription *live,
  *   already freed.
  */
 void kjarni_live_free(struct KjarniLiveTranscription *live);
+
+/**
+ * Whether the model `name`, such as "whisper-small", is in the model cache.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `out` must be a valid, writable pointer; it receives 1 or 0.
+ */
+enum KjarniErrorCode kjarni_model_is_downloaded(const char *name, int32_t *out);
+
+/**
+ * About how many bytes downloading the model `name` fetches, from the
+ * registry: a total for a progress bar.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_model_download_bytes(const char *name, uint64_t *out);
+
+/**
+ * Downloads the model `name` into the model cache, unless it is there,
+ * resuming any download that was interrupted or cancelled. Returns
+ * `KJARNI_ERROR_CANCELLED` once `cancel_token` is cancelled, from any
+ * thread; what arrived stays for the next call to resume from.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `progress`, if not null, must be safe to call with `user_data` for the
+ *   length of the call.
+ * - `cancel_token` must be null, or a live handle from
+ *   `kjarni_cancel_token_new` that is not freed during the call.
+ */
+enum KjarniErrorCode kjarni_model_download(const char *name,
+                                           KjarniDownloadProgressFn progress,
+                                           void *user_data,
+                                           const struct KjarniCancelToken *cancel_token);
 
 /**
  * Free the entities `kjarni_ner_recognize` returned.

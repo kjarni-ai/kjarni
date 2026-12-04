@@ -26,7 +26,18 @@ fn samples(name: &str) -> Vec<f32> {
 #[tokio::test]
 #[ignore = "requires model weights"]
 async fn word_times_match_transformers() {
-    let model = WhisperModel::from_registry(ModelType::WhisperSmall, None, Device::Cpu, None, None)
+    word_times_match_transformers_on(Device::Cpu).await;
+}
+
+/// The GPU reads the same heads' attention in one pass over the batch.
+#[tokio::test]
+#[ignore = "needs a GPU and model weights"]
+async fn word_times_match_transformers_on_the_gpu() {
+    word_times_match_transformers_on(Device::Wgpu).await;
+}
+
+async fn word_times_match_transformers_on(device: Device) {
+    let model = WhisperModel::from_registry(ModelType::WhisperSmall, None, device, None, None)
         .await
         .unwrap();
     let mut audio = samples("two_speakers.flac");
@@ -87,7 +98,18 @@ async fn word_times_match_transformers() {
 #[tokio::test]
 #[ignore = "requires model weights"]
 async fn batched_windows_time_their_own_words() {
-    let model = WhisperModel::from_registry(ModelType::WhisperSmall, None, Device::Cpu, None, None)
+    batched_windows_time_their_own_words_on(Device::Cpu).await;
+}
+
+/// On the GPU the batch is timed in one pass, its shorter rows padded.
+#[tokio::test]
+#[ignore = "needs a GPU and model weights"]
+async fn batched_windows_time_their_own_words_on_the_gpu() {
+    batched_windows_time_their_own_words_on(Device::Wgpu).await;
+}
+
+async fn batched_windows_time_their_own_words_on(device: Device) {
+    let model = WhisperModel::from_registry(ModelType::WhisperSmall, None, device, None, None)
         .await
         .unwrap();
     let audio = samples("two_speakers.flac");

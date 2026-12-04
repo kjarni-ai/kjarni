@@ -114,7 +114,7 @@ func WithTranslate(translate bool) Option {
 }
 
 // WithWordTimestamps makes a Transcriber time each word: segments then have
-// Words. Whisper times its words on the CPU only.
+// Words.
 func WithWordTimestamps(enabled bool) Option {
 	return func(o *options) {
 		o.wordTimestamps = enabled

@@ -288,7 +288,6 @@ class Transcriber:
             model_path: A local folder holding a Whisper model in the Hugging Face
                 layout, used instead of `model`
             word_timestamps: Time each word: segments then have `words`.
-                Whisper times its words on the CPU only.
             speakers: Say who speaks: each segment and word gets a `speaker`,
                 and a segment is split where its speaker changes. Loads NVIDIA's
                 Nemotron 3 Diarization with the model (a 400 MB download on first

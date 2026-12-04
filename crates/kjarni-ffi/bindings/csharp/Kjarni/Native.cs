@@ -423,6 +423,25 @@ namespace Kjarni
         public static extern IntPtr kjarni_version();
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_is_downloaded(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out int downloaded);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_download_bytes(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out ulong bytes);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void KjarniDownloadProgressCallback(
+            IntPtr file, ulong fileDone, ulong fileTotal, ulong done, IntPtr userData);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_download(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            KjarniDownloadProgressCallback? progress,
+            IntPtr userData,
+            IntPtr cancelToken);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_float_array_free(KjarniFloatArray arr);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]

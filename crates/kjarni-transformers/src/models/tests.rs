@@ -355,3 +355,32 @@ fn test_architecture_display_names() {
     assert_eq!(ModelArchitecture::Llama.display_name(), "Llama (Standard)");
     assert_eq!(ModelArchitecture::Mistral.display_name(), "Mistral (SWA)");
 }
+
+/// A model without a vocabulary is downloaded once its config and weights
+/// are; one with a vocabulary also needs its tokenizer.
+#[test]
+fn a_model_without_a_tokenizer_counts_as_downloaded() {
+    let base = tempfile::tempdir().unwrap();
+    for model in [ModelType::NemotronDiarization, ModelType::WhisperSmall] {
+        let dir = model.cache_dir(base.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), b"{}").unwrap();
+        std::fs::write(dir.join("model.safetensors"), b"").unwrap();
+    }
+    assert!(ModelType::NemotronDiarization.is_downloaded(base.path()));
+    assert!(!ModelType::WhisperSmall.is_downloaded(base.path()));
+}
+
+/// A first-run progress bar fills against `size_mb`, so for the speech
+/// models it is the size of their weights on Hugging Face, in decimal
+/// megabytes.
+#[test]
+fn speech_models_give_their_download_size() {
+    for (model, mb) in [
+        (ModelType::WhisperSmall, 967),
+        (ModelType::WhisperLargeV3, 3087),
+        (ModelType::NemotronDiarization, 397),
+    ] {
+        assert_eq!(model.info().size_mb, mb, "{model:?}");
+    }
+}

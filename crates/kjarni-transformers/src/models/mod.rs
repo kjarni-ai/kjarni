@@ -10,7 +10,10 @@ pub use registry::{
 };
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use registry::{download_file, download_model_files, download_sharded_weights};
+pub use registry::{
+    DownloadCancelled, DownloadProgress, DownloadWatch, download_file, download_model_files,
+    download_sharded_weights, watch_downloads,
+};
 
 #[cfg(test)]
 mod tests;

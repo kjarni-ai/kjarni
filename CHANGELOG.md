@@ -21,6 +21,18 @@
   Whisper's words get the right speaker, against 86 to 97% when each Whisper
   segment gets one speaker. On a desktop CPU it adds 20 to 25% to a
   transcription's time.
+- **Model downloads with progress, for a first-run screen.** C#
+  `Models.DownloadAsync(name, progress, cancellationToken)`, with
+  `Models.IsDownloaded` and `Models.DownloadBytes` for the bar's total;
+  Python `kjarni.models.download(name, on_progress=..., cancel=...)`; Go
+  `DownloadModel(ctx, name, onProgress)`; C++ `kjarni::models::download`; and
+  `kjarni_model_download`, `kjarni_model_is_downloaded` and
+  `kjarni_model_download_bytes` in C. Progress comes about every megabyte. A
+  cancel keeps what arrived, and the next download resumes from it. In Rust,
+  `registry::download_model_watched` takes a `DownloadWatch`.
+- **Fixed: a model without a tokenizer never counted as downloaded.**
+  `is_downloaded` asked every model for a tokenizer, so the diarizer showed as
+  missing however often it was fetched.
 - **Progress and cancel for transcription.** A long transcription can show
   where it is and be stopped. C# has
   `TranscribeFileAsync(path, progress, cancellationToken)`, Python
@@ -48,8 +60,9 @@
   finds them: from the cross-attention of the decoder heads that follow the
   audio, aligned to the tokens by dynamic time warping. On a test clip all 53
   words match transformers' token timestamps to the hundredth of a second.
-  They take about 10% more time, on the CPU only for now: on a GPU segments
-  have no words, and speaker labels fall back to one per segment. Kyutai's
+  They take about 10% more time, on the CPU and the GPU alike: the GPU reads
+  the heads' attention in one pass over each batch of windows, and lands
+  within 0.015 s of transformers on the same clip. Kyutai's
   words come with their start times; Qwen3-ASR does not time its words.
 - **ByT5 on the CPU.** `byt5-g2p` in the registry converts spelling to
   pronunciation (grapheme to phoneme) in about 100 languages, and a ByT5

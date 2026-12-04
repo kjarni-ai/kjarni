@@ -1082,7 +1082,7 @@ impl ModelType {
                     preprocessor_url: None,
                 },
                 description: "OpenAI Whisper small for speech-to-text transcription.",
-                size_mb: 1500,
+                size_mb: 967,
                 params_millions: 244,
             },
 
@@ -1099,7 +1099,7 @@ impl ModelType {
                     preprocessor_url: None,
                 },
                 description: "OpenAI Whisper large v3 for high-accuracy speech-to-text transcription.",
-                size_mb: 7700,
+                size_mb: 3087,
                 params_millions: 1550,
             },
 
@@ -1164,7 +1164,7 @@ impl ModelType {
                     preprocessor_url: None,
                 },
                 description: "NVIDIA Nemotron 3 Diarization: who speaks when, for up to eight speakers, from one 100M-parameter model.",
-                size_mb: 400,
+                size_mb: 397,
                 params_millions: 100,
             },
 
@@ -1393,7 +1393,9 @@ impl ModelType {
 
         // Check for essential files
         let config_exists = model_dir.join("config.json").exists();
-        let tokenizer_exists = crate::tokenizer::has_tokenizer(&model_dir);
+        // A model without a vocabulary, such as a diarizer, has no tokenizer.
+        let tokenizer_exists = self.info().paths.tokenizer_url.is_none()
+            || crate::tokenizer::has_tokenizer(&model_dir);
 
         // Weights can be either single file or sharded
         let weights_exist = model_dir.join("model.safetensors").exists()
@@ -1631,11 +1633,94 @@ impl std::error::Error for PermanentIfClientError {}
 /// the server actually has, making a transient hiccup permanent.
 #[cfg(not(target_arch = "wasm32"))]
 fn is_permanent(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<PermanentIfClientError>().is_some_and(|p| {
-        p.status.is_client_error()
-            && p.status != reqwest::StatusCode::TOO_MANY_REQUESTS
-            && p.status != reqwest::StatusCode::REQUEST_TIMEOUT
-    })
+    e.is::<DownloadCancelled>()
+        || e.downcast_ref::<PermanentIfClientError>().is_some_and(|p| {
+            p.status.is_client_error()
+                && p.status != reqwest::StatusCode::TOO_MANY_REQUESTS
+                && p.status != reqwest::StatusCode::REQUEST_TIMEOUT
+        })
+}
+
+/// How far the downloads inside [`watch_downloads`] have got.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Copy)]
+pub struct DownloadProgress<'a> {
+    /// The file arriving.
+    pub file: &'a str,
+    /// Its bytes on disk, including any from an earlier, interrupted attempt.
+    pub file_done: u64,
+    /// Its size, when the server says.
+    pub file_total: Option<u64>,
+    /// Bytes fetched by every download in the watch so far, not counting
+    /// files that were already on disk.
+    pub done: u64,
+}
+
+/// The error a download returns once its watch's cancel flag is set. What
+/// arrived stays on disk, and the next download resumes from it.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DownloadCancelled;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Display for DownloadCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the download was cancelled")
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::error::Error for DownloadCancelled {}
+
+/// Watches the downloads made inside [`watch_downloads`].
+#[cfg(not(target_arch = "wasm32"))]
+pub struct DownloadWatch {
+    on_progress: Box<dyn Fn(DownloadProgress<'_>) + Send + Sync>,
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    done: std::sync::atomic::AtomicU64,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DownloadWatch {
+    /// Tells `on_progress` as bytes arrive, about every megabyte and at the
+    /// end of each file, and stops every download once `cancel` is set.
+    pub fn new(
+        on_progress: impl Fn(DownloadProgress<'_>) + Send + Sync + 'static,
+        cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) -> Self {
+        Self {
+            on_progress: Box::new(on_progress),
+            cancel,
+            done: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+tokio::task_local! {
+    static WATCH: std::sync::Arc<DownloadWatch>;
+}
+
+/// Runs `work` with every download it makes on this task reported to, and
+/// stopped by, `watch`.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn watch_downloads<F: std::future::Future>(
+    watch: std::sync::Arc<DownloadWatch>,
+    work: F,
+) -> F::Output {
+    WATCH.scope(watch, work).await
+}
+
+/// The watch the current task's downloads report to, if any.
+#[cfg(not(target_arch = "wasm32"))]
+fn current_watch() -> Option<std::sync::Arc<DownloadWatch>> {
+    WATCH.try_with(|w| w.clone()).ok()
 }
 
 /// Downloads `url` to `model_dir/filename` unless that file exists, resuming
@@ -1678,6 +1763,9 @@ async fn download_file_with(
     let local_path = model_dir.join(filename);
     if local_path.exists() {
         return Ok(());
+    }
+    if current_watch().is_some_and(|w| w.cancelled()) {
+        return Err(DownloadCancelled.into());
     }
 
     // Downloaded to a .part file and renamed once complete. `local_path.exists()`
@@ -1816,6 +1904,19 @@ async fn download_to_part(
     let mut stream = response.bytes_stream();
     let mut downloaded = have;
     let mut last_report = have;
+    let watch = current_watch();
+    let mut last_watched = have;
+    let tell = |watch: &DownloadWatch, downloaded: u64| {
+        (watch.on_progress)(DownloadProgress {
+            file: filename,
+            file_done: downloaded,
+            file_total: total,
+            done: watch.done.load(std::sync::atomic::Ordering::Relaxed),
+        })
+    };
+    if let Some(watch) = &watch {
+        tell(watch, downloaded);
+    }
 
     // Streamed rather than collected: a 7B model ships ~5GB shards, and
     // buffering a whole shard in memory before writing it needed as much free
@@ -1824,6 +1925,19 @@ async fn download_to_part(
         let chunk = chunk?;
         file.write_all(&chunk).await?;
         downloaded += chunk.len() as u64;
+        if let Some(watch) = &watch {
+            watch
+                .done
+                .fetch_add(chunk.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            if watch.cancelled() {
+                file.flush().await?;
+                return Err(DownloadCancelled.into());
+            }
+            if downloaded - last_watched >= 1 << 20 {
+                last_watched = downloaded;
+                tell(watch, downloaded);
+            }
+        }
 
         // Without this the process looks hung for minutes at a time.
         if !quiet && downloaded - last_report >= 64 * 1024 * 1024 {
@@ -1842,6 +1956,9 @@ async fn download_to_part(
     }
 
     file.flush().await?;
+    if let Some(watch) = &watch {
+        tell(watch, downloaded);
+    }
 
     // The .part file is left in place on purpose: the next attempt resumes from
     // it rather than re-fetching the whole shard.
@@ -2532,6 +2649,122 @@ mod tests {
 
             let (hits, _) = fetch("408 Request Timeout", &FAST).await;
             assert_eq!(hits, FAST.attempts as usize, "408 must keep retrying");
+        }
+
+        /// Serves `size` bytes of 7s to every request, ignoring any Range.
+        async fn body_server(size: usize) -> (u16, Arc<AtomicUsize>) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let counter = hits.clone();
+            tokio::spawn(async move {
+                loop {
+                    let Ok((mut sock, _)) = listener.accept().await else {
+                        return;
+                    };
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    read_request_head(&mut sock).await;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    for _ in 0..size / 4096 {
+                        if sock.write_all(&[7u8; 4096]).await.is_err() {
+                            break;
+                        }
+                    }
+                    let _ = sock.shutdown().await;
+                }
+            });
+            (port, hits)
+        }
+
+        /// A watched download reports its bytes as they arrive and ends with
+        /// the whole file counted.
+        #[tokio::test]
+        async fn a_watched_download_reports_its_bytes() {
+            const SIZE: usize = 3 << 20;
+            let (port, _) = body_server(SIZE).await;
+            let dir = tempfile::tempdir().unwrap();
+            let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let watch = Arc::new(DownloadWatch::new(
+                {
+                    let seen = seen.clone();
+                    move |p: DownloadProgress<'_>| {
+                        seen.lock().unwrap().push((
+                            p.file.to_string(),
+                            p.file_done,
+                            p.file_total,
+                            p.done,
+                        ))
+                    }
+                },
+                None,
+            ));
+            let url = format!("http://127.0.0.1:{port}/model.safetensors");
+            watch_downloads(
+                watch,
+                download_file_with(dir.path(), "w.bin", &url, true, &FAST),
+            )
+            .await
+            .unwrap();
+            let seen = seen.lock().unwrap();
+            assert!(seen.len() >= 3, "{} reports", seen.len());
+            assert!(
+                seen.iter()
+                    .all(|(f, _, total, _)| f == "w.bin" && *total == Some(SIZE as u64))
+            );
+            assert!(
+                seen.windows(2)
+                    .all(|w| w[0].1 <= w[1].1 && w[0].3 <= w[1].3)
+            );
+            let last = seen.last().unwrap();
+            assert_eq!((last.1, last.3), (SIZE as u64, SIZE as u64));
+            assert_eq!(
+                std::fs::metadata(dir.path().join("w.bin")).unwrap().len(),
+                SIZE as u64
+            );
+        }
+
+        /// A cancel stops the download without a retry, and leaves what
+        /// arrived to resume from rather than a file taken for finished.
+        #[tokio::test]
+        async fn a_cancelled_download_stops_and_keeps_its_part() {
+            let (port, hits) = body_server(8 << 20).await;
+            let dir = tempfile::tempdir().unwrap();
+            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let watch = Arc::new(DownloadWatch::new(
+                {
+                    let cancel = cancel.clone();
+                    move |p: DownloadProgress<'_>| {
+                        if p.done >= 1 << 20 {
+                            cancel.store(true, Ordering::Relaxed);
+                        }
+                    }
+                },
+                Some(cancel.clone()),
+            ));
+            let url = format!("http://127.0.0.1:{port}/w.bin");
+            let err = watch_downloads(
+                watch.clone(),
+                download_file_with(dir.path(), "w.bin", &url, true, &FAST),
+            )
+            .await
+            .unwrap_err();
+            assert!(err.is::<DownloadCancelled>(), "{err}");
+            assert_eq!(hits.load(Ordering::SeqCst), 1, "a cancel is not retried");
+            assert!(!dir.path().join("w.bin").exists());
+            assert!(dir.path().join("w.bin.part").exists());
+
+            // The next file in the same watch does not start.
+            let err = watch_downloads(
+                watch,
+                download_file_with(dir.path(), "x.bin", &url, true, &FAST),
+            )
+            .await
+            .unwrap_err();
+            assert!(err.is::<DownloadCancelled>());
+            assert_eq!(hits.load(Ordering::SeqCst), 1);
         }
 
         /// An already-present file short-circuits before any socket is opened,

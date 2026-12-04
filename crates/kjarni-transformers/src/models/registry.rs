@@ -459,11 +459,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -476,11 +476,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::ReRanking,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/ms-marco-MiniLM-L6-v2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/ms-marco-MiniLM-L6-v2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/ms-marco-MiniLM-L6-v2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -493,11 +493,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Mpnet,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/all-mpnet-base-v2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/all-mpnet-base-v2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/all-mpnet-base-v2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -510,11 +510,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/distilbert-base-cased-distilled-squad/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilbert-base-cased-distilled-squad/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/distilbert-base-cased-distilled-squad/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilbert-base-cased-distilled-squad/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/distilbert-base-cased-distilled-squad/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilbert-base-cased-distilled-squad/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -527,11 +527,11 @@ impl ModelType {
                 architecture: ModelArchitecture::NomicBert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/nomic-embed-text-v1.5/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/nomic-embed-text-v1.5/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/nomic-embed-text-v1.5/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -562,11 +562,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/multilingual-e5-small/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/multilingual-e5-small/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/multilingual-e5-small/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -578,11 +578,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::SentimentAnalysis,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/onnx/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -626,11 +626,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Classification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/SamLowe/roberta-base-go_emotions/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/roberta-base-go_emotions/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/SamLowe/roberta-base-go_emotions/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/roberta-base-go_emotions/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/SamLowe/roberta-base-go_emotions/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/roberta-base-go_emotions/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -642,11 +642,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Classification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -658,11 +658,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::ZeroShotClassification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/nli-MiniLM2-L6-H768/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/nli-MiniLM2-L6-H768/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/nli-MiniLM2-L6-H768/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -674,11 +674,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::TokenClassification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/dslim/distilbert-NER/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilbert-NER/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/dslim/distilbert-NER/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilbert-NER/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/dslim/distilbert-NER/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilbert-NER/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -742,13 +742,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -760,13 +760,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -778,13 +778,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -796,13 +796,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -814,13 +814,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-27B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-27B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-27B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/main/Qwen3.5-27B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/Qwen3.5-27B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -832,13 +832,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/main/Qwen3.5-35B-A3B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/Qwen3.5-35B-A3B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -856,7 +856,7 @@ impl ModelType {
                     ),
                     config_url: "https://huggingface.co/kjarni-ai/Llama-3.2-1B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Llama-3.2-1B-Instruct/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -874,7 +874,7 @@ impl ModelType {
                     ),
                     config_url: "https://huggingface.co/kjarni-ai/Llama-3.2-3B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Llama-3.2-3B-Instruct/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -886,13 +886,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Phi3,
                 task: ModelTask::Reasoning,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/microsoft/Phi-3.5-mini-instruct/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/microsoft/Phi-3.5-mini-instruct/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/microsoft/Phi-3.5-mini-instruct/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -904,13 +904,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Mistral,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/main/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -928,7 +928,7 @@ impl ModelType {
                     ),
                     config_url: "https://huggingface.co/kjarni-ai/Llama-3.1-8B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Llama-3.1-8B-Instruct/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -940,13 +940,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Llama,
                 task: ModelTask::Reasoning,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/DeepSeek-R1-Distill-Llama-8B-GGUF/resolve/main/DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -974,11 +974,11 @@ impl ModelType {
                 architecture: ModelArchitecture::T5,
                 task: ModelTask::Seq2Seq,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/google/flan-t5-base/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/flan-t5-base/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/google/flan-t5-base/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/flan-t5-base/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/google/flan-t5-base/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/flan-t5-base/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -990,11 +990,11 @@ impl ModelType {
                 architecture: ModelArchitecture::T5,
                 task: ModelTask::Seq2Seq,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/google/flan-t5-large/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/flan-t5-large/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/google/flan-t5-large/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/flan-t5-large/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/google/flan-t5-large/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/flan-t5-large/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1041,11 +1041,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bart,
                 task: ModelTask::Seq2Seq,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/facebook/bart-large-cnn/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/bart-large-cnn/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/facebook/bart-large-cnn/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/bart-large-cnn/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/facebook/bart-large-cnn/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/bart-large-cnn/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1075,11 +1075,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Whisper,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/openai/whisper-small/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/whisper-small/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/openai/whisper-small/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/whisper-small/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/openai/whisper-small/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/whisper-small/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1092,11 +1092,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Whisper,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/openai/whisper-large-v3/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/whisper-large-v3/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/openai/whisper-large-v3/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/whisper-large-v3/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/openai/whisper-large-v3/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/whisper-large-v3/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1109,11 +1109,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Whisper,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/whisper-large-v3-turbo/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/whisper-large-v3-turbo/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/openai/whisper-large-v3-turbo/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/whisper-large-v3-turbo/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1176,9 +1176,9 @@ impl ModelType {
                 architecture: ModelArchitecture::NemotronDiarization,
                 task: ModelTask::SpeakerDiarization,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/Nemotron-3-Diarization/resolve/main/model.safetensors",
                     tokenizer_url: None,
-                    config_url: "https://huggingface.co/nvidia/Nemotron-3-Diarization/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Nemotron-3-Diarization/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1191,11 +1191,11 @@ impl ModelType {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/distilgpt2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilgpt2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/distilgpt2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilgpt2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/distilgpt2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilgpt2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1208,9 +1208,11 @@ impl ModelType {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/gpt2/resolve/main/model.safetensors",
-                    tokenizer_url: Some("https://huggingface.co/gpt2/resolve/main/tokenizer.json"),
-                    config_url: "https://huggingface.co/gpt2/resolve/main/config.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/gpt2/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/gpt2/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/gpt2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1232,16 +1234,16 @@ impl ModelType {
                 architecture: ModelArchitecture::Clip,
                 task: ModelTask::ImageEmbedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/model.safetensors",
                     // Present because CLIP has a text tower too: the whole point is
                     // that a caption and a photo land in the same 512-d space.
                     tokenizer_url: Some(
-                        "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: Some(
-                        "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/preprocessor_config.json",
+                        "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/preprocessor_config.json",
                     ),
                 },
                 description: "CLIP ViT-B/32: images and text in one embedding space. Search photos by description.",
@@ -1405,6 +1407,44 @@ impl ModelType {
             Self::Qwen2_5_1_5B_Instruct => "Qwen_Qwen2.5-1.5B-Instruct".to_string(),
             Self::Qwen3Asr0_6B => "Qwen_Qwen3-ASR-0.6B-hf".to_string(),
             Self::Qwen3Asr1_7B => "Qwen_Qwen3-ASR-1.7B-hf".to_string(),
+            Self::MiniLML6V2 => "sentence-transformers_all-MiniLM-L6-v2".to_string(),
+            Self::MiniLML6V2CrossEncoder => "cross-encoder_ms-marco-MiniLM-L-6-v2".to_string(),
+            Self::MpnetBaseV2 => "sentence-transformers_all-mpnet-base-v2".to_string(),
+            Self::DistilBertBaseCased => {
+                "distilbert-base-cased-distilled-squad_resolve".to_string()
+            }
+            Self::NomicEmbedText => "nomic-ai_nomic-embed-text-v1.5".to_string(),
+            Self::MultilingualE5Small => "intfloat_multilingual-e5-small".to_string(),
+            Self::DistilBertSST2 => {
+                "distilbert_distilbert-base-uncased-finetuned-sst-2-english".to_string()
+            }
+            Self::RobertaGoEmotions => "SamLowe_roberta-base-go_emotions".to_string(),
+            Self::MiniLMZeroShot => "cross-encoder_nli-MiniLM2-L6-H768".to_string(),
+            Self::DistilBertNer => "dslim_distilbert-NER".to_string(),
+            Self::Qwen3_5_0_8B => "Qwen_Qwen3.5-0.8B".to_string(),
+            Self::Qwen3_5_2B => "Qwen_Qwen3.5-2B".to_string(),
+            Self::Qwen3_5_4B => "Qwen_Qwen3.5-4B".to_string(),
+            Self::Qwen3_5_9B => "Qwen_Qwen3.5-9B".to_string(),
+            Self::Qwen3_5_27B => "Qwen_Qwen3.5-27B".to_string(),
+            Self::Qwen3_5_35B_A3B => "Qwen_Qwen3.5-35B-A3B".to_string(),
+            Self::Phi3_5_Mini_Instruct => "microsoft_Phi-3.5-mini-instruct".to_string(),
+            Self::Mistral7B_v0_3_Instruct => "mistralai_Mistral-7B-Instruct-v0.3".to_string(),
+            Self::DeepSeek_R1_Distill_Llama_8B => {
+                "deepseek-ai_DeepSeek-R1-Distill-Llama-8B".to_string()
+            }
+            Self::FlanT5Base => "google_flan-t5-base".to_string(),
+            Self::FlanT5Large => "google_flan-t5-large".to_string(),
+            Self::BartLargeCnn => "facebook_bart-large-cnn".to_string(),
+            Self::WhisperSmall => "openai_whisper-small".to_string(),
+            Self::WhisperLargeV3 => "openai_whisper-large-v3".to_string(),
+            Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
+            Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
+            Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
+            Self::Gpt2 => "gpt2_resolve".to_string(),
+            Self::ClipVitBase32 => "laion_CLIP-ViT-B-32-laion2B-s34B-b79K".to_string(),
+            Self::DistilRobertaEmotion => {
+                "olafuraron_emotion-english-distilroberta-base-safetensors".to_string()
+            }
             _ => self.repo_id().replace('/', "_"),
         }
     }
@@ -2115,14 +2155,14 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn hub_addresses_go_to_the_endpoint() {
-        let url = "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/config.json";
+        let url = "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/config.json";
         assert_eq!(
             on_endpoint(url, Some("https://hf-mirror.com")),
-            "https://hf-mirror.com/Qwen/Qwen3.5-4B/resolve/main/config.json"
+            "https://hf-mirror.com/kjarni-ai/Qwen3.5-4B/resolve/main/config.json"
         );
         assert_eq!(
             on_endpoint(url, Some(" http://127.0.0.1:8080/ ")),
-            "http://127.0.0.1:8080/Qwen/Qwen3.5-4B/resolve/main/config.json"
+            "http://127.0.0.1:8080/kjarni-ai/Qwen3.5-4B/resolve/main/config.json"
         );
         assert_eq!(
             on_endpoint(

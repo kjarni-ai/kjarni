@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Models download from the kjarni-ai organization on Hugging Face.** Every
+  registry model now comes from a kjarni-ai copy of its original, byte for
+  byte, so a model keeps working if its upstream repository moves or
+  disappears. Models already downloaded stay where they are and are not
+  downloaded again.
+
 - **Phi-3.5 on the GPU past 4,096 tokens.** A pass that reaches beyond the
   context Phi-3.5 was trained on uses LongRoPE's long factors, as transformers
   does. The CPU did; the GPU kept the short factors, so its logits drifted

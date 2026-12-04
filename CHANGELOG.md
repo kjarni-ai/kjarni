@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Models download from the kjarni-ai organization on Hugging Face.** Every
-  registry model except `distilroberta-emotion` now comes from a kjarni-ai copy
+  registry model now comes from a kjarni-ai copy
   of its original, byte for byte, so a model keeps working if its upstream
   repository moves or disappears. Models already downloaded stay where they are
   and are not downloaded again.

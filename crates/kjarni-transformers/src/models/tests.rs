@@ -201,9 +201,6 @@ fn test_repo_id_extraction() {
 #[test]
 fn registry_downloads_come_from_kjarni_ai() {
     for model in ModelType::all() {
-        if model == ModelType::DistilRobertaEmotion {
-            continue;
-        }
         let p = model.info().paths;
         let urls = [
             Some(p.weights_url),

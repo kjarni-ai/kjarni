@@ -642,11 +642,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Classification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1442,6 +1442,9 @@ impl ModelType {
             Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
             Self::Gpt2 => "gpt2_resolve".to_string(),
             Self::ClipVitBase32 => "laion_CLIP-ViT-B-32-laion2B-s34B-b79K".to_string(),
+            Self::DistilRobertaEmotion => {
+                "olafuraron_emotion-english-distilroberta-base-safetensors".to_string()
+            }
             _ => self.repo_id().replace('/', "_"),
         }
     }

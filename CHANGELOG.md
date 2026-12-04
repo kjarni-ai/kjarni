@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Models download from the kjarni-ai organization on Hugging Face.** Every
+  registry model except `distilroberta-emotion` now comes from a kjarni-ai copy
+  of its original, byte for byte, so a model keeps working if its upstream
+  repository moves or disappears. Models already downloaded stay where they are
+  and are not downloaded again.
+
 - **Speakers and word times from `kjarni serve`.** `/v1/audio/transcriptions`
   takes `speakers` and `max_speakers`, and `timestamp_granularities[]=word`
   adds `words` to `verbose_json` as OpenAI's API does, with each word's speaker

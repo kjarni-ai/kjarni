@@ -26,11 +26,7 @@ impl LoadedRoPE {
 
         let gpu = if load_gpu {
             let c = ctx.ok_or_else(|| anyhow::anyhow!("GPU RoPE requires Context"))?;
-            Some(Arc::new(GpuRoPE::new(
-                c,
-                &cpu_rope.cos_cache,
-                &cpu_rope.sin_cache,
-            )?))
+            Some(Arc::new(GpuRoPE::from_cpu_rope(c, &cpu_rope)?))
         } else {
             None
         };

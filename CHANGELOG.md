@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Phi-3.5 on the GPU past 4,096 tokens.** A pass that reaches beyond the
+  context Phi-3.5 was trained on uses LongRoPE's long factors, as transformers
+  does. The CPU did; the GPU kept the short factors, so its logits drifted
+  from transformers' once a conversation passed 4,096 tokens.
+
+- **GPT-2 checkpoints saved by transformers load.** `save_pretrained` names
+  the tensors `transformer.wte.weight` and so on and writes the context length
+  only as `n_positions`; Kjarni read neither, so a fine-tuned GPT-2 would not
+  load.
+
+- **Tiny Llama, Qwen2 and GPT-2 checkpoints in the tests.** Each is checked
+  against transformers on every `cargo test`: logits and greedy decoding
+  through the KV cache, as Mistral, Phi-3 and Qwen3.5 already were. The same
+  checks run on the GPU with `--include-ignored`.
+
 - **`kjarni similarity` takes every embedding model.** It refused MPNet and
   NomicBERT models (`mpnet-base-v2`, `nomic-embed-text`) as "not an encoder";
   it now accepts the same models as `Embedder`, with the same scores.

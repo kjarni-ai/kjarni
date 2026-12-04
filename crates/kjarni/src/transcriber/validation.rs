@@ -29,6 +29,19 @@ pub fn validate_audio_path(path: &Path) -> TranscriberResult<()> {
     Ok(())
 }
 
+/// A speaker limit needs speakers, and at least one of them.
+pub fn validate_speakers(speakers: bool, max_speakers: Option<usize>) -> TranscriberResult<()> {
+    match max_speakers {
+        Some(0) => Err(TranscriberError::InvalidConfig(
+            "max_speakers must be at least 1".into(),
+        )),
+        Some(_) if !speakers => Err(TranscriberError::InvalidConfig(
+            "max_speakers needs speakers turned on".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
 /// Sanity-check transcription configuration values.
 pub fn validate_config(language: Option<&str>, max_tokens: usize) -> TranscriberResult<()> {
     if let Some(lang) = language {
@@ -64,6 +77,14 @@ pub fn validate_config(language: Option<&str>, max_tokens: usize) -> Transcriber
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_speaker_limit_needs_speakers_and_one_at_least() {
+        assert!(validate_speakers(true, Some(2)).is_ok());
+        assert!(validate_speakers(false, None).is_ok());
+        assert!(validate_speakers(true, Some(0)).is_err());
+        assert!(validate_speakers(false, Some(2)).is_err());
+    }
 
     #[test]
     fn test_validate_missing_path() {

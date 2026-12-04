@@ -481,6 +481,25 @@ void test_transcriber() {
     auto refused = t->live(16000);
     ok(!refused && refused.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
        "Whisper cannot run live");
+
+    // Whisper's words say how sure it was of each.
+    auto timed = kjarni::Transcriber::create({.language = "en", .word_timestamps = true});
+    if (timed) {
+        auto w = timed->transcribe_file(wav.string());
+        bool sure = w && !w->segments.empty();
+        if (w) {
+            for (const auto& s : w->segments)
+                for (const auto& word : s.words)
+                    sure = sure && word.probability && *word.probability >= 0.f && *word.probability <= 1.f;
+        }
+        ok(sure, "each word has a probability");
+    }
+
+    auto prompted = kjarni::Transcriber::create({.language = "en", .prompt = "Ask not."});
+    ok(prompted.has_value(), "a prompt is accepted");
+    auto limited = kjarni::Transcriber::create({.max_speakers = 2});
+    ok(!limited && limited.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a speaker limit without speakers is refused");
 }
 
 void test_models() {

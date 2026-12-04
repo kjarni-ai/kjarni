@@ -20,6 +20,8 @@ type options struct {
 	translate      bool
 	wordTimestamps bool
 	speakers       bool
+	maxSpeakers    int
+	prompt         string
 
 	// Translator
 	from, to string
@@ -128,6 +130,26 @@ func WithWordTimestamps(enabled bool) Option {
 func WithSpeakers(enabled bool) Option {
 	return func(o *options) {
 		o.speakers = enabled
+	}
+}
+
+// WithMaxSpeakers makes a Transcriber with WithSpeakers name at most n
+// speakers, for a recording known to have that few: the voices heard longest
+// are kept, and the words of the others go to whoever is heard nearest them.
+func WithMaxSpeakers(n int) Option {
+	return func(o *options) {
+		o.maxSpeakers = n
+	}
+}
+
+// WithPrompt gives a Transcriber text to expect, such as the names, places
+// and terms in the recording, spelled as they should be written. Whisper reads
+// it as if it were said just before each 30-second window; a sentence in the
+// style of the transcript works better than a bare list. Qwen3-ASR reads it as
+// its context. Kyutai takes no prompt.
+func WithPrompt(text string) Option {
+	return func(o *options) {
+		o.prompt = text
 	}
 }
 

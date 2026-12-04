@@ -22,6 +22,8 @@ class KjarniTranscriberConfig(Structure):
         ("model_path", c_char_p),
         ("word_timestamps", c_int32),
         ("speakers", c_int32),
+        ("prompt", c_char_p),
+        ("max_speakers", c_int32),
     ]
 
 
@@ -40,6 +42,7 @@ class KjarniTranscriptionWord(Structure):
         ("end", c_float),
         ("text", c_char_p),
         ("speaker", c_int32),
+        ("probability", c_float),
         ("segment", c_size_t),
     ]
 
@@ -157,6 +160,9 @@ class Word(NamedTuple):
     end: float
     #: Who said it, as in :attr:`Segment.speaker`.
     speaker: Optional[int] = None
+    #: How sure the model was of the word, 0 to 1: Whisper's mean probability
+    #: of its tokens. None for models that give none (Kyutai).
+    probability: Optional[float] = None
 
 
 class Segment(NamedTuple):
@@ -276,6 +282,8 @@ class Transcriber:
         model_path: Optional[Union[str, os.PathLike]] = None,
         word_timestamps: bool = False,
         speakers: bool = False,
+        prompt: Optional[str] = None,
+        max_speakers: int = 0,
     ):
         """Load a Whisper model, downloading it on first use.
 
@@ -292,6 +300,14 @@ class Transcriber:
                 and a segment is split where its speaker changes. Loads NVIDIA's
                 Nemotron 3 Diarization with the model (a 400 MB download on first
                 use), and times words as `word_timestamps` does.
+            prompt: Text the model should expect, such as the names, places and
+                terms in the recording, spelled as they should be written. Whisper
+                reads it as if it were said just before each 30-second window; a
+                sentence in the style of the transcript works better than a bare
+                list. Qwen3-ASR reads it as its context. Kyutai takes no prompt.
+            max_speakers: With `speakers`, at most this many speakers: the voices
+                heard longest are kept, and the words of the others go to whoever
+                is heard nearest them. 0 for no limit.
         """
         config = _lib.kjarni_transcriber_config_default()
         config.device = KjarniDevice.GPU if device == "gpu" else KjarniDevice.CPU
@@ -299,6 +315,8 @@ class Transcriber:
         config.quiet = 1 if quiet else 0
         config.word_timestamps = 1 if word_timestamps else 0
         config.speakers = 1 if speakers else 0
+        config.max_speakers = max_speakers
+        config.prompt = encode_or_none(prompt)
         if model:
             config.model_name = model.encode("utf-8")
         config.language = encode_or_none(language)
@@ -415,7 +433,10 @@ class Transcriber:
             for i in range(raw.words_len):
                 w = raw.words[i]
                 if w.segment < raw.len:
-                    words[w.segment].append(Word(_decode(w.text), w.start, w.end, speaker(w.speaker)))
+                    words[w.segment].append(Word(
+                        _decode(w.text), w.start, w.end, speaker(w.speaker),
+                        None if w.probability < 0 else w.probability,
+                    ))
             segments = [
                 Segment(s.start, s.end, _decode(s.text), speaker(s.speaker), words[i])
                 for i, s in ((i, raw.segments[i]) for i in range(raw.len))

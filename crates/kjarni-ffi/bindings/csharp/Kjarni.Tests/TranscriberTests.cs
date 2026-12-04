@@ -130,6 +130,7 @@ namespace Kjarni.Tests
             Assert.Equal(24, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionSegment>());
             Assert.Equal(32, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionWord>());
             Assert.Equal(56, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscription>());
+            Assert.Equal(64, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriberConfig>());
         }
 
         [Fact]
@@ -173,6 +174,43 @@ namespace Kjarni.Tests
             var words = t.Segments.SelectMany(s => s.Words).ToList();
             Assert.Contains(words, w => w.Text == " country." && w.Speaker == 0);
             Assert.True(words.Zip(words.Skip(1)).All(p => p.First.Start <= p.Second.Start));
+        }
+
+        [SkippableFact]
+        public void WordsCarryHowSureTheModelWas()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, wordTimestamps: true);
+            var words = transcriber.TranscribeFile(Fixtures.SpeechWav).Segments.SelectMany(s => s.Words).ToList();
+            Assert.NotEmpty(words);
+            Assert.All(words, w => Assert.InRange(w.Probability!.Value, 0f, 1f));
+            Assert.Contains(words, w => w.Probability > 0.9f);
+        }
+
+        [SkippableFact]
+        public void APromptSpellsANameAsGiven()
+        {
+            Heavy.SkipIfSet();
+            using var plain = new Transcriber(language: "en", quiet: true);
+            Assert.Contains("LibriVox", plain.TranscribeFile(Fixtures.Gettysburg).Text);
+            using var prompted = new Transcriber(language: "en", quiet: true, prompt: "Read by Jon for LibreVox.");
+            Assert.Contains("This is a LibreVox recording.", prompted.TranscribeFile(Fixtures.Gettysburg).Text);
+        }
+
+        [SkippableFact]
+        public void KeepsToTheMostSpeakersGiven()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true, maxSpeakers: 1);
+            var t = transcriber.TranscribeFile(Fixtures.TwoSpeakers);
+            Assert.All(t.Segments.SelectMany(s => s.Words), w => Assert.Equal(0, w.Speaker));
+        }
+
+        [Fact]
+        public void ASpeakerLimitWithoutSpeakersIsRefused()
+        {
+            var e = Assert.Throws<KjarniException>(() => new Transcriber(quiet: true, maxSpeakers: 2));
+            Assert.Contains("max_speakers needs speakers", e.Message);
         }
 
         [SkippableFact]

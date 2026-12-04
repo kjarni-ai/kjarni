@@ -39,6 +39,15 @@ pub struct KjarniTranscriberConfig {
     /// Diarization with the model (a 400 MB download on first use), and times
     /// words as `word_timestamps` does.
     pub speakers: i32,
+    /// Text the model should expect, such as the names and terms in the
+    /// recording spelled as they should be written. Whisper reads it as if it
+    /// were said before each 30-second window; Qwen3-ASR as its context.
+    /// Null for none. Kyutai takes no prompt.
+    pub prompt: *const c_char,
+    /// With `speakers`, at most this many speakers: the voices heard longest
+    /// are kept, and the words of others go to whoever is heard nearest them.
+    /// 0 for no limit.
+    pub max_speakers: i32,
 }
 
 /// Get default transcriber configuration.
@@ -53,6 +62,8 @@ pub extern "C" fn kjarni_transcriber_config_default() -> KjarniTranscriberConfig
         model_path: ptr::null(),
         word_timestamps: 0,
         speakers: 0,
+        prompt: ptr::null(),
+        max_speakers: 0,
     }
 }
 
@@ -89,6 +100,9 @@ pub struct KjarniTranscriptionWord {
     /// Who says it, as in [`KjarniTranscriptionSegment::speaker`]; -1 without
     /// `speakers`.
     pub speaker: i32,
+    /// How sure the model was of the word, 0 to 1; -1 where the model gives
+    /// none (Kyutai).
+    pub probability: f32,
     /// The index in `segments` of the segment the word is in.
     pub segment: usize,
 }
@@ -152,6 +166,7 @@ impl KjarniTranscription {
                     end: w.end,
                     text: Self::c_string(&w.text),
                     speaker: speaker_number(w.speaker),
+                    probability: w.probability.unwrap_or(-1.0),
                     segment: i,
                 })
             })
@@ -578,6 +593,10 @@ pub unsafe extern "C" fn kjarni_transcriber_new(
                     Ok(p) => p,
                     Err(e) => return e,
                 };
+                let prompt = match opt_str(config.prompt) {
+                    Ok(p) => p,
+                    Err(e) => return e,
+                };
 
                 let mut builder = Transcriber::builder(model).timestamps(true);
                 if let Some(path) = model_path {
@@ -599,6 +618,12 @@ pub unsafe extern "C" fn kjarni_transcriber_new(
                 builder = builder
                     .word_timestamps(config.word_timestamps != 0)
                     .speakers(config.speakers != 0);
+                if let Some(prompt) = prompt {
+                    builder = builder.prompt(prompt);
+                }
+                if config.max_speakers > 0 {
+                    builder = builder.max_speakers(config.max_speakers as usize);
+                }
 
                 match get_runtime().block_on(builder.build()) {
                     Ok(inner) => {
@@ -1041,7 +1066,7 @@ mod tests {
         assert_eq!(size_of::<KjarniTranscriptionSegment>(), 24);
         assert_eq!(size_of::<KjarniTranscriptionWord>(), 32);
         assert_eq!(size_of::<KjarniTranscription>(), 56);
-        assert_eq!(size_of::<KjarniTranscriberConfig>(), 48);
+        assert_eq!(size_of::<KjarniTranscriberConfig>(), 64);
     }
 
     #[test]
@@ -1075,6 +1100,7 @@ mod tests {
             start,
             end: start + 0.5,
             speaker: Some(speaker),
+            probability: None,
         };
         let result = TranscriptionResult {
             text: " Ask not. Four score.".into(),

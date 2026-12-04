@@ -2,7 +2,7 @@ import array
 import unittest
 import wave
 
-from _support import PHOTOS, SPEECH_WAV, TWO_SPEAKERS, TempDir, heavy
+from _support import GETTYSBURG, PHOTOS, SPEECH_WAV, TWO_SPEAKERS, TempDir, heavy
 from kjarni import (
     CancelToken,
     ImageIndex,
@@ -143,7 +143,7 @@ class SubtitleFormattingTest(unittest.TestCase):
         self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionSegment), 24)
         self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionWord), 32)
         self.assertEqual(ctypes.sizeof(t.KjarniTranscription), 56)
-        self.assertEqual(ctypes.sizeof(t.KjarniTranscriberConfig), 48)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriberConfig), 64)
 
     def test_cues_name_their_speaker(self):
         segs = [Segment(0.0, 1.5, " Ask not.", speaker=1), Segment(1.5, 2.0, " Hm.")]
@@ -173,6 +173,20 @@ class SpeakerTest(unittest.TestCase):
                 turns.append(s.speaker)
         # Kennedy, the reader, then Kennedy again.
         self.assertEqual(turns, [0, 1, 0])
+
+    def test_keeps_to_the_most_speakers_given(self):
+        transcriber = Transcriber(language="en", quiet=True, speakers=True, max_speakers=1)
+        t = transcriber.transcribe_file(TWO_SPEAKERS)
+        words = [w for s in t.segments for w in s.words]
+        self.assertTrue(words)
+        self.assertTrue(all(w.speaker == 0 for w in words))
+        # Whisper's words say how sure it was of each.
+        self.assertTrue(all(0.0 <= w.probability <= 1.0 for w in words))
+
+    def test_a_prompt_reaches_the_model(self):
+        transcriber = Transcriber(language="en", quiet=True, prompt="Read by Jon for LibreVox.")
+        t = transcriber.transcribe_file(GETTYSBURG)
+        self.assertIn("This is a LibreVox recording.", t.text)
 
     def test_reports_progress_and_stops_when_cancelled(self):
         transcriber = Transcriber(language="en", quiet=True, speakers=True)

@@ -68,6 +68,9 @@ pub struct TranscriptionWord {
     pub end: f32,
     /// Who says it, with [`speakers`](super::TranscriberBuilder::speakers).
     pub speaker: Option<usize>,
+    /// How sure the model was of the word, 0 to 1: Whisper's mean probability
+    /// of the word's tokens. `None` for models that do not give one.
+    pub probability: Option<f32>,
 }
 
 // Streaming Token

@@ -38,6 +38,8 @@ pub async fn run(
     translate: bool,
     timestamps: bool,
     speakers: bool,
+    max_speakers: Option<usize>,
+    prompt: Option<&str>,
     format: &str,
     max_tokens: Option<usize>,
     no_stream: bool,
@@ -45,6 +47,7 @@ pub async fn run(
     quiet: bool,
 ) -> Result<()> {
     let output_format = OutputFormat::parse(format)?;
+    let speakers = speakers || max_speakers.is_some();
     let need_timestamps = timestamps || speakers || output_format.needs_timestamps();
 
     // Validate input file exists
@@ -86,6 +89,14 @@ pub async fn run(
 
     if speakers {
         builder = builder.speakers(true);
+    }
+
+    if let Some(n) = max_speakers {
+        builder = builder.max_speakers(n);
+    }
+
+    if let Some(text) = prompt {
+        builder = builder.prompt(text);
     }
 
     if let Some(max) = max_tokens {

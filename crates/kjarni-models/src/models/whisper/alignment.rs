@@ -16,8 +16,79 @@ use kjarni_transformers::cpu::encoder_decoder::{
 use kjarni_transformers::encoder_decoder::traits::{
     CpuCrossAttentionKVCache, CpuEncoderDecoderOps,
 };
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::{
+    WgpuContext,
+    encoder_decoder::traits::{GpuCrossAttentionKVCache, GpuEncoderDecoderOps},
+    gpu::{GpuFrameContext, GpuTensor},
+    models::base::ModelInput,
+};
 use ndarray::{Array2, Array3, Array4, Axis, s};
 use tokenizers::Tokenizer;
+
+/// The alignment heads' attention while the decoder reads each row of
+/// `tokens`, `[batch, tokens]`, on the GPU: for each row, for each head,
+/// `[tokens, frames]` over the row's first `frames` encoder frames. One pass
+/// of the decoder's layers up to the last alignment head, over the whole
+/// batch, reading back only those layers' cross-attention.
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) async fn gpu_alignment_attention(
+    ops: &dyn GpuEncoderDecoderOps,
+    context: &std::sync::Arc<WgpuContext>,
+    cross_kv: &GpuCrossAttentionKVCache,
+    tokens: &Array2<u32>,
+    heads: &[(usize, usize)],
+    frames: &[usize],
+) -> Result<Vec<Vec<Array2<f32>>>> {
+    let (batch, len) = tokens.dim();
+    let ids = GpuTensor::from_ndarray(context, tokens)?;
+    let mask = GpuTensor::from_ndarray(context, &Array2::<f32>::ones((batch, len)))?;
+    let needed = heads.iter().map(|&(l, _)| l + 1).max().unwrap_or(0);
+    let layers = ops.decoder().layers();
+    anyhow::ensure!(
+        needed <= layers.len() && needed <= cross_kv.0.len(),
+        "the decoder has {} layers; the alignment heads need {needed}",
+        layers.len()
+    );
+
+    let pool = context.get_inference_pool();
+    let pool_guard = pool.lock().await;
+    let mut frame = GpuFrameContext::new(context, pool_guard);
+    let (cmd, pool) = frame.resources();
+    let embedded = ops.embed_decoder_tokens(cmd, pool, ModelInput::TokensGpu(&ids), 0)?;
+    let mut hidden = ops.decoder().embed_norm(cmd, pool, &embedded)?;
+    let mut probs = Vec::new();
+    for (l, layer) in layers.iter().enumerate().take(needed) {
+        // Whisper normalizes each sublayer's input.
+        let (output, _, _, cross) = layer.forward_prenorm_with_cross_probs(
+            cmd,
+            &hidden,
+            &cross_kv.0[l],
+            &mask,
+            None,
+            None,
+            0,
+            pool,
+        )?;
+        if heads.iter().any(|&(hl, _)| hl == l) {
+            probs.push((l, cross));
+        }
+        hidden = output;
+    }
+    frame.finish();
+
+    let mut out = vec![vec![Array2::<f32>::zeros((0, 0)); heads.len()]; batch];
+    for (l, cross) in probs {
+        let cross: Array4<f32> = cross.to_ndarray_4d().await?;
+        for (i, &(_, h)) in heads.iter().enumerate().filter(|(_, x)| x.0 == l) {
+            for (r, row) in out.iter_mut().enumerate() {
+                let f = frames[r].min(cross.dim().3);
+                row[i] = cross.slice(s![r, h, .., ..f]).to_owned();
+            }
+        }
+    }
+    Ok(out)
+}
 
 /// Seconds per encoder frame: two log-mel hops.
 pub(super) const FRAME_SECONDS: f32 = 0.02;

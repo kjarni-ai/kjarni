@@ -1113,8 +1113,7 @@ struct TranscriberOptions {
     bool translate = false;
     bool gpu = false;
     bool quiet = true;
-    /// Times each word: segments then have `words`. Whisper times its words
-    /// on the CPU only.
+    /// Times each word: segments then have `words`.
     bool word_timestamps = false;
     /// Says who speaks: each segment and word gets a `speaker`, and a segment
     /// is split where its speaker changes. Loads NVIDIA's Nemotron 3

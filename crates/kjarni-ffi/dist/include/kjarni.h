@@ -789,8 +789,7 @@ typedef struct KjarniTranscriberConfig {
    */
   const char *model_path;
   /**
-   * Non-zero times each word: a transcript then has `words`. Whisper times
-   * its words on the CPU only.
+   * Non-zero times each word: a transcript then has `words`.
    */
   int32_t word_timestamps;
   /**

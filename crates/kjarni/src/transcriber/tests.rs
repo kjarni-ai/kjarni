@@ -744,6 +744,68 @@ mod tests {
         assert_eq!(on_cpu.text, on_gpu.text);
     }
 
+    /// Fills the GPU's memory but for about `free_mb`, with buffers made as
+    /// the inference pool makes its temporaries, and returns them. Uploads,
+    /// such as the spectrogram, still fit; a forward pass's temporaries do not.
+    fn fill_gpu(
+        ctx: &std::sync::Arc<kjarni_transformers::WgpuContext>,
+        free_mb: usize,
+    ) -> Vec<kjarni_transformers::gpu::GpuTensor> {
+        use kjarni_transformers::gpu::GpuTensor;
+        use kjarni_transformers::tensor::DType;
+        let mut kept = Vec::new();
+        for floats in [1usize << 28, 1 << 24, 1 << 18] {
+            loop {
+                let t = GpuTensor::uninitialized(ctx, vec![floats], DType::F32, "fill");
+                if ctx.check_out_of_memory().is_err() {
+                    break;
+                }
+                kept.push(t);
+                assert!(kept.len() < 100_000, "never ran out of memory");
+            }
+        }
+        let mut freed = 0;
+        while freed < free_mb << 20 {
+            freed += kept.pop().expect("filled nothing").num_elements() * 4;
+        }
+        // Buffers are released when the device is next polled.
+        kjarni_transformers::gpu_ops::context::drain(&ctx.device);
+        kept
+    }
+
+    /// Whisper loaded on a GPU that then runs out of memory returns an error
+    /// rather than panicking, and transcribes again once memory is free.
+    #[tokio::test]
+    #[ignore = "needs a GPU and whisper-small in the local model cache; fills the GPU's memory"]
+    async fn whisper_out_of_gpu_memory_is_an_error_not_a_panic() {
+        let ctx = kjarni_transformers::WgpuContext::new().await.unwrap();
+        let transcriber = Transcriber::builder("whisper-small")
+            .language("en")
+            .gpu()
+            .with_context(ctx.clone())
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let path = speech_fixture();
+
+        // Filled before the first transcription, so its temporaries, which
+        // the pool keeps for the next, have nowhere to go.
+        let filled = fill_gpu(&ctx, 32);
+        let error = transcriber
+            .transcribe_file(&path)
+            .expect_err("transcribed with the GPU full")
+            .to_string();
+        assert!(error.contains("out of GPU memory"), "{error}");
+
+        drop(filled);
+        let text = transcriber.transcribe_file(&path).unwrap().text;
+        assert!(
+            text.contains("ask not what your country can do for you"),
+            "{text}"
+        );
+    }
+
     const KYUTAI_KENNEDY: &str = "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.";
 
     async fn kyutai(gpu: bool) -> Transcriber {

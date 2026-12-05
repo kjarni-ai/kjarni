@@ -57,7 +57,8 @@ PyTorch reference in `crates/kjarni/tests/parity/`, written by `make.py` there,
 and `registry_parity.rs` checks it on the CPU and the GPU (run by
 `./test-everything.sh`). Adding such a model to the registry means adding it
 to `MODELS` in `make.py` and running it; a test that runs in CI fails until
-then.
+then. Speech models are the same with `speech.py` and
+`registry_speech_parity.rs`.
 
 **Tolerances.** Float weights match the reference within 1e-4 on tiny models; a
 real model's test states its tolerance next to the assertion. Greedy tokens

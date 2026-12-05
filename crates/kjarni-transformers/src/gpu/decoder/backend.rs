@@ -438,6 +438,7 @@ impl GpuDecoderBackend {
         let vec_data: Vec<f32> = bytemuck::cast_slice(&data).to_vec();
         drop(data);
         buffer.unmap();
+        self.context.check_out_of_memory()?;
 
         Ok(Array1::from_vec(vec_data))
     }

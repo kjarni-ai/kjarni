@@ -742,6 +742,7 @@ impl GpuTensor {
         });
 
         crate::gpu_ops::context::drain(device);
+        self.context.check_out_of_memory()?;
 
         rx.receive()
             .await

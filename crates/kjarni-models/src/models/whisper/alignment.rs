@@ -68,6 +68,7 @@ pub(super) async fn gpu_alignment_attention(
             None,
             None,
             0,
+            None,
             pool,
         )?;
         if heads.iter().any(|&(hl, _)| hl == l) {

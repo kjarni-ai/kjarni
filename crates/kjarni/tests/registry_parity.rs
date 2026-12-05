@@ -406,11 +406,6 @@ fn short(text: &str) -> String {
     }
 }
 
-/// T5 runs on the CPU only, and says so when asked for the GPU.
-fn cpu_only(model: &ModelType) -> bool {
-    model.info().architecture == kjarni::ModelArchitecture::T5
-}
-
 async fn check_all(dev: Dev) {
     // `KJARNI_PARITY_MODELS=bge-m3,toxic-bert` checks only those.
     let only = std::env::var("KJARNI_PARITY_MODELS").ok();
@@ -423,10 +418,6 @@ async fn check_all(dev: Dev) {
             continue;
         }
         let r = reference(name);
-        if dev == Dev::Gpu && cpu_only(&model) {
-            eprintln!("skipping: {name} on the GPU; T5 runs on the CPU only");
-            continue;
-        }
         let mut report = Report::default();
         let task = r["task"].as_str().unwrap();
         match task {

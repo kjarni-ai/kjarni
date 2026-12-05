@@ -8,7 +8,7 @@ use kjarni_transformers::common::{DecodingStrategy, HFGenerationConfig};
 use kjarni_transformers::encoder_decoder::{EncoderDecoderGenerator, EncoderDecoderLanguageModel};
 use kjarni_transformers::pipeline::Seq2SeqLoader;
 use kjarni_transformers::traits::Device;
-use kjarni_transformers::{ModelType, models::get_default_cache_dir};
+use kjarni_transformers::{ModelType, WgpuContext};
 
 /// The checkpoint from `var`, or else from the Hugging Face cache. Neither
 /// present: prints a `skipping:` line, which `test-everything.sh` lists in its
@@ -115,35 +115,16 @@ async fn grapheme_to_phoneme() {
         .await
         .unwrap();
     check(model, &[("<eng-us>: barbecued", "ˈbɑɹbɪkˌjud")]).await;
-
-    let dir = ModelType::ByT5G2p.cache_dir(&get_default_cache_dir());
-    let result = Seq2SeqLoader::load_from_pretrained::<T5Model>(
-        &dir,
-        Device::Wgpu,
-        None,
-        None,
-        HFGenerationConfig::load_or_default(&dir),
-    );
-    let err = result.err().expect("non-square T5 on the GPU must fail");
-    assert!(
-        err.to_string().contains("non-square attention") && err.to_string().contains("CPU only")
-    );
 }
 
+/// ByT5's heads are narrower than the model (6 of 64 against 1472), which the
+/// GPU attention takes from the config.
 #[tokio::test]
-async fn registry_g2p_rejects_gpu_without_a_checkpoint() {
-    let cache = tempfile::tempdir().unwrap();
-    let result = T5Model::from_registry(
-        ModelType::ByT5G2p,
-        Some(cache.path().into()),
-        Device::Wgpu,
-        None,
-        None,
-    )
-    .await;
-    let err = result.err().expect("registry ByT5 on the GPU must fail");
-    assert!(
-        err.to_string().contains("non-square attention") && err.to_string().contains("CPU only")
-    );
-    assert!(cache.path().read_dir().unwrap().next().is_none());
+#[ignore = "GPU required"]
+async fn grapheme_to_phoneme_on_the_gpu() {
+    let context = WgpuContext::new().await.unwrap();
+    let model = T5Model::from_registry(ModelType::ByT5G2p, None, Device::Wgpu, Some(context), None)
+        .await
+        .unwrap();
+    check(model, &[("<eng-us>: barbecued", "ˈbɑɹbɪkˌjud")]).await;
 }

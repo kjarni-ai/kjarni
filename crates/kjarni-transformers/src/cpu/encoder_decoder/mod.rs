@@ -6,6 +6,8 @@ pub mod decoder_cross_attn_layer;
 pub mod gpu_decoder;
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub mod gpu_encoder;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+mod gpu_parts;
 pub use crate::cpu::relative_position_bias;
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]

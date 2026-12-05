@@ -278,6 +278,7 @@ mod gpu_cross_decoder_test {
             Some(&gpu_encoder_mask),
             None,
             0,
+            None,
             &mut pool,
         )?;
 

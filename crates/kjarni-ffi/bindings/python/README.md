@@ -276,7 +276,6 @@ serialise calls. The engine already parallelises across cores inside a single ca
 
 **GPU.** Pass `device="gpu"` to a constructor. It uses WebGPU (Vulkan, DirectX 12 or
 Metal), so there is no CUDA toolkit to install, and the results match the CPU's.
-`Translator` runs on the CPU only for now.
 
 **Errors.** Failures raise `kjarni.KjarniException`, which carries the engine's message
 and error code.

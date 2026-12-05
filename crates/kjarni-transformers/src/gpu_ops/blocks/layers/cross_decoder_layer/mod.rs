@@ -41,15 +41,12 @@ impl GpuCrossDecoderLayer {
         ffn_norm_weights: GpuNormalizationWeights,
         metadata: &ModelMetadata,
     ) -> Result<Self> {
-        let hidden_size = metadata.hidden_size as u32;
-        let num_heads = metadata.num_attention_heads as u32;
-
         Ok(Self {
-            self_attn: GpuDecoderSelfAttention::new(context, hidden_size, num_heads),
+            self_attn: GpuDecoderSelfAttention::from_meta(context, metadata),
             self_attn_weights,
             self_attn_norm,
             self_attn_norm_weights,
-            cross_attn: GpuCrossAttention::new(context, hidden_size, num_heads),
+            cross_attn: GpuCrossAttention::from_meta(context, metadata),
             cross_attn_weights,
             cross_attn_norm,
             cross_attn_norm_weights,
@@ -85,17 +82,19 @@ impl GpuCrossDecoderLayer {
         encoder_mask: Option<&GpuTensor>,
         cached_kv: Option<(&GpuTensor, &GpuTensor)>,
         cache_len: usize,
+        position_bias: Option<&GpuTensor>,
         pool: &mut GpuTensorPool,
     ) -> Result<(GpuTensor, GpuTensor, GpuTensor)> {
         let residual = hidden_states;
 
-        let self_attn_out = self.self_attn.forward(
+        let self_attn_out = self.self_attn.forward_biased(
             encoder,
             residual,
             &self.self_attn_weights,
             decoder_mask,
             cached_kv,
             cache_len,
+            position_bias,
             pool,
         )?;
 
@@ -163,6 +162,7 @@ impl GpuCrossDecoderLayer {
         encoder_mask: Option<&GpuTensor>,
         cached_kv: Option<(&GpuTensor, &GpuTensor)>,
         cache_len: usize,
+        position_bias: Option<&GpuTensor>,
         pool: &mut GpuTensorPool,
     ) -> Result<(GpuTensor, GpuTensor, GpuTensor)> {
         let (output, k, v, _) = self.forward_prenorm_with_cross_probs(
@@ -173,6 +173,7 @@ impl GpuCrossDecoderLayer {
             encoder_mask,
             cached_kv,
             cache_len,
+            position_bias,
             pool,
         )?;
         Ok((output, k, v))
@@ -191,6 +192,7 @@ impl GpuCrossDecoderLayer {
         encoder_mask: Option<&GpuTensor>,
         cached_kv: Option<(&GpuTensor, &GpuTensor)>,
         cache_len: usize,
+        position_bias: Option<&GpuTensor>,
         pool: &mut GpuTensorPool,
     ) -> Result<(GpuTensor, GpuTensor, GpuTensor, GpuTensor)> {
         let shape = hidden_states.shape().to_vec();
@@ -198,13 +200,14 @@ impl GpuCrossDecoderLayer {
         let norm1 = pool.get(shape.clone());
         self.self_attn_norm
             .encode(encoder, &self.self_attn_norm_weights, hidden_states, &norm1);
-        let self_attn_out = self.self_attn.forward(
+        let self_attn_out = self.self_attn.forward_biased(
             encoder,
             &norm1,
             &self.self_attn_weights,
             decoder_mask,
             cached_kv,
             cache_len,
+            position_bias,
             pool,
         )?;
         let after_self = pool.get(shape.clone());

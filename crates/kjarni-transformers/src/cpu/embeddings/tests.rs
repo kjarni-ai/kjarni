@@ -509,6 +509,48 @@ mod embeddings_tests {
         assert!((output[[0, 0, 0]] - 0.5).abs() < 1e-3);
     }
 
+    #[cfg(target_endian = "little")]
+    #[test]
+    fn test_f32_table_stays_mapped_and_matches_dense_copy() {
+        let (vocab, hidden) = (50usize, 8usize);
+        let data: Vec<f32> = (0..vocab * hidden)
+            .map(|i| (i as f32).sin() * 3.7 - 0.123)
+            .collect();
+        let (_dir, weights) =
+            create_dummy_weights(vec![("w", data.clone(), vec![vocab, hidden])]);
+
+        let embeddings = Embeddings::from_weights(&weights, "w", None, None, None).unwrap();
+        assert!(matches!(
+            embeddings.word_embeddings,
+            EmbeddingData::MappedF32(_)
+        ));
+        assert_eq!(embeddings.word_embeddings.dtype(), DType::F32);
+
+        // Out-of-range ids are skipped, as for the dense variants.
+        let ids = arr2(&[[0u32, 49, 7, 7], [31, 1, 49, 0]]);
+        let out = embeddings.forward(&ids, None, 0, false);
+        for (b, row_ids) in [[0usize, 49, 7, 7], [31, 1, 49, 0]].iter().enumerate() {
+            for (j, &id) in row_ids.iter().enumerate() {
+                for k in 0..hidden {
+                    assert_eq!(
+                        out[[b, j, k]].to_bits(),
+                        data[id * hidden + k].to_bits(),
+                        "row {id} col {k} differs"
+                    );
+                }
+            }
+        }
+
+        // A tied output head still gets the dense matrix, built once.
+        let EmbeddingData::MappedF32(table) = &embeddings.word_embeddings else {
+            unreachable!()
+        };
+        let dense = table.to_array2();
+        assert_eq!(dense.as_slice().unwrap(), &data[..]);
+        assert!(Arc::ptr_eq(&dense, &table.to_array2()));
+        let _ = embeddings.word_embeddings.to_linear_layer();
+    }
+
     #[test]
     fn test_scaling_and_position_offset_logic() {
         let hidden_size = 4;

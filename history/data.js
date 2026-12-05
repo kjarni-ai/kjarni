@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796473941038,
+  "lastUpdate": 1796481161894,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7438,6 +7438,66 @@ window.BENCHMARK_DATA = {
           {
             "name": "windows-x64 decode",
             "value": 27.24,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7ae38352ae01852e1385867f582df768b9ff74ac",
+          "message": "Tiny encoders against transformers, GPU checks in CI (#334)",
+          "timestamp": "2026-12-05T14:02:42Z",
+          "tree_id": "a08815d919e9112afb5c6df25478d30ba86fd132",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/7ae38352ae01852e1385867f582df768b9ff74ac"
+        },
+        "date": 1796481161494,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 408.9,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.67,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 0.993"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 458.3,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.878"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 25.15,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.149"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 472.39,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.76,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
           }

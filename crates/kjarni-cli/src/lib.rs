@@ -1052,6 +1052,10 @@ pub enum ImageCommands {
         #[arg(short, long, default_value = "images.json")]
         output: String,
 
+        /// Embed the images on the GPU
+        #[arg(long)]
+        gpu: bool,
+
         /// Suppress progress output
         #[arg(short, long)]
         quiet: bool,

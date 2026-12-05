@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796488781484,
+  "lastUpdate": 1796502601342,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7620,6 +7620,66 @@ window.BENCHMARK_DATA = {
             "value": 38.56,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.995"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0e82216d211a59d6cd582d094b96e97c1e00f44c",
+          "message": "Whisper out of GPU memory is an error; speech models against transformers (#344)",
+          "timestamp": "2026-12-05T20:06:27Z",
+          "tree_id": "efb4752c2a538a0762b9a4e07d9cdc0c6568d601",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/0e82216d211a59d6cd582d094b96e97c1e00f44c"
+        },
+        "date": 1796502600777,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 498.27,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.85,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 463.16,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.875"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 29.43,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.955"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 551.87,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.017"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 24.92,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 0.991"
           }
         ]
       }

@@ -140,6 +140,12 @@ impl GpuTensorPool {
             }
         };
 
+        // A buffer that failed to allocate is invalid; kept, it would be handed
+        // out again after the error has been reported, and a command using it
+        // would then be fatal.
+        if context.out_of_memory_pending() {
+            return tensor;
+        }
         let size = tensor.num_elements();
         self.buffer_pool.entry(size).or_default().push(Pooled {
             buffer: tensor.shared_buffer(),

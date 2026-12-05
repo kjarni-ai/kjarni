@@ -199,6 +199,28 @@ impl WgpuContext {
         Ok(buffer)
     }
 
+    /// Whether an out-of-memory error is waiting for [`Self::check_out_of_memory`].
+    pub(crate) fn out_of_memory_pending(&self) -> bool {
+        self.out_of_memory.lock().unwrap().is_some()
+    }
+
+    /// Returns an error if the GPU ran out of memory since the last check.
+    ///
+    /// Buffers made without [`Self::upload_buffer`], such as the inference
+    /// pool's, are not checked when they are created; a failed one makes every
+    /// command that uses it a no-op, so whatever is read back is not the result.
+    /// Each readback calls this once the GPU is idle, and clears the error, so
+    /// the device can be used again once memory is freed.
+    pub fn check_out_of_memory(&self) -> Result<()> {
+        match self.out_of_memory.lock().unwrap().take() {
+            None => Ok(()),
+            Some(cause) => Err(anyhow!(
+                "out of GPU memory while running the model ({cause}). \
+                 Use a quantized build of the model, a shorter input, or run it on the CPU"
+            )),
+        }
+    }
+
     /// A uniform buffer holding `value`, shared with every other use of the same bytes.
     ///
     /// A token's dispatches repeat the last token's shapes almost exactly, and a buffer
@@ -680,13 +702,22 @@ mod memory_tests {
 ///
 /// wgpu's default ends the process on any such error. Running out of memory is
 /// one a caller can recover from, by loading a smaller model or using the CPU, so
-/// it is kept in `slot` for [`WgpuContext::upload_buffer`] to return. Anything
-/// else is a bug in a shader or in how it is driven, and still panics.
+/// it is kept in `slot`: [`WgpuContext::upload_buffer`] returns it at once, and
+/// a buffer created without a check (the inference pool's) is reported by
+/// [`WgpuContext::check_out_of_memory`] at the next readback. A buffer that
+/// failed to allocate is invalid, so every command that uses it until then is
+/// rejected too; those rejections are expected while an out-of-memory error is
+/// kept and are only logged. Any other error is a bug in a shader or in how it
+/// is driven, and still panics.
 fn on_device_error(slot: &std::sync::Mutex<Option<String>>, error: wgpu::Error) {
+    let mut kept = slot.lock().unwrap();
     match error {
         wgpu::Error::OutOfMemory { source } => {
             log::error!("GPU out of memory: {source}");
-            *slot.lock().unwrap() = Some(source.to_string());
+            kept.get_or_insert_with(|| source.to_string());
+        }
+        other if kept.is_some() => {
+            log::warn!("GPU command rejected after running out of memory: {other}");
         }
         other => panic!("wgpu error: {other}"),
     }
@@ -720,6 +751,35 @@ mod device_error_tests {
                 source: source("vkAllocateMemory failed"),
             },
         );
+        assert_eq!(
+            slot.lock().unwrap().as_deref(),
+            Some("vkAllocateMemory failed")
+        );
+    }
+
+    #[test]
+    fn errors_after_running_out_of_memory_are_not_fatal() {
+        let slot = std::sync::Mutex::new(None);
+        on_device_error(
+            &slot,
+            wgpu::Error::OutOfMemory {
+                source: source("vkAllocateMemory failed"),
+            },
+        );
+        on_device_error(
+            &slot,
+            wgpu::Error::Validation {
+                source: source("Buffer with 'GpuTensorPool' label is invalid"),
+                description: "Buffer with 'GpuTensorPool' label is invalid".into(),
+            },
+        );
+        on_device_error(
+            &slot,
+            wgpu::Error::OutOfMemory {
+                source: source("a second allocation failed"),
+            },
+        );
+        // The first cause is the one reported.
         assert_eq!(
             slot.lock().unwrap().as_deref(),
             Some("vkAllocateMemory failed")
@@ -776,5 +836,44 @@ mod device_error_tests {
             .upload_buffer("after", &chunk, usage)
             .expect("device unusable after OOM");
         assert_eq!(buffer.size(), chunk.len() as u64);
+    }
+
+    /// A buffer created without a check, as the inference pool creates its
+    /// temporaries, fails on a full GPU; a command that reads it, and the
+    /// readback after, give an error instead of a panic, and the device works
+    /// once memory is freed.
+    #[tokio::test]
+    #[ignore = "needs a GPU; fills its memory"]
+    async fn a_failed_temporary_is_an_error_at_the_next_readback() {
+        use crate::gpu::GpuTensor;
+        use crate::tensor::DType;
+
+        let ctx = WgpuContext::new().await.unwrap();
+        let out = GpuTensor::zeros(&ctx, vec![1024], DType::F32, "out").unwrap();
+        let usage = wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC;
+        let mut kept = Vec::new();
+        for piece in [1usize << 30, 1 << 26, 1 << 22] {
+            let chunk = vec![1u8; piece.min(ctx.device.limits().max_buffer_size as usize)];
+            while let Ok(buffer) = ctx.upload_buffer("fill", &chunk, usage) {
+                kept.push(buffer);
+            }
+        }
+
+        let temp = GpuTensor::uninitialized(&ctx, vec![64 << 20], DType::F32, "temp");
+        let mut encoder = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        encoder.copy_buffer_to_buffer(temp.buffer(), 0, out.buffer(), 0, 4096);
+        ctx.queue.submit(Some(encoder.finish()));
+        let error = out.read_raw_data().await.expect_err("read a failed buffer");
+        assert!(
+            error
+                .to_string()
+                .starts_with("out of GPU memory while running the model"),
+            "{error}"
+        );
+
+        drop((temp, kept));
+        assert_eq!(out.read_raw_data().await.unwrap(), vec![0u8; 4096]);
     }
 }

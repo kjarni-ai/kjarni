@@ -32,6 +32,7 @@ pub async fn read_buffer_2d(
     buffer_slice.map_async(wgpu::MapMode::Read, move |v| sender.send(v).unwrap());
 
     crate::gpu_ops::context::drain(&context.device);
+    context.check_out_of_memory()?;
 
     if let Some(Ok(())) = receiver.receive().await {
         let data = buffer_slice.get_mapped_range()?;
@@ -75,6 +76,7 @@ pub async fn read_buffer_3d(
     buffer_slice.map_async(wgpu::MapMode::Read, move |v| sender.send(v).unwrap());
 
     crate::gpu_ops::context::drain(&context.device);
+    context.check_out_of_memory()?;
 
     if let Some(Ok(())) = receiver.receive().await {
         let data = buffer_slice.get_mapped_range()?;

@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+- **Whisper on a full GPU returns an error instead of panicking.** A GPU
+  that ran out of memory while transcribing, after the model had loaded,
+  ended the process with a wgpu validation error. The out-of-memory error is
+  now kept, the commands that fail because of it are not fatal, the next
+  readback returns `out of GPU memory while running the model`, and a buffer
+  that failed to allocate is not handed out again; the device works again
+  once memory is freed. This holds for every model on the GPU.
+
+- **Every speech model in the registry checked against its reference.**
+  `registry_speech_parity.rs` transcribes, through `Transcriber`, the clips
+  `crates/kjarni/tests/parity/speech.py` gave to transformers 5.25.1 for
+  whisper-small, whisper-large-v3, whisper-large-v3-turbo and both Qwen3-ASR
+  models, on the CPU and the GPU, and the text must be the same. Whisper is
+  compared with timestamps on, as Kjarni always decodes it; where Whisper
+  ends a window early, transformers stops there and Kjarni transcribes the
+  rest, so transformers' text must be where Kjarni's begins. Kyutai STT
+  and Nemotron Diarization stay checked against moshi and transformers in
+  their own tests. A registry speech model without a reference fails a test
+  that runs in CI.
+
 - **Every encoder and seq2seq model in the registry checked against PyTorch,
   on the CPU and the GPU.** `crates/kjarni/tests/parity/make.py` records, for
   all 22 models, what sentence-transformers or transformers 4.57.3 computes from

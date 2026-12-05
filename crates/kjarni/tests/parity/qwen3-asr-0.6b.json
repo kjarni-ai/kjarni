@@ -1,0 +1,41 @@
+{
+ "model": "qwen3-asr-0.6b",
+ "kind": "qwen3-asr",
+ "source": {
+  "repo": "kjarni-ai/Qwen3-ASR-0.6B",
+  "commit": "4df3945ce386bff8c84714bde5b79617bdb5d245",
+  "weights_sha256": "d3f212dd20abecd315d830bc54ae3865e56ebfc3276484e57b771288ba27fd35"
+ },
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.25.1"
+ },
+ "clips": {
+  "kennedy": {
+   "file": "speech.wav",
+   "start": 0,
+   "end": 11
+  },
+  "two-speakers-29s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 29
+  }
+ },
+ "transcripts": {
+  "kennedy": {
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you; ask what you can do for your country.",
+    "reached": null
+   },
+   "language": "English"
+  },
+  "two-speakers-29s": {
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863. Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal.",
+    "reached": null
+   },
+   "language": "English"
+  }
+ }
+}

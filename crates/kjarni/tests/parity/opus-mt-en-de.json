@@ -2,7 +2,7 @@
 "model": "opus-mt-en-de",
 "task": "translation",
 "repo": "kjarni-ai/opus-mt-en-de",
-"commit": "709457e92fb92ac36bfff0bb9b7d32ee64e768e9",
+"commit": "af2aade7d6c73a538ebe381ff841e0cadcaee8f2",
 "weights_sha256": "3fb78700bce624990eff6468d0e14fbde18a6aedac35821fa8c0c4ead5fae014",
 "transformers": "4.57.3",
 "torch": "2.9.1+cu128",
@@ -79,6 +79,5 @@
 "default": "Kjarni führt Sprachmodelle auf Ihrem eigenen Computer aus.",
 "greedy": "Kjarni führt Sprachmodelle auf Ihrem eigenen Computer aus."
 }
-],
-"tokenizer_and_generation_config_from": "Helsinki-NLP/opus-mt-en-de"
+]
 }

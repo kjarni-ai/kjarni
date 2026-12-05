@@ -2,9 +2,8 @@
 "model": "bge-m3",
 "task": "embedding",
 "repo": "kjarni-ai/bge-m3",
-"commit": "9646088c0ae45d65afc4a496fe435646ec2ec6fd",
+"commit": "70e9577cae42c6c460894d456c5e0741089c9720",
 "weights_sha256": "993b2248881724788dcab8c644a91dfd63584b6e5604ff2037cb5541e1e38e7e",
-"modules_from": "BAAI/bge-m3",
 "transformers": "4.57.3",
 "torch": "2.9.1+cu128",
 "modules": [

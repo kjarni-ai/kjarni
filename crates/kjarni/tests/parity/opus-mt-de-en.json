@@ -2,7 +2,7 @@
 "model": "opus-mt-de-en",
 "task": "translation",
 "repo": "kjarni-ai/opus-mt-de-en",
-"commit": "86d75d0e2a75890f08353feee0d8420c0794755d",
+"commit": "9752c8c07ff79ecc2fb8a15c2c19b1ea32c056dc",
 "weights_sha256": "5b1a66c79f6e871eb01b8818819e29bbdb6a25139af210b97b6efbf862493b4d",
 "transformers": "4.57.3",
 "torch": "2.9.1+cu128",
@@ -75,6 +75,5 @@
 "default": "I read a good book yesterday.",
 "greedy": "I read a good book yesterday."
 }
-],
-"tokenizer_and_generation_config_from": "Helsinki-NLP/opus-mt-de-en"
+]
 }

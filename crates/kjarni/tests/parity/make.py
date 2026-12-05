@@ -135,27 +135,6 @@ def fetch(repo):
     return path, {"repo": repo, "commit": sha, "weights_sha256": weights}
 
 
-# kjarni-ai/bge-m3 leaves out sentence-transformers' modules.json and pooling
-# config, without which it mean-pools; the original takes the CLS token and
-# normalises, as Kjarni does.
-MODULES_FROM = {"bge-m3": "BAAI/bge-m3"}
-
-
-def with_modules(path, original):
-    """A folder holding `path`'s files and `original`'s sentence-transformers
-    module configuration."""
-    import tempfile
-    from huggingface_hub import hf_hub_download
-    merged = tempfile.mkdtemp()
-    for name in os.listdir(path):
-        os.symlink(os.path.join(path, name), os.path.join(merged, name))
-    for name in ("modules.json", "1_Pooling/config.json"):
-        src = hf_hub_download(original, name)
-        os.makedirs(os.path.dirname(os.path.join(merged, name)), exist_ok=True)
-        os.symlink(src, os.path.join(merged, name))
-    return merged
-
-
 def embedding(path):
     from sentence_transformers import SentenceTransformer
     model = SentenceTransformer(path, device="cpu", trust_remote_code=True)
@@ -246,27 +225,9 @@ def ner(path):
     return {"texts": out}
 
 
-# kjarni-ai's Marian repositories hold the weights and a tokenizer.json made
-# from the original's SentencePiece files, but not those files or a generation
-# config; transformers takes them from the original repository.
-TOKENIZER_FROM = {
-    "opus-mt-en-de": "Helsinki-NLP/opus-mt-en-de",
-    "opus-mt-de-en": "Helsinki-NLP/opus-mt-de-en",
-}
-
-
-def seq2seq(path, inputs, original=None):
-    tok = AutoTokenizer.from_pretrained(original or path)
+def seq2seq(path, inputs):
+    tok = AutoTokenizer.from_pretrained(path)
     model = AutoModelForSeq2SeqLM.from_pretrained(path).eval()
-    if original:
-        from transformers import GenerationConfig
-        model.generation_config = GenerationConfig.from_pretrained(original)
-    # kjarni-ai/distilbart-cnn-12-6 was re-saved with its config.json's generation
-    # fields set to null, which generate() refuses; its generation_config.json
-    # holds the original values.
-    for key, value in model.generation_config.to_diff_dict().items():
-        if hasattr(model.config, key) and getattr(model.config, key) is None:
-            setattr(model.config, key, value)
     out = []
     for text in inputs:
         enc = tok(text, return_tensors="pt", truncation=True)
@@ -291,9 +252,6 @@ def main():
         repo, task = MODELS[name]
         path, source = fetch(repo)
         if task == "embedding":
-            if name in MODULES_FROM:
-                path = with_modules(path, MODULES_FROM[name])
-                source["modules_from"] = MODULES_FROM[name]
             result = embedding(path)
         elif task == "classification":
             result = classification(path)
@@ -307,8 +265,7 @@ def main():
             result = seq2seq(path, SEQ2SEQ_INPUTS["summarization"])
         elif task == "translation":
             key = "translation-de" if name.endswith("de-en") else "translation-en"
-            result = seq2seq(path, SEQ2SEQ_INPUTS[key], TOKENIZER_FROM[name])
-            result["tokenizer_and_generation_config_from"] = TOKENIZER_FROM[name]
+            result = seq2seq(path, SEQ2SEQ_INPUTS[key])
         else:
             result = seq2seq(path, SEQ2SEQ_INPUTS["byt5" if "byt5" in name else "flan"])
         import transformers

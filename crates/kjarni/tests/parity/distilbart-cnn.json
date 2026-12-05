@@ -2,7 +2,7 @@
 "model": "distilbart-cnn",
 "task": "summarization",
 "repo": "kjarni-ai/distilbart-cnn-12-6",
-"commit": "89b608e8e1b45043e066a29a99b5a748485e31fa",
+"commit": "b4a914cff5d57a844d625067a466ea2c163a2e28",
 "weights_sha256": "e942e2ced1d3989fd26c207aa3c4868ebdb0b2184ab610c26639bea6293a7c5d",
 "transformers": "4.57.3",
 "torch": "2.9.1+cu128",

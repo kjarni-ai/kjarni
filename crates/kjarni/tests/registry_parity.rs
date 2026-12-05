@@ -28,7 +28,8 @@
 //! `every_registry_encoder_and_seq2seq_model_has_a_reference` runs everywhere;
 //! a model added to the registry without a reference fails it. The rest are
 //! `#[ignore]`d: they download every model, so they run in
-//! `./test-everything.sh`.
+//! `./test-everything.sh`. `KJARNI_PARITY_MODELS=bge-m3,toxic-bert` limits
+//! them to those models.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -411,9 +412,16 @@ fn cpu_only(model: &ModelType) -> bool {
 }
 
 async fn check_all(dev: Dev) {
+    // `KJARNI_PARITY_MODELS=bge-m3,toxic-bert` checks only those.
+    let only = std::env::var("KJARNI_PARITY_MODELS").ok();
     let mut failures = Vec::new();
     for model in ModelType::all().filter(covered) {
         let name = model.cli_name();
+        if let Some(only) = &only
+            && !only.split(',').any(|n| n.trim() == name)
+        {
+            continue;
+        }
         let r = reference(name);
         if dev == Dev::Gpu && cpu_only(&model) {
             eprintln!("skipping: {name} on the GPU; T5 runs on the CPU only");

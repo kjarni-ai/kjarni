@@ -8,14 +8,32 @@
   three inference outputs, so Python and C# gave wrong answers with three labels
   and refused any other number. Go gains `WithLabels` and `WithMultiLabel`, and
   C++ `ClassifierOptions::labels` and `multi_label`.
-
+- **Models download from the kjarni-ai organization on Hugging Face.** Every
+  registry model now comes from a kjarni-ai copy of its original, byte for
+  byte, so a model keeps working if its upstream repository moves or
+  disappears. Models already downloaded stay where they are and are not
+  downloaded again.
+- **Phi-3.5 on the GPU past 4,096 tokens.** A pass that reaches beyond the
+  context Phi-3.5 was trained on uses LongRoPE's long factors, as transformers
+  does. The CPU did; the GPU kept the short factors, so its logits drifted
+  from transformers' once a conversation passed 4,096 tokens.
+- **GPT-2 checkpoints saved by transformers load.** `save_pretrained` names
+  the tensors `transformer.wte.weight` and so on and writes the context length
+  only as `n_positions`; Kjarni read neither, so a fine-tuned GPT-2 would not
+  load.
+- **Tiny Llama, Qwen2 and GPT-2 checkpoints in the tests.** Each is checked
+  against transformers on every `cargo test`: logits and greedy decoding
+  through the KV cache, as Mistral, Phi-3 and Qwen3.5 already were. The same
+  checks run on the GPU with `--include-ignored`.
+- **`kjarni similarity` takes every embedding model.** It refused MPNet and
+  NomicBERT models (`mpnet-base-v2`, `nomic-embed-text`) as "not an encoder";
+  it now accepts the same models as `Embedder`, with the same scores.
 - **Speakers and word times from `kjarni serve`.** `/v1/audio/transcriptions`
   takes `speakers` and `max_speakers`, and `timestamp_granularities[]=word`
   adds `words` to `verbose_json` as OpenAI's API does, with each word's speaker
   and probability. One speaker model serves every transcriber.
   `Transcriber::with_speakers` and `with_word_timestamps` set both for one job,
   and `Diarizer` loads the speaker model to share.
-
 - **A prompt for names and terms.** `.prompt(text)` on the transcriber
   builder, `kjarni transcribe --prompt`, and `prompt` in every binding and in
   `kjarni serve`'s `/v1/audio/transcriptions` give the model text to expect,

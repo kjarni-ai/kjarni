@@ -666,7 +666,7 @@ impl Qwen3_5GpuDecoder {
             position_offset + seq <= capacity,
             "KV cache holds {capacity} tokens, {position_offset} + {seq} do not fit"
         );
-        let (cos, sin) = self.rope.tables();
+        let (cos, sin) = self.rope.tables(position_offset + seq);
         let rope_stride = cos.shape()[1] as u32;
 
         let q = pool.get(vec![batch, heads, seq, d]);

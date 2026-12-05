@@ -124,3 +124,66 @@ where
         "long prompt, greedy"
     );
 }
+
+/// [`assert_matches_transformers`] on the GPU: the same logits and greedy
+/// continuations, through `GpuDecoderBackend`.
+pub(crate) async fn assert_matches_transformers_on_gpu<M>(model: &M, dir: &Path, tol: f32)
+where
+    M: DecoderLanguageModel + LanguageModel,
+{
+    let backend = GpuDecoderBackend::new(model.context().expect("a GPU model")).unwrap();
+    let run = async |ids: &[u32], cache: &mut dyn Cache| {
+        backend.forward_batch(model, ids, cache).await.unwrap()
+    };
+    let greedy = async |prompt: &[u32], n: usize| {
+        let mut cache = model.new_cache(1, 256, 1).unwrap();
+        let first = run(prompt, cache.as_mut()).await;
+        let mut next = argmax(first.row(prompt.len() - 1));
+        let mut out = vec![next];
+        while out.len() < n {
+            next = argmax(run(&[next], cache.as_mut()).await.row(0));
+            out.push(next);
+        }
+        out
+    };
+    let e = Expected::read(dir);
+
+    let short = e.ids("short_ids");
+    let mut cache = model.new_cache(1, 256, 1).unwrap();
+    let got = run(&short, cache.as_mut()).await;
+    for (pos, row) in e.0["short_logits"].as_array().unwrap().iter().enumerate() {
+        for (i, w) in Expected::floats(row).iter().enumerate() {
+            let g = got[[pos, i]];
+            assert!(
+                (g - w).abs() < tol,
+                "GPU, short prompt, position {pos}, logit {i}: {g} vs {w}"
+            );
+        }
+    }
+
+    let long = e.ids("long_ids");
+    let mut cache = model.new_cache(1, 256, 1).unwrap();
+    let got = run(&long, cache.as_mut()).await;
+    let last = got.row(long.len() - 1);
+    for (i, w) in Expected::floats(&e.0["long_last_logits"])
+        .iter()
+        .enumerate()
+    {
+        assert!(
+            (last[i] - w).abs() < tol,
+            "GPU, long prompt, logit {i}: {} vs {w}",
+            last[i]
+        );
+    }
+
+    assert_eq!(
+        greedy(&short, 12).await,
+        e.ids("short_greedy"),
+        "GPU, short prompt, greedy"
+    );
+    assert_eq!(
+        greedy(&long, 12).await,
+        e.ids("long_greedy"),
+        "GPU, long prompt, greedy"
+    );
+}

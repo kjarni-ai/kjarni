@@ -1,0 +1,324 @@
+{
+"model": "distilbert-ner",
+"task": "ner",
+"repo": "kjarni-ai/distilbert-NER",
+"commit": "18d46252ee6c4d0bd85e23bfb9571232361e7daf",
+"weights_sha256": "235ecd699f650ca36513b122d11ce5a80339be1388f06c33c2278368b99914e1",
+"transformers": "4.57.3",
+"torch": "2.9.1+cu128",
+"texts": [
+{
+"text": "Barack Obama was born in Hawaii and worked in Washington for the United Nations.",
+"aggregation": "simple",
+"entities": [
+{
+"label": "PER",
+"word": "Barack Obama",
+"start": 0,
+"end": 12,
+"score": 0.998349
+},
+{
+"label": "LOC",
+"word": "Hawaii",
+"start": 25,
+"end": 31,
+"score": 0.998667
+},
+{
+"label": "LOC",
+"word": "Washington",
+"start": 46,
+"end": 56,
+"score": 0.997949
+},
+{
+"label": "ORG",
+"word": "United Nations",
+"start": 65,
+"end": 79,
+"score": 0.920205
+}
+]
+},
+{
+"text": "Ólafur works at Microsoft in Reykjavík.",
+"aggregation": "simple",
+"entities": [
+{
+"label": "PER",
+"word": "Ó",
+"start": 0,
+"end": 1,
+"score": 0.998927
+},
+{
+"label": "PER",
+"word": "##la",
+"start": 1,
+"end": 3,
+"score": 0.99896
+},
+{
+"label": "PER",
+"word": "##fu",
+"start": 3,
+"end": 5,
+"score": 0.998922
+},
+{
+"label": "PER",
+"word": "##r",
+"start": 5,
+"end": 6,
+"score": 0.998748
+},
+{
+"label": "ORG",
+"word": "Microsoft",
+"start": 16,
+"end": 25,
+"score": 0.997186
+},
+{
+"label": "LOC",
+"word": "Rey",
+"start": 29,
+"end": 32,
+"score": 0.995209
+},
+{
+"label": "LOC",
+"word": "##k",
+"start": 32,
+"end": 33,
+"score": 0.990682
+},
+{
+"label": "LOC",
+"word": "##ja",
+"start": 33,
+"end": 35,
+"score": 0.990505
+},
+{
+"label": "LOC",
+"word": "##v",
+"start": 35,
+"end": 36,
+"score": 0.978983
+},
+{
+"label": "LOC",
+"word": "##ík",
+"start": 36,
+"end": 38,
+"score": 0.957048
+}
+]
+},
+{
+"text": "Angela Merkel met Emmanuel Macron in Paris on Monday.",
+"aggregation": "simple",
+"entities": [
+{
+"label": "PER",
+"word": "Angela Merkel",
+"start": 0,
+"end": 13,
+"score": 0.99862
+},
+{
+"label": "PER",
+"word": "Emmanuel Macron",
+"start": 18,
+"end": 33,
+"score": 0.998957
+},
+{
+"label": "LOC",
+"word": "Paris",
+"start": 37,
+"end": 42,
+"score": 0.998225
+}
+]
+},
+{
+"text": "Barack Obama was born in Hawaii and worked in Washington for the United Nations.",
+"aggregation": "first",
+"entities": [
+{
+"label": "PER",
+"word": "Barack Obama",
+"start": 0,
+"end": 12,
+"score": 0.998349
+},
+{
+"label": "LOC",
+"word": "Hawaii",
+"start": 25,
+"end": 31,
+"score": 0.998667
+},
+{
+"label": "LOC",
+"word": "Washington",
+"start": 46,
+"end": 56,
+"score": 0.997949
+},
+{
+"label": "ORG",
+"word": "United Nations",
+"start": 65,
+"end": 79,
+"score": 0.920205
+}
+]
+},
+{
+"text": "Ólafur works at Microsoft in Reykjavík.",
+"aggregation": "first",
+"entities": [
+{
+"label": "PER",
+"word": "Ólafur",
+"start": 0,
+"end": 6,
+"score": 0.998927
+},
+{
+"label": "ORG",
+"word": "Microsoft",
+"start": 16,
+"end": 25,
+"score": 0.997186
+},
+{
+"label": "LOC",
+"word": "Reykjavík",
+"start": 29,
+"end": 38,
+"score": 0.995209
+}
+]
+},
+{
+"text": "Angela Merkel met Emmanuel Macron in Paris on Monday.",
+"aggregation": "first",
+"entities": [
+{
+"label": "PER",
+"word": "Angela Merkel",
+"start": 0,
+"end": 13,
+"score": 0.998659
+},
+{
+"label": "PER",
+"word": "Emmanuel Macron",
+"start": 18,
+"end": 33,
+"score": 0.999019
+},
+{
+"label": "LOC",
+"word": "Paris",
+"start": 37,
+"end": 42,
+"score": 0.998225
+}
+]
+},
+{
+"text": "Barack Obama was born in Hawaii and worked in Washington for the United Nations.",
+"aggregation": "max",
+"entities": [
+{
+"label": "PER",
+"word": "Barack Obama",
+"start": 0,
+"end": 12,
+"score": 0.998349
+},
+{
+"label": "LOC",
+"word": "Hawaii",
+"start": 25,
+"end": 31,
+"score": 0.998667
+},
+{
+"label": "LOC",
+"word": "Washington",
+"start": 46,
+"end": 56,
+"score": 0.997949
+},
+{
+"label": "ORG",
+"word": "United Nations",
+"start": 65,
+"end": 79,
+"score": 0.920205
+}
+]
+},
+{
+"text": "Ólafur works at Microsoft in Reykjavík.",
+"aggregation": "max",
+"entities": [
+{
+"label": "PER",
+"word": "Ólafur",
+"start": 0,
+"end": 6,
+"score": 0.99896
+},
+{
+"label": "ORG",
+"word": "Microsoft",
+"start": 16,
+"end": 25,
+"score": 0.997186
+},
+{
+"label": "LOC",
+"word": "Reykjavík",
+"start": 29,
+"end": 38,
+"score": 0.995209
+}
+]
+},
+{
+"text": "Angela Merkel met Emmanuel Macron in Paris on Monday.",
+"aggregation": "max",
+"entities": [
+{
+"label": "PER",
+"word": "Angela Merkel",
+"start": 0,
+"end": 13,
+"score": 0.998659
+},
+{
+"label": "PER",
+"word": "Emmanuel Macron",
+"start": 18,
+"end": 33,
+"score": 0.99902
+},
+{
+"label": "LOC",
+"word": "Paris",
+"start": 37,
+"end": 42,
+"score": 0.998225
+}
+]
+}
+]
+}

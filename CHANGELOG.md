@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Every encoder and seq2seq model in the registry checked against PyTorch,
+  on the CPU and the GPU.** `crates/kjarni/tests/parity/make.py` records, for
+  all 22 models, what sentence-transformers or transformers 4.57.3 computes from
+  the same kjarni-ai repository; `registry_parity.rs` compares Kjarni's task API
+  with it: embeddings, logits and scores, reranking, zero-shot, entities and
+  generated text, on mixed lengths, several languages and a text over 512
+  tokens. A registry model without a reference fails a test that runs in CI.
+
 - **BART reads its forced first and last tokens from `generation_config.json`.**
   transformers saves the forced BOS token only there, and reads it from there
   first; Kjarni read only `config.json`, so a BART saved by a current

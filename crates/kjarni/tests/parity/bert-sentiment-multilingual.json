@@ -1,0 +1,121 @@
+{
+"model": "bert-sentiment-multilingual",
+"task": "classification",
+"repo": "kjarni-ai/bert-base-multilingual-uncased-sentiment",
+"commit": "42fa8cfcdf10c29500c3f16fdf441b3a5ed7b48e",
+"weights_sha256": "0435c6c12c80a0a2206137c9fa8f6478fce4f4de88ac3d43d0f0e0da3c8c767b",
+"transformers": "4.57.3",
+"torch": "2.9.1+cu128",
+"labels": [
+"1 star",
+"2 stars",
+"3 stars",
+"4 stars",
+"5 stars"
+],
+"problem_type": null,
+"texts": [
+{
+"text": "The quick brown fox jumps over the lazy dog.",
+"logits": [
+-0.543613,
+-0.290011,
+0.060527,
+0.360197,
+0.002856
+],
+"scores": {
+"4 stars": 0.296951,
+"3 stars": 0.220059,
+"5 stars": 0.207727,
+"2 stars": 0.15499,
+"1 star": 0.120272
+}
+},
+{
+"text": "I absolutely loved this film, the acting was superb!",
+"logits": [
+-2.355038,
+-2.535568,
+-1.136872,
+1.313911,
+3.854342
+],
+"scores": {
+"5 stars": 0.918005,
+"4 stars": 0.072369,
+"3 stars": 0.00624,
+"1 star": 0.001846,
+"2 stars": 0.001541
+}
+},
+{
+"text": "This is the worst service I have ever experienced. Never again.",
+"logits": [
+4.796996,
+1.716424,
+-0.755264,
+-3.147149,
+-1.917825
+],
+"scores": {
+"1 star": 0.951132,
+"2 stars": 0.043688,
+"3 stars": 0.003689,
+"5 stars": 0.001154,
+"4 stars": 0.000337
+}
+},
+{
+"text": "Reykjavík er höfuðborg Íslands og stærsta borg landsins.",
+"logits": [
+-1.025949,
+-1.136049,
+-0.405568,
+0.658217,
+1.598377
+],
+"scores": {
+"5 stars": 0.6014,
+"4 stars": 0.234886,
+"3 stars": 0.08107,
+"1 star": 0.043595,
+"2 stars": 0.03905
+}
+},
+{
+"text": "Das Wetter ist heute sehr schön, wir gehen in den Park.",
+"logits": [
+-2.391943,
+-2.014256,
+-0.091461,
+1.567123,
+2.280593
+],
+"scores": {
+"5 stars": 0.622581,
+"4 stars": 0.305028,
+"3 stars": 0.05808,
+"2 stars": 0.008491,
+"1 star": 0.00582
+}
+},
+{
+"text": "Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers. Iceland is a Nordic island country in the North Atlantic Ocean. It has a population of about four hundred thousand people, most of whom live in and around the capital, Reykjavík. The island is volcanically and geologically active, and its interior is a plateau of sand fields, mountains and glaciers.",
+"logits": [
+-0.62071,
+-0.387794,
+-0.085019,
+0.457224,
+0.384902
+],
+"scores": {
+"4 stars": 0.304737,
+"5 stars": 0.283476,
+"3 stars": 0.177187,
+"2 stars": 0.1309,
+"1 star": 0.103701
+}
+}
+]
+}

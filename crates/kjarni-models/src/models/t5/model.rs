@@ -25,7 +25,7 @@ use kjarni_transformers::{
         },
     },
     encoder_decoder::{
-        config::TranslationParams,
+        config::{PositionEncodingType, TranslationParams},
         traits::{
             CpuCrossDecoder, CpuEncoderDecoderOps, EncoderDecoderLanguageModel, GpuCrossDecoder,
             GpuEncoderDecoderOps,
@@ -98,8 +98,14 @@ impl EncoderDecoderModelFactory for T5Model {
 
         // CPU Backends
         if device.is_cpu() || load_config.offload_embeddings {
+            let buckets = PositionEncodingType::RelativeBias {
+                num_buckets: config.relative_attention_num_buckets,
+                max_distance: config.relative_attention_max_distance,
+            };
+
             // T5 Encoder
-            let enc_config = Seq2SeqEncoderConfig::t5();
+            let mut enc_config = Seq2SeqEncoderConfig::t5();
+            enc_config.position_encoding = buckets.clone();
             cpu_enc = Some(Box::new(Seq2SeqCPUEncoder::new(
                 weights,
                 config.as_ref(),
@@ -108,7 +114,8 @@ impl EncoderDecoderModelFactory for T5Model {
             )?) as Box<dyn CpuEncoder>);
 
             // T5 Decoder
-            let dec_config = Seq2SeqDecoderConfig::t5();
+            let mut dec_config = Seq2SeqDecoderConfig::t5();
+            dec_config.position_encoding = buckets;
             cpu_dec = Some(Box::new(Seq2SeqCPUDecoder::new(
                 weights,
                 config.as_ref(),

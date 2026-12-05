@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **BART reads its forced first and last tokens from `generation_config.json`.**
+  transformers saves the forced BOS token only there, and reads it from there
+  first; Kjarni read only `config.json`, so a BART saved by a current
+  transformers generated without it and every token after differed. A config
+  without `bos_token_id` now loads, with transformers' default of 0.
+
+- **T5 reads its relative-position buckets from the config.** The number of
+  buckets and the maximum distance were fixed at 32 and 128, the values every
+  registry T5 uses; a T5 with others failed or computed the wrong bias.
+
+- **Tiny BART, Marian and T5 checked against transformers.** Logits at every
+  position and one token at a time through the cache, greedy decoding, and beam
+  search with and without no-repeat n-grams, minimum length and early stopping;
+  BART and Marian also on the GPU, in CI through lavapipe.
+
 - **Zero-shot classification from every binding.** Labels given to a
   `Classifier` with a zero-shot model such as `minilm-zeroshot` are now the
   labels to choose from, any number of them. Before, they renamed the model's

@@ -35,10 +35,11 @@ Tests marked `#[ignore]` need models in the local cache or reference files; the
 script runs them with `--include-ignored`. [#333](https://github.com/kjarni-ai/kjarni/issues/333)
 lists which reference checks each architecture has.
 
-**Tiny models.** Every architecture also has a tiny random checkpoint (two
-layers, under 1 MB) with the `make.py` that wrote it and transformers' outputs
-in `expected.json`: decoders in `crates/kjarni-models/src/models/<arch>/testdata/`,
-encoders in `crates/kjarni-models/tests/tiny/`. They need no downloads, so they
+**Tiny models.** Most architectures also have a tiny random checkpoint (two
+layers, about 1 MB) with the script that wrote it and transformers' outputs in
+`expected.json`: decoders in `crates/kjarni-models/src/models/<arch>/testdata/`,
+encoders (`make.py`) and BART, Marian and T5 (`seq2seq.py`) in
+`crates/kjarni-models/tests/tiny/`; #333 lists those still missing. They need no downloads, so they
 run in every `cargo test`. To add one, build the model from a config with
 seeded random weights, record greedy tokens as the argmax of a full forward
 pass (not `generate()`), check it on the CPU in a normal test and on the GPU in

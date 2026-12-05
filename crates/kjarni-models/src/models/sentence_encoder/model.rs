@@ -37,7 +37,7 @@ use kjarni_transformers::{
 
 use super::configs::{BertConfig, DistilBertConfig};
 use crate::MpnetConfig;
-use crate::models::sequence_classifier::configs::RobertaConfig;
+use crate::models::sequence_classifier::configs::{RobertaConfig, unprefixed};
 
 /// Sentence encoder for semantic similarity tasks.
 pub struct SentenceEncoder {
@@ -50,11 +50,13 @@ pub struct SentenceEncoder {
 impl EncoderModelFactory for SentenceEncoder {
     fn load_config(weights: &ModelWeights) -> Result<Arc<dyn ModelConfig>> {
         if weights.is_distilbert() {
-            Ok(Arc::new(DistilBertConfig::from_json(
-                weights.config_json(),
-            )?))
+            let mut config = DistilBertConfig::from_json(weights.config_json())?;
+            config.unprefixed = unprefixed(weights, "distilbert.");
+            Ok(Arc::new(config))
         } else if weights.is_roberta() || weights.is_distilroberta() {
-            Ok(Arc::new(RobertaConfig::from_json(weights.config_json())?))
+            let mut config = RobertaConfig::from_json(weights.config_json())?;
+            config.unprefixed = unprefixed(weights, "roberta.");
+            Ok(Arc::new(config))
         } else if weights.is_mpnet() {
             Ok(Arc::new(MpnetConfig::from_json(weights.config_json())?))
         } else {

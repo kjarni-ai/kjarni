@@ -8,6 +8,24 @@
   three inference outputs, so Python and C# gave wrong answers with three labels
   and refused any other number. Go gains `WithLabels` and `WithMultiLabel`, and
   C++ `ClassifierOptions::labels` and `multi_label`.
+- **RoBERTa and DistilBERT sentence encoders saved by sentence-transformers
+  load.** A bare `RobertaModel` or `DistilBertModel` names its tensors without
+  the `roberta.` or `distilbert.` prefix; Kjarni required it, so models such as
+  all-distilroberta-v1 failed to load from a folder.
+
+- **Tiny encoders checked against transformers on every `cargo test`.** BERT,
+  RoBERTa, XLM-RoBERTa, DistilBERT and MPNet (every hidden state, mean and CLS
+  pooling), a cross-encoder, RoBERTa and DistilBERT classifiers, and BERT and
+  DistilBERT token classifiers, on mixed-length batches and one over 1,000
+  tokens.
+
+- **GPU checks in CI.** A new job runs every tiny model on the GPU code path
+  through lavapipe, Mesa's Vulkan driver on the CPU. `CONTRIBUTING.md`
+  describes the tiny models, the tolerances and how to add one.
+
+- **`test-everything.sh` lists skipped tests.** A test that cannot run here
+  prints `skipping:` and passes; the summary now lists those lines. The C# and
+  C++ stages use the library just built, following `CARGO_TARGET_DIR`.
 - **Models download from the kjarni-ai organization on Hugging Face.** Every
   registry model now comes from a kjarni-ai copy of its original, byte for
   byte, so a model keeps working if its upstream repository moves or

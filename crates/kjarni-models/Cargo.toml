@@ -11,6 +11,9 @@ homepage.workspace = true
 documentation.workspace = true
 keywords.workspace = true
 categories.workspace = true
+# The tiny reference checkpoints the tests compare against transformers. Tests
+# read them at run time from the repository; the published crate needs none.
+exclude = ["tests/tiny/", "src/models/*/testdata/"]
 
 [dependencies]
 kjarni-transformers = { workspace = true }

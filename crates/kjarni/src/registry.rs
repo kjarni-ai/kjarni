@@ -247,7 +247,7 @@ mod tests {
             banner,
             "! GGUF requested but not available for this model. Downloading SafeTensors.\n\
              Downloading minilm-l6-v2...\n  \
-             Repository: sentence-transformers/all-MiniLM-L6-v2\n  \
+             Repository: kjarni-ai/all-MiniLM-L6-v2\n  \
              Format:     SafeTensors (Standard)\n  \
              Size:       ~90 MB\n  \
              Destination: /cache/minilm\n\n"

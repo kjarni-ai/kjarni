@@ -24,14 +24,14 @@ fn reads_fused_projections_and_long_rope_from_the_checkpoint() {
 /// The short prompt stays inside the 64 positions the model was trained on,
 /// where LongRoPE uses its short factors; the long one reaches past them.
 #[test]
-fn logits_and_greedy_decoding_match_transformers() {
+fn tiny_logits_and_greedy_decoding_match_transformers() {
     let model = PhiModel::from_pretrained(&dir(), Device::Cpu, None, None, None).unwrap();
     assert_matches_transformers(&model, &dir(), 1e-4);
 }
 
 #[tokio::test]
 #[ignore = "GPU required"]
-async fn logits_and_greedy_decoding_match_transformers_on_the_gpu() {
+async fn tiny_logits_and_greedy_decoding_match_transformers_on_the_gpu() {
     let ctx = kjarni_transformers::WgpuContext::new().await.unwrap();
     let model = PhiModel::from_pretrained(&dir(), Device::Wgpu, Some(ctx), None, None).unwrap();
     crate::models::tiny_fixture::assert_matches_transformers_on_gpu(&model, &dir(), 1e-4).await;

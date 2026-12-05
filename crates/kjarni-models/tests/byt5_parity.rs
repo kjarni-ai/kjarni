@@ -10,18 +10,48 @@ use kjarni_transformers::pipeline::Seq2SeqLoader;
 use kjarni_transformers::traits::Device;
 use kjarni_transformers::{ModelType, models::get_default_cache_dir};
 
-fn load_checkpoint(var: &str) -> T5Model {
-    let path =
-        std::env::var_os(var).unwrap_or_else(|| panic!("set {var} to the checkpoint directory"));
-    let dir = PathBuf::from(path);
-    Seq2SeqLoader::load_from_pretrained(
+/// The checkpoint from `var`, or else from the Hugging Face cache. Neither
+/// present: prints a `skipping:` line, which `test-everything.sh` lists in its
+/// summary, and returns `None`.
+fn load_checkpoint(var: &str, repo: &str) -> Option<T5Model> {
+    let dir = std::env::var_os(var)
+        .map(PathBuf::from)
+        .or_else(|| hf_cached(repo));
+    let Some(dir) = dir else {
+        eprintln!(
+            "skipping: {repo} is not in the Hugging Face cache; \
+             download it or set {var} to its directory"
+        );
+        return None;
+    };
+    let model = Seq2SeqLoader::load_from_pretrained(
         &dir,
         Device::Cpu,
         None,
         None,
         HFGenerationConfig::load_or_default(&dir),
     )
-    .unwrap()
+    .unwrap();
+    Some(model)
+}
+
+/// A snapshot of `repo` in the Hugging Face cache that holds weights.
+fn hf_cached(repo: &str) -> Option<PathBuf> {
+    let home = std::env::var_os("HF_HOME").map(PathBuf::from).or_else(|| {
+        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/huggingface"))
+    })?;
+    let snapshots = home
+        .join("hub")
+        .join(format!("models--{}", repo.replace('/', "--")))
+        .join("snapshots");
+    std::fs::read_dir(snapshots)
+        .ok()?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .find(|d| {
+            ["model.safetensors", "pytorch_model.bin"]
+                .iter()
+                .any(|w| d.join(w).exists())
+        })
 }
 
 async fn check(model: T5Model, cases: &[(&str, &str)]) {
@@ -44,8 +74,14 @@ async fn check(model: T5Model, cases: &[(&str, &str)]) {
 #[tokio::test]
 #[ignore = "requires ufal/byt5-small-multilexnorm2021-en"]
 async fn normalize_english() {
+    let Some(model) = load_checkpoint(
+        "BYT5_MULTILEXNORM_DIR",
+        "ufal/byt5-small-multilexnorm2021-en",
+    ) else {
+        return;
+    };
     check(
-        load_checkpoint("BYT5_MULTILEXNORM_DIR"),
+        model,
         &[
             ("I<extra_id_124>luv<extra_id_123>this !", "love"),
             ("<extra_id_124>u<extra_id_123>are here", "you"),
@@ -57,8 +93,11 @@ async fn normalize_english() {
 #[tokio::test]
 #[ignore = "requires google/byt5-small"]
 async fn fill_spans() {
+    let Some(model) = load_checkpoint("BYT5_SMALL_DIR", "google/byt5-small") else {
+        return;
+    };
     check(
-        load_checkpoint("BYT5_SMALL_DIR"),
+        model,
         &[
             (
                 "The capital of France is <extra_id_0>.",

@@ -46,7 +46,7 @@ pub mod configs;
 #[cfg(test)]
 mod tests;
 
-use crate::models::sequence_classifier::configs::RobertaConfig;
+use crate::models::sequence_classifier::configs::{RobertaConfig, unprefixed};
 use crate::{BertConfig, DistilBertConfig};
 
 /// A generic sequence classifier for encoder-only models.
@@ -72,11 +72,13 @@ impl EncoderModelFactory for SequenceClassifier {
     fn load_config(weights: &ModelWeights) -> Result<Arc<dyn ModelConfig>> {
         // Auto-detect config type
         if weights.is_distilbert() {
-            Ok(Arc::new(DistilBertConfig::from_json(
-                weights.config_json(),
-            )?))
+            let mut config = DistilBertConfig::from_json(weights.config_json())?;
+            config.unprefixed = unprefixed(weights, "distilbert.");
+            Ok(Arc::new(config))
         } else if weights.is_roberta() || weights.is_distilroberta() || is_roberta_like(weights) {
-            Ok(Arc::new(RobertaConfig::from_json(weights.config_json())?))
+            let mut config = RobertaConfig::from_json(weights.config_json())?;
+            config.unprefixed = unprefixed(weights, "roberta.");
+            Ok(Arc::new(config))
         } else {
             // Default to BERT
             Ok(Arc::new(BertConfig::from_json(weights.config_json())?))

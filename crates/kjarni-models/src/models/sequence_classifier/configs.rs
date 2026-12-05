@@ -161,9 +161,22 @@ impl ModelConfig for MiniLMCrossEncoderConfig {
     }
 }
 
+/// The checkpoint stores the encoder without its `prefix` (`roberta.` or
+/// `distilbert.`): a bare base model, as sentence-transformers saves one,
+/// rather than one inside a task head.
+pub fn unprefixed(weights: &kjarni_transformers::weights::ModelWeights, prefix: &str) -> bool {
+    !weights.contains(&format!("{prefix}embeddings.word_embeddings.weight"))
+        && weights.contains("embeddings.word_embeddings.weight")
+}
+
 /// RoBERTa configuration for sequence classification.
 #[derive(Debug, Clone, Deserialize)]
 pub struct RobertaConfig {
+    /// The checkpoint names its tensors without the `roberta.` prefix, as a
+    /// bare `RobertaModel` saved by transformers or sentence-transformers does.
+    #[serde(skip)]
+    pub unprefixed: bool,
+
     pub hidden_size: usize,
     pub num_hidden_layers: usize,
     pub num_attention_heads: usize,
@@ -281,46 +294,42 @@ impl ModelConfig for RobertaConfig {
     }
 
     fn layout(&self) -> ModelLayout {
+        let p = if self.unprefixed { "" } else { "roberta." };
         let encoder_layer = EncoderLayerLayout {
             self_attn: AttentionLayout {
-                q_weight: "roberta.encoder.layer.{}.attention.self.query.weight".to_string(),
-                q_bias: Some("roberta.encoder.layer.{}.attention.self.query.bias".to_string()),
-                k_weight: "roberta.encoder.layer.{}.attention.self.key.weight".to_string(),
-                k_bias: Some("roberta.encoder.layer.{}.attention.self.key.bias".to_string()),
-                v_weight: "roberta.encoder.layer.{}.attention.self.value.weight".to_string(),
-                v_bias: Some("roberta.encoder.layer.{}.attention.self.value.bias".to_string()),
-                o_weight: "roberta.encoder.layer.{}.attention.output.dense.weight".to_string(),
-                o_bias: Some("roberta.encoder.layer.{}.attention.output.dense.bias".to_string()),
-                norm_weight: "roberta.encoder.layer.{}.attention.output.LayerNorm.weight"
-                    .to_string(),
-                norm_bias: Some(
-                    "roberta.encoder.layer.{}.attention.output.LayerNorm.bias".to_string(),
-                ),
+                q_weight: format!("{p}encoder.layer.{{}}.attention.self.query.weight"),
+                q_bias: Some(format!("{p}encoder.layer.{{}}.attention.self.query.bias")),
+                k_weight: format!("{p}encoder.layer.{{}}.attention.self.key.weight"),
+                k_bias: Some(format!("{p}encoder.layer.{{}}.attention.self.key.bias")),
+                v_weight: format!("{p}encoder.layer.{{}}.attention.self.value.weight"),
+                v_bias: Some(format!("{p}encoder.layer.{{}}.attention.self.value.bias")),
+                o_weight: format!("{p}encoder.layer.{{}}.attention.output.dense.weight"),
+                o_bias: Some(format!("{p}encoder.layer.{{}}.attention.output.dense.bias")),
+                norm_weight: format!("{p}encoder.layer.{{}}.attention.output.LayerNorm.weight"),
+                norm_bias: Some(format!(
+                    "{p}encoder.layer.{{}}.attention.output.LayerNorm.bias"
+                )),
             },
             ffn: FeedForwardLayout {
-                up_weight: "roberta.encoder.layer.{}.intermediate.dense.weight".to_string(),
-                up_bias: Some("roberta.encoder.layer.{}.intermediate.dense.bias".to_string()),
-                down_weight: "roberta.encoder.layer.{}.output.dense.weight".to_string(),
-                down_bias: Some("roberta.encoder.layer.{}.output.dense.bias".to_string()),
+                up_weight: format!("{p}encoder.layer.{{}}.intermediate.dense.weight"),
+                up_bias: Some(format!("{p}encoder.layer.{{}}.intermediate.dense.bias")),
+                down_weight: format!("{p}encoder.layer.{{}}.output.dense.weight"),
+                down_bias: Some(format!("{p}encoder.layer.{{}}.output.dense.bias")),
                 gate_weight: None,
                 gate_bias: None,
-                norm_weight: "roberta.encoder.layer.{}.output.LayerNorm.weight".to_string(),
-                norm_bias: Some("roberta.encoder.layer.{}.output.LayerNorm.bias".to_string()),
+                norm_weight: format!("{p}encoder.layer.{{}}.output.LayerNorm.weight"),
+                norm_bias: Some(format!("{p}encoder.layer.{{}}.output.LayerNorm.bias")),
             },
         };
 
         ModelLayout {
-            token_embedding: "roberta.embeddings.word_embeddings.weight".to_string(),
+            token_embedding: format!("{p}embeddings.word_embeddings.weight"),
             lm_head: "classifier.out_proj.weight".to_string(),
             encoder: Some(EncoderLayout {
-                position_embedding: Some(
-                    "roberta.embeddings.position_embeddings.weight".to_string(),
-                ),
-                token_type_embedding: Some(
-                    "roberta.embeddings.token_type_embeddings.weight".to_string(),
-                ),
-                embedding_norm_weight: Some("roberta.embeddings.LayerNorm.weight".to_string()),
-                embedding_norm_bias: Some("roberta.embeddings.LayerNorm.bias".to_string()),
+                position_embedding: Some(format!("{p}embeddings.position_embeddings.weight")),
+                token_type_embedding: Some(format!("{p}embeddings.token_type_embeddings.weight")),
+                embedding_norm_weight: Some(format!("{p}embeddings.LayerNorm.weight")),
+                embedding_norm_bias: Some(format!("{p}embeddings.LayerNorm.bias")),
                 final_norm_weight: None, // RoBERTa does not have a final norm before the classifier
                 final_norm_bias: None,
                 layer: encoder_layer,

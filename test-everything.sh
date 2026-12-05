@@ -23,6 +23,9 @@ STOP_ON_FAIL=0
 VERBOSE=0
 LOGDIR="${KJARNI_TEST_LOGS:-$PWD/.test-logs}"
 KJQ_DIR="${KJARNI_KJQ_DIR:-/tmp/kjq}"
+# Where cargo puts its output; the C# and C++ stages load the native library
+# from here, so they test what was just built.
+RELEASE_DIR="$(realpath -m "${CARGO_TARGET_DIR:-$PWD/target}")/release"
 export RUST_BACKTRACE="${RUST_BACKTRACE:-1}"
 export KJARNI_KJQ_DIR="$KJQ_DIR"
 export KJARNI_CLIP_FIXTURES="${KJARNI_CLIP_FIXTURES:-/tmp/kjarni-clip-fixtures}"
@@ -275,10 +278,14 @@ skip_clip_without_fixtures() {
     [ -d "$KJARNI_CLIP_FIXTURES" ] || unset KJARNI_CLIP_FIXTURES KJARNI_CLIP_PHOTOS
 }
 
+# Both test stages pass --nocapture so a test's "skipping:" line reaches the
+# log, where the summary finds it.
+
 # Debug: `debug_assert!` is live here
 stage_test_debug() {
     skip_clip_without_fixtures
-    cargo test --workspace --no-fail-fast --features kjarni-models/image-io -- --test-threads=1
+    cargo test --workspace --no-fail-fast --features kjarni-models/image-io -- \
+        --test-threads=1 --nocapture
 }
 
 # Release: the same tests at usable speed, and the only place release-only
@@ -286,12 +293,14 @@ stage_test_debug() {
 stage_test_release() {
     skip_clip_without_fixtures
     cargo test --workspace --release --no-fail-fast --features kjarni-models/image-io -- \
-        --include-ignored --test-threads=1
+        --include-ignored --test-threads=1 --nocapture
 }
 
 stage_csharp() {
+    cargo build --release --package kjarni-ffi || return 1
     dotnet test crates/kjarni-ffi/bindings/csharp/Kjarni.sln \
-        --configuration Release -- xUnit.MaxParallelThreads=1
+        --configuration Release -p:NativeLibraryPath="$RELEASE_DIR" \
+        -- xUnit.MaxParallelThreads=1
 }
 
 # Sanitizers are what make the ownership assertions in the C++ wrapper mean
@@ -301,9 +310,9 @@ stage_cpp() {
     local dir=crates/kjarni-ffi/tests/cpp
     cmake -S "$dir" -B "$dir/build" \
         -DCMAKE_BUILD_TYPE=Debug -DKJARNI_SANITIZE=ON \
-        -DKJARNI_LIB_DIR="$PWD/target/release" >/dev/null || return 1
+        -DKJARNI_LIB_DIR="$RELEASE_DIR" >/dev/null || return 1
     cmake --build "$dir/build" >/dev/null || return 1
-    ASAN_OPTIONS=detect_leaks=1 LD_LIBRARY_PATH="$PWD/target/release" \
+    ASAN_OPTIONS=detect_leaks=1 LD_LIBRARY_PATH="$RELEASE_DIR" \
         ctest --test-dir "$dir/build" --output-on-failure
 }
 
@@ -356,6 +365,16 @@ summary() {
         printf '  %-14s %-5s %4ss\n' "$s" "${RESULT[$s]}" "${ELAPSED[$s]:-0}"
     done
     echo
+    # A test that cannot run here (no checkpoint, no adapter) prints a line
+    # starting "skipping:" and passes. List them, so a skipped check is seen
+    # rather than counted as a pass.
+    local skipped
+    skipped=$(cat "$LOGDIR"/*.log 2>/dev/null | grep -aoi 'skipping: .*' | sort -u)
+    if [ -n "$skipped" ]; then
+        bold "  skipped:"
+        printf '%s\n' "$skipped" | sed 's/^/    /'
+        echo
+    fi
     dim "  logs: $LOGDIR"
     echo
     if [ "$FAILED" = 0 ]; then

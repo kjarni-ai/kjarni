@@ -203,7 +203,7 @@ fn fake_hub(
 /// where huggingface.co is blocked and a mirror such as hf-mirror.com is used.
 #[test]
 fn registry_downloads_use_hf_endpoint() {
-    let repo = "/sentence-transformers/all-MiniLM-L6-v2/resolve/main";
+    let repo = "/kjarni-ai/all-MiniLM-L6-v2/resolve/main";
     let routes = ["config.json", "tokenizer.json", "model.safetensors"]
         .iter()
         .map(|f| (format!("{repo}/{f}"), b"{}".to_vec()))

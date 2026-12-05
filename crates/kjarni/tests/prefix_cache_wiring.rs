@@ -12,7 +12,50 @@
 //! for reasons that have nothing to do with the cache.
 
 use kjarni::generator::Generator;
+use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
+
+/// What the prefix cache logged it reused: one entry per prompt,
+/// `(reused, prompt length)`. Generation logs from its own thread, so entries
+/// are not tied to a test; the tests here take [`SERIAL`] so only one runs at
+/// a time.
+static REUSED: Mutex<Vec<(usize, usize)>> = Mutex::new(Vec::new());
+
+/// Held by every test in this file for its whole run.
+static SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+struct ReuseLog;
+
+impl log::Log for ReuseLog {
+    fn enabled(&self, m: &log::Metadata) -> bool {
+        m.level() <= log::Level::Debug
+    }
+
+    fn log(&self, record: &log::Record) {
+        let text = record.args().to_string();
+        let Some(rest) = text.strip_prefix("prefix cache: reused ") else {
+            return;
+        };
+        let mut words = rest.split_whitespace();
+        let reused = words.next().and_then(|w| w.parse().ok());
+        let total = words.nth(1).and_then(|w| w.parse().ok());
+        if let (Some(reused), Some(total)) = (reused, total) {
+            REUSED.lock().unwrap().push((reused, total));
+        }
+    }
+
+    fn flush(&self) {}
+}
+
+/// Starts recording, and returns everything recorded so far.
+fn reused_so_far() -> Vec<(usize, usize)> {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| {
+        log::set_logger(&ReuseLog).expect("no other logger in this test binary");
+        log::set_max_level(log::LevelFilter::Debug);
+    });
+    REUSED.lock().unwrap().clone()
+}
 
 /// A long shared head is the point: a second prompt sharing it should prefill
 /// only the differing tail. Short prompts hide the saving in noise.
@@ -42,6 +85,7 @@ async fn generator(prefix_cache: bool) -> Generator {
     ignore = "decoder generation is orders of magnitude slower unoptimised; run with --release"
 )]
 async fn reuse_is_faster_and_does_not_change_the_answer() {
+    let _serial = SERIAL.lock().await;
     let shared = shared_document();
     let first_prompt = format!("{shared}\nQ: What is the capital of France?\nA:");
     let second_prompt = format!("{shared}\nQ: What is the capital of Italy?\nA:");
@@ -98,6 +142,7 @@ async fn reuse_is_faster_and_does_not_change_the_answer() {
     ignore = "decoder generation is orders of magnitude slower unoptimised; run with --release"
 )]
 async fn a_cold_cache_matches_no_cache() {
+    let _serial = SERIAL.lock().await;
     let prompt = format!(
         "{}\nQ: What is the capital of Spain?\nA:",
         shared_document()
@@ -128,6 +173,7 @@ async fn a_cold_cache_matches_no_cache() {
     ignore = "decoder generation is orders of magnitude slower unoptimised; run with --release"
 )]
 async fn a_diverging_prompt_does_not_inherit_the_cache() {
+    let _serial = SERIAL.lock().await;
     let warmed = format!(
         "{}\nQ: What is the capital of France?\nA:",
         shared_document()
@@ -158,16 +204,16 @@ async fn a_diverging_prompt_does_not_inherit_the_cache() {
 /// The headline case: a conversation re-sends its whole transcript every turn, so
 /// turn N normally pays to prefill everything said before it.
 ///
-/// Measured here on Qwen2.5-0.5B with a long system prompt: without the cache all
-/// three turns cost about 2.2s each, with it turn one costs the same and turns two
-/// and three drop to roughly 210ms and 270ms. Answers are identical either way,
-/// which is the part that has to stay true.
+/// Each turn after the first must reuse at least the whole previous prompt, as
+/// the cache logs it, and the answers must be identical with and without the
+/// cache. The turn times are printed, not asserted.
 #[tokio::test]
 #[cfg_attr(
     debug_assertions,
     ignore = "decoder generation is orders of magnitude slower unoptimised; run with --release"
 )]
 async fn a_conversation_only_prefills_the_new_turn() {
+    let _serial = SERIAL.lock().await;
     use kjarni::chat::Chat;
 
     let system = "You are a helpful assistant. ".to_string()
@@ -183,7 +229,7 @@ async fn a_conversation_only_prefills_the_new_turn() {
     ];
 
     let mut answers: Vec<Vec<String>> = Vec::new();
-    let mut turn_times: Vec<Vec<std::time::Duration>> = Vec::new();
+    let mut reuse_per_turn: Vec<(usize, usize)> = Vec::new();
 
     for cached in [false, true] {
         let mut builder = Chat::builder("qwen2.5-0.5b-instruct")
@@ -199,14 +245,22 @@ async fn a_conversation_only_prefills_the_new_turn() {
         let mut said = Vec::new();
         let mut took = Vec::new();
         for q in questions {
+            let before = reused_so_far().len();
             let start = Instant::now();
             let answer = conversation.send(q).await.expect("send turn");
             took.push(start.elapsed());
             said.push(answer.trim().to_string());
+            if cached {
+                let logged = reused_so_far();
+                assert_eq!(logged.len(), before + 1, "one reuse entry per cached turn");
+                reuse_per_turn.push(logged[before]);
+            }
         }
         println!("cached={cached}: {took:?} {said:?}");
+        if cached {
+            println!("reused (tokens, of prompt): {reuse_per_turn:?}");
+        }
         answers.push(said);
-        turn_times.push(took);
     }
 
     // Reuse must be invisible in the output, whatever it does to the clock.
@@ -215,16 +269,18 @@ async fn a_conversation_only_prefills_the_new_turn() {
         "prefix caching changed a conversation's answers"
     );
 
-    // Turn one is cold either way; the saving is in the turns that follow. Loose
-    // on purpose, so a busy machine cannot make this flake.
-    let (plain, cached) = (&turn_times[0], &turn_times[1]);
+    // Each later turn reuses at least the whole previous prompt: the system
+    // prompt and every earlier turn are already in the cache. Counted, not
+    // timed, so a busy machine cannot make this pass or fail.
+    let reuse = &reuse_per_turn;
+    assert_eq!(reuse[0].0, 0, "turn 1 found something in a fresh cache");
     for turn in 1..questions.len() {
+        let (reused, _) = reuse[turn];
+        let (_, previous_prompt) = reuse[turn - 1];
         assert!(
-            cached[turn] < plain[turn],
-            "turn {} was not faster with the cache ({:?} vs {:?})",
-            turn + 1,
-            cached[turn],
-            plain[turn]
+            reused >= previous_prompt,
+            "turn {} reused {reused} tokens; the previous prompt alone was {previous_prompt}",
+            turn + 1
         );
     }
 }

@@ -172,6 +172,43 @@ jobs:
           KJARNI_KJQ_DIR: /tmp/kjq
         run: cargo test --workspace --profile ci --features kjarni-models/image-io
 
+  # ─── GPU kernels on lavapipe ────────────────────────────────────
+  #
+  # The runners have no GPU. lavapipe, Mesa's Vulkan driver on the CPU, runs the
+  # same WGSL kernels, so the tiny random models that check each architecture
+  # against transformers check the GPU path too. Real models stay with
+  # test-everything.sh: they exceed lavapipe's buffer limits and take hours.
+  #
+  # Every tiny GPU test has `tiny` in its name and is `#[ignore = "GPU
+  # required"]`. The count check fails the job if a rename drops one from the
+  # filter, rather than running fewer tests in silence.
+  gpu-lavapipe:
+    name: GPU (lavapipe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.91.1"
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools
+
+      - name: Show the adapter
+        run: vulkaninfo --summary
+
+      - name: Count the tiny GPU tests
+        run: |
+          n=$(cargo test --profile ci -p kjarni-models -- --ignored --list tiny | grep -c ': test$')
+          echo "$n tiny GPU tests"
+          test "$n" -ge 17
+
+      - name: Tiny models on the GPU
+        run: cargo test --profile ci -p kjarni-models -- --ignored --test-threads=1 tiny
+
   # ─── C# binding tests (the shipped NuGet surface) ───────────────
   csharp-test:
     name: Test (C# binding)

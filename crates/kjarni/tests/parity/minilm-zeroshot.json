@@ -1,0 +1,62 @@
+{
+"model": "minilm-zeroshot",
+"task": "zero-shot",
+"repo": "kjarni-ai/nli-MiniLM2-L6-H768",
+"commit": "fb2a8ab3fcb99bfe14a59064e0134cfd1b320145",
+"weights_sha256": "ec9c5b6a08b60d7a01b465c7ed44b496244dfd1bed3274c95875a74cea89ab35",
+"transformers": "4.57.3",
+"torch": "2.9.1+cu128",
+"labels": [
+"politics",
+"sports",
+"technology",
+"travel"
+],
+"texts": [
+{
+"text": "The parliament voted on the new budget today.",
+"single_label": {
+"politics": 0.886063,
+"sports": 0.040784,
+"technology": 0.037354,
+"travel": 0.035799
+},
+"multi_label": {
+"politics": 0.947066,
+"travel": 0.065029,
+"sports": 0.041348,
+"technology": 0.028762
+}
+},
+{
+"text": "The new phone has a faster chip and a better camera.",
+"single_label": {
+"technology": 0.991359,
+"sports": 0.004082,
+"travel": 0.002926,
+"politics": 0.001633
+},
+"multi_label": {
+"technology": 0.998786,
+"travel": 0.020511,
+"sports": 0.017903,
+"politics": 0.002774
+}
+},
+{
+"text": "We spent two weeks hiking in the Icelandic highlands.",
+"single_label": {
+"travel": 0.923673,
+"sports": 0.062612,
+"technology": 0.008762,
+"politics": 0.004953
+},
+"multi_label": {
+"travel": 0.991409,
+"sports": 0.561057,
+"politics": 0.008681,
+"technology": 0.006466
+}
+}
+]
+}

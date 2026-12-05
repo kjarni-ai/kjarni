@@ -11,6 +11,8 @@ documentation.workspace = true
 keywords.workspace = true
 categories.workspace = true
 description = "Transformer inference library: run embeddings, classification, reranking, search, chat, speech-to-text, summarization and translation inside your program. Same output as PyTorch."
+# The torch references, and the test that reads them, stay in the repository.
+exclude = ["tests/parity/", "tests/registry_parity.rs"]
 
 [lib]
 name = "kjarni"

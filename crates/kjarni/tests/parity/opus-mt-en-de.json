@@ -1,0 +1,84 @@
+{
+"model": "opus-mt-en-de",
+"task": "translation",
+"repo": "kjarni-ai/opus-mt-en-de",
+"commit": "709457e92fb92ac36bfff0bb9b7d32ee64e768e9",
+"weights_sha256": "3fb78700bce624990eff6468d0e14fbde18a6aedac35821fa8c0c4ead5fae014",
+"transformers": "4.57.3",
+"torch": "2.9.1+cu128",
+"generation_config": {
+"max_length": 512,
+"num_beams": 4,
+"bad_words_ids": [
+[
+58100
+]
+],
+"renormalize_logits": true,
+"forced_eos_token_id": 0,
+"pad_token_id": 58100,
+"bos_token_id": 0,
+"eos_token_id": 0,
+"decoder_start_token_id": 58100,
+"transformers_version": "4.57.3"
+},
+"settings": {
+"num_beams": 4,
+"max_length": 512,
+"min_length": 0,
+"no_repeat_ngram_size": 0,
+"length_penalty": 1.0,
+"early_stopping": false,
+"repetition_penalty": 1.0
+},
+"texts": [
+{
+"text": "The weather is beautiful today.",
+"ids": [
+36,
+2770,
+19,
+1442,
+950,
+3,
+0
+],
+"default": "Das Wetter ist heute schön.",
+"greedy": "Das Wetter ist heute schön."
+},
+{
+"text": "Where is the train station?",
+"ids": [
+1653,
+19,
+4,
+4339,
+2663,
+31,
+0
+],
+"default": "Wo ist der Bahnhof?",
+"greedy": "Wo ist der Bahnhof?"
+},
+{
+"text": "Kjarni runs language models on your own computer.",
+"ids": [
+272,
+37931,
+1931,
+8928,
+1384,
+3288,
+32,
+83,
+508,
+2224,
+3,
+0
+],
+"default": "Kjarni führt Sprachmodelle auf Ihrem eigenen Computer aus.",
+"greedy": "Kjarni führt Sprachmodelle auf Ihrem eigenen Computer aus."
+}
+],
+"tokenizer_and_generation_config_from": "Helsinki-NLP/opus-mt-en-de"
+}

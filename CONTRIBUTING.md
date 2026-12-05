@@ -52,6 +52,13 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
     cargo test -p kjarni-models -- --ignored tiny
 ```
 
+**Registry models.** Every encoder and seq2seq model in the registry has a
+PyTorch reference in `crates/kjarni/tests/parity/`, written by `make.py` there,
+and `registry_parity.rs` checks it on the CPU and the GPU (run by
+`./test-everything.sh`). Adding such a model to the registry means adding it
+to `MODELS` in `make.py` and running it; a test that runs in CI fails until
+then.
+
 **Tolerances.** Float weights match the reference within 1e-4 on tiny models; a
 real model's test states its tolerance next to the assertion. Greedy tokens
 match exactly, except at a near-tie, where a test states the margin it allows

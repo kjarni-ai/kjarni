@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796481161894,
+  "lastUpdate": 1796482632808,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7500,6 +7500,66 @@ window.BENCHMARK_DATA = {
             "value": 27.76,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "aef0cbf2bff3256ebdfb6572606fb8dcd4cab620",
+          "message": "Tiny BART, Marian and T5 against transformers (#337)",
+          "timestamp": "2026-12-05T14:36:56Z",
+          "tree_id": "5c4e6ee052259f2be6025b63c7e86c02fa48be46",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/aef0cbf2bff3256ebdfb6572606fb8dcd4cab620"
+        },
+        "date": 1796482632148,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 398.15,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 1.005"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.96,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 427.73,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.883"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 25.58,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.846"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 621.6,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.008"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.56,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.994"
           }
         ]
       }

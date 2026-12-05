@@ -611,4 +611,39 @@ namespace Kjarni.Tests
             Assert.Equal("POSITIVE", result.Label);
         }
     }
+
+    /// <summary>
+    /// With a zero-shot model, labels are the ones to choose from. Scores are
+    /// transformers 4.57's zero-shot pipeline with cross-encoder/nli-MiniLM2-L6-H768.
+    /// </summary>
+    public class ZeroShotLabelsTests
+    {
+        [Fact]
+        public void Labels_AreTheChoices()
+        {
+            using var classifier = new Classifier("minilm-zeroshot",
+                labels: new[] { "sizing", "shipping", "price", "quality" }, quiet: true);
+            var result = classifier.Classify("Arrived two weeks late and the box was crushed.");
+
+            var want = new (string Label, float Score)[]
+            {
+                ("shipping", 0.496644f), ("price", 0.215547f), ("quality", 0.178925f), ("sizing", 0.108884f),
+            };
+            Assert.Equal(want.Select(w => w.Label), result.AllScores.Select(s => s.Label));
+            foreach (var (w, g) in want.Zip(result.AllScores))
+                Assert.InRange(g.Score, w.Score - 1e-4f, w.Score + 1e-4f);
+        }
+
+        [Fact]
+        public void MultiLabel_ScoresEachLabelOnItsOwn()
+        {
+            using var classifier = new Classifier("minilm-zeroshot",
+                labels: new[] { "sizing", "shipping", "price", "quality", "customer service" },
+                multiLabel: true, quiet: true);
+            var result = classifier.Classify("I emailed support three times and nobody answered.");
+
+            Assert.Equal("customer service", result.Label);
+            Assert.InRange(result.Score, 0.844133f - 1e-4f, 0.844133f + 1e-4f);
+        }
+    }
 }

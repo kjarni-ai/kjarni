@@ -348,6 +348,11 @@ private:
 struct ClassifierOptions {
     std::string model = "distilbert-sentiment";
     std::string cache_dir;
+    /// Names for the model's labels, in the order of its output. With a
+    /// zero-shot model such as "minilm-zeroshot", the labels to choose from.
+    std::vector<std::string> labels;
+    /// Score each label on its own (sigmoid) instead of together (softmax).
+    bool multi_label = false;
     bool gpu = false;
     bool quiet = true;
 };
@@ -363,6 +368,12 @@ public:
         cfg.cache_dir = opts.cache_dir.empty() ? nullptr : opts.cache_dir.c_str();
         cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
         cfg.quiet = opts.quiet ? 1 : 0;
+        cfg.multi_label = opts.multi_label ? 1 : 0;
+        std::vector<const char*> labels;
+        labels.reserve(opts.labels.size());
+        for (const auto& l : opts.labels) labels.push_back(l.c_str());
+        cfg.labels = labels.empty() ? nullptr : labels.data();
+        cfg.num_labels = labels.size();
 
         KjarniClassifier* raw = nullptr;
         if (auto e = detail::check(kjarni_classifier_new(&cfg, &raw)); !e) {

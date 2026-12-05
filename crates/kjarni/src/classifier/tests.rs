@@ -2449,6 +2449,57 @@ mod classifier_tests {
             );
         }
 
+        /// Labels given to the builder are the labels to choose from, in any
+        /// number, and `classify` gives what `zero_shot` gives. The bindings
+        /// reach zero-shot classification this way.
+        #[tokio::test]
+        #[ignore = "downloads minilm-zeroshot"]
+        async fn builder_labels_classify_zero_shot() {
+            let c = Classifier::builder("minilm-zeroshot")
+                .labels(vec!["sizing", "shipping", "price", "quality"])
+                .quiet(true)
+                .build()
+                .await
+                .unwrap();
+            let r = c
+                .classify("Arrived two weeks late and the box was crushed.")
+                .await
+                .unwrap();
+            assert_eq!((r.label.as_str(), r.label_index), ("shipping", 1));
+            assert_ranked(
+                &r.all_scores,
+                &[
+                    ("shipping", 0.496644),
+                    ("price", 0.215547),
+                    ("quality", 0.178925),
+                    ("sizing", 0.108884),
+                ],
+            );
+            assert_eq!(c.num_labels(), 4);
+
+            let multi = Classifier::builder("minilm-zeroshot")
+                .labels(REVIEW_LABELS.to_vec())
+                .multi_label()
+                .quiet(true)
+                .build()
+                .await
+                .unwrap();
+            let r = multi
+                .classify_batch(&["I emailed support three times and nobody answered."])
+                .await
+                .unwrap();
+            assert_ranked(
+                &r[0].all_scores,
+                &[
+                    ("customer service", 0.844133),
+                    ("quality", 0.693499),
+                    ("price", 0.257746),
+                    ("sizing", 0.158574),
+                    ("shipping", 0.146039),
+                ],
+            );
+        }
+
         /// A batch gives each text the result it gets alone.
         #[tokio::test]
         #[ignore = "downloads minilm-zeroshot"]

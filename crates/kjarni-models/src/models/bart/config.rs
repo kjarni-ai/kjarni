@@ -41,6 +41,8 @@ pub struct BartConfig {
     #[serde(default = "default_layer_norm_eps", alias = "layer_norm_epsilon")]
     pub layer_norm_eps: f32,
     pub eos_token_id: u32,
+    /// transformers' default when the config leaves it out.
+    #[serde(default)]
     pub bos_token_id: u32,
     pub pad_token_id: u32,
     pub decoder_start_token_id: u32,

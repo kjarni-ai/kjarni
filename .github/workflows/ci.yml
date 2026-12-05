@@ -204,7 +204,7 @@ jobs:
         run: |
           n=$(cargo test --profile ci -p kjarni-models -- --ignored --list tiny | grep -c ': test$')
           echo "$n tiny GPU tests"
-          test "$n" -ge 17
+          test "$n" -ge 19
 
       - name: Tiny models on the GPU
         run: cargo test --profile ci -p kjarni-models -- --ignored --test-threads=1 tiny

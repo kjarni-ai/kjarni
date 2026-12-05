@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796423905407,
+  "lastUpdate": 1796473941038,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7380,6 +7380,66 @@ window.BENCHMARK_DATA = {
             "value": 27.3,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6614693dbdb79511456c64fb0228592a8f1c2173",
+          "message": "Zero-shot classification from every binding (#330)\n\nLabels given to a Classifier built on a natural-language-inference model are\nthe labels to choose from, and classify runs zero-shot classification over\nthem. Go gets WithLabels and WithMultiLabel, C++ ClassifierOptions gets labels\nand multi_label.",
+          "timestamp": "2026-12-05T12:04:39Z",
+          "tree_id": "cd178ae3228bc3e441fd6645f2e0d6bef1eb4f12",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/6614693dbdb79511456c64fb0228592a8f1c2173"
+        },
+        "date": 1796473940302,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 752.81,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 67.87,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 437.76,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.918"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 26.57,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.831"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 472.54,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.24,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
           }
         ]
       }

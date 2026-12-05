@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.8
 
 - **Every encoder and seq2seq model in the registry checked against PyTorch,
   on the CPU and the GPU.** `crates/kjarni/tests/parity/make.py` records, for

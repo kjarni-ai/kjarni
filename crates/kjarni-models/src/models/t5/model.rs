@@ -20,6 +20,7 @@ use kjarni_transformers::{
     cpu::{
         encoder::{CpuEncoderOps, GpuEncoderOps, prelude::*, traits::CpuEncoder},
         encoder_decoder::{
+            Seq2SeqGPUDecoder, Seq2SeqGPUEncoder,
             cpu_decoder::{Seq2SeqCPUDecoder, Seq2SeqDecoderConfig},
             cpu_encoder::{Seq2SeqCPUEncoder, Seq2SeqEncoderConfig},
         },
@@ -45,9 +46,6 @@ pub struct T5Model {
     pub pipeline: EncoderDecoderPipeline,
     generation_config: HFGenerationConfig,
 }
-
-const NON_SQUARE_GPU_ERROR: &str =
-    "T5 models with non-square attention run on the CPU only; use CPU inference";
 
 impl T5Model {
     pub fn meta(&self) -> ModelMetadata {
@@ -78,7 +76,7 @@ impl EncoderDecoderModelFactory for T5Model {
         _layout: &ModelLayout,
         config: &Arc<T5Config>,
         load_config: &ModelLoadConfig,
-        _context: Option<&Arc<WgpuContext>>,
+        context: Option<&Arc<WgpuContext>>,
         device: Device,
     ) -> Result<(
         Option<Box<dyn CpuEncoder>>,
@@ -86,26 +84,21 @@ impl EncoderDecoderModelFactory for T5Model {
         Option<Box<dyn CpuCrossDecoder>>,
         Option<Box<dyn GpuCrossDecoder>>,
     )> {
-        anyhow::ensure!(
-            !device.is_gpu() || config.d_model == config.num_heads * config.d_kv,
-            NON_SQUARE_GPU_ERROR
-        );
-
         let mut cpu_enc = None;
         let mut cpu_dec = None;
-        let gpu_enc = None; // TODO: GPU T5
-        let gpu_dec = None;
+        let mut gpu_enc = None;
+        let mut gpu_dec = None;
 
-        // CPU Backends
+        let buckets = PositionEncodingType::RelativeBias {
+            num_buckets: config.relative_attention_num_buckets,
+            max_distance: config.relative_attention_max_distance,
+        };
+        let mut enc_config = Seq2SeqEncoderConfig::t5();
+        enc_config.position_encoding = buckets.clone();
+        let mut dec_config = Seq2SeqDecoderConfig::t5();
+        dec_config.position_encoding = buckets;
+
         if device.is_cpu() || load_config.offload_embeddings {
-            let buckets = PositionEncodingType::RelativeBias {
-                num_buckets: config.relative_attention_num_buckets,
-                max_distance: config.relative_attention_max_distance,
-            };
-
-            // T5 Encoder
-            let mut enc_config = Seq2SeqEncoderConfig::t5();
-            enc_config.position_encoding = buckets.clone();
             cpu_enc = Some(Box::new(Seq2SeqCPUEncoder::new(
                 weights,
                 config.as_ref(),
@@ -113,9 +106,6 @@ impl EncoderDecoderModelFactory for T5Model {
                 *load_config,
             )?) as Box<dyn CpuEncoder>);
 
-            // T5 Decoder
-            let mut dec_config = Seq2SeqDecoderConfig::t5();
-            dec_config.position_encoding = buckets;
             cpu_dec = Some(Box::new(Seq2SeqCPUDecoder::new(
                 weights,
                 config.as_ref(),
@@ -123,12 +113,21 @@ impl EncoderDecoderModelFactory for T5Model {
                 *load_config,
             )?) as Box<dyn CpuCrossDecoder>);
         } else if device.is_gpu() {
-            // T5 needs a relative position bias in both stacks, RMSNorm without
-            // bias and a gated-GELU FFN; the GPU encoder-decoder has none of
-            // them yet. Refuse plainly rather than abort the caller.
-            anyhow::bail!(
-                "T5 models run on the CPU only; GPU support for T5 is not implemented yet"
-            );
+            let ctx = context.ok_or_else(|| anyhow!("the GPU needs a WgpuContext"))?;
+            gpu_enc = Some(Box::new(Seq2SeqGPUEncoder::new(
+                ctx,
+                weights,
+                config.as_ref(),
+                enc_config,
+                *load_config,
+            )?) as Box<dyn GpuEncoder>);
+            gpu_dec = Some(Box::new(Seq2SeqGPUDecoder::new(
+                ctx,
+                weights,
+                config.as_ref(),
+                dec_config,
+                *load_config,
+            )?) as Box<dyn GpuCrossDecoder>);
         }
 
         Ok((cpu_enc, gpu_enc, cpu_dec, gpu_dec))
@@ -159,11 +158,6 @@ impl T5Model {
         context: Option<Arc<WgpuContext>>,
         load_config: Option<ModelLoadConfig>,
     ) -> Result<Self> {
-        anyhow::ensure!(
-            model_type != ModelType::ByT5G2p || !device.is_gpu(),
-            NON_SQUARE_GPU_ERROR
-        );
-
         kjarni_transformers::pipeline::Seq2SeqLoader::load_from_registry::<Self>(
             model_type,
             cache_dir,
@@ -270,16 +264,16 @@ impl GpuEncoderOps for T5Model {
     }
     fn embed_tokens(
         &self,
-        _cmd_encoder: &mut kjarni_transformers::gpu::GpuEncoder,
-        _pool: &mut GpuTensorPool,
-        _input_ids: ModelInput<'_>,
-        _token_type_ids: Option<ModelInput<'_>>,
-        _pos: usize,
+        cmd_encoder: &mut kjarni_transformers::gpu::GpuEncoder,
+        pool: &mut GpuTensorPool,
+        input_ids: ModelInput<'_>,
+        token_type_ids: Option<ModelInput<'_>>,
+        pos: usize,
     ) -> Result<GpuTensor> {
-        unimplemented!()
-        // self.pipeline()
-        //     .embeddings()
-        //     .embed(cmd_encoder, pool, input_ids, token_type_ids, pos)
+        self.pipeline
+            .encoder_embeddings()
+            .ok_or_else(|| anyhow!("T5 has no encoder embeddings"))?
+            .embed(cmd_encoder, pool, input_ids, token_type_ids, pos)
     }
 }
 

@@ -19,6 +19,16 @@ impl GpuCrossAttention {
         }
     }
 
+    /// With the head size and score scale of `meta`; see
+    /// [`super::ops::attention_shape`].
+    pub fn from_meta(context: &Arc<WgpuContext>, meta: &crate::traits::ModelMetadata) -> Self {
+        let (head_dim, scale) = super::ops::attention_shape(meta);
+        let num_heads = meta.num_attention_heads as u32;
+        Self {
+            ops: AttentionOps::with_shape(context, num_heads, num_heads, head_dim, scale),
+        }
+    }
+
     /// Returns the underlying attention operations.
     pub fn ops(&self) -> &AttentionOps {
         &self.ops

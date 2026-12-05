@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **T5 runs on the GPU.** flan-t5-base, flan-t5-large and byt5-g2p (so
+  `Translator` with them, summarisation and grapheme-to-phoneme) ran on the
+  CPU only, and asking for the GPU was an error. The GPU encoder and decoder
+  now take T5's relative position bias, RMSNorm, unscaled attention, heads
+  narrower than the model (ByT5) and its gated-GELU feed-forward, and the GPU
+  decode step no longer applies the decoder's final norm a second time.
+  `registry_parity.rs` checks all three against transformers on the GPU, and
+  `tiny_seq2seq.rs` checks the tiny T5's logits, greedy and beam search there.
+
 ## 0.8.8
 
 - **Whisper on a full GPU returns an error instead of panicking.** A GPU

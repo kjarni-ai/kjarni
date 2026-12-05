@@ -38,8 +38,25 @@ impl AttentionOps {
         num_kv_heads: u32,
     ) -> Self {
         let head_dim = hidden_size / num_heads;
-        let scale_factor = 1.0 / (head_dim as f32).sqrt();
+        Self::with_shape(
+            context,
+            num_heads,
+            num_kv_heads,
+            head_dim,
+            1.0 / (head_dim as f32).sqrt(),
+        )
+    }
 
+    /// Attention over heads of `head_dim`, whose scores are multiplied by
+    /// `scale_factor` before the softmax. T5 has heads narrower than the
+    /// model on ByT5, and scales nothing.
+    pub fn with_shape(
+        context: &Arc<WgpuContext>,
+        num_heads: u32,
+        num_kv_heads: u32,
+        head_dim: u32,
+        scale_factor: f32,
+    ) -> Self {
         Self {
             linear: GpuLinearLayer::new(context),
             add_bias: GpuAddBias::new(context),
@@ -252,4 +269,20 @@ impl AttentionOps {
         // Scores @ V
         self.bmm_4d(encoder, &scores, v, pool)
     }
+}
+
+/// The head size and score scale `meta` asks for: its `head_dim`, and no
+/// scaling for models that fold it into their weights (T5).
+pub fn attention_shape(meta: &crate::traits::ModelMetadata) -> (u32, f32) {
+    let head_dim = if meta.head_dim > 0 {
+        meta.head_dim
+    } else {
+        meta.hidden_size / meta.num_attention_heads
+    } as u32;
+    let scale = if meta.no_scale_qk {
+        1.0
+    } else {
+        1.0 / (head_dim as f32).sqrt()
+    };
+    (head_dim, scale)
 }

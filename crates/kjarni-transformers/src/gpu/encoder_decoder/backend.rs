@@ -155,7 +155,7 @@ impl EncoderDecoderGenerationBackend for GpuEncoderDecoderBackend {
 
         let embed_normed = ops.decoder().embed_norm(encoder_cmd, pool_ref, &embed)?;
 
-        // Run the decoder stack
+        // Run the decoder stack; over every layer it ends with the final norm.
         let decoder_hidden_states = ops.decoder().forward_layers(
             encoder_cmd,
             pool_ref,
@@ -168,11 +168,7 @@ impl EncoderDecoderGenerationBackend for GpuEncoderDecoderBackend {
             0,
             ops.decoder().num_layers(),
         )?;
-        let final_hidden = ops.decoder().final_norm(
-            encoder_cmd,
-            pool_ref,
-            &decoder_hidden_states.last_hidden_state,
-        )?;
+        let final_hidden = decoder_hidden_states.last_hidden_state;
 
         let gpu_cache = cache.as_any_mut().downcast_mut::<GpuBeamKVCache>().unwrap();
 

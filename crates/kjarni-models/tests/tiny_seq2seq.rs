@@ -4,8 +4,8 @@
 //! For each input: the decoder's logits at every position, teacher-forced on
 //! the greedy output; greedy decoding; and beam search with two settings,
 //! which cover no_repeat_ngram_size, min_length, length_penalty and early
-//! stopping. Each runs on the CPU here, and BART and Marian on the GPU in the
-//! `#[ignore]`d tests (CI runs them on lavapipe).
+//! stopping. Each runs on the CPU here, and on the GPU in the `#[ignore]`d
+//! tests (CI runs them on lavapipe).
 
 use std::path::{Path, PathBuf};
 
@@ -244,10 +244,5 @@ macro_rules! tiny_tests {
 tiny_tests! {
     tiny_bart, tiny_bart_on_the_gpu => BartModel, "bart";
     tiny_marian, tiny_marian_on_the_gpu => BartModel, "marian";
-}
-
-/// T5 runs on the CPU only; loading it on the GPU is refused.
-#[tokio::test]
-async fn tiny_t5() {
-    run::<T5Model>("t5", false).await;
+    tiny_t5, tiny_t5_on_the_gpu => T5Model, "t5";
 }

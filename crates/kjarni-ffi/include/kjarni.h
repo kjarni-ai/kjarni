@@ -1234,6 +1234,21 @@ uintptr_t kjarni_chat_model_name(const struct KjarniChat *chat, char *buf, uintp
 uintptr_t kjarni_chat_context_size(const struct KjarniChat *chat);
 
 /**
+ * How many tokens `text` takes for this model, as a prompt is encoded for
+ * generation (with the model's start token, where it has one): for fitting
+ * text into [`kjarni_chat_context_size`], such as a long transcript cut into
+ * parts that fit.
+ *
+ * # Safety
+ * - `chat` must be a valid handle from `kjarni_chat_new`
+ * - `text` must be a valid UTF-8 C string
+ * - `out` must be a valid pointer
+ */
+enum KjarniErrorCode kjarni_chat_count_tokens(const struct KjarniChat *chat,
+                                              const char *text,
+                                              uintptr_t *out);
+
+/**
  * # Safety
  *
  * - `results` must be a value returned by `kjarni_classifier_classify`, passed here exactly

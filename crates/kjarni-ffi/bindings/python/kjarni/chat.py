@@ -82,6 +82,8 @@ _lib.kjarni_chat_model_name.restype = c_size_t
 _lib.kjarni_chat_model_name.argtypes = [c_void_p, c_char_p, c_size_t]
 _lib.kjarni_chat_context_size.restype = c_size_t
 _lib.kjarni_chat_context_size.argtypes = [c_void_p]
+_lib.kjarni_chat_count_tokens.restype = c_int
+_lib.kjarni_chat_count_tokens.argtypes = [c_void_p, c_char_p, POINTER(c_size_t)]
 
 
 _MODES = {"default": 0, "creative": 1, "reasoning": 2}
@@ -241,6 +243,14 @@ class Chat:
     @property
     def context_size(self) -> int:
         return _lib.kjarni_chat_context_size(self._handle)
+
+    def count_tokens(self, text: str) -> int:
+        """How many tokens `text` takes for this model, as a prompt is encoded
+        for generation: for fitting text into `context_size`, such as a long
+        transcript cut into parts that fit."""
+        count = c_size_t()
+        check_error(_lib.kjarni_chat_count_tokens(self._handle, text.encode("utf-8"), byref(count)))
+        return count.value
 
     def send(self, message: str, *, temperature: Optional[float] = None, top_k: Optional[int] = None,
              top_p: Optional[float] = None, min_p: Optional[float] = None,

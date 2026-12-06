@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Token counting in the bindings.** `Chat.CountTokens` in C#,
+  `count_tokens` in Python and C++, `CountTokens` in Go, and
+  `kjarni_chat_count_tokens` in the C API say how many tokens a text takes
+  for the model, as a prompt is encoded for generation, so an application
+  can cut a long text into parts that fit `ContextSize` (#371).
+
 - **Metadata filters from every binding.** A search from Python, C#, Go or
   C++ can now require several metadata pairs, accept any of several groups,
   exclude values and match several source patterns, as Rust's

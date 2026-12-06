@@ -614,6 +614,10 @@ func TestChat(t *testing.T) {
 		t.Fatalf("NewChat: %v", err)
 	}
 	defer c.Close()
+	// transformers' tokenizer gives 5 ids for this text.
+	if n, err := c.CountTokens("The capital of Iceland is"); err != nil || n != 5 {
+		t.Errorf("CountTokens = %d, %v; want 5", n, err)
+	}
 	greedy := GreedyGenerationConfig()
 	greedy.MaxNewTokens = 24
 

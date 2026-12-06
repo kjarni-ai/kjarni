@@ -1018,6 +1018,48 @@ pub unsafe extern "C" fn kjarni_chat_context_size(chat: *const KjarniChat) -> us
     })
 }
 
+/// How many tokens `text` takes for this model, as a prompt is encoded for
+/// generation (with the model's start token, where it has one): for fitting
+/// text into [`kjarni_chat_context_size`], such as a long transcript cut into
+/// parts that fit.
+///
+/// # Safety
+/// - `chat` must be a valid handle from `kjarni_chat_new`
+/// - `text` must be a valid UTF-8 C string
+/// - `out` must be a valid pointer
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_chat_count_tokens(
+    chat: *const KjarniChat,
+    text: *const c_char,
+    out: *mut usize,
+) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_chat_count_tokens",
+        KjarniErrorCode::Panic,
+        || -> KjarniErrorCode {
+            unsafe {
+                if chat.is_null() || text.is_null() || out.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                let text = match CStr::from_ptr(text).to_str() {
+                    Ok(s) => s,
+                    Err(_) => return KjarniErrorCode::InvalidUtf8,
+                };
+                match (*chat).inner.count_tokens(text) {
+                    Ok(n) => {
+                        *out = n;
+                        KjarniErrorCode::Ok
+                    }
+                    Err(e) => {
+                        set_last_error(e.to_string());
+                        chat_error_to_code(&e)
+                    }
+                }
+            }
+        },
+    )
+}
+
 #[cfg(test)]
 mod quantized_tests {
     use super::*;
@@ -1095,6 +1137,56 @@ mod quantized_tests {
             crate::kjarni_string_free(reply);
             kjarni_chat_free(chat);
         }
+    }
+
+    /// Real model: the count is the number of token ids transformers' tokenizer
+    /// gives, for a plain text and for a prompt in the chat template's format,
+    /// from `crates/kjarni/tests/parity/decoder-qwen2.5-0.5b-instruct.json`.
+    #[test]
+    fn tokens_are_counted_as_transformers_counts_them() {
+        let dir = kjarni::common::default_cache_dir().join("Qwen_Qwen2.5-0.5B-Instruct");
+        if !dir.join("config.json").exists() {
+            eprintln!("skipping: run `kjarni model download qwen2.5-0.5b-instruct`");
+            return;
+        }
+        let reference: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../kjarni/tests/parity/decoder-qwen2.5-0.5b-instruct.json"),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let mut config = kjarni_chat_config_default();
+        let path = CString::new(dir.to_str().unwrap()).unwrap();
+        config.model_path = path.as_ptr();
+        config.quiet = 1;
+        let mut chat = ptr::null_mut();
+        assert_eq!(
+            unsafe { kjarni_chat_new(&config, &mut chat) },
+            KjarniErrorCode::Ok,
+            "{}",
+            last_error()
+        );
+        for prompt in reference["prompts"].as_array().unwrap() {
+            let text = CString::new(prompt["text"].as_str().unwrap()).unwrap();
+            let mut n = 0usize;
+            unsafe {
+                assert_eq!(
+                    kjarni_chat_count_tokens(chat, text.as_ptr(), &mut n),
+                    KjarniErrorCode::Ok,
+                    "{}",
+                    last_error()
+                );
+            }
+            assert_eq!(n, prompt["ids"].as_array().unwrap().len(), "{text:?}");
+        }
+        let mut n = 0usize;
+        assert_eq!(
+            unsafe { kjarni_chat_count_tokens(chat, ptr::null(), &mut n) },
+            KjarniErrorCode::NullPointer
+        );
+        unsafe { kjarni_chat_free(chat) };
     }
 
     #[test]

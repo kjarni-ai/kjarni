@@ -863,6 +863,10 @@ void test_quantized_chat() {
     auto reply = chat->send("What is the capital of France? Answer in one word.", kjarni::Generation::greedy(16));
     ok(reply.has_value(), "a quantized model replies");
     if (reply) ok(contains(*reply, "paris"), "and the reply is right");
+
+    // transformers' tokenizer gives 5 ids for this text.
+    auto tokens = chat->count_tokens("The capital of Iceland is");
+    ok(tokens.has_value() && *tokens == 5, "tokens are counted as the tokenizer counts them");
 }
 
 // ─── Version ─────────────────────────────────────────────────────

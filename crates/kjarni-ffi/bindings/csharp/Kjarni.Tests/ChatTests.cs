@@ -15,5 +15,14 @@ namespace Kjarni.Tests
             var reply = chat.Send("What is the capital of France? Answer in one word.", config);
             Assert.Contains("paris", reply, StringComparison.OrdinalIgnoreCase);
         }
+
+        [SkippableFact]
+        public void TokensAreCountedAsTheTokenizerCountsThem()
+        {
+            Heavy.SkipIfSet();
+            using var chat = new Chat("qwen2.5-0.5b-instruct", quiet: true, quantized: true);
+            // transformers' tokenizer gives 5 ids for this text.
+            Assert.Equal(5, chat.CountTokens("The capital of Iceland is"));
+        }
     }
 }

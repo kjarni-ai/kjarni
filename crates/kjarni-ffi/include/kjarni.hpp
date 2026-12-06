@@ -769,6 +769,15 @@ public:
         return kjarni_chat_context_size(handle_.get());
     }
 
+    /// How many tokens `text` takes for this model, as a prompt is encoded for
+    /// generation: for fitting text into `context_size()`.
+    [[nodiscard]] Result<std::size_t> count_tokens(std::string_view text) const {
+        const std::string owned{text};
+        std::size_t count = 0;
+        return detail::check(kjarni_chat_count_tokens(handle_.get(), owned.c_str(), &count),
+                             [&] { return count; });
+    }
+
 private:
     explicit Chat(KjarniChat* raw) noexcept : handle_(raw) {}
 

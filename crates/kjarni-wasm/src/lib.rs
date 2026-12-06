@@ -739,9 +739,9 @@ impl WasmTranscriber {
     }
 }
 
-/// Decodes a WAV, MP3, FLAC or OGG Vorbis file, named by `format`, to the
-/// 16 kHz mono samples `WasmTranscriber` takes, as the native library reads
-/// a file.
+/// Decodes a WAV, MP3, FLAC, Ogg (Vorbis or Opus), AAC, WebM or Matroska
+/// file, named by `format`, to the 16 kHz mono samples `WasmTranscriber`
+/// takes, as the native library reads a file.
 #[wasm_bindgen]
 pub fn decode_audio_file(bytes: &[u8], format: &str) -> Result<Vec<f32>, JsValue> {
     decode_audio(bytes, format).map_err(|e| JsValue::from_str(&e.to_string()))

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Opus, WebM and Matroska audio.** `.opus` (Opus in Ogg), `.webm`,
+  `.mkv` and `.mka` files are transcribed, as voice notes, browser and
+  meeting recordings and screen recorders write them, with Opus, Vorbis or
+  AAC audio; in a video file the audio track is found even when the picture
+  is the first track. Opus is decoded in Rust (`symphonia-opus`, which
+  matches libopus on the fixtures to 6e-5), so it works in the browser
+  build too, and the encoder's lead-in is trimmed so timestamps start where
+  the speech does. `kjarni serve` recognises WebM uploads without a file
+  name. Audio decoding moves to Symphonia 0.6, which also trims Ogg
+  Vorbis's end padding.
+
 - **Translation between English and French, Spanish or Chinese.**
   `opus-mt-en-fr`, `opus-mt-fr-en`, `opus-mt-en-es`, `opus-mt-es-en`,
   `opus-mt-en-zh` and `opus-mt-zh-en` join the registry, under kjarni-ai on

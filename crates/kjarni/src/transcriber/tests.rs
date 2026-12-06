@@ -140,6 +140,37 @@ mod tests {
         assert_eq!(prompted, plain);
     }
 
+    /// The speech fixture as Opus (32 kb/s) in Ogg and in WebM, as Vorbis in
+    /// Matroska, and as the audio track of a WebM video whose first track is
+    /// the picture, as voice notes, browsers and screen recorders write them,
+    /// gives the same transcript as the WAV.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn opus_webm_and_matroska_transcribe_like_wav() {
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let from_wav = transcriber
+            .transcribe_file(speech_fixture())
+            .expect("wav failed");
+        let dir = speech_fixture().parent().unwrap().to_path_buf();
+        for name in [
+            "speech.opus",
+            "speech.webm",
+            "speech.mkv",
+            "speech_video.webm",
+        ] {
+            let result = transcriber
+                .transcribe_file(dir.join(name))
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(result.text, from_wav.text, "{name}");
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn test_transcribe_file() {

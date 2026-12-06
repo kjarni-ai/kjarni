@@ -346,7 +346,7 @@ class Transcriber:
         on_progress: Optional[Callable[[TranscriptionProgress], None]] = None,
         cancel: Optional[CancelToken] = None,
     ) -> Transcript:
-        """Transcribe a wav, mp3, flac, ogg, m4a, mp4 or aac file.
+        """Transcribe a wav, mp3, flac, ogg, opus, m4a, mp4, aac, webm or mkv file.
 
         Args:
             on_progress: Told how far the transcription has got, on the calling

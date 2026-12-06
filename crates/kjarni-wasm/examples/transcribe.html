@@ -52,7 +52,7 @@ const say = (msg, isErr = false) => {
 };
 const worker = new Worker(new URL("./transcribe-worker.js", import.meta.url), { type: "module" });
 // Decoded in Rust, the same way the native library reads them.
-const RUST_FORMATS = ["wav", "mp3", "flac", "ogg"];
+const RUST_FORMATS = ["wav", "mp3", "flac", "ogg", "opus", "m4a", "mp4", "aac", "webm", "mkv", "mka"];
 
 const stamp = (s) => {
   const m = Math.floor(s / 60);

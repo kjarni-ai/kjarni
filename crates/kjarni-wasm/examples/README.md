@@ -94,9 +94,9 @@ searcher.search(query, 5);            // hybrid, the default
 `transcribe.html` transcribes a dropped audio file with Whisper, in a Web Worker
 (`transcribe-worker.js`) so the page stays responsive. Serve the crate as above and
 open `http://localhost:8000/examples/transcribe.html`, then drop a Whisper `.kjq` and
-an audio file. WAV, MP3, FLAC and OGG Vorbis are decoded in Rust, as the native
-library decodes them; anything else the browser can play, such as M4A, is decoded
-by the browser and resampled to 16 kHz.
+an audio file. WAV, MP3, FLAC, Ogg (Vorbis or Opus), M4A, WebM and Matroska are
+decoded in Rust, as the native library decodes them; anything else the browser can
+play is decoded by the browser and resampled to 16 kHz.
 
 Make the model from a Hugging Face checkpoint with the packing script:
 

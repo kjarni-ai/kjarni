@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Mistral 7B and other GGUF files with an unusual vocabulary size load
+  correctly.** A GGUF's vocabulary size was read from a metadata key
+  llama.cpp's converter does not write, so it fell back to a fixed number:
+  Mistral 7B v0.3's GGUF (32768 tokens, not 32000) failed with a shape
+  error on its first token, and Phi-3.5's fallback was wrong too. The size
+  now comes from the token embedding table.
+
+- **Every chat and text-generation model in the registry checked against
+  PyTorch and llama.cpp.** `registry_decoder_parity.rs` compares, through
+  the generation path (prefill, then one token at a time with the KV cache),
+  the token ids, the logits after the prompt and 32 greedy tokens for two
+  plain texts and one chat conversation. Against transformers 5.25.1 in
+  float32 (`tests/parity/decoders.py`): every model up to 9B on the CPU,
+  within 4e-5 of the logits with every greedy token the same, and those that
+  fit on the GPU, within 1.4e-4. Against llama.cpp on the same GGUF file
+  (`tests/parity/llamacpp.py`): every GGUF in the registry, the 27B and the
+  35B-A3B mixture of experts included, with greedy tokens the same up to
+  near ties, as llama.cpp rounds activations to 8 bits. Phi-3.5's GGUF does
+  not load yet (#365). A registry decoder without references fails a test
+  that runs in CI.
+
 - **`kjarni classify` handles multiple positional texts, `-`, and file paths.**
   Positional arguments are no longer joined into a single string: each text is
   classified in order, `-` reads stdin one text per line, and paths to existing

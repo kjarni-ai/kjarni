@@ -153,7 +153,7 @@ impl MistralConfig {
                 num_key_value_heads: get_u32("attention.head_count_kv").unwrap_or(n_heads as u32)
                     as usize,
                 intermediate_size: get_u32("feed_forward_length").unwrap_or(14336) as usize, // Mistral 7B default
-                vocab_size: loader.get_u32("general.vocabulary_size").unwrap_or(32000) as usize,
+                vocab_size: kjarni_transformers::weights::gguf_vocab_size(loader, 32000),
                 // Mistral 0.3 is 32k, 0.1 is 32k/4k
                 max_position_embeddings: get_u32("context_length").unwrap_or(32768) as usize,
                 rms_norm_eps: get_f32("attention.layer_norm_rms_epsilon").unwrap_or(1e-5),

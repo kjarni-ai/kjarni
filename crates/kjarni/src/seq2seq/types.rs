@@ -26,7 +26,7 @@ pub enum Seq2SeqError {
     },
 
     /// Model loading failed.
-    #[error("Failed to load model '{model}': {source}")]
+    #[error("Failed to load model '{model}': {source:#}")]
     LoadFailed {
         model: String,
         #[source]

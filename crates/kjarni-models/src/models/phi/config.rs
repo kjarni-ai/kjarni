@@ -183,7 +183,7 @@ impl PhiConfig {
                     as usize,
                 intermediate_size: get_val("feed_forward_length").unwrap_or(hidden_size as u32 * 4)
                     as usize,
-                vocab_size: loader.get_u32("general.vocabulary_size").unwrap_or(151936) as usize,
+                vocab_size: kjarni_transformers::weights::gguf_vocab_size(loader, 151936),
                 max_position_embeddings: get_val("context_length").unwrap_or(32768) as usize,
                 original_max_position_embeddings: None,
                 rms_norm_eps: get_f32_val("attention.layer_norm_rms_epsilon").unwrap_or(1e-6),

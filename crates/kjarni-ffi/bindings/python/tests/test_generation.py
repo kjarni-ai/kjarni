@@ -113,6 +113,10 @@ class ChatTest(unittest.TestCase):
         self.assertTrue(self.chat.model_name)
         self.assertGreater(self.chat.context_size, 0)
 
+    def test_count_tokens(self):
+        # transformers' tokenizer gives 5 ids for this text.
+        self.assertEqual(self.chat.count_tokens("The capital of Iceland is"), 5)
+
     def test_quantized_weights(self):
         q = Chat("qwen2.5-0.5b-instruct", quantized=True, quiet=True)
         reply = q.send("What is the capital of France? Answer in one word.", do_sample=False, max_new_tokens=16)

@@ -462,6 +462,18 @@ namespace Kjarni
             }
         }
 
+        /// <summary>
+        /// How many tokens <paramref name="text"/> takes for this model, as a prompt is encoded for
+        /// generation: for fitting text into <see cref="ContextSize"/>, such as a long transcript cut
+        /// into parts that fit.
+        /// </summary>
+        public int CountTokens(string text)
+        {
+            ThrowIfDisposed();
+            Native.CheckError(Native.kjarni_chat_count_tokens(_handle, text, out var count));
+            return (int)count;
+        }
+
         internal IntPtr Handle => _handle;
 
         private void ThrowIfDisposed()

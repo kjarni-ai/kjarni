@@ -562,7 +562,11 @@ mod audio_files {
         let e = audio_format(Some("voice.wma"), b"\0\0\0\0").unwrap_err();
         assert!(e.message.contains("'wma'"), "{}", e.message);
         assert!(e.message.contains("m4a"), "{}", e.message);
-        assert!(e.message.contains("opus") && e.message.contains("webm"), "{}", e.message);
+        assert!(
+            e.message.contains("opus") && e.message.contains("webm"),
+            "{}",
+            e.message
+        );
     }
 
     #[test]

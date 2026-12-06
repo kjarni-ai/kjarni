@@ -138,6 +138,8 @@ mod tests {
         let prompted = after_first_window(&build(Some("Gettysburg, Lincoln.")).await.unwrap());
         assert!(plain.contains("conceived in liberty"), "{plain}");
         assert_eq!(prompted, plain);
+    }
+
     /// The speech fixture as Opus (32 kb/s) in Ogg and in WebM, as Vorbis in
     /// Matroska, and as the audio track of a WebM video whose first track is
     /// the picture, as voice notes, browsers and screen recorders write them,

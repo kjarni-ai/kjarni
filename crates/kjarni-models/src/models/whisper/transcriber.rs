@@ -221,13 +221,17 @@ pub struct AudioChunk {
 
 /// The least untranscribed audio at the end of a window that is decoded again.
 const MIN_TAIL_SECS: f32 = 1.0;
+/// The same at the end of the recording, where no later window would hear
+/// it: a word in the last second, such as speech cut off mid-sentence, is
+/// otherwise in no transcript.
+const MIN_END_TAIL_SECS: f32 = 0.25;
 /// A tail whose mean energy is below this fraction of its window's is silence.
 const TAIL_SPEECH_ENERGY: f32 = 0.1;
 /// The most times one window's remainder is decoded again.
 const MAX_RESUMES: usize = 4;
 
 /// The audio between `reached` and `window_end` as a window of its own, when
-/// there is enough of it and it is not silence.
+/// there is at least `min_secs` of it and it is not silence.
 ///
 /// `samples` is the whole recording at 16 kHz. Nothing is returned when the
 /// transcript reached nothing past `window_start`: decoding the same audio again
@@ -237,8 +241,9 @@ fn untranscribed_tail(
     window_start: f32,
     window_end: f32,
     reached: f32,
+    min_secs: f32,
 ) -> Option<AudioChunk> {
-    if reached <= window_start || window_end - reached < MIN_TAIL_SECS {
+    if reached <= window_start || window_end - reached < min_secs {
         return None;
     }
     let sr = WHISPER_SAMPLE_RATE as f32;
@@ -807,9 +812,16 @@ impl WhisperModel {
                 .fold(chunk.start_secs, f32::max)
         };
         let mel_config = self.expected_mel_config();
+        let recording_end = samples.len() as f32 / WHISPER_SAMPLE_RATE as f32;
+        let min_secs = if end >= recording_end - 0.01 {
+            MIN_END_TAIL_SECS
+        } else {
+            MIN_TAIL_SECS
+        };
         for _ in 0..MAX_RESUMES {
             let before = reached(&result.segments);
-            let Some(tail) = untranscribed_tail(samples, chunk.start_secs, end, before) else {
+            let Some(tail) = untranscribed_tail(samples, chunk.start_secs, end, before, min_secs)
+            else {
                 break;
             };
             let mel = compute_mel_spectrogram(&tail.samples, &mel_config)?;
@@ -1455,8 +1467,8 @@ mod tests {
     #[test]
     fn the_untranscribed_end_of_a_window_is_decoded_again() {
         let samples = speech_then_silence(10.0);
-        let tail =
-            untranscribed_tail(&samples, 0.0, 10.0, 6.0).expect("four seconds of speech left");
+        let tail = untranscribed_tail(&samples, 0.0, 10.0, 6.0, MIN_TAIL_SECS)
+            .expect("four seconds of speech left");
         assert_eq!(tail.start_secs, 6.0);
         assert_eq!(tail.duration_secs, 4.0);
         assert_eq!(tail.samples.len(), WHISPER_CHUNK_SAMPLES);
@@ -1471,25 +1483,40 @@ mod tests {
     fn a_window_transcribed_to_its_end_is_left_alone() {
         let samples = speech_then_silence(10.0);
         assert!(
-            untranscribed_tail(&samples, 0.0, 10.0, 9.5).is_none(),
+            untranscribed_tail(&samples, 0.0, 10.0, 9.5, MIN_TAIL_SECS).is_none(),
             "under a second left"
         );
-        assert!(untranscribed_tail(&samples, 0.0, 10.0, 10.0).is_none());
+        assert!(untranscribed_tail(&samples, 0.0, 10.0, 10.0, MIN_END_TAIL_SECS).is_none());
+    }
+
+    #[test]
+    fn speech_in_the_last_second_of_a_recording_is_decoded_again() {
+        // Within a recording the next window hears it; at the end nothing
+        // would, and a word cut off there was in no transcript.
+        let samples = speech_then_silence(10.0);
+        let tail = untranscribed_tail(&samples, 0.0, 10.0, 9.1, MIN_END_TAIL_SECS)
+            .expect("0.9 seconds of speech left at the end");
+        assert!((tail.start_secs - 9.1).abs() < 1e-3);
+        assert!((tail.duration_secs - 0.9).abs() < 1e-3);
+        assert!(
+            untranscribed_tail(&samples, 0.0, 10.0, 9.9, MIN_END_TAIL_SECS).is_none(),
+            "a tenth of a second is too little to decode"
+        );
     }
 
     #[test]
     fn a_silent_remainder_is_not_decoded_again() {
         // Decoding silence is where Whisper invents text.
         let samples = speech_then_silence(5.0);
-        assert!(untranscribed_tail(&samples, 0.0, 10.0, 5.0).is_none());
+        assert!(untranscribed_tail(&samples, 0.0, 10.0, 5.0, MIN_END_TAIL_SECS).is_none());
     }
 
     #[test]
     fn a_window_with_no_transcript_is_not_decoded_again() {
         // The same audio decoded again gives the same nothing.
         let samples = speech_then_silence(10.0);
-        assert!(untranscribed_tail(&samples, 0.0, 10.0, 0.0).is_none());
-        assert!(untranscribed_tail(&samples, 2.0, 10.0, 2.0).is_none());
+        assert!(untranscribed_tail(&samples, 0.0, 10.0, 0.0, MIN_TAIL_SECS).is_none());
+        assert!(untranscribed_tail(&samples, 2.0, 10.0, 2.0, MIN_TAIL_SECS).is_none());
     }
 
     #[test]

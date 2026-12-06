@@ -20,6 +20,11 @@
    "file": "two_speakers.flac",
    "start": 0,
    "end": 29
+  },
+  "two-speakers-30s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 30
   }
  },
  "transcripts": {
@@ -31,6 +36,13 @@
    "language": "English"
   },
   "two-speakers-29s": {
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863. Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal.",
+    "reached": null
+   },
+   "language": "English"
+  },
+  "two-speakers-30s": {
    "detected": {
     "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863. Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal.",
     "reached": null

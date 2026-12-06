@@ -5,7 +5,8 @@ by registry_speech_parity.rs.
     python speech.py [name ...]   # torch, transformers 5.25.1, soundfile
 
 Every clip is lossless 16 kHz audio from tests/fixtures, at most 30 seconds
-so both libraries decode it as one window, and ends in a pause. Decoding is
+so both libraries decode it as one window. All but one end in a pause; that
+one is cut mid-sentence, so a word starts in its last second. Decoding is
 greedy, in float32 on the CPU. Whisper decodes with timestamps, as Kjarni
 always does (and OpenAI's transcribe), whether or not the caller asks for
 timed segments. Each file records the repository's commit, the weights'
@@ -39,6 +40,8 @@ CLIPS = {
     "kennedy": ("speech.wav", 0, 11),
     # 29.0 to 29.4 seconds is silence
     "two-speakers-29s": ("two_speakers.flac", 0, 29),
+    # Cut mid-sentence: a word starts in the last second
+    "two-speakers-30s": ("two_speakers.flac", 0, 30),
 }
 
 

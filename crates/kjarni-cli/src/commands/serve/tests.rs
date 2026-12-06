@@ -559,9 +559,10 @@ mod audio_files {
 
     #[test]
     fn unsupported_formats_are_named_in_the_error() {
-        let e = audio_format(Some("voice.opus"), b"\x1aE\xdf\xa3").unwrap_err();
-        assert!(e.message.contains("'opus'"), "{}", e.message);
+        let e = audio_format(Some("voice.wma"), b"\0\0\0\0").unwrap_err();
+        assert!(e.message.contains("'wma'"), "{}", e.message);
         assert!(e.message.contains("m4a"), "{}", e.message);
+        assert!(e.message.contains("opus") && e.message.contains("webm"), "{}", e.message);
     }
 
     #[test]

@@ -57,11 +57,12 @@ pub trait DecoderGenerationBackend: Send + Sync {
         cache: &mut dyn Cache,
     ) -> Result<Array1<f32>>;
 
-    /// Prefill continuing from a cache that already holds `start_pos` tokens.
+    /// Prefill continuing from a cache that already holds `start_pos` tokens;
+    /// `tokens` are only the new ones.
     ///
-    /// The default re-prefills everything, so a backend that has not implemented
-    /// prefix reuse stays correct and merely gains nothing. Only pass a non-zero
-    /// `start_pos` for a cache whose contents are known to match those tokens.
+    /// The default hands `tokens` to [`prefill`](Self::prefill), which is right
+    /// only for a backend whose prefill starts where the cache stands. Only pass
+    /// a non-zero `start_pos` for a cache whose contents are known to match.
     async fn prefill_at(
         &self,
         model: &dyn DecoderLanguageModel,

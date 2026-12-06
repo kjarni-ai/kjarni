@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **`kjarni classify` handles multiple positional texts, `-`, and file paths.**
+  Positional arguments are no longer joined into a single string: each text is
+  classified in order, `-` reads stdin one text per line, and paths to existing
+  files are read one text per line (for both fixed-label and zero-shot models,
+  and all output formats). `kjarni rerank` and `kjarni embed` now also accept
+  `-` for stdin (and file paths in `rerank`).
+
 - **T5 runs on the GPU.** flan-t5-base, flan-t5-large and byt5-g2p (so
   `Translator` with them, summarisation and grapheme-to-phoneme) ran on the
   CPU only, and asking for the GPU was an error. The GPU encoder and decoder

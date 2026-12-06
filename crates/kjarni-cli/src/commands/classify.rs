@@ -31,20 +31,10 @@ pub async fn run(
         let _ = crate::commands::util::resolve_model(model, Some("classifier"))?;
     }
 
-    // Resolve input text
-    let text = if input.is_empty() {
-        crate::commands::util::resolve_input(None)?
-    } else {
-        input.join(" ")
-    };
-
-    if text.trim().is_empty() {
-        return Err(anyhow!("No input text provided."));
-    }
-
-    // Check for batch mode
-    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
-    let is_batch = lines.len() > 1;
+    // Resolve input texts from positional args, files, or stdin
+    let resolved = resolve_inputs(input)?;
+    let texts: Vec<&str> = resolved.iter().map(String::as_str).collect();
+    let is_batch = texts.len() > 1;
 
     let zero_shot = is_zero_shot(model, model_path)?;
     let candidates = match (zero_shot, labels) {
@@ -118,11 +108,6 @@ pub async fn run(
         if let Some(h) = hypothesis {
             options = options.hypothesis_template(h);
         }
-        let texts = if is_batch {
-            lines.clone()
-        } else {
-            vec![lines.first().copied().unwrap_or(&text)]
-        };
         let mut results = classifier
             .zero_shot_batch(&texts, &labels, &options)
             .await
@@ -130,11 +115,7 @@ pub async fn run(
         for r in &mut results {
             r.all_scores.truncate(top_k.max(1));
         }
-        let output = if is_batch {
-            format_batch_results(&texts, &results, format, quiet)?
-        } else {
-            format_single_result(texts[0], &results[0], format, quiet)?
-        };
+        let output = format_results(&texts, &results, format, quiet)?;
         print!("{}", output);
         return Ok(());
     }
@@ -144,17 +125,17 @@ pub async fn run(
         if !quiet {
             eprintln!(
                 "{}",
-                format!("Classifying {} texts...", lines.len()).dimmed()
+                format!("Classifying {} texts...", texts.len()).dimmed()
             );
         }
         let results = classifier
-            .classify_batch(&lines)
+            .classify_batch(&texts)
             .await
             .map_err(|e| anyhow!("Classification failed: {}", e))?;
-        let output = format_batch_results(&lines, &results, format, quiet)?;
+        let output = format_results(&texts, &results, format, quiet)?;
         print!("{}", output);
     } else {
-        let text_str = lines.first().copied().unwrap_or(&text);
+        let text_str = texts[0];
         let result = classifier
             .classify(text_str)
             .await
@@ -164,6 +145,36 @@ pub async fn run(
     }
 
     Ok(())
+}
+
+fn resolve_inputs(input: &[String]) -> Result<Vec<String>> {
+    let texts = crate::commands::util::resolve_inputs(input)?;
+    if texts.is_empty() {
+        return Err(anyhow!("No input text provided."));
+    }
+    Ok(texts)
+}
+
+#[cfg(test)]
+fn resolve_inputs_with_stdin<R: std::io::Read>(input: &[String], stdin: R) -> Result<Vec<String>> {
+    let texts = crate::commands::util::resolve_inputs_with_stdin(input, stdin)?;
+    if texts.is_empty() {
+        return Err(anyhow!("No input text provided."));
+    }
+    Ok(texts)
+}
+
+fn format_results(
+    texts: &[&str],
+    results: &[ClassificationResult],
+    format: &str,
+    quiet: bool,
+) -> Result<String> {
+    if texts.len() == 1 {
+        format_single_result(texts[0], &results[0], format, quiet)
+    } else {
+        format_batch_results(texts, results, format, quiet)
+    }
 }
 
 /// Whether the model picks among labels given at run time: a registry model
@@ -649,6 +660,105 @@ mod tests {
         let output = format_single_result("text", &result, "text", false).unwrap();
 
         assert!(output.contains("0.0%"));
+    }
+
+    #[test]
+    fn several_positional_texts_stay_separate_in_order() {
+        let input = vec!["I love it".to_string(), "I hate it".to_string()];
+        let texts = resolve_inputs_with_stdin(&input, "".as_bytes()).unwrap();
+        assert_eq!(texts, vec!["I love it", "I hate it"]);
+    }
+
+    #[test]
+    fn dash_reads_stdin_line_by_line() {
+        let stdin = "I love it\n\nI hate it\n";
+        let from_dash = resolve_inputs_with_stdin(&["-".to_string()], stdin.as_bytes()).unwrap();
+        let from_empty = resolve_inputs_with_stdin(&[], stdin.as_bytes()).unwrap();
+        assert_eq!(from_dash, vec!["I love it", "I hate it"]);
+        assert_eq!(from_dash, from_empty);
+    }
+
+    #[test]
+    fn file_path_reads_lines_in_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("texts.txt");
+        std::fs::write(&file, "I love it\n\nI hate it\n").unwrap();
+
+        let input = vec![file.to_string_lossy().into_owned()];
+        let texts = resolve_inputs_with_stdin(&input, "".as_bytes()).unwrap();
+        assert_eq!(texts, vec!["I love it", "I hate it"]);
+    }
+
+    #[test]
+    fn mixed_positional_file_and_stdin_preserve_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("texts.txt");
+        std::fs::write(&file, "from file 1\nfrom file 2\n").unwrap();
+
+        let input = vec![
+            "first".to_string(),
+            file.to_string_lossy().into_owned(),
+            "-".to_string(),
+            "last".to_string(),
+        ];
+        let texts = resolve_inputs_with_stdin(&input, "from stdin\n".as_bytes()).unwrap();
+        assert_eq!(
+            texts,
+            vec!["first", "from file 1", "from file 2", "from stdin", "last"]
+        );
+    }
+
+    #[test]
+    fn empty_inputs_return_error() {
+        assert!(resolve_inputs_with_stdin(&[], "".as_bytes()).is_err());
+        assert!(resolve_inputs_with_stdin(&["-".to_string()], "  \n\n".as_bytes()).is_err());
+        assert!(resolve_inputs_with_stdin(&["   ".to_string()], "".as_bytes()).is_err());
+
+        let dir = tempfile::tempdir().unwrap();
+        let empty_file = dir.path().join("empty.txt");
+        std::fs::write(&empty_file, "\n  \n").unwrap();
+        assert!(
+            resolve_inputs_with_stdin(&[empty_file.to_string_lossy().into_owned()], "".as_bytes())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn format_results_handles_single_and_multiple_for_all_formats() {
+        let single_text = ["I love it"];
+        let single_res = [mock_result("POSITIVE", 0.99, 1)];
+        let json_single: serde_json::Value =
+            serde_json::from_str(&format_results(&single_text, &single_res, "json", true).unwrap())
+                .unwrap();
+        assert!(json_single.is_object());
+        assert_eq!(json_single["text"], "I love it");
+
+        let multi_texts = ["I love it", "I hate it"];
+        let multi_res = [
+            mock_result("POSITIVE", 0.99, 1),
+            mock_result("NEGATIVE", 0.98, 0),
+        ];
+
+        let text_out = format_results(&multi_texts, &multi_res, "text", true).unwrap();
+        assert_eq!(text_out, "POSITIVE\nNEGATIVE\n");
+
+        let json_multi: Vec<serde_json::Value> =
+            serde_json::from_str(&format_results(&multi_texts, &multi_res, "json", true).unwrap())
+                .unwrap();
+        assert_eq!(json_multi.len(), 2);
+        assert_eq!(json_multi[0]["text"], "I love it");
+        assert_eq!(json_multi[0]["label"], "POSITIVE");
+        assert_eq!(json_multi[1]["text"], "I hate it");
+        assert_eq!(json_multi[1]["label"], "NEGATIVE");
+
+        let jsonl_out = format_results(&multi_texts, &multi_res, "jsonl", true).unwrap();
+        let jsonl_lines: Vec<serde_json::Value> = jsonl_out
+            .lines()
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        assert_eq!(jsonl_lines.len(), 2);
+        assert_eq!(jsonl_lines[0]["text"], "I love it");
+        assert_eq!(jsonl_lines[1]["text"], "I hate it");
     }
 
     #[test]

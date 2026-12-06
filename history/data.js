@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796579193036,
+  "lastUpdate": 1796580832897,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7980,6 +7980,66 @@ window.BENCHMARK_DATA = {
             "value": 27.55,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "57fd190f4e9e81677bb5864688509fb0c5e71031",
+          "message": "Every registry decoder against PyTorch and llama.cpp; GGUF vocabulary size (#368)\n\nregistry_decoder_parity.rs checks every chat and text-generation model in\nthe registry through the generation path (prefill, then one token at a time\nwith the KV cache): token ids, the logits after the prompt and 32 greedy\ntokens, for two plain texts and a chat conversation. Against transformers\n5.25.1 in float32 (tests/parity/decoders.py) on the CPU and the GPU, and\nagainst llama.cpp on the same GGUF file (tests/parity/llamacpp.py), with a\nnear-tie rule for greedy differences.\n\nIt found that a GGUF's vocabulary size was read from a metadata key\nllama.cpp's converter does not write, so Mistral 7B v0.3's GGUF failed on\nits first token; the size now comes from the token embedding table. Load\nerrors now carry their cause, such as running out of GPU memory, instead of\nonly the tensor being loaded. Phi-3.5's GGUF does not load yet (#365).",
+          "timestamp": "2026-12-06T17:47:41Z",
+          "tree_id": "19397f5c598bdc50cad1d4371a2eb5efd4659363",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/57fd190f4e9e81677bb5864688509fb0c5e71031"
+        },
+        "date": 1796580832173,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 680.04,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 60.65,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 385.69,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.986"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 23.86,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.117"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 441.03,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 29.22,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.980"
           }
         ]
       }

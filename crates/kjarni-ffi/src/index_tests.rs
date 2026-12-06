@@ -107,6 +107,7 @@ fn defaults_are_what_the_bindings_document() {
     let options = kjarni_search_options_default();
     assert!(options.source_pattern.is_null());
     assert!(options.filter_key.is_null());
+    assert!(options.filter_json.is_null());
 }
 
 extern "C" fn count_progress(progress: KjarniProgress, user_data: *mut c_void) {
@@ -280,6 +281,57 @@ fn index_a_folder_add_to_it_search_it_and_delete_it() {
             KjarniErrorCode::Ok
         );
         assert_eq!(texts(results).len(), 1);
+
+        // A JSON filter: only the file added second, whatever ranks first.
+        let filter = c(r#"{"sources": ["returns.txt"], "must_not": {"lang": "xx"}}"#);
+        let mut options = kjarni_search_options_default();
+        options.filter_json = filter.as_ptr();
+        let mut results = KjarniSearchResults::empty();
+        assert_eq!(
+            kjarni_searcher_search_with_options(
+                searcher,
+                index.as_ptr(),
+                query.as_ptr(),
+                &options,
+                &mut results
+            ),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(texts(results), ["Returns need the original receipt."]);
+
+        // Combined with filter_key/filter_value, both must hold.
+        let key = c("chunk_index");
+        let value = c("5");
+        options.filter_key = key.as_ptr();
+        options.filter_value = value.as_ptr();
+        let mut results = KjarniSearchResults::empty();
+        assert_eq!(
+            kjarni_searcher_search_with_options(
+                searcher,
+                index.as_ptr(),
+                query.as_ptr(),
+                &options,
+                &mut results
+            ),
+            KjarniErrorCode::Ok
+        );
+        assert!(texts(results).is_empty());
+
+        // A misspelt key is an error, not a filter that lets everything through.
+        let bad = c(r#"{"sourcs": ["returns.txt"]}"#);
+        let mut options = kjarni_search_options_default();
+        options.filter_json = bad.as_ptr();
+        let mut results = KjarniSearchResults::empty();
+        assert_eq!(
+            kjarni_searcher_search_with_options(
+                searcher,
+                index.as_ptr(),
+                query.as_ptr(),
+                &options,
+                &mut results
+            ),
+            KjarniErrorCode::InvalidConfig
+        );
         kjarni_searcher_free(searcher);
 
         // Keyword search needs no model.

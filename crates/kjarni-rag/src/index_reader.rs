@@ -107,6 +107,196 @@ impl MetadataFilter {
             .insert(key.to_string(), value.to_string());
         self
     }
+
+    /// Builder: accept a chunk whose metadata has every pair in `group`. With
+    /// several groups, matching any one of them is enough.
+    pub fn should<K: Into<String>, V: Into<String>>(
+        mut self,
+        group: impl IntoIterator<Item = (K, V)>,
+    ) -> Self {
+        self.should_match.push(
+            group
+                .into_iter()
+                .map(|(k, v)| (k.into(), v.into()))
+                .collect(),
+        );
+        self
+    }
+
+    /// A filter from JSON, the form the C API and the bindings pass it in:
+    ///
+    /// ```json
+    /// {"must": {"lang": "en"}, "should": [{"kind": "note"}, {"kind": "report"}],
+    ///  "must_not": {"draft": "true"}, "sources": ["docs/**/*.md", "*.txt"]}
+    /// ```
+    ///
+    /// Every key is optional. Values may be strings, numbers or booleans, and
+    /// are compared as the text metadata stores; `sources` may be one pattern
+    /// or a list. An unknown key is an error, so a misspelt filter does not
+    /// silently match everything.
+    pub fn from_json(json: &str) -> Result<Self> {
+        use serde_json::Value;
+        let value: Value = serde_json::from_str(json).context("the filter is not valid JSON")?;
+        let Value::Object(object) = value else {
+            anyhow::bail!("the filter must be a JSON object");
+        };
+        let text = |key: &str, v: &Value| -> Result<String> {
+            match v {
+                Value::String(s) => Ok(s.clone()),
+                Value::Number(n) => Ok(n.to_string()),
+                Value::Bool(b) => Ok(b.to_string()),
+                _ => {
+                    anyhow::bail!("filter value for \"{key}\" must be a string, number or boolean")
+                }
+            }
+        };
+        let pairs = |field: &str, v: &Value| -> Result<HashMap<String, String>> {
+            let Value::Object(map) = v else {
+                anyhow::bail!("\"{field}\" must be an object of key/value pairs");
+            };
+            map.iter()
+                .map(|(k, v)| Ok((k.clone(), text(k, v)?)))
+                .collect()
+        };
+        let mut filter = Self::default();
+        for (field, v) in &object {
+            match field.as_str() {
+                "must" => filter.must_match.extend(pairs(field, v)?),
+                "must_not" => filter.must_not_match.extend(pairs(field, v)?),
+                "should" => {
+                    let Value::Array(groups) = v else {
+                        anyhow::bail!("\"should\" must be a list of objects");
+                    };
+                    for group in groups {
+                        filter.should_match.push(pairs(field, group)?);
+                    }
+                }
+                "sources" => match v {
+                    Value::String(s) => filter.source_patterns.push(s.clone()),
+                    Value::Array(list) => {
+                        for s in list {
+                            let Value::String(s) = s else {
+                                anyhow::bail!(
+                                    "\"sources\" must be a pattern or a list of patterns"
+                                );
+                            };
+                            filter.source_patterns.push(s.clone());
+                        }
+                    }
+                    _ => anyhow::bail!("\"sources\" must be a pattern or a list of patterns"),
+                },
+                other => anyhow::bail!(
+                    "unknown filter key \"{other}\": use must, should, must_not or sources"
+                ),
+            }
+        }
+        Ok(filter)
+    }
+
+    /// Whether the filter lets every chunk through.
+    pub fn is_empty(&self) -> bool {
+        self.must_match.is_empty()
+            && self.should_match.is_empty()
+            && self.must_not_match.is_empty()
+            && self.source_patterns.is_empty()
+    }
+}
+
+#[cfg(test)]
+mod filter_tests {
+    use super::MetadataFilter;
+    use std::collections::HashMap;
+
+    fn meta(pairs: &[(&str, &str)]) -> HashMap<String, String> {
+        pairs
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn json_sets_every_part_of_the_filter() {
+        let f = MetadataFilter::from_json(
+            r#"{"must": {"lang": "en"}, "should": [{"kind": "note"}, {"kind": "report"}],
+                "must_not": {"draft": true}, "sources": ["docs/**/*.md", "*.txt"]}"#,
+        )
+        .unwrap();
+        assert!(f.matches(&meta(&[
+            ("lang", "en"),
+            ("kind", "note"),
+            ("source", "docs/a/b.md")
+        ])));
+        assert!(f.matches(&meta(&[
+            ("lang", "en"),
+            ("kind", "report"),
+            ("source", "x.txt")
+        ])));
+        // must
+        assert!(!f.matches(&meta(&[
+            ("lang", "de"),
+            ("kind", "note"),
+            ("source", "x.txt")
+        ])));
+        // should: neither group
+        assert!(!f.matches(&meta(&[
+            ("lang", "en"),
+            ("kind", "memo"),
+            ("source", "x.txt")
+        ])));
+        // must_not, a boolean compared as text
+        assert!(!f.matches(&meta(&[
+            ("lang", "en"),
+            ("kind", "note"),
+            ("draft", "true"),
+            ("source", "x.txt")
+        ])));
+        // sources
+        assert!(!f.matches(&meta(&[
+            ("lang", "en"),
+            ("kind", "note"),
+            ("source", "x.pdf")
+        ])));
+    }
+
+    #[test]
+    fn json_numbers_compare_as_metadata_text_and_one_source_may_be_a_string() {
+        let f = MetadataFilter::from_json(r#"{"must": {"chunk_index": 0}, "sources": "*.md"}"#)
+            .unwrap();
+        assert!(f.matches(&meta(&[("chunk_index", "0"), ("source", "a.md")])));
+        assert!(!f.matches(&meta(&[("chunk_index", "1"), ("source", "a.md")])));
+    }
+
+    #[test]
+    fn an_empty_object_filters_nothing() {
+        let f = MetadataFilter::from_json("{}").unwrap();
+        assert!(f.is_empty());
+        assert!(f.matches(&meta(&[("source", "a.md")])));
+    }
+
+    #[test]
+    fn mistakes_are_errors_not_an_open_filter() {
+        for bad in [
+            "",
+            "[]",
+            r#"{"mustt": {"a": "b"}}"#,
+            r#"{"must": ["a"]}"#,
+            r#"{"must": {"a": null}}"#,
+            r#"{"should": {"a": "b"}}"#,
+            r#"{"sources": [1]}"#,
+        ] {
+            assert!(MetadataFilter::from_json(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn should_builder_matches_any_group() {
+        let f = MetadataFilter::default()
+            .should([("kind", "note")])
+            .should([("kind", "report"), ("lang", "en")]);
+        assert!(f.matches(&meta(&[("kind", "note")])));
+        assert!(f.matches(&meta(&[("kind", "report"), ("lang", "en")])));
+        assert!(!f.matches(&meta(&[("kind", "report"), ("lang", "de")])));
+    }
 }
 
 /// Reads and searches a segmented index

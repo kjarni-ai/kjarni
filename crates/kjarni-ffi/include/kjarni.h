@@ -720,6 +720,16 @@ typedef struct KjarniSearchOptions {
   const char *source_pattern;
   const char *filter_key;
   const char *filter_value;
+  /**
+   * A metadata filter as JSON: an object with any of `must` (pairs every
+   * result has), `should` (a list of such objects, any one of which is
+   * enough), `must_not` (pairs no result has) and `sources` (glob patterns,
+   * any one of which the source matches). Values are strings, numbers or
+   * booleans. `filter_key`/`filter_value` add one more `must` pair, and
+   * `source_pattern` one more pattern. Invalid JSON or an unknown key is
+   * `InvalidConfig`. Null for none.
+   */
+  const char *filter_json;
 } KjarniSearchOptions;
 
 typedef struct KjarniSearcherConfig {

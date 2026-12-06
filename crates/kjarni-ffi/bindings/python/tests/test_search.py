@@ -46,6 +46,14 @@ class IndexAndSearchTest(unittest.TestCase):
             for r in filtered:
                 self.assertIn("rust.md", str(r.metadata))
 
+            either = searcher.search(index, "programming", filter={"sources": ["cats.txt", "tea.txt"]})
+            self.assertTrue(either)
+            for r in either:
+                self.assertNotIn("rust.md", str(r.metadata))
+            self.assertFalse(searcher.search(index, "cats", filter={"must": {"chunk_index": 99}}))
+            with self.assertRaises(KjarniException):
+                searcher.search(index, "cats", filter={"sourcs": ["cats.txt"]})
+
             with self.assertRaises(KjarniException):
                 searcher.search(str(docs / "nope"), "x")
 

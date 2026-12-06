@@ -183,6 +183,39 @@ inline std::string join(std::span<const std::string> items) {
 /// Null for an empty string: the C API reads null as "use the default".
 inline const char* or_null(const std::string& s) noexcept { return s.empty() ? nullptr : s.c_str(); }
 
+/// `s` as a JSON string literal.
+inline std::string json_string(std::string_view s) {
+    std::string out = "\"";
+    for (char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    const char* hex = "0123456789abcdef";
+                    out += "\\u00";
+                    out += hex[(c >> 4) & 0xf];
+                    out += hex[c & 0xf];
+                } else {
+                    out += c;
+                }
+        }
+    }
+    return out + "\"";
+}
+
+inline std::string json_pairs(const std::vector<std::pair<std::string, std::string>>& pairs) {
+    std::string out = "{";
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        if (i) out += ",";
+        out += json_string(pairs[i].first) + ":" + json_string(pairs[i].second);
+    }
+    return out + "}";
+}
+
 /// Trampoline letting any C++ callable serve as a `KjarniStreamCallbackFn`.
 template <typename F>
 bool stream_trampoline(const char* text, void* user_data) {
@@ -870,6 +903,39 @@ struct SearcherOptions {
     bool quiet = true;
 };
 
+/// Which chunks a search may return, by their metadata. Every part left empty
+/// lets everything through.
+struct MetadataFilter {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    /// Pairs every result has.
+    Pairs must;
+    /// Groups of pairs: a result has every pair of at least one group.
+    std::vector<Pairs> should;
+    /// Pairs no result has.
+    Pairs must_not;
+    /// `*` and `**` patterns, any one of which the result's source matches.
+    std::vector<std::string> sources;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return must.empty() && should.empty() && must_not.empty() && sources.empty();
+    }
+
+    /// The filter as the JSON `KjarniSearchOptions::filter_json` takes.
+    [[nodiscard]] std::string to_json() const {
+        std::string out = "{\"must\":" + detail::json_pairs(must) + ",\"should\":[";
+        for (std::size_t i = 0; i < should.size(); ++i) {
+            if (i) out += ",";
+            out += detail::json_pairs(should[i]);
+        }
+        out += "],\"must_not\":" + detail::json_pairs(must_not) + ",\"sources\":[";
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            if (i) out += ",";
+            out += detail::json_string(sources[i]);
+        }
+        return out + "]}";
+    }
+};
+
 /// Per-query overrides; anything left unset uses the searcher's defaults.
 struct SearchOptions {
     std::optional<SearchMode> mode;
@@ -881,6 +947,9 @@ struct SearchOptions {
     std::string source_pattern;
     std::string filter_key;
     std::string filter_value;
+    /// Several pairs, alternatives, exclusions and sources at once; combined
+    /// with the three fields above.
+    MetadataFilter filter;
 };
 
 /// Searches an index built by `Indexer`, by keyword, meaning or both.
@@ -930,6 +999,8 @@ public:
         o.source_pattern = detail::or_null(options.source_pattern);
         o.filter_key = detail::or_null(options.filter_key);
         o.filter_value = detail::or_null(options.filter_value);
+        const std::string filter_json = options.filter.empty() ? std::string{} : options.filter.to_json();
+        o.filter_json = detail::or_null(filter_json);
         detail::Owning<KjarniSearchResults, kjarni_search_results_free> out;
         if (auto e = detail::check(kjarni_searcher_search_with_options(handle_.get(), path.c_str(),
                                                                         q.c_str(), &o, out.out()));

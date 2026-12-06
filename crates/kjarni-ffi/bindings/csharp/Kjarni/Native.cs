@@ -393,6 +393,7 @@ namespace Kjarni
             public IntPtr SourcePattern;
             public IntPtr FilterKey;
             public IntPtr FilterValue;
+            public IntPtr FilterJson;
         }
 
         [StructLayout(LayoutKind.Sequential)]

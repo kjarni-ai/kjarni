@@ -125,6 +125,14 @@ pub struct KjarniSearchOptions {
     pub source_pattern: *const c_char,
     pub filter_key: *const c_char,
     pub filter_value: *const c_char,
+    /// A metadata filter as JSON: an object with any of `must` (pairs every
+    /// result has), `should` (a list of such objects, any one of which is
+    /// enough), `must_not` (pairs no result has) and `sources` (glob patterns,
+    /// any one of which the source matches). Values are strings, numbers or
+    /// booleans. `filter_key`/`filter_value` add one more `must` pair, and
+    /// `source_pattern` one more pattern. Invalid JSON or an unknown key is
+    /// `InvalidConfig`. Null for none.
+    pub filter_json: *const c_char,
 }
 
 /// Search options that leave every setting to the searcher's defaults.
@@ -138,6 +146,7 @@ pub extern "C" fn kjarni_search_options_default() -> KjarniSearchOptions {
         source_pattern: ptr::null(),
         filter_key: ptr::null(),
         filter_value: ptr::null(),
+        filter_json: ptr::null(),
     }
 }
 
@@ -364,8 +373,21 @@ pub unsafe extern "C" fn kjarni_searcher_search_with_options(
                     search_opts.threshold = Some(opts.threshold);
                 }
 
-                let mut filter = kjarni::MetadataFilter::default();
-                let mut has_filter = false;
+                let mut filter = if opts.filter_json.is_null() {
+                    kjarni::MetadataFilter::default()
+                } else {
+                    let Ok(json) = unsafe { CStr::from_ptr(opts.filter_json) }.to_str() else {
+                        return KjarniErrorCode::InvalidUtf8;
+                    };
+                    match kjarni::MetadataFilter::from_json(json) {
+                        Ok(f) => f,
+                        Err(e) => {
+                            set_last_error(format!("{e:#}"));
+                            return KjarniErrorCode::InvalidConfig;
+                        }
+                    }
+                };
+                let mut has_filter = !filter.is_empty();
 
                 if !opts.source_pattern.is_null()
                     && let Ok(s) = unsafe { CStr::from_ptr(opts.source_pattern) }.to_str()

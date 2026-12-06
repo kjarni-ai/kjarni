@@ -4,7 +4,7 @@ use anyhow::{Result, anyhow};
 use futures::{StreamExt, pin_mut};
 use std::io::{self, Write};
 
-use kjarni::translator::{FALLBACK_MODEL, Translator, default_model};
+use kjarni::translator::{FALLBACK_MODEL, Translator, dedicated_pairs, default_model};
 
 use super::util::resolve_input;
 
@@ -51,8 +51,9 @@ pub async fn run(
             let model = default_model(source_lang, target_lang);
             if model == FALLBACK_MODEL {
                 eprintln!(
-                    "Warning: only English and German have a dedicated translation model. \
-                     {FALLBACK_MODEL} is used here, and it often returns the input unchanged."
+                    "Warning: dedicated translation models cover {}. \
+                     {FALLBACK_MODEL} is used here, and it often returns the input unchanged.",
+                    dedicated_pairs()
                 );
             }
             model

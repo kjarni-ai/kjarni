@@ -1285,6 +1285,16 @@ mod opus_mt {
     }
 
     #[test]
+    fn english_to_chinese_writes_simplified_mandarin_unless_asked() {
+        let d = Directions::of(ModelType::OpusMtEnZh);
+        let input = |to: &str| translation_input(&d, "opus-mt-en-zh", "Hello", "English", to);
+        assert_eq!(input("Chinese").unwrap(), ">>cmn_Hans<< Hello");
+        assert_eq!(input("cmn_Hant").unwrap(), ">>cmn_Hant<< Hello");
+        assert_eq!(input("yue_Hant").unwrap(), ">>yue_Hant<< Hello");
+        assert!(input("Japanese").is_err());
+    }
+
+    #[test]
     fn opus_mt_refuses_the_other_direction() {
         let err = translation_input(
             &Directions::of(ModelType::OpusMtEnDe),
@@ -1423,8 +1433,39 @@ mod default_model_tests {
     }
 
     #[test]
+    fn french_spanish_and_chinese_get_their_dedicated_models() {
+        assert_eq!(default_model("fr", "en"), "opus-mt-fr-en");
+        assert_eq!(default_model("en", "French"), "opus-mt-en-fr");
+        assert_eq!(default_model("es", "en"), "opus-mt-es-en");
+        assert_eq!(default_model("english", "spanish"), "opus-mt-en-es");
+        assert_eq!(default_model("zh", "en"), "opus-mt-zh-en");
+        assert_eq!(default_model("en", "zh"), "opus-mt-en-zh");
+    }
+
+    #[test]
+    fn every_dedicated_model_is_in_the_registry_and_translates_its_pair() {
+        use crate::translator::OPUS_MT_PAIRS;
+        use crate::translator::validation::{Directions, translation_input};
+        use kjarni_transformers::models::ModelType;
+        for (from, to, model) in OPUS_MT_PAIRS {
+            let m = ModelType::from_cli_name(model).expect(model);
+            let input = translation_input(&Directions::of(m), model, "Hello", from, to);
+            assert!(input.is_ok(), "{model}: {input:?}");
+        }
+    }
+
+    #[test]
+    fn the_pair_list_names_every_language() {
+        assert_eq!(
+            crate::translator::dedicated_pairs(),
+            "English and German, French, Spanish or Chinese, in either direction"
+        );
+    }
+
+    #[test]
     fn other_pairs_fall_back_to_the_general_model() {
-        assert_eq!(default_model("en", "fr"), FALLBACK_MODEL);
+        assert_eq!(default_model("fr", "de"), FALLBACK_MODEL);
+        assert_eq!(default_model("en", "is"), FALLBACK_MODEL);
         assert_eq!(default_model("de", "de"), FALLBACK_MODEL);
         assert_eq!(default_model("not-a-language", "de"), FALLBACK_MODEL);
     }

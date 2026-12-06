@@ -224,6 +224,12 @@ pub enum ModelType {
     BartLargeCnn,
     OpusMtEnDe,
     OpusMtDeEn,
+    OpusMtFrEn,
+    OpusMtEnFr,
+    OpusMtEsEn,
+    OpusMtEnEs,
+    OpusMtZhEn,
+    OpusMtEnZh,
     WhisperSmall,
     WhisperLargeV3,
     WhisperLargeV3Turbo,
@@ -378,6 +384,12 @@ impl ModelType {
             Self::BartLargeCnn => "bart-large-cnn",
             Self::OpusMtEnDe => "opus-mt-en-de",
             Self::OpusMtDeEn => "opus-mt-de-en",
+            Self::OpusMtFrEn => "opus-mt-fr-en",
+            Self::OpusMtEnFr => "opus-mt-en-fr",
+            Self::OpusMtEsEn => "opus-mt-es-en",
+            Self::OpusMtEnEs => "opus-mt-en-es",
+            Self::OpusMtZhEn => "opus-mt-zh-en",
+            Self::OpusMtEnZh => "opus-mt-en-zh",
             Self::WhisperSmall => "whisper-small",
             Self::WhisperLargeV3 => "whisper-large-v3",
             Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
@@ -1037,6 +1049,108 @@ impl ModelType {
                 params_millions: 74,
             },
 
+            Self::OpusMtFrEn => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-fr-en/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-fr-en/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-fr-en/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT French to English translation.",
+                size_mb: 300,
+                params_millions: 75,
+            },
+
+            Self::OpusMtEnFr => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-en-fr/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-en-fr/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-en-fr/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT English to French translation.",
+                size_mb: 300,
+                params_millions: 75,
+            },
+
+            Self::OpusMtEsEn => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-es-en/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-es-en/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-es-en/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT Spanish to English translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
+            Self::OpusMtEnEs => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-en-es/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-en-es/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-en-es/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT English to Spanish translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
+            Self::OpusMtZhEn => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-zh-en/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-zh-en/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-zh-en/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT Chinese to English translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
+            Self::OpusMtEnZh => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-en-zh/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-en-zh/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-en-zh/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT English to Chinese translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
             Self::BartLargeCnn => ModelInfo {
                 architecture: ModelArchitecture::Bart,
                 task: ModelTask::Seq2Seq,
@@ -1340,6 +1454,12 @@ impl ModelType {
             "byt5-g2p" | "kjarni-ai/g2p_multilingual_byt5_small_100" => Some(Self::ByT5G2p),
             "opus-mt-en-de" | "helsinki-nlp/opus-mt-en-de" => Some(Self::OpusMtEnDe),
             "opus-mt-de-en" | "helsinki-nlp/opus-mt-de-en" => Some(Self::OpusMtDeEn),
+            "opus-mt-fr-en" | "helsinki-nlp/opus-mt-fr-en" => Some(Self::OpusMtFrEn),
+            "opus-mt-en-fr" | "helsinki-nlp/opus-mt-en-fr" => Some(Self::OpusMtEnFr),
+            "opus-mt-es-en" | "helsinki-nlp/opus-mt-es-en" => Some(Self::OpusMtEsEn),
+            "opus-mt-en-es" | "helsinki-nlp/opus-mt-en-es" => Some(Self::OpusMtEnEs),
+            "opus-mt-zh-en" | "helsinki-nlp/opus-mt-zh-en" => Some(Self::OpusMtZhEn),
+            "opus-mt-en-zh" | "helsinki-nlp/opus-mt-en-zh" => Some(Self::OpusMtEnZh),
             "whisper-small" | "openai/whisper-small" => Some(Self::WhisperSmall),
             "whisper-large-v3" | "openai/whisper-large-v3" => Some(Self::WhisperLargeV3),
             "whisper-large-v3-turbo" | "openai/whisper-large-v3-turbo" => {
@@ -2365,6 +2485,12 @@ mod tests {
             ("bart-large-cnn", "facebook_bart-large-cnn"),
             ("opus-mt-en-de", "kjarni-ai_opus-mt-en-de"),
             ("opus-mt-de-en", "kjarni-ai_opus-mt-de-en"),
+            ("opus-mt-fr-en", "kjarni-ai_opus-mt-fr-en"),
+            ("opus-mt-en-fr", "kjarni-ai_opus-mt-en-fr"),
+            ("opus-mt-es-en", "kjarni-ai_opus-mt-es-en"),
+            ("opus-mt-en-es", "kjarni-ai_opus-mt-en-es"),
+            ("opus-mt-zh-en", "kjarni-ai_opus-mt-zh-en"),
+            ("opus-mt-en-zh", "kjarni-ai_opus-mt-en-zh"),
             ("whisper-small", "openai_whisper-small"),
             ("whisper-large-v3", "openai_whisper-large-v3"),
             ("whisper-large-v3-turbo", "openai_whisper-large-v3-turbo"),

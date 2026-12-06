@@ -1,0 +1,77 @@
+{
+"model": "opus-mt-zh-en",
+"task": "translation",
+"repo": "kjarni-ai/opus-mt-zh-en",
+"commit": "5411d69c19effcb2a48dfb2e56514b6d149a88b3",
+"weights_sha256": "7a567d463a3a859ff4e86ce44e590672b2425ed6cd93b4b98c382cd2b9bea625",
+"transformers": "4.57.3",
+"torch": "2.9.1+cu128",
+"generation_config": {
+"max_length": 512,
+"num_beams": 6,
+"bad_words_ids": [
+[
+65000
+]
+],
+"renormalize_logits": true,
+"forced_eos_token_id": 0,
+"pad_token_id": 65000,
+"bos_token_id": 0,
+"eos_token_id": 0,
+"decoder_start_token_id": 65000,
+"transformers_version": "4.57.3"
+},
+"settings": {
+"num_beams": 6,
+"max_length": 512,
+"min_length": 0,
+"no_repeat_ngram_size": 0,
+"length_penalty": 1.0,
+"early_stopping": false,
+"repetition_penalty": 1.0
+},
+"texts": [
+{
+"text": "今天天气很好。",
+"ids": [
+4394,
+17559,
+4665,
+9,
+0
+],
+"default": "It's a nice day.",
+"greedy": "It's a nice day."
+},
+{
+"text": "火车站在哪里？",
+"ids": [
+7,
+20842,
+2936,
+7430,
+23,
+0
+],
+"default": "Where's the train station?",
+"greedy": "Where's the train station?"
+},
+{
+"text": "我昨天读了一本好书。",
+"ids": [
+103,
+13249,
+6970,
+55,
+16863,
+739,
+2284,
+9,
+0
+],
+"default": "I read a good book yesterday.",
+"greedy": "I read a good book yesterday."
+}
+]
+}

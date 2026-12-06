@@ -92,6 +92,13 @@ impl BartConfig {
             labels.sort_by_key(|(idx, _)| *idx);
             config.labels_vec = Some(labels.into_iter().map(|(_, v)| v).collect());
         }
+        // Marian's sinusoidal positions start at 0. Some opus-mt configs carry
+        // `extra_pos_embeddings` set to the vocabulary size, a key transformers'
+        // Marian never reads; taken as BART's offset it shifts every position
+        // past the table.
+        if config.is_marian() {
+            config.extra_pos_embeddings = 0;
+        }
 
         Ok(config)
     }
@@ -290,6 +297,15 @@ mod tests {
       "scale_embedding": true,
       "vocab_size": 58101
     }"#;
+
+    #[test]
+    fn marian_ignores_extra_pos_embeddings() {
+        // opus-mt-es-en, en-es and zh-en have "extra_pos_embeddings": 65001.
+        let json = OPUS_MT_CONFIG_JSON.replacen('{', r#"{ "extra_pos_embeddings": 65001,"#, 1);
+        let config = BartConfig::from_json(&json).unwrap();
+        assert_eq!(config.extra_pos_embeddings, 0);
+        assert_eq!(config.metadata().extra_pos_embeddings, 0);
+    }
 
     #[test]
     fn marian_uses_swish_and_has_no_embedding_norm() {

@@ -54,7 +54,8 @@ class Translator:
 
         Args:
             model: Picked from `source` and `target` when omitted: Opus-MT for English and
-                German, otherwise "flan-t5-base", which often returns the input unchanged
+                German, French, Spanish or Chinese in either direction, otherwise
+                "flan-t5-base", which often returns the input unchanged
             source: Default source language ("en", "english", ...)
             target: Default target language
             device: "cpu" or "gpu"

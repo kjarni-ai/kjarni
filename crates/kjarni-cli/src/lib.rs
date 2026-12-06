@@ -1565,6 +1565,19 @@ mod tests {
     }
 
     #[test]
+    fn test_classify_with_dash_stdin() {
+        let cli = parse_args(&["classify", "-q", "-"]).unwrap();
+
+        match cli.command {
+            Commands::Classify { input, quiet, .. } => {
+                assert_eq!(input, vec!["-".to_string()]);
+                assert!(quiet);
+            }
+            _ => panic!("Expected Classify command"),
+        }
+    }
+
+    #[test]
     fn test_classify_with_labels() {
         let cli = parse_args(&["classify", "--labels", "bad,good"]).unwrap();
 

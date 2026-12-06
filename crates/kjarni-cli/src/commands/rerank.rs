@@ -1,7 +1,6 @@
 //! Rerank documents by relevance to a query using cross-encoder models
 
 use anyhow::{Result, anyhow};
-use std::io::{self, BufRead};
 
 use kjarni::{CrossEncoder, Device, ModelArchitecture, ModelType, registry};
 
@@ -23,21 +22,11 @@ pub async fn run(
     gpu: bool,
     quiet: bool,
 ) -> Result<()> {
-    // Resolve documents - from args or stdin
-    let docs: Vec<String> = if documents.is_empty() {
-        // Read from stdin (one document per line)
-        if !quiet {
-            eprintln!("Reading documents from stdin (one per line)...");
-        }
-        io::stdin()
-            .lock()
-            .lines()
-            .map_while(Result::ok)
-            .filter(|l| !l.trim().is_empty())
-            .collect()
-    } else {
-        documents.to_vec()
-    };
+    // Resolve documents from positional args, files, or stdin
+    if documents.is_empty() && !quiet {
+        eprintln!("Reading documents from stdin (one per line)...");
+    }
+    let docs = crate::commands::util::resolve_inputs(documents)?;
 
     if docs.is_empty() {
         return Err(anyhow!(
@@ -648,6 +637,34 @@ mod tests {
 
         let text_output = format_text(&results);
         assert!(text_output.contains("15.5000"));
+    }
+
+    #[test]
+    fn resolves_documents_from_args_dash_and_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("docs.txt");
+        std::fs::write(&file, "doc from file 1\ndoc from file 2\n").unwrap();
+
+        let from_args = crate::commands::util::resolve_inputs_with_stdin(
+            &["first doc".to_string(), "second doc".to_string()],
+            "".as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(from_args, vec!["first doc", "second doc"]);
+
+        let from_dash = crate::commands::util::resolve_inputs_with_stdin(
+            &["-".to_string()],
+            "stdin 1\n\nstdin 2\n".as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(from_dash, vec!["stdin 1", "stdin 2"]);
+
+        let from_file = crate::commands::util::resolve_inputs_with_stdin(
+            &[file.to_string_lossy().into_owned()],
+            "".as_bytes(),
+        )
+        .unwrap();
+        assert_eq!(from_file, vec!["doc from file 1", "doc from file 2"]);
     }
 
     #[test]

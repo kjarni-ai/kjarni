@@ -26,26 +26,18 @@ use kjarni::ModelType;
 /// Resolve input from: direct text, file path, or stdin
 ///
 /// Rules:
-/// - If input is None, read from stdin
+/// - If input is None or "-", read from stdin
 /// - If input looks like a file path and exists, read the file (a PDF's text layer)
 /// - Otherwise, treat input as literal text
 pub fn resolve_input(input: Option<&str>) -> Result<String> {
+    resolve_input_with_stdin(input, io::stdin().lock())
+}
+
+fn resolve_input_with_stdin<R: Read>(input: Option<&str>, mut stdin: R) -> Result<String> {
     match input {
-        Some(text) => {
-            // Check if it's a file path
-            let path = Path::new(text);
-            if path.exists() && path.is_file() {
-                kjarni::read_text(path)
-                    .map_err(|e| anyhow!("Failed to read file '{}': {}", text, e))
-            } else {
-                Ok(text.to_string())
-            }
-        }
-        None => {
-            // Read from stdin
-            let stdin = io::stdin();
+        Some("-") | None => {
             let mut buffer = String::new();
-            stdin.lock().read_to_string(&mut buffer)?;
+            stdin.read_to_string(&mut buffer)?;
 
             if buffer.is_empty() {
                 return Err(anyhow!(
@@ -55,7 +47,67 @@ pub fn resolve_input(input: Option<&str>) -> Result<String> {
 
             Ok(buffer)
         }
+        Some(text) => {
+            let path = Path::new(text);
+            if path.exists() && path.is_file() {
+                kjarni::read_text(path)
+                    .map_err(|e| anyhow!("Failed to read file '{}': {}", text, e))
+            } else {
+                Ok(text.to_string())
+            }
+        }
     }
+}
+
+/// Resolve one or more text inputs from positional arguments, files, or stdin.
+///
+/// - When `inputs` is empty, reads stdin one non-empty line per text.
+/// - `"-"` reads stdin one non-empty line per text.
+/// - A path to an existing file reads the file one non-empty line per text.
+/// - Any other non-blank argument is kept as a single literal text, in order.
+pub fn resolve_inputs(inputs: &[String]) -> Result<Vec<String>> {
+    resolve_inputs_with_stdin(inputs, io::stdin().lock())
+}
+
+pub(crate) fn resolve_inputs_with_stdin<R: Read>(
+    inputs: &[String],
+    mut stdin: R,
+) -> Result<Vec<String>> {
+    fn push_lines(texts: &mut Vec<String>, content: &str) {
+        texts.extend(
+            content
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(str::to_string),
+        );
+    }
+
+    let mut texts = Vec::new();
+
+    if inputs.is_empty() {
+        let mut buffer = String::new();
+        stdin.read_to_string(&mut buffer)?;
+        push_lines(&mut texts, &buffer);
+    } else {
+        for arg in inputs {
+            if arg == "-" {
+                let mut buffer = String::new();
+                stdin.read_to_string(&mut buffer)?;
+                push_lines(&mut texts, &buffer);
+            } else {
+                let path = Path::new(arg);
+                if path.exists() && path.is_file() {
+                    let content = kjarni::read_text(path)
+                        .map_err(|e| anyhow!("Failed to read file '{}': {}", arg, e))?;
+                    push_lines(&mut texts, &content);
+                } else if !arg.trim().is_empty() {
+                    texts.push(arg.clone());
+                }
+            }
+        }
+    }
+
+    Ok(texts)
 }
 
 /// Resolve a CLI model name, or fail with a message that suggests near matches.
@@ -511,6 +563,13 @@ mod tests {
             is_gguf: false,
         };
         assert_eq!(gpu_weight_bytes(dir.path(), &files, &weights), 23);
+    }
+
+    #[test]
+    fn resolve_input_reads_dash_from_stdin() {
+        let text = resolve_input_with_stdin(Some("-"), "hello from stdin\n".as_bytes()).unwrap();
+        assert_eq!(text, "hello from stdin\n");
+        assert!(resolve_input_with_stdin(Some("-"), "".as_bytes()).is_err());
     }
 
     #[test]

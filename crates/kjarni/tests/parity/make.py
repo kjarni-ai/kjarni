@@ -103,6 +103,12 @@ MODELS = {
     "distilbart-cnn": ("kjarni-ai/distilbart-cnn-12-6", "summarization"),
     "opus-mt-en-de": ("kjarni-ai/opus-mt-en-de", "translation"),
     "opus-mt-de-en": ("kjarni-ai/opus-mt-de-en", "translation"),
+    "opus-mt-en-fr": ("kjarni-ai/opus-mt-en-fr", "translation"),
+    "opus-mt-fr-en": ("kjarni-ai/opus-mt-fr-en", "translation"),
+    "opus-mt-en-es": ("kjarni-ai/opus-mt-en-es", "translation"),
+    "opus-mt-es-en": ("kjarni-ai/opus-mt-es-en", "translation"),
+    "opus-mt-en-zh": ("kjarni-ai/opus-mt-en-zh", "translation"),
+    "opus-mt-zh-en": ("kjarni-ai/opus-mt-zh-en", "translation"),
     "flan-t5-base": ("kjarni-ai/flan-t5-base", "text2text"),
     "flan-t5-large": ("kjarni-ai/flan-t5-large", "text2text"),
     "byt5-g2p": ("kjarni-ai/g2p_multilingual_byT5_small_100", "text2text"),
@@ -114,6 +120,11 @@ SEQ2SEQ_INPUTS = {
                        "Kjarni runs language models on your own computer."],
     "translation-de": ["Das Wetter ist heute schön.", "Wo ist der Bahnhof?",
                        "Ich habe gestern ein gutes Buch gelesen."],
+    "translation-fr": ["Il fait très beau aujourd'hui.", "Où est la gare ?",
+                       "J'ai lu un bon livre hier."],
+    "translation-es": ["Hoy hace un tiempo precioso.", "¿Dónde está la estación de tren?",
+                       "Ayer leí un buen libro."],
+    "translation-zh": ["今天天气很好。", "火车站在哪里？", "我昨天读了一本好书。"],
     "flan": ["Translate English to German: How old are you?",
              "Answer the question: What is the capital of France?",
              "summarize: " + ARTICLE],
@@ -225,12 +236,14 @@ def ner(path):
     return {"texts": out}
 
 
-def seq2seq(path, inputs):
+def seq2seq(path, inputs, prefix=""):
+    """`prefix` goes before each text, as Kjarni adds a target-language token
+    such as `>>cmn_Hans<<`; the recorded text is without it."""
     tok = AutoTokenizer.from_pretrained(path)
     model = AutoModelForSeq2SeqLM.from_pretrained(path).eval()
     out = []
     for text in inputs:
-        enc = tok(text, return_tensors="pt", truncation=True)
+        enc = tok(prefix + text, return_tensors="pt", truncation=True)
         case = {"text": text, "ids": enc.input_ids[0].tolist()}
         for mode, kw in (("default", {}), ("greedy", {"num_beams": 1, "do_sample": False})):
             with torch.no_grad():
@@ -264,8 +277,11 @@ def main():
         elif task == "summarization":
             result = seq2seq(path, SEQ2SEQ_INPUTS["summarization"])
         elif task == "translation":
-            key = "translation-de" if name.endswith("de-en") else "translation-en"
-            result = seq2seq(path, SEQ2SEQ_INPUTS[key])
+            lang = name.split("-")[2]
+            # opus-mt-en-zh writes several Chinese languages; Kjarni's "zh" is
+            # Mandarin in simplified characters.
+            prefix = ">>cmn_Hans<< " if name == "opus-mt-en-zh" else ""
+            result = seq2seq(path, SEQ2SEQ_INPUTS[f"translation-{lang}"], prefix)
         else:
             result = seq2seq(path, SEQ2SEQ_INPUTS["byt5" if "byt5" in name else "flan"])
         import transformers

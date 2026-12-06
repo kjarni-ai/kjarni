@@ -508,6 +508,12 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Summarization | `bart-large-cnn` | `facebook/bart-large-cnn` | 406 MB |
 | Translation (English to German) | `opus-mt-en-de` | `Helsinki-NLP/opus-mt-en-de` \* | 285 MB |
 | Translation (German to English) | `opus-mt-de-en` | `Helsinki-NLP/opus-mt-de-en` \* | 285 MB |
+| Translation (English to French) | `opus-mt-en-fr` | `Helsinki-NLP/opus-mt-en-fr` \* | 286 MB |
+| Translation (French to English) | `opus-mt-fr-en` | `Helsinki-NLP/opus-mt-fr-en` \* | 286 MB |
+| Translation (English to Spanish) | `opus-mt-en-es` | `Helsinki-NLP/opus-mt-en-es` \* | 298 MB |
+| Translation (Spanish to English) | `opus-mt-es-en` | `Helsinki-NLP/opus-mt-es-en` \* | 298 MB |
+| Translation (English to Chinese) | `opus-mt-en-zh` | `Helsinki-NLP/opus-mt-en-zh` \* | 298 MB |
+| Translation (Chinese to English) | `opus-mt-zh-en` | `Helsinki-NLP/opus-mt-zh-en` \* | 298 MB |
 | Zero-shot (labels you choose) | `minilm-zeroshot` | `cross-encoder/nli-MiniLM2-L6-H768` | 328 MB |
 | Named entities | `distilbert-ner` | `dslim/distilbert-NER` | 66 MB |
 | Instruction / seq2seq | `flan-t5-base` | `google/flan-t5-base` | 250 MB |

@@ -327,11 +327,9 @@ async fn generate(
             m.summarize(text).await.map_err(|e| err(&e))
         }
         "translation" => {
-            let (from, to) = if name.ends_with("de-en") {
-                ("de", "en")
-            } else {
-                ("en", "de")
-            };
+            // opus-mt-<from>-<to>
+            let mut langs = name.rsplitn(3, '-');
+            let (to, from) = (langs.next().unwrap(), langs.next().unwrap());
             let mut b = Translator::builder(name).quiet();
             b = if dev == Dev::Gpu { b.gpu() } else { b.cpu() };
             if greedy {

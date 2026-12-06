@@ -4,7 +4,9 @@ use crate::error::set_last_error;
 use crate::{
     KjarniDevice, KjarniErrorCode, get_runtime, opt_str, owned_c_string, seq2seq_error_code,
 };
-use kjarni::translator::{FALLBACK_MODEL, Translator, TranslatorError, default_model};
+use kjarni::translator::{
+    FALLBACK_MODEL, Translator, TranslatorError, dedicated_pairs, default_model,
+};
 use std::ffi::{CStr, c_char};
 use std::ptr;
 
@@ -14,7 +16,8 @@ pub struct KjarniTranslatorConfig {
     pub device: KjarniDevice,
     pub cache_dir: *const c_char,
     /// Model name. Null picks by the `from` and `to` below: Opus-MT for English and
-    /// German, otherwise "flan-t5-base", which often returns the input unchanged.
+    /// German, French, Spanish or Chinese in either direction, otherwise
+    /// "flan-t5-base", which often returns the input unchanged.
     pub model_name: *const c_char,
     /// Default source language ("english", "en", ...), used when a call passes
     /// none. Null for no default.
@@ -110,8 +113,8 @@ pub unsafe extern "C" fn kjarni_translator_new(
                     if model == FALLBACK_MODEL && config.quiet == 0 {
                         eprintln!(
                             "Warning: {FALLBACK_MODEL} often returns the input unchanged. \
-                             Set the default languages to get a dedicated model for \
-                             English and German."
+                             Set the default languages to get a dedicated model for {}.",
+                            dedicated_pairs()
                         );
                     }
                     model
@@ -315,7 +318,8 @@ mod tests {
     fn a_null_model_is_chosen_from_the_default_languages() {
         assert_eq!(model_for(Some("en"), Some("de")), "opus-mt-en-de");
         assert_eq!(model_for(Some("German"), Some("English")), "opus-mt-de-en");
-        assert_eq!(model_for(Some("en"), Some("fr")), FALLBACK_MODEL);
+        assert_eq!(model_for(Some("en"), Some("fr")), "opus-mt-en-fr");
+        assert_eq!(model_for(Some("en"), Some("is")), FALLBACK_MODEL);
         assert_eq!(model_for(None, Some("de")), FALLBACK_MODEL);
         assert_eq!(model_for(None, None), FALLBACK_MODEL);
     }

@@ -1,0 +1,80 @@
+{
+"model": "opus-mt-es-en",
+"task": "translation",
+"repo": "kjarni-ai/opus-mt-es-en",
+"commit": "f60f026a55e2b1f7609eb84febd9bd3c7873b201",
+"weights_sha256": "be17813aa5fbfa8a0f3c78e441c0461a76c68c9e63461bbbfe3ee12296fad3f1",
+"transformers": "4.57.3",
+"torch": "2.9.1+cu128",
+"generation_config": {
+"max_length": 512,
+"num_beams": 4,
+"bad_words_ids": [
+[
+65000
+]
+],
+"renormalize_logits": true,
+"forced_eos_token_id": 0,
+"pad_token_id": 65000,
+"bos_token_id": 0,
+"eos_token_id": 0,
+"decoder_start_token_id": 65000,
+"transformers_version": "4.57.3"
+},
+"settings": {
+"num_beams": 4,
+"max_length": 512,
+"min_length": 0,
+"no_repeat_ngram_size": 0,
+"length_penalty": 1.0,
+"early_stopping": false,
+"repetition_penalty": 1.0
+},
+"texts": [
+{
+"text": "Hoy hace un tiempo precioso.",
+"ids": [
+4762,
+484,
+28,
+283,
+20375,
+3,
+0
+],
+"default": "It's been a beautiful time today.",
+"greedy": "It's been a beautiful time today."
+},
+{
+"text": "¿Dónde está la estación de tren?",
+"ids": [
+50,
+2732,
+108,
+6,
+5369,
+4,
+6933,
+21,
+0
+],
+"default": "Where's the train station?",
+"greedy": "Where's the train station?"
+},
+{
+"text": "Ayer leí un buen libro.",
+"ids": [
+26457,
+32452,
+28,
+1969,
+2979,
+3,
+0
+],
+"default": "I read a good book yesterday.",
+"greedy": "I read a good book yesterday."
+}
+]
+}

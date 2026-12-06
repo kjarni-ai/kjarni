@@ -64,14 +64,45 @@ pub use types::{TranslatorError, TranslatorResult};
 /// returns questions and short inputs unchanged, so callers should warn when using it.
 pub const FALLBACK_MODEL: &str = "flan-t5-base";
 
-/// The best model for a language pair: Opus-MT for English and German in either
-/// direction, otherwise [`FALLBACK_MODEL`]. Languages may be codes or names.
+/// The language pairs with a dedicated Opus-MT model in the registry: from, to
+/// and the model, languages as [`normalize_language`] names them.
+pub const OPUS_MT_PAIRS: &[(&str, &str, &str)] = &[
+    ("English", "German", "opus-mt-en-de"),
+    ("German", "English", "opus-mt-de-en"),
+    ("English", "French", "opus-mt-en-fr"),
+    ("French", "English", "opus-mt-fr-en"),
+    ("English", "Spanish", "opus-mt-en-es"),
+    ("Spanish", "English", "opus-mt-es-en"),
+    ("English", "Chinese", "opus-mt-en-zh"),
+    ("Chinese", "English", "opus-mt-zh-en"),
+];
+
+/// The best model for a language pair: its Opus-MT model when
+/// [`OPUS_MT_PAIRS`] has one, otherwise [`FALLBACK_MODEL`]. Languages may be
+/// codes or names.
 pub fn default_model(from: &str, to: &str) -> &'static str {
-    match (normalize_language(from), normalize_language(to)) {
-        (Some("English"), Some("German")) => "opus-mt-en-de",
-        (Some("German"), Some("English")) => "opus-mt-de-en",
-        _ => FALLBACK_MODEL,
+    let (from, to) = (normalize_language(from), normalize_language(to));
+    OPUS_MT_PAIRS
+        .iter()
+        .find(|(f, t, _)| from == Some(*f) && to == Some(*t))
+        .map_or(FALLBACK_MODEL, |(_, _, model)| model)
+}
+
+/// The pairs [`OPUS_MT_PAIRS`] covers, for a message about a pair it does not:
+/// "English and German, French, Spanish or Chinese, in either direction".
+pub fn dedicated_pairs() -> String {
+    let mut others: Vec<&str> = Vec::new();
+    for (from, to, _) in OPUS_MT_PAIRS {
+        let other = if *from == "English" { to } else { from };
+        if !others.contains(other) {
+            others.push(other);
+        }
     }
+    let list = match others.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        _ => others.join(""),
+    };
+    format!("English and {list}, in either direction")
 }
 
 /// Translate text with explicit languages.

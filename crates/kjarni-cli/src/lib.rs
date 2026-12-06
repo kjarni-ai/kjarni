@@ -189,8 +189,9 @@ pub enum Commands {
         #[arg(short, long)]
         input: Option<String>,
 
-        /// Model to use. By default opus-mt-en-de or opus-mt-de-en for those two
-        /// directions, and flan-t5-base, which is much less reliable, for the rest
+        /// Model to use. By default the Opus-MT model for the pair (English and
+        /// German, French, Spanish or Chinese, in either direction), and
+        /// flan-t5-base, which is much less reliable, for the rest
         #[arg(short, long)]
         model: Option<String>,
 

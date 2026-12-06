@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Translation between English and French, Spanish or Chinese.**
+  `opus-mt-en-fr`, `opus-mt-fr-en`, `opus-mt-en-es`, `opus-mt-es-en`,
+  `opus-mt-en-zh` and `opus-mt-zh-en` join the registry, under kjarni-ai on
+  Hugging Face. With no model named, the translator picks the pair's own
+  model (`Translator(from: "fr", to: "en")` loads `opus-mt-fr-en`), and the
+  warning for a pair without one lists the pairs that have one. English to
+  Chinese writes Mandarin in simplified characters for `zh`; `cmn_Hant`,
+  `yue_Hans` and `yue_Hant` ask for traditional characters or Cantonese.
+  Each matches transformers word for word on the CPU and the GPU, with its
+  own beam search and greedy (`tests/parity`). Closes #90.
+
+- **Marian models whose config sets `extra_pos_embeddings` translate
+  correctly.** opus-mt-es-en, en-es and zh-en (and other Opus-MT exports)
+  carry `"extra_pos_embeddings": 65001`, a key transformers' Marian never
+  reads. Kjarni took it as BART's position offset, so every position fell
+  past the sinusoidal table and the output was unrelated text. Marian now
+  ignores it.
+
 - **A Whisper prompt no longer makes later windows skip speech.** The
   prompt went before every 30-second window, as OpenAI's
   `carry_initial_prompt` does, and on a window it didn't fit Whisper could

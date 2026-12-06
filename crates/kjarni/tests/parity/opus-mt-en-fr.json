@@ -1,0 +1,83 @@
+{
+"model": "opus-mt-en-fr",
+"task": "translation",
+"repo": "kjarni-ai/opus-mt-en-fr",
+"commit": "8e174a46d5305a80abc8bca038b7af3a750aa2f2",
+"weights_sha256": "174014ba6a746e5d8d1f31470692131c55786dff4daf320cfb882593d674646b",
+"transformers": "4.57.3",
+"torch": "2.9.1+cu128",
+"generation_config": {
+"max_length": 512,
+"num_beams": 4,
+"bad_words_ids": [
+[
+59513
+]
+],
+"renormalize_logits": true,
+"forced_eos_token_id": 0,
+"pad_token_id": 59513,
+"bos_token_id": 0,
+"eos_token_id": 0,
+"decoder_start_token_id": 59513,
+"transformers_version": "4.57.3"
+},
+"settings": {
+"num_beams": 4,
+"max_length": 512,
+"min_length": 0,
+"no_repeat_ngram_size": 0,
+"length_penalty": 1.0,
+"early_stopping": false,
+"repetition_penalty": 1.0
+},
+"texts": [
+{
+"text": "The weather is beautiful today.",
+"ids": [
+35,
+6384,
+32,
+3400,
+1394,
+3,
+0
+],
+"default": "Le temps est beau aujourd'hui.",
+"greedy": "Le temps est beau aujourd'hui."
+},
+{
+"text": "Where is the train station?",
+"ids": [
+1830,
+32,
+4,
+2238,
+2399,
+54,
+0
+],
+"default": "Où est la gare ?",
+"greedy": "Où est la gare ?"
+},
+{
+"text": "Kjarni runs language models on your own computer.",
+"ids": [
+526,
+23222,
+2672,
+13020,
+1631,
+4894,
+30,
+117,
+759,
+3794,
+3,
+0
+],
+"default": "Kjarni exécute des modèles de langue sur votre propre ordinateur.",
+"greedy": "Kjarni exécute des modèles de langue sur votre propre ordinateur."
+}
+]
+}

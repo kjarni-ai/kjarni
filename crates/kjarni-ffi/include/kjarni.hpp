@@ -1350,7 +1350,8 @@ private:
 // ─── Translator ──────────────────────────────────────────────────
 
 struct TranslatorOptions {
-    /// Empty picks by `from` and `to`: Opus-MT for English and German, otherwise flan-t5-base.
+    /// Empty picks by `from` and `to`: Opus-MT for English and German, French, Spanish
+    /// or Chinese in either direction, otherwise flan-t5-base.
     std::string model;
     std::string cache_dir;
     /// Default languages for `translate(text)`, e.g. "en" and "de".

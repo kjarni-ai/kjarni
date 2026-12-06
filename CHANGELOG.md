@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Metadata filters from every binding.** A search from Python, C#, Go or
+  C++ can now require several metadata pairs, accept any of several groups,
+  exclude values and match several source patterns, as Rust's
+  `MetadataFilter` already could: `filter={"must": {...}, "should": [...],
+  "must_not": {...}, "sources": [...]}` in Python, `SearchFilter` in C# and
+  Go, `MetadataFilter` in C++. The C API takes it as JSON in the new
+  `KjarniSearchOptions::filter_json`, combined with `source_pattern` and
+  `filter_key`/`filter_value`; invalid JSON or an unknown key is
+  `InvalidConfig` rather than a filter that lets everything through. Rust
+  gains `MetadataFilter::from_json` and `should`. Closes #381.
+
 - **Opus, WebM and Matroska audio.** `.opus` (Opus in Ogg), `.webm`,
   `.mkv` and `.mka` files are transcribed, as voice notes, browser and
   meeting recordings and screen recorders write them, with Opus, Vorbis or

@@ -431,6 +431,27 @@ void test_index_and_search() {
         ok(all_md, "a source pattern keeps only matching files");
     }
 
+    kjarni::SearchOptions either;
+    either.filter.sources = {"cats.txt", "tea.txt"};
+    auto pets_or_tea = searcher->search(index, "programming", either);
+    ok(pets_or_tea.has_value() && !pets_or_tea->empty(), "a filter with several sources is accepted");
+    if (pets_or_tea) {
+        bool none_md = true;
+        for (const auto& h : *pets_or_tea) none_md = none_md && !contains(h.metadata_json, "rust.md");
+        ok(none_md, "a filter keeps only the sources it lists");
+    }
+    kjarni::SearchOptions excluded;
+    excluded.filter.must = {{"chunk_index", "99"}};
+    auto nothing = searcher->search(index, "cats", excluded);
+    ok(nothing.has_value() && nothing->empty(), "a must pair no chunk has leaves nothing");
+
+    kjarni::MetadataFilter quoting;
+    quoting.must = {{"say \"hi\"", "a\\b\n"}};
+    quoting.sources = {"*.md"};
+    ok(quoting.to_json() ==
+           R"({"must":{"say \"hi\"":"a\\b\n"},"should":[],"must_not":{},"sources":["*.md"]})",
+       "the filter's JSON escapes quotes, backslashes and newlines");
+
     auto missing = searcher->search((docs.path / "nope").string(), "x");
     ok(!missing.has_value(), "searching a missing index fails");
 

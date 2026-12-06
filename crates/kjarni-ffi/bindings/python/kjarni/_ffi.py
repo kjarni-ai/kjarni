@@ -293,6 +293,7 @@ class KjarniSearchOptions(Structure):
         ("source_pattern", c_char_p),
         ("filter_key", c_char_p),
         ("filter_value", c_char_p),
+        ("filter_json", c_char_p),
     ]
 
 class KjarniSearcherConfig(Structure):

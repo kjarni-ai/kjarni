@@ -60,6 +60,11 @@ namespace Kjarni.Tests
             Assert.NotEmpty(filtered);
             Assert.All(filtered, r => Assert.True(FromFile(r, "rust.md")));
 
+            var either = searcher.Search(_index, "programming", filter: new SearchFilter { Sources = { "cats.txt", "tea.txt" } });
+            Assert.NotEmpty(either);
+            Assert.All(either, r => Assert.False(FromFile(r, "rust.md")));
+            Assert.Empty(searcher.Search(_index, "cats", filter: new SearchFilter { Must = { ["chunk_index"] = "99" } }));
+
             Assert.Throws<KjarniException>(() => searcher.Search(Path.Combine(_docs.Path, "nope"), "x"));
 
             var bread = Path.Combine(_docs.Path, "bread.txt");

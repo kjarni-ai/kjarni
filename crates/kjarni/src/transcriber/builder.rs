@@ -54,9 +54,12 @@ impl TranscriberBuilder {
         }
     }
 
-    /// Load a Whisper or Qwen3-ASR model from a local folder instead of the registry,
-    /// such as one downloaded from the Hugging Face Hub: its `config.json`,
-    /// safetensors weights and tokenizer files.
+    /// Load a Whisper, Kyutai or Qwen3-ASR model from a local folder instead of
+    /// the registry (ignoring the model name passed to [`Self::new`]). The
+    /// folder's own config decides the model family: `config-moshi-server.toml`
+    /// (in the folder or `model/`) or `config.json` with `"model_type": "stt"`
+    /// loads Kyutai, `"whisper"` loads Whisper, and `"qwen3_asr"` loads
+    /// Qwen3-ASR.
     pub fn model_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.model_path = Some(path.into());
         self

@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Runtime.InteropServices;
 using Xunit;
 
@@ -185,6 +187,51 @@ namespace Kjarni.Tests
             var folder = Path.Combine(CacheDir(), "openai_whisper-small");
             using var byPath = new Transcriber(modelPath: folder, language: "en", quiet: true);
             Assert.Equal(want, byPath.TranscribeFile(Fixtures.SpeechWav).Text);
+        }
+
+        [Fact]
+        public void Transcriber_KyutaiFolderConfig_DispatchesToKyutaiLoader()
+        {
+            using var dir = new TempDir("kjarni_cs_kyutai_config");
+            File.WriteAllText(Path.Combine(dir.Path, "config.json"), "{\"model_type\": \"stt\"}");
+
+            // Recognized as Kyutai by config.json (not rejected as InvalidConfig),
+            // so it proceeds to the Kyutai loader and fails only because weights are missing.
+            var ex = Assert.Throws<KjarniException>(() => new Transcriber(modelPath: dir.Path, quiet: true));
+            Assert.Equal(KjarniErrorCode.LoadFailed, ex.ErrorCode);
+        }
+
+        [SkippableFact]
+        public void Transcriber_KyutaiFromFolder_RunsLive()
+        {
+            Heavy.SkipIfSet();
+            // Ensure the Kyutai model is in the local cache, then load its folder
+            // via modelPath alone (no model name) and run Live on it.
+            using (new Transcriber("kyutai-stt-1b-en-fr", quiet: true)) { }
+
+            var folder = Path.Combine(CacheDir(), "kjarni-ai_stt-1b-en_fr");
+            using var byPath = new Transcriber(modelPath: folder, quiet: true);
+
+            var (samples, rate) = TranscriberTests.ReadWav(Fixtures.SpeechWav);
+            var words = new List<LiveWord>();
+            int pushesWithWords = 0;
+            using (var live = byPath.Live(rate))
+            {
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    var got = live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    if (got.Count > 0) pushesWithWords++;
+                    words.AddRange(got);
+                }
+                words.AddRange(live.Finish());
+            }
+
+            Assert.Equal(
+                "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+                string.Join(" ", words.Select(w => w.Text)));
+            Assert.True(pushesWithWords > 5, $"{pushesWithWords} pushes gave words");
+            Assert.Equal(words.Select(w => w.Start).OrderBy(s => s), words.Select(w => w.Start));
         }
     }
 }

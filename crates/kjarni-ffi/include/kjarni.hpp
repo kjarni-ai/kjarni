@@ -1144,7 +1144,7 @@ struct TranscriberOptions {
     std::string prompt;
 };
 
-/// Speech to text with Whisper.
+/// Speech to text with Whisper, Kyutai or Qwen3-ASR.
 class Transcriber {
 public:
     using Options = TranscriberOptions;
@@ -1223,7 +1223,7 @@ public:
 
     /// Starts transcribing audio as it is recorded, such as from a microphone:
     /// push mono samples at `sample_rate` as they arrive. Needs a streaming
-    /// model, "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
+    /// Kyutai model, such as "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
     [[nodiscard]] Result<LiveTranscription> live(std::uint32_t sample_rate) const {
         KjarniLiveTranscription* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_live(handle_.get(), sample_rate, &raw)); !e) {

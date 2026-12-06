@@ -31,7 +31,7 @@ pub enum KjarniError {
     },
 
     /// Failed to load model.
-    #[error("Failed to load model '{model}': {source}")]
+    #[error("Failed to load model '{model}': {source:#}")]
     LoadFailed {
         model: String,
         #[source]

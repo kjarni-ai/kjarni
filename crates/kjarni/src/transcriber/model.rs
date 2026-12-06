@@ -173,6 +173,9 @@ pub struct Transcriber {
     max_speakers: Option<usize>,
     /// Names and terms to expect, with `TranscriberBuilder::prompt`.
     prompt: Option<String>,
+    /// Whisper reads the prompt before every window, not the first, with
+    /// `TranscriberBuilder::carry_prompt`.
+    carry_prompt: bool,
     max_tokens_per_chunk: usize,
     device: Device,
     quiet: bool,
@@ -226,11 +229,19 @@ impl Transcriber {
             diarizer,
             max_speakers,
             prompt,
+            carry_prompt: false,
             max_tokens_per_chunk,
             device,
             quiet,
             progress_callback,
         }
+    }
+
+    /// This transcriber with Whisper reading the prompt before every window,
+    /// as [`TranscriberBuilder::carry_prompt`] sets it.
+    pub fn with_carry_prompt(mut self, on: bool) -> Self {
+        self.carry_prompt = on;
+        self
     }
 
     /// The same model with other settings for one job. The weights are shared,
@@ -254,6 +265,7 @@ impl Transcriber {
             diarizer: self.diarizer.clone(),
             max_speakers: self.max_speakers,
             prompt: self.prompt.clone(),
+            carry_prompt: self.carry_prompt,
             max_tokens_per_chunk: self.max_tokens_per_chunk,
             device: self.device,
             quiet: self.quiet,
@@ -766,7 +778,7 @@ impl Transcriber {
         let job = tokio::task::spawn_blocking(move || {
             let chunks = WhisperModel::chunk_audio(&samples, WHISPER_SAMPLE_RATE);
 
-            for chunk in &chunks {
+            for (index, chunk) in chunks.iter().enumerate() {
                 // Mel spectrogram
                 let mel = match compute_mel_spectrogram(&chunk.samples, &mel_config) {
                     Ok(m) => m,
@@ -808,12 +820,18 @@ impl Transcriber {
                     tx_ref.blocking_send(Ok(token)).is_ok()
                 };
 
+                // The prompt goes before the first window's first pass only.
                 let decoded = model
-                    .decode_chunk(&encoder_out, &config, chunk, Some(&mut on_token))
+                    .decode_chunk(
+                        &encoder_out,
+                        &config.for_pass(index == 0),
+                        chunk,
+                        Some(&mut on_token),
+                    )
                     .and_then(|mut result| {
                         model.transcribe_rest(
                             &samples,
-                            &config,
+                            &config.for_pass(false),
                             chunk,
                             &mut result,
                             Some(&mut on_token),
@@ -844,6 +862,7 @@ impl Transcriber {
             word_timestamps: self.word_timestamps,
             cancel: None,
             prompt: self.prompt.clone(),
+            carry_prompt: self.carry_prompt,
         }
     }
 

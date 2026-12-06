@@ -805,7 +805,7 @@ typedef struct KjarniTranscriberConfig {
   /**
    * Text the model should expect, such as the names and terms in the
    * recording spelled as they should be written. Whisper reads it as if it
-   * were said before each 30-second window; Qwen3-ASR as its context.
+   * were said before the recording; Qwen3-ASR as its context.
    * Null for none. Kyutai takes no prompt.
    */
   const char *prompt;

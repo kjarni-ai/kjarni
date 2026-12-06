@@ -104,11 +104,16 @@ pub struct WhisperTranscriberConfig {
     /// Stops the transcription with [`Cancelled`] once set, checked before
     /// each token and each window.
     pub cancel: Option<Arc<AtomicBool>>,
-    /// Text Whisper reads as if it came before each window, such as names and
-    /// terms it should spell as given. It goes in after `<|startofprev|>`, as
-    /// OpenAI's `initial_prompt` with `carry_initial_prompt` does, and its
-    /// last [`MAX_PROMPT_TOKENS`] tokens are kept.
+    /// Text Whisper reads as if it came before the recording, such as names
+    /// and terms it should spell as given. It goes in after `<|startofprev|>`
+    /// before the first window, as transformers' long-form decoding does, and
+    /// its last [`MAX_PROMPT_TOKENS`] tokens are kept. Whisper can skip speech
+    /// that does not fit a prompt.
     pub prompt: Option<String>,
+    /// Put `prompt` before every window rather than the first, as OpenAI's
+    /// `carry_initial_prompt` does. A window the prompt does not fit can then
+    /// lose speech.
+    pub carry_prompt: bool,
 }
 
 /// The error a transcription returns when its `cancel` flag was set.
@@ -124,6 +129,17 @@ impl std::fmt::Display for Cancelled {
 impl std::error::Error for Cancelled {}
 
 impl WhisperTranscriberConfig {
+    /// The config for a pass over a window: with the prompt for the first
+    /// pass over the first window, or every pass with `carry_prompt`, and
+    /// without it otherwise.
+    pub fn for_pass(&self, first: bool) -> Self {
+        let mut config = self.clone();
+        if !first && !self.carry_prompt {
+            config.prompt = None;
+        }
+        config
+    }
+
     /// [`Cancelled`] once the `cancel` flag is set.
     pub fn check_cancelled(&self) -> Result<()> {
         match &self.cancel {
@@ -143,6 +159,7 @@ impl Default for WhisperTranscriberConfig {
             word_timestamps: false,
             cancel: None,
             prompt: None,
+            carry_prompt: false,
         }
     }
 }
@@ -1351,12 +1368,22 @@ impl WhisperModel {
                 count: batch.len(),
                 total,
             });
-            let results = self.decode_chunks(&encoded, &config, batch)?;
+            // The prompt goes before the first window's first pass only.
+            let later = config.for_pass(false);
+            let results = if group > 0 {
+                self.decode_chunks(&encoded, &later, batch)?
+            } else if later.prompt != config.prompt && batch.len() > 1 {
+                let mut results = self.decode_chunks(&encoded[..1], &config, &batch[..1])?;
+                results.extend(self.decode_chunks(&encoded[1..], &later, &batch[1..])?);
+                results
+            } else {
+                self.decode_chunks(&encoded, &config, batch)?
+            };
             // A window is padded to 30 seconds of audio. Whisper can carry on
             // into the silence, continuing a phrase it expects; a segment that
             // starts there is invented and dropped, and none runs past the end.
             for (mut result, chunk) in results.into_iter().zip(batch) {
-                self.transcribe_rest(samples, &config, chunk, &mut result, None)?;
+                self.transcribe_rest(samples, &later, chunk, &mut result, None)?;
                 let end = chunk.start_secs + chunk.duration_secs;
                 // Whisper writes [BLANK_AUDIO] for a stretch of silence.
                 result

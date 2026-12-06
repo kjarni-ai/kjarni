@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **A Whisper prompt no longer makes later windows skip speech.** The
+  prompt went before every 30-second window, as OpenAI's
+  `carry_initial_prompt` does, and on a window it didn't fit Whisper could
+  drop a sentence: on `gettysburg_40s.mp3` with whisper-large-v3-turbo,
+  "a new nation, conceived in liberty and dedicated to the proposition that
+  all men are created equal". It now goes before the first window only, as
+  transformers' long-form decoding puts it, so later windows decode as they
+  would without one. `TranscriberBuilder::carry_prompt` and
+  `kjarni transcribe --carry-prompt` keep the old behaviour (#377).
+
 - **Whisper keeps a word spoken in the last second of a recording.** When
   speech ran right up to the end, as in a recording cut off mid-sentence,
   Whisper's last words could be missing: the leftover after a window's last

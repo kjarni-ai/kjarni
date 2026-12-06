@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796580832897,
+  "lastUpdate": 1796585715504,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8040,6 +8040,66 @@ window.BENCHMARK_DATA = {
             "value": 29.22,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.980"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "aab16e2d44e2f2482380bcdd7559047a20983dcf",
+          "message": "Whisper keeps a word spoken in the last second of a recording (#375)\n\nThe leftover after a window's last timestamp was decoded again only when\nat least a second of it was left, so speech that ran to the end of a\nrecording, such as one cut off mid-sentence, lost its last words. At the\nend of the recording a quarter of a second is now enough, silence still\nskipped. The speech references gain a clip cut mid-sentence, checked\nagainst transformers on the CPU and the GPU.\n\nCloses #343",
+          "timestamp": "2026-12-06T19:08:29Z",
+          "tree_id": "a5e2dc96c52ac1b42164f56b9a8a02d856a04611",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/aab16e2d44e2f2482380bcdd7559047a20983dcf"
+        },
+        "date": 1796585714773,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 676.78,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.006"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 61.81,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.009"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 813.81,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 0.962"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 39.32,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 0.890"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 562.37,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.8,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.016"
           }
         ]
       }

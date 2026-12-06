@@ -460,8 +460,9 @@ async fn main() -> Result<()> {
             kjarni_cli::ImageCommands::Index {
                 inputs,
                 output,
+                gpu,
                 quiet,
-            } => commands::image::index(&inputs, &output, quiet).await,
+            } => commands::image::index(&inputs, &output, gpu, quiet).await,
             kjarni_cli::ImageCommands::Search {
                 index_path,
                 query,

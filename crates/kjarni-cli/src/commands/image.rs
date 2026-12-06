@@ -21,12 +21,18 @@ fn model_dir() -> Result<PathBuf> {
 }
 
 /// Walks `inputs` and writes one vector per image to `output`.
-pub async fn index(inputs: &[String], output: &str, quiet: bool) -> Result<()> {
+pub async fn index(inputs: &[String], output: &str, gpu: bool, quiet: bool) -> Result<()> {
     let dir = model_dir()?;
     if !quiet {
         println!("{}", "Loading CLIP...".dimmed());
     }
-    let mut index = ImageIndex::load(&dir).context("loading CLIP")?;
+    let mut index = if gpu {
+        let context = kjarni::WgpuContext::new().await?;
+        ImageIndex::load_on_gpu(&dir, context)
+    } else {
+        ImageIndex::load(&dir)
+    }
+    .context("loading CLIP")?;
 
     let mut total = 0usize;
     let mut failures = Vec::new();

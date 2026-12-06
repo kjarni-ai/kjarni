@@ -18,6 +18,16 @@
   `registry_parity.rs` checks all three against transformers on the GPU, and
   `tiny_seq2seq.rs` checks the tiny T5's logits, greedy and beam search there.
 
+- **CLIP image indexing on the GPU.** `kjarni image index --gpu`, and
+  `ImageIndex::load_on_gpu` / `ClipVisionModel::from_dir_on_gpu` in Rust,
+  run the vision tower's transformer blocks on the GPU; decoding and
+  preprocessing stay on every CPU core, and a folder goes through in batches
+  of 32. On one machine (24 cores) 400 photos index in 4.4 s instead of 7.5 s.
+  The vectors match HuggingFace's as closely as the CPU's do
+  (`clip_vision_parity.rs`), and match the CPU's when a folder is indexed
+  (`clip_image_search.rs`). Search embeds the query with the text tower on
+  the CPU, as it is a few words. Not yet in the bindings or the MCP server.
+
 ## 0.8.8
 
 - **Whisper on a full GPU returns an error instead of panicking.** A GPU

@@ -345,13 +345,23 @@ impl GpuEncoder for GpuTransformerEncoder {
         self.embeddings
             .embed(encoder, pool, input, token_type_ids, 0)
     }
+    /// The embedding norm alone, on states embedded elsewhere: CLIP's vision
+    /// tower projects its patches on the CPU and norms them here
+    /// (`pre_layrnorm`) before the blocks.
     fn embed_norm(
         &self,
-        _cmd_encoder: &mut crate::gpu::GpuEncoder,
-        _pool: &mut GpuTensorPool,
-        _hidden_states: &GpuTensor,
+        cmd_encoder: &mut crate::gpu::GpuEncoder,
+        pool: &mut GpuTensorPool,
+        hidden_states: &GpuTensor,
     ) -> Result<GpuTensor> {
-        unimplemented!()
+        let output = pool.get(hidden_states.shape().to_vec());
+        self.embedding_layer_norm.encode(
+            cmd_encoder,
+            &self.embedding_ln_weights,
+            hidden_states,
+            &output,
+        );
+        Ok(output)
     }
     fn embed_and_normalize(
         &self,

@@ -25,6 +25,7 @@ pub struct TranscriberBuilder {
     speakers: bool,
     max_speakers: Option<usize>,
     prompt: Option<String>,
+    carry_prompt: bool,
     max_tokens_per_chunk: usize,
     quiet: bool,
     max_streams: usize,
@@ -47,6 +48,7 @@ impl TranscriberBuilder {
             speakers: false,
             max_speakers: None,
             prompt: None,
+            carry_prompt: false,
             max_tokens_per_chunk: 448,
             quiet: false,
             max_streams: 1,
@@ -141,13 +143,24 @@ impl TranscriberBuilder {
 
     /// Text the model should expect, such as the names, places and terms in a
     /// recording, spelled as they should be written. Whisper reads it as if it
-    /// were said just before each 30-second window, as OpenAI's
-    /// `initial_prompt` with `carry_initial_prompt`; its last 223 tokens are
-    /// kept. Qwen3-ASR reads it as its context. A prompt in the style of the
-    /// transcript, such as "Dr. Okafor went over the Kubernetes rollout.",
-    /// works better than a bare list. Kyutai takes no prompt.
+    /// were said just before the recording, as transformers does, and its last
+    /// 223 tokens are kept; text Whisper writes follows on from it. Qwen3-ASR
+    /// reads it as its context. A prompt in the style of the transcript, such
+    /// as "Dr. Okafor went over the Kubernetes rollout.", works better than a
+    /// bare list. Kyutai takes no prompt.
+    ///
+    /// Whisper can skip speech that does not fit a prompt.
     pub fn prompt(mut self, text: &str) -> Self {
         self.prompt = Some(text.to_string()).filter(|t| !t.trim().is_empty());
+        self
+    }
+
+    /// Whisper reads the prompt before every 30-second window rather than
+    /// the first, as OpenAI's `initial_prompt` with `carry_initial_prompt`.
+    /// Its terms then reach every window, but a window the prompt does not
+    /// fit can lose a sentence or more.
+    pub fn carry_prompt(mut self, on: bool) -> Self {
+        self.carry_prompt = on;
         self
     }
 
@@ -314,6 +327,7 @@ impl TranscriberBuilder {
             None
         };
 
+        let carry_prompt = self.carry_prompt;
         Ok(Transcriber::new(
             model,
             model_name,
@@ -328,7 +342,8 @@ impl TranscriberBuilder {
             self.device,
             self.quiet,
             self.progress_callback,
-        ))
+        )
+        .with_carry_prompt(carry_prompt))
     }
 }
 

@@ -40,6 +40,7 @@ pub async fn run(
     speakers: bool,
     max_speakers: Option<usize>,
     prompt: Option<&str>,
+    carry_prompt: bool,
     format: &str,
     max_tokens: Option<usize>,
     no_stream: bool,
@@ -96,7 +97,7 @@ pub async fn run(
     }
 
     if let Some(text) = prompt {
-        builder = builder.prompt(text);
+        builder = builder.prompt(text).carry_prompt(carry_prompt);
     }
 
     if let Some(max) = max_tokens {

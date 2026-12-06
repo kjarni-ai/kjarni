@@ -310,7 +310,7 @@ class Transcriber:
                 use), and times words as `word_timestamps` does.
             prompt: Text the model should expect, such as the names, places and
                 terms in the recording, spelled as they should be written. Whisper
-                reads it as if it were said just before each 30-second window; a
+                reads it as if it were said just before the recording; a
                 sentence in the style of the transcript works better than a bare
                 list. Qwen3-ASR reads it as its context. Kyutai takes no prompt.
             max_speakers: With `speakers`, at most this many speakers: the voices

@@ -44,7 +44,7 @@ pub struct KjarniTranscriberConfig {
     pub speakers: i32,
     /// Text the model should expect, such as the names and terms in the
     /// recording spelled as they should be written. Whisper reads it as if it
-    /// were said before each 30-second window; Qwen3-ASR as its context.
+    /// were said before the recording; Qwen3-ASR as its context.
     /// Null for none. Kyutai takes no prompt.
     pub prompt: *const c_char,
     /// With `speakers`, at most this many speakers: the voices heard longest

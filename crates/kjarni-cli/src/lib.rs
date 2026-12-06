@@ -422,10 +422,16 @@ pub enum Commands {
 
         /// Names, places and terms to expect, spelled as they should be
         /// written, such as "Dr. Okafor went over the Kubernetes rollout."
-        /// Whisper reads it as if it were said before each 30-second window;
-        /// Qwen3-ASR as its context.
+        /// Whisper reads it as if it were said before the recording; Qwen3-ASR
+        /// as its context. Whisper can skip speech that doesn't fit it.
         #[arg(long, value_name = "TEXT")]
         prompt: Option<String>,
+
+        /// Whisper reads the prompt before every 30-second window rather than
+        /// the first. Its terms reach every window, but a window it doesn't
+        /// fit can lose a sentence or more.
+        #[arg(long, requires = "prompt")]
+        carry_prompt: bool,
 
         /// Output format: text, srt, vtt
         #[arg(short, long, default_value = "text")]

@@ -100,6 +100,46 @@ mod tests {
         assert_eq!(from_m4a.text, from_wav.text);
     }
 
+    /// A prompt goes before the first 30-second window only, as transformers'
+    /// long-form decoding puts it, so every later window decodes as it would
+    /// without one. Before every window, the prompt made whisper-large-v3-turbo
+    /// skip "a new nation, conceived in liberty and dedicated to the
+    /// proposition that all men are created equal" in this recording's second
+    /// window, where transformers keeps it.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_prompt_leaves_later_windows_as_they_are() {
+        let file = speech_fixture()
+            .parent()
+            .unwrap()
+            .join("gettysburg_40s.mp3");
+        let build = |prompt: Option<&str>| {
+            let mut builder = Transcriber::builder("whisper-large-v3-turbo")
+                .cpu()
+                .language("en")
+                .timestamps(true)
+                .quiet();
+            if let Some(p) = prompt {
+                builder = builder.prompt(p);
+            }
+            builder.build()
+        };
+        let after_first_window = |t: &Transcriber| -> String {
+            t.transcribe_file(&file)
+                .expect("transcription failed")
+                .segments
+                .iter()
+                .filter(|s| s.start >= 29.0)
+                .map(|s| s.text.trim().to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let plain = after_first_window(&build(None).await.unwrap());
+        let prompted = after_first_window(&build(Some("Gettysburg, Lincoln.")).await.unwrap());
+        assert!(plain.contains("conceived in liberty"), "{plain}");
+        assert_eq!(prompted, plain);
+    }
+
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn test_transcribe_file() {

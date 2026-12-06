@@ -1139,7 +1139,7 @@ struct TranscriberOptions {
     int max_speakers = 0;
     /// Text the model should expect, such as the names, places and terms in
     /// the recording, spelled as they should be written. Whisper reads it as
-    /// if it were said just before each 30-second window; Qwen3-ASR as its
+    /// if it were said just before the recording; Qwen3-ASR as its
     /// context. Empty for none. Kyutai takes no prompt.
     std::string prompt;
 };

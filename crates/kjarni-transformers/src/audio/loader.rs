@@ -72,7 +72,7 @@ impl AudioLoaderConfig {
 /// File extensions the loader decodes. MP4, M4A, M4B and MOV are read for
 /// their AAC audio track, and `.aac` is a raw ADTS stream; AAC-LC only.
 pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "wav", "mp3", "flac", "ogg", "m4a", "mp4", "m4b", "mov", "aac",
+    "wav", "mp3", "flac", "ogg", "opus", "m4a", "mp4", "m4b", "mov", "aac", "webm", "mkv", "mka",
 ];
 
 fn unsupported(format: &str) -> anyhow::Error {
@@ -122,54 +122,94 @@ pub fn load_audio_bytes(
     }
 }
 
-/// Decodes MP3, FLAC, Ogg Vorbis or AAC to interleaved samples in [-1, 1], with the
+/// Symphonia's decoders, and Opus, which Symphonia does not have.
+fn codecs() -> &'static symphonia::core::codecs::registry::CodecRegistry {
+    use symphonia::core::codecs::registry::CodecRegistry;
+    use symphonia::core::common::Tier;
+    static CODECS: std::sync::LazyLock<CodecRegistry> = std::sync::LazyLock::new(|| {
+        let mut codecs = CodecRegistry::new();
+        symphonia::default::register_enabled_codecs(&mut codecs);
+        // At the fallback tier, so a first-party Symphonia Opus decoder wins
+        // when there is one.
+        codecs.register_audio_decoder_at_tier::<symphonia_opus::OpusDecoder>(Tier::Fallback);
+        codecs
+    });
+    &CODECS
+}
+
+/// Decodes MP3, FLAC, Ogg (Vorbis or Opus), AAC, and the audio track of an
+/// MP4, WebM or Matroska file, to interleaved samples in [-1, 1], with the
 /// stream's sample rate and channel count.
 fn decode_compressed(
     source: Box<dyn symphonia::core::io::MediaSource>,
     extension: &str,
 ) -> Result<(Vec<f32>, u32, u16)> {
-    use symphonia::core::audio::SampleBuffer;
-    use symphonia::core::codecs::{CODEC_TYPE_NULL, DecoderOptions};
+    use symphonia::core::codecs::audio::AudioDecoderOptions;
     use symphonia::core::errors::Error;
-    use symphonia::core::formats::FormatOptions;
+    use symphonia::core::formats::probe::Hint;
+    use symphonia::core::formats::{FormatOptions, TrackType};
     use symphonia::core::io::MediaSourceStream;
     use symphonia::core::meta::MetadataOptions;
-    use symphonia::core::probe::Hint;
 
     let stream = MediaSourceStream::new(source, Default::default());
     let mut hint = Hint::new();
     hint.with_extension(extension);
-    // Gapless trims the encoder's delay and padding, so an MP3 decodes to the
-    // length of the audio that was encoded rather than a few milliseconds more.
-    let format_options = FormatOptions {
-        enable_gapless: true,
-        ..Default::default()
-    };
-    let probed = symphonia::default::get_probe()
-        .format(&hint, stream, &format_options, &MetadataOptions::default())
+    let mut format = symphonia::default::get_probe()
+        .probe(
+            &hint,
+            stream,
+            FormatOptions::default(),
+            MetadataOptions::default(),
+        )
         .map_err(|e| anyhow!("Could not read {} audio: {}", extension, e))?;
-    let mut format = probed.format;
 
+    // The default audio track, or failing that the first: a video file's
+    // first track is often the picture.
     let track = format
-        .tracks()
-        .iter()
-        .find(|t| t.codec_params.codec != CODEC_TYPE_NULL)
+        .default_track(TrackType::Audio)
+        .or_else(|| {
+            format
+                .tracks()
+                .iter()
+                .find(|t| t.codec_params.as_ref().is_some_and(|p| p.audio().is_some()))
+        })
         .ok_or_else(|| anyhow!("No audio track found in the {} file", extension))?;
     let track_id = track.id;
-    let mut sample_rate = track.codec_params.sample_rate.unwrap_or(0);
-    let mut channels = track.codec_params.channels.map_or(0, |c| c.count() as u16);
-    let mut decoder = symphonia::default::get_codecs()
-        .make(&track.codec_params, &DecoderOptions::default())
+    let params = track
+        .codec_params
+        .as_ref()
+        .and_then(|p| p.audio())
+        .ok_or_else(|| anyhow!("No audio track found in the {} file", extension))?
+        .clone();
+    // The encoder's delay at the start, from the container, or for Opus from
+    // its header's pre-skip, which WebM and Matroska carry without stating it.
+    // Opus counts it at 48 kHz whatever rate it decodes to; other codecs at
+    // the track's rate.
+    let opus = params.codec == symphonia::core::codecs::audio::well_known::CODEC_ID_OPUS;
+    let delay = track.delay.or_else(|| opus_pre_skip(&params)).unwrap_or(0) as u64;
+    let delay_rate = if opus {
+        48_000
+    } else {
+        params.sample_rate.unwrap_or(0) as u64
+    };
+    let mut sample_rate = params.sample_rate.unwrap_or(0);
+    let mut channels = params.channels.as_ref().map_or(0, |c| c.count() as u16);
+    let mut decoder = codecs()
+        .make_audio_decoder(&params, &AudioDecoderOptions::default())
         .map_err(|e| anyhow!("Cannot decode this {} file: {}", extension, e))?;
 
     let mut samples = Vec::new();
+    let mut decoded_samples = Vec::new();
+    // Whether the delay was marked on the packets, and so already trimmed.
+    let mut trimmed_start = false;
     loop {
         let packet = match format.next_packet() {
-            Ok(packet) => packet,
+            Ok(Some(packet)) => packet,
+            Ok(None) => break,
             Err(Error::IoError(e)) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
             Err(e) => return Err(anyhow!("Failed to read {} audio: {}", extension, e)),
         };
-        if packet.track_id() != track_id {
+        if packet.track_id != track_id {
             continue;
         }
         let decoded = match decoder.decode(&packet) {
@@ -178,18 +218,46 @@ fn decode_compressed(
             Err(Error::DecodeError(_)) => continue,
             Err(e) => return Err(anyhow!("Failed to decode {} audio: {}", extension, e)),
         };
-        let spec = *decoded.spec();
-        sample_rate = spec.rate;
-        channels = spec.channels.count() as u16;
-        let mut buffer = SampleBuffer::<f32>::new(decoded.capacity() as u64, spec);
-        buffer.copy_interleaved_ref(decoded);
-        samples.extend_from_slice(buffer.samples());
+        let spec = decoded.spec().clone();
+        sample_rate = spec.rate();
+        channels = spec.channels().count() as u16;
+        decoded_samples.clear();
+        decoded.copy_to_vec_interleaved(&mut decoded_samples);
+        // The encoder's delay and padding, which the container marks on each
+        // packet. Some decoders (MP3, Vorbis) trim it themselves and return
+        // `dur` frames; others (AAC, Opus) return all of them. Trimming here
+        // what a decoder left gives every format the length of the audio that
+        // was encoded.
+        let (start, end) = (
+            packet.trim_start.get() as usize,
+            packet.trim_end.get() as usize,
+        );
+        let frames = decoded.frames();
+        let n = channels as usize;
+        trimmed_start |= start > 0;
+        if (start > 0 || end > 0) && frames == packet.dur.get() as usize + start + end {
+            samples.extend_from_slice(&decoded_samples[start * n..(frames - end) * n]);
+        } else {
+            samples.extend_from_slice(&decoded_samples);
+        }
     }
 
     if sample_rate == 0 || channels == 0 {
         return Err(anyhow!("The {} file contains no audio", extension));
     }
+    if !trimmed_start && delay > 0 && delay_rate > 0 {
+        let frames = (delay * sample_rate as u64 / delay_rate) as usize;
+        samples.drain(..(frames * channels as usize).min(samples.len()));
+    }
     Ok((samples, sample_rate, channels))
+}
+
+/// The pre-skip in an Opus track's `OpusHead` (RFC 7845): the samples at 48
+/// kHz the decoder outputs before the audio begins.
+fn opus_pre_skip(params: &symphonia::core::codecs::audio::AudioCodecParameters) -> Option<u32> {
+    let head = params.extra_data.as_deref()?;
+    (head.len() >= 12 && head.starts_with(b"OpusHead"))
+        .then(|| u16::from_le_bytes([head[10], head[11]]) as u32)
 }
 
 /// Load WAV file using hound
@@ -458,8 +526,9 @@ mod tests {
     }
 
     /// The test clips are one quiet 0.5 s, 440 Hz sine, 44.1 kHz stereo,
-    /// written by ffmpeg as WAV, FLAC, MP3 (64 kb/s), Ogg Vorbis, and AAC-LC
-    /// (64 kb/s) in M4A, MP4 and a raw ADTS stream.
+    /// written by ffmpeg as WAV, FLAC, MP3 (64 kb/s), Ogg Vorbis, AAC-LC
+    /// (64 kb/s) in M4A, MP4 and a raw ADTS stream, Opus (64 kb/s) in Ogg and
+    /// WebM, and Vorbis in Matroska.
     fn testdata(name: &str) -> std::path::PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src/audio/testdata")
@@ -501,8 +570,8 @@ mod tests {
         assert_eq!(flac.samples, wav.samples);
 
         // MP3 and Vorbis are lossy, so the level moves a little; the length, rate
-        // and pitch must not. Vorbis ends on a block boundary, 11 samples late.
-        for (name, len, level) in [("tone.mp3", 8000, 0.02967), ("tone.ogg", 8011, 0.03137)] {
+        // and pitch must not.
+        for (name, len, level) in [("tone.mp3", 8000, 0.02967), ("tone.ogg", 8000, 0.03137)] {
             let audio = load_audio(testdata(name), &whisper_input()).unwrap();
             assert_eq!(audio.original_sample_rate, 44100, "{name}");
             assert_eq!(audio.sample_rate, 16000, "{name}");
@@ -543,6 +612,9 @@ mod tests {
             ("tone.ogg", "ogg"),
             ("tone.m4a", "m4a"),
             ("tone.aac", "AAC"),
+            ("tone.opus", "opus"),
+            ("tone.webm", "webm"),
+            ("tone.mkv", "mkv"),
         ] {
             let from_file = load_audio(testdata(name), &whisper_input()).unwrap();
             let bytes = std::fs::read(testdata(name)).unwrap();
@@ -551,12 +623,43 @@ mod tests {
         }
     }
 
+    /// Opus decodes at 48 kHz from Ogg and WebM, and the encoder's delay
+    /// (its header's pre-skip) is trimmed, so the tone starts where the WAV's
+    /// does. Ogg marks the end padding too; WebM does not, so it keeps 216
+    /// samples of silence at the end. Matroska does not mark Vorbis's end
+    /// padding either: 11 samples late.
+    #[test]
+    fn opus_webm_and_matroska_decode_to_the_same_tone_as_wav() {
+        for (name, len, level) in [
+            ("tone.opus", 8000, 0.03134),
+            ("tone.webm", 8216, 0.03092),
+            ("tone.mkv", 8011, 0.03137),
+        ] {
+            let audio = load_audio(testdata(name), &whisper_input()).unwrap();
+            assert_eq!(audio.channels, 1, "{name}");
+            assert_eq!(audio.samples.len(), len, "{name}");
+            assert!((rms(&audio.samples) - level).abs() < 1e-4, "{name}");
+            assert!(
+                (frequency(&audio.samples, 16000) - 440.0).abs() < 5.0,
+                "{name}"
+            );
+        }
+        let ogg = load_audio(testdata("tone.opus"), &whisper_input()).unwrap();
+        let webm = load_audio(testdata("tone.webm"), &whisper_input()).unwrap();
+        assert_eq!(
+            webm.samples[..8000],
+            ogg.samples[..],
+            "the same Opus stream"
+        );
+    }
+
     #[test]
     fn unsupported_formats_name_the_supported_ones() {
-        let err = load_audio(testdata("tone.opus"), &whisper_input()).unwrap_err();
+        let err = load_audio(testdata("tone.wma"), &whisper_input()).unwrap_err();
         assert_eq!(
             err.to_string(),
-            "Unsupported audio format: 'opus'. Use wav, mp3, flac, ogg, m4a, mp4, m4b, mov, aac."
+            "Unsupported audio format: 'wma'. \
+             Use wav, mp3, flac, ogg, opus, m4a, mp4, m4b, mov, aac, webm, mkv, mka."
         );
         // A WAV renamed to .mp3 is not MP3 data and fails rather than decoding noise.
         let wav = std::fs::read(testdata("tone.wav")).unwrap();

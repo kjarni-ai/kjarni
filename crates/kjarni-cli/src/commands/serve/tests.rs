@@ -545,6 +545,12 @@ mod audio_files {
         assert_eq!(audio_format(Some("voice.M4A"), b"").unwrap(), "m4a");
         assert_eq!(audio_format(None, b"\0\0\0\x20ftypM4A ").unwrap(), "m4a");
         assert_eq!(audio_format(None, b"\0\0\0\x18ftypmp42").unwrap(), "m4a");
+        assert_eq!(audio_format(Some("call.webm"), b"").unwrap(), "webm");
+        assert_eq!(audio_format(Some("note.OPUS"), b"").unwrap(), "opus");
+        assert_eq!(
+            audio_format(None, b"\x1A\x45\xDF\xA3\x01\0\0\0").unwrap(),
+            "webm"
+        );
         assert_eq!(
             audio_format(None, &[0xFF, 0xF1, 0x50, 0x80]).unwrap(),
             "aac"

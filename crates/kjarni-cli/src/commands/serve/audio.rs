@@ -67,6 +67,9 @@ pub fn audio_format(file_name: Option<&str>, bytes: &[u8]) -> Result<&'static st
         Some("flac")
     } else if bytes.starts_with(b"OggS") {
         Some("ogg")
+    } else if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        // EBML: WebM and Matroska, as browsers' MediaRecorder writes them.
+        Some("webm")
     } else if bytes.len() > 8 && &bytes[4..8] == b"ftyp" {
         Some("m4a")
     } else if bytes.len() > 1 && bytes[0] == 0xFF && bytes[1] & 0xF6 == 0xF0 {

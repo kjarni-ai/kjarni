@@ -284,7 +284,7 @@ func NewTranscriber(model string, opts ...Option) (*Transcriber, error) {
 	return &Transcriber{handle: handle}, nil
 }
 
-// TranscribeFile transcribes a wav, mp3, flac, ogg, m4a, mp4 or aac file.
+// TranscribeFile transcribes a wav, mp3, flac, ogg, opus, m4a, mp4, aac, webm or mkv file.
 func (t *Transcriber) TranscribeFile(path string) (*Transcript, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()

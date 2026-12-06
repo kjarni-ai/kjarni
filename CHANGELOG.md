@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.9
 
 - **Token counting in the bindings.** `Chat.CountTokens` in C#,
   `count_tokens` in Python and C++, `CountTokens` in Go, and

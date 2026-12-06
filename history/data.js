@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796577622462,
+  "lastUpdate": 1796579193036,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -7920,6 +7920,66 @@ window.BENCHMARK_DATA = {
             "value": 25.48,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.965"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e7e6385dfb6ffa4a7958a222a9e9272fed951346",
+          "message": "CLIP image indexing on the GPU (#346)\n\nClipVisionModel can run its transformer blocks on the GPU\n(from_dir_on_gpu, from_weights_on_gpu) through the GPU encoder BERT\nuses; the patch projection before them and the pooling and projection\nafter them stay on the CPU. The GPU encoder's embed_norm, which was\nunimplemented, now applies the embedding norm (CLIP's pre_layrnorm).\n\nImageIndex::load_on_gpu keeps the text tower on the CPU. On the GPU,\nadd_directory decodes and preprocesses across every core and embeds 32\nimages per pass rather than one per thread. `kjarni image index --gpu`.\n\nclip_vision_parity.rs checks the GPU tower against HuggingFace and a\nbatch against single images; clip_image_search.rs checks a folder\nindexed on the GPU against the CPU, with an unreadable file in it.",
+          "timestamp": "2026-12-06T16:55:39Z",
+          "tree_id": "1022e40c0817de3bcbce9ded86fdb45b4d5a72e1",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/e7e6385dfb6ffa4a7958a222a9e9272fed951346"
+        },
+        "date": 1796579191918,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 436.86,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.32,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.993"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 369.16,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.097"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 18.85,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.907"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 475.71,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.55,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
           }
         ]
       }

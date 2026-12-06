@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796585715504,
+  "lastUpdate": 1796596280217,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8100,6 +8100,66 @@ window.BENCHMARK_DATA = {
             "value": 38.8,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.016"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "dadeb22dc0e11960751e232469c61e3ef8aedac8",
+          "message": "A Whisper prompt goes before the first window only (#378)\n\nThe prompt went before every 30-second window, as OpenAI's\ncarry_initial_prompt does, and on a window it didn't fit Whisper could\ndrop a sentence. It now conditions only the first window, as\ntransformers' long-form decoding does, so later windows decode as they\nwould without one. TranscriberBuilder::carry_prompt and\nkjarni transcribe --carry-prompt keep the old behaviour.\n\nCloses #377",
+          "timestamp": "2026-12-06T21:32:09Z",
+          "tree_id": "abfde94dfb264168b102ea061c46ebf516ec504e",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/dadeb22dc0e11960751e232469c61e3ef8aedac8"
+        },
+        "date": 1796596279672,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 506.87,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.003"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.31,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 357.39,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.006"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 20.8,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.048"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 562.87,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.53,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
           }
         ]
       }

@@ -32,7 +32,7 @@ pub enum ClassifierError {
     },
 
     /// Load failed.
-    #[error("Failed to load model '{model}': {source}")]
+    #[error("Failed to load model '{model}': {source:#}")]
     LoadFailed {
         model: String,
         #[source]

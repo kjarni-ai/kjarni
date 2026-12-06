@@ -721,3 +721,21 @@ mod integration_tests {
         assert_send_sync::<Generator>();
     }
 }
+
+/// A model that fails to load says why: the cause under the loader's context,
+/// such as running out of GPU memory, and not only the tensor it was loading.
+#[test]
+fn a_load_error_keeps_its_cause() {
+    use anyhow::Context;
+    let source = Err::<(), _>(anyhow::anyhow!("out of GPU memory"))
+        .context("loading model.layers.23.mlp.down_proj.weight")
+        .unwrap_err();
+    let error = super::GeneratorError::LoadFailed {
+        model: "qwen3.5-4b".into(),
+        source,
+    };
+    assert_eq!(
+        error.to_string(),
+        "Failed to load model 'qwen3.5-4b': loading model.layers.23.mlp.down_proj.weight: out of GPU memory"
+    );
+}

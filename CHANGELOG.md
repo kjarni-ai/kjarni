@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Whisper keeps a word spoken in the last second of a recording.** When
+  speech ran right up to the end, as in a recording cut off mid-sentence,
+  Whisper's last words could be missing: the leftover after a window's last
+  timestamp was decoded again only when at least a second of it was left.
+  At the end of the recording, where no later window would hear it, a
+  quarter of a second is now enough (silence is still skipped), as
+  transformers and OpenAI's transcribe decode it. The speech references
+  have a clip cut mid-sentence, checked on the CPU and the GPU.
+
 - **Mistral 7B and other GGUF files with an unusual vocabulary size load
   correctly.** A GGUF's vocabulary size was read from a metadata key
   llama.cpp's converter does not write, so it fell back to a fixed number:

@@ -208,13 +208,18 @@ namespace Kjarni
     }
 
     /// <summary>
-    /// Speech to text with Whisper.
+    /// Speech to text with Whisper, Kyutai or Qwen3-ASR.
     /// </summary>
     /// <example>
     /// <code>
     /// using var transcriber = new Transcriber(language: "en");
     /// var t = transcriber.TranscribeFile("meeting.wav");
     /// Console.WriteLine(t.Text);
+    ///
+    /// // Load a local Kyutai fine-tune (for example, an Icelandic model) for live transcription.
+    /// // Leave model null: the folder's own config identifies it as Kyutai.
+    /// using var liveTranscriber = new Transcriber(modelPath: "/path/to/kyutai-icelandic");
+    /// using var live = liveTranscriber.Live(16000);
     /// </code>
     /// </example>
     public class Transcriber : IDisposable
@@ -223,14 +228,18 @@ namespace Kjarni
         private bool _disposed;
 
         /// <summary>
-        /// Load a Whisper model, downloading it on first use.
+        /// Load a speech-to-text model (Whisper, Kyutai or Qwen3-ASR), downloading it on first use.
         /// </summary>
-        /// <param name="model">Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo" or "whisper-large-v3".</param>
+        /// <param name="model">Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b".</param>
         /// <param name="language">ISO code such as "en" or "is"; null detects it from the audio.</param>
         /// <param name="translate">Translate the speech into English instead of transcribing it.</param>
         /// <param name="device">Compute device - "cpu" or "gpu".</param>
         /// <param name="quiet">Suppress progress output.</param>
-        /// <param name="modelPath">A local folder holding a Whisper model in the Hugging Face layout. Used instead of <paramref name="model"/> when given.</param>
+        /// <param name="modelPath">A local folder holding a Whisper, Kyutai or Qwen3-ASR model, used instead of
+        /// <paramref name="model"/> when given (<paramref name="model"/> is ignored). The folder's own config decides
+        /// the model family: <c>config-moshi-server.toml</c> (in the folder or <c>model/</c>) or <c>config.json</c>
+        /// with <c>"model_type": "stt"</c> loads Kyutai, <c>"whisper"</c> loads Whisper, and <c>"qwen3_asr"</c>
+        /// loads Qwen3-ASR.</param>
         /// <param name="wordTimestamps">Time each word: segments then have <see cref="TranscriptSegment.Words"/>.</param>
         /// <param name="speakers">Say who speaks: each segment and word gets a <c>Speaker</c>, and a segment is
         /// split where its speaker changes. Loads NVIDIA's Nemotron 3 Diarization with the model (a 400 MB
@@ -435,8 +444,8 @@ namespace Kjarni
         /// <summary>
         /// Start transcribing audio as it is recorded, such as from a microphone: push mono
         /// samples at <paramref name="sampleRate"/> as they arrive and get back the words they
-        /// complete, about half a second behind the speech. Needs a streaming model,
-        /// "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR throw.
+        /// complete, about half a second behind the speech. Needs a streaming Kyutai model, such as
+        /// "kyutai-stt-1b-en-fr" or a local Kyutai folder via <c>modelPath</c>; Whisper and Qwen3-ASR throw.
         /// </summary>
         public LiveTranscription Live(int sampleRate)
         {

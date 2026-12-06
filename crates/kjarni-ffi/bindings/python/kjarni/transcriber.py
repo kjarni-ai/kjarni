@@ -265,7 +265,7 @@ def _decode(b: Optional[bytes]) -> str:
 
 
 class Transcriber:
-    """Speech to text with Whisper.
+    """Speech to text with Whisper, Kyutai or Qwen3-ASR.
 
     Example:
         >>> transcriber = Transcriber(language="en")
@@ -285,16 +285,24 @@ class Transcriber:
         prompt: Optional[str] = None,
         max_speakers: int = 0,
     ):
-        """Load a Whisper model, downloading it on first use.
+        """Load a speech-to-text model (Whisper, Kyutai or Qwen3-ASR), downloading it on first use.
 
         Args:
-            model: e.g. "whisper-small" (the default), "whisper-large-v3-turbo" or "whisper-large-v3"
+            model: e.g. "whisper-small" (the default), "whisper-large-v3-turbo",
+                "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b"
             language: ISO code such as "en" or "is"; None detects it from the audio
             translate: Translate the speech into English instead of transcribing it
             device: "cpu" or "gpu"
             quiet: Suppress progress output
-            model_path: A local folder holding a Whisper model in the Hugging Face
-                layout, used instead of `model`
+            model_path: A local folder holding a Whisper, Kyutai or Qwen3-ASR
+                model, used instead of `model` (which is ignored when set). The
+                folder's own config decides the model family:
+                `config-moshi-server.toml` (in the folder or `model/`) or
+                `config.json` with `"model_type": "stt"` loads Kyutai,
+                `"whisper"` loads Whisper, and `"qwen3_asr"` loads Qwen3-ASR.
+                For example, a local Icelandic Kyutai fine-tune loads with
+                `Transcriber(model_path="/path/to/kyutai-icelandic")` and works
+                with `live()`.
             word_timestamps: Time each word: segments then have `words`.
             speakers: Say who speaks: each segment and word gets a `speaker`,
                 and a segment is split where its speaker changes. Loads NVIDIA's
@@ -410,7 +418,8 @@ class Transcriber:
 
         Push mono samples at `sample_rate` as they arrive and get back the words
         they complete, about half a second behind the speech. Needs a streaming
-        model, "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR raise.
+        Kyutai model, such as "kyutai-stt-1b-en-fr" or a local Kyutai folder via
+        `model_path`; Whisper and Qwen3-ASR raise.
 
         Example:
             >>> transcriber = Transcriber("kyutai-stt-1b-en-fr")

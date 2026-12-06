@@ -63,7 +63,7 @@ namespace Kjarni.Tests
             new Lazy<Transcriber>(() => new Transcriber("kyutai-stt-1b-en-fr", quiet: true));
 
         /// <summary>The fixture, a 16-bit mono WAV, as floats in -1..1.</summary>
-        private static (float[] Samples, int Rate) ReadWav(string path)
+        internal static (float[] Samples, int Rate) ReadWav(string path)
         {
             var bytes = System.IO.File.ReadAllBytes(path);
             int pos = 12, rate = 0;

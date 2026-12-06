@@ -1,4 +1,4 @@
-//! Speech-to-text (Whisper) over the C ABI.
+//! Speech-to-text (Whisper, Kyutai, Qwen3-ASR) over the C ABI.
 //!
 //! A handle owns a loaded model. Audio comes in as a file path, or as raw mono
 //! PCM samples for a host that captures audio itself, such as a microphone in a
@@ -20,7 +20,7 @@ use std::sync::Arc;
 #[repr(C)]
 pub struct KjarniTranscriberConfig {
     pub device: KjarniDevice,
-    /// Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo" or "whisper-large-v3".
+    /// Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b".
     pub model_name: *const c_char,
     /// Spoken language as an ISO code such as "en" or "is". Null detects it from
     /// the audio.
@@ -29,8 +29,11 @@ pub struct KjarniTranscriberConfig {
     pub translate: i32,
     /// Non-zero suppresses progress output.
     pub quiet: i32,
-    /// Folder holding a Whisper model in the Hugging Face layout, used instead of
-    /// `model_name`. Null uses the registry.
+    /// Folder holding a Whisper, Kyutai or Qwen3-ASR model, used instead of
+    /// `model_name` (which is ignored when set). The folder's own config decides
+    /// the model family: `config-moshi-server.toml` (in the folder or `model/`)
+    /// or `config.json` with `"model_type": "stt"` loads Kyutai, `"whisper"`
+    /// loads Whisper, and `"qwen3_asr"` loads Qwen3-ASR. Null uses the registry.
     pub model_path: *const c_char,
     /// Non-zero times each word: a transcript then has `words`.
     pub word_timestamps: i32,

@@ -159,7 +159,7 @@ pub(crate) fn check_settings(
     Ok(())
 }
 
-/// High-level speech-to-text, with Whisper or Qwen3-ASR.
+/// High-level speech-to-text, with Whisper, Kyutai or Qwen3-ASR.
 pub struct Transcriber {
     model: Engine,
     model_name: String,

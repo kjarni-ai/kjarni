@@ -18,6 +18,20 @@
   `prefill_at` now checks that the cache stands where the caller says and
   refuses prefix reuse on the legacy loop, as the CPU does. Part of #335.
 
+- **BF16 models on the CPU prefill prompts up to 4095 tokens faster.** From 2
+  to 4095 input rows (a cached turn's new tokens, a prompt, a batch of short
+  texts), a BF16 linear layer now works in blocks of input rows and weights
+  that stay in cache, converting each block of weights once and multiplying it
+  into four rows at a time, with AVX2 and NEON kernels. Before, fewer than 16
+  rows re-read every weight once per row, and 16 or more converted the weights
+  to f32 tiles for a general matrix multiply that reached a third to half of
+  the f32 speed at these sizes. Time to first token, median of 4 processes of
+  7 runs: a 30-word prompt on Qwen2.5-0.5B 622 to 183 ms, Llama 3.2 1B 1.04 to
+  0.40 s, Qwen3.5-0.8B 522 to 230 ms; a 400-word prompt 22 to 32% faster on
+  each of them and Qwen2.5-1.5B; 800 words 7 to 9% faster; 1500 words level to
+  5% faster. Qwen3-ASR is 9% faster. Output is the same token for token. f32
+  and quantised (GGUF) models are unchanged (#385).
+
 ## 0.8.9
 
 - **Token counting in the bindings.** `Chat.CountTokens` in C#,

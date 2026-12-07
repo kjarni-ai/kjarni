@@ -83,3 +83,105 @@ pub(crate) unsafe fn matmul_vec_bf16(
         }
     }
 }
+
+/// `c[i * ldc + j] = a[i] · w[j]` for the `m` input rows of `a` and the `nw`
+/// weight rows of `w`, over `k` values from each, or `+=` with `accumulate`.
+/// Rows of `a` are `lda` apart and rows of `w` are `ldw` apart, so a caller can
+/// work through `k` in blocks that stay in cache.
+///
+/// Each eight-wide block of weights is converted from BF16 once and used for up
+/// to four input rows, in a tile of four input rows by three weight rows.
+///
+/// # Safety
+/// `a` holds `m` rows of at least `k` floats at stride `lda`, `w` holds `nw`
+/// rows of at least `k` values at stride `ldw`, and `c` has room for row
+/// `m - 1`, column `nw - 1` at stride `ldc`. AVX2 and FMA are available.
+#[target_feature(enable = "avx2", enable = "fma")]
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn matmul_rows_bf16(
+    c: *mut f32,
+    ldc: usize,
+    a: *const f32,
+    lda: usize,
+    m: usize,
+    w: *const u16,
+    ldw: usize,
+    nw: usize,
+    k: usize,
+    accumulate: bool,
+) {
+    let mut j = 0;
+    while j < nw {
+        let wn = (nw - j).min(3);
+        let mut i = 0;
+        while i < m {
+            let rn = (m - i).min(4);
+            // SAFETY: rows i..i + rn of `a` and j..j + wn of `w` are in bounds.
+            unsafe {
+                let (cp, ap, wp) = (c.add(i * ldc + j), a.add(i * lda), w.add(j * ldw));
+                match (rn, wn) {
+                    (4, 3) => tile::<4, 3>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (4, 2) => tile::<4, 2>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (4, 1) => tile::<4, 1>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (3, 3) => tile::<3, 3>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (3, 2) => tile::<3, 2>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (3, 1) => tile::<3, 1>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (2, 3) => tile::<2, 3>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (2, 2) => tile::<2, 2>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (2, 1) => tile::<2, 1>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (1, 3) => tile::<1, 3>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    (1, 2) => tile::<1, 2>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                    _ => tile::<1, 1>(cp, ldc, ap, lda, wp, ldw, k, accumulate),
+                }
+            }
+            i += rn;
+        }
+        j += wn;
+    }
+}
+
+/// One `R` by `W` tile of [`matmul_rows_bf16`].
+#[target_feature(enable = "avx2", enable = "fma")]
+#[inline]
+#[allow(clippy::too_many_arguments)]
+unsafe fn tile<const R: usize, const W: usize>(
+    c: *mut f32,
+    ldc: usize,
+    a: *const f32,
+    lda: usize,
+    w: *const u16,
+    ldw: usize,
+    k: usize,
+    accumulate: bool,
+) {
+    // SAFETY: the caller guarantees R rows of `a`, W rows of `w` and the R by W
+    // block of `c`.
+    unsafe {
+        let mut acc = [[_mm256_setzero_ps(); W]; R];
+        let mut p = 0;
+        while p + 8 <= k {
+            let mut wf = [_mm256_setzero_ps(); W];
+            for (t, v) in wf.iter_mut().enumerate() {
+                let u = _mm_loadu_si128(w.add(t * ldw + p) as *const __m128i);
+                *v = _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(u), 16));
+            }
+            for (r, row) in acc.iter_mut().enumerate() {
+                let av = _mm256_loadu_ps(a.add(r * lda + p));
+                for (s, wv) in row.iter_mut().zip(&wf) {
+                    *s = _mm256_fmadd_ps(av, *wv, *s);
+                }
+            }
+            p += 8;
+        }
+        for (r, row) in acc.iter().enumerate() {
+            for (t, s) in row.iter().enumerate() {
+                let mut sum = hsum_ps_avx(*s);
+                for q in p..k {
+                    sum += *a.add(r * lda + q) * f32::from_bits((*w.add(t * ldw + q) as u32) << 16);
+                }
+                let out = c.add(r * ldc + t);
+                *out = if accumulate { *out + sum } else { sum };
+            }
+        }
+    }
+}

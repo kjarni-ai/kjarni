@@ -658,7 +658,7 @@ pub unsafe extern "C" fn kjarni_transcriber_free(transcriber: *mut KjarniTranscr
     })
 }
 
-/// Transcribe an audio file (wav, mp3, flac, ogg, opus, m4a, mp4, m4b, mov, aac, webm, mkv or mka).
+/// Transcribe an audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, m4b, mov, aac, webm, weba, mkv or mka).
 ///
 /// # Safety
 ///

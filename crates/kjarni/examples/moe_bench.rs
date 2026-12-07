@@ -13,12 +13,24 @@ async fn main() -> anyhow::Result<()> {
     let gpu = args.get(2).is_some_and(|d| d == "gpu");
     let words: usize = args.get(3).map_or(200, |n| n.parse().unwrap());
     let new: usize = args.get(4).map_or(64, |n| n.parse().unwrap());
+    // PROMPT_FILE: the first `words` words of a text file, rather than a
+    // repeated sentence, which routes unlike real text.
+    let text = std::env::var("PROMPT_FILE")
+        .map(|p| std::fs::read_to_string(p).expect("PROMPT_FILE"))
+        .ok();
     let prompt = format!(
         "{}\nSummarise the text above in one sentence.",
-        (0..words)
-            .map(|i| ["the", "river", "carried", "stones", "past", "old", "mills"][i % 7])
-            .collect::<Vec<_>>()
-            .join(" ")
+        text.as_deref()
+            .map(|t| t
+                .split_whitespace()
+                .cycle()
+                .take(words)
+                .collect::<Vec<_>>()
+                .join(" "))
+            .unwrap_or_else(|| (0..words)
+                .map(|i| ["the", "river", "carried", "stones", "past", "old", "mills"][i % 7])
+                .collect::<Vec<_>>()
+                .join(" "))
     );
     let build = |n: usize| {
         let b = Generator::builder(model)

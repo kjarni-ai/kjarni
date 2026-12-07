@@ -2356,7 +2356,7 @@ enum KjarniErrorCode kjarni_transcriber_new(const struct KjarniTranscriberConfig
 void kjarni_transcriber_free(struct KjarniTranscriber *transcriber);
 
 /**
- * Transcribe an audio file (wav, mp3, flac, ogg, opus, m4a, mp4, m4b, mov, aac, webm, mkv or mka).
+ * Transcribe an audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, m4b, mov, aac, webm, weba, mkv or mka).
  *
  * # Safety
  *

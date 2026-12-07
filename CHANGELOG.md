@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Telegram and browser audio extensions.** `.oga` uses the existing Ogg
+  decoder, and `.weba` uses the WebM decoder, so voice notes and audio-only
+  browser recordings can be transcribed by file path or from bytes.
+
 - **A cached chat turn on the CPU prefills only what is new, quickly.** With
   the prefix cache, a later turn prefills a few tokens after a long cached
   prefix, and attention for fewer than 128 new tokens took the path that

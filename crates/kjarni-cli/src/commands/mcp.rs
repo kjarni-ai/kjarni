@@ -587,7 +587,7 @@ fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Absolute path of a wav, mp3, flac, ogg, opus, m4a, mp4, aac, webm or mkv file." },
+                    "path": { "type": "string", "description": "Absolute path of a wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba or mkv file." },
                     "format": { "type": "string", "enum": ["text", "srt", "vtt"], "description": "text (default): language, duration and one timed line per segment. srt or vtt: SubRip or WebVTT subtitles." }
                 },
                 "required": ["path"]
@@ -601,7 +601,7 @@ fn tools() -> Value {
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "path": { "type": "string", "description": "Absolute path of a wav, mp3, flac, ogg, opus, m4a, mp4, aac, webm or mkv file." },
+                    "path": { "type": "string", "description": "Absolute path of a wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba or mkv file." },
                     "format": { "type": "string", "enum": ["srt", "vtt"], "description": "srt (default) or vtt." },
                     "output_path": { "type": "string", "description": "Absolute path to write to. Default: the audio's path with .srt or .vtt." },
                     "overwrite": { "type": "boolean", "description": "Replace output_path if it exists. Default false." }

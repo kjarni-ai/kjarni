@@ -1249,7 +1249,7 @@ public:
         return Transcriber{raw};
     }
 
-    /// Transcribes a wav, mp3, flac, ogg, opus, m4a, mp4, aac, webm or mkv file.
+    /// Transcribes a wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba or mkv file.
     [[nodiscard]] Result<Transcript> transcribe_file(std::string_view path) const {
         const std::string p{path};
         detail::Owning<KjarniTranscription, kjarni_transcription_free> out;

@@ -72,8 +72,17 @@ impl AudioLoaderConfig {
 /// File extensions the loader decodes. MP4, M4A, M4B and MOV are read for
 /// their AAC audio track, and `.aac` is a raw ADTS stream; AAC-LC only.
 pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "wav", "mp3", "flac", "ogg", "opus", "m4a", "mp4", "m4b", "mov", "aac", "webm", "mkv", "mka",
+    "wav", "mp3", "flac", "ogg", "oga", "opus", "m4a", "mp4", "m4b", "mov", "aac", "webm", "weba",
+    "mkv", "mka",
 ];
+
+fn decoder_format(format: &str) -> &str {
+    match format {
+        "oga" => "ogg",
+        "weba" => "webm",
+        format => format,
+    }
+}
 
 fn unsupported(format: &str) -> anyhow::Error {
     anyhow!(
@@ -97,7 +106,8 @@ pub fn load_audio<P: AsRef<Path>>(path: P, config: &AudioLoaderConfig) -> Result
         e if AUDIO_EXTENSIONS.contains(&e) => {
             let file = std::fs::File::open(path)
                 .map_err(|e| anyhow!("Failed to open {}: {}", path.display(), e))?;
-            let (samples, sample_rate, channels) = decode_compressed(Box::new(file), &extension)?;
+            let (samples, sample_rate, channels) =
+                decode_compressed(Box::new(file), decoder_format(&extension))?;
             finish_samples(samples, sample_rate, channels, config)
         }
         _ => Err(unsupported(&extension)),
@@ -115,7 +125,8 @@ pub fn load_audio_bytes(
         "wav" => load_wav_bytes(bytes, config),
         f if AUDIO_EXTENSIONS.contains(&f) => {
             let source = std::io::Cursor::new(bytes.to_vec());
-            let (samples, sample_rate, channels) = decode_compressed(Box::new(source), &format)?;
+            let (samples, sample_rate, channels) =
+                decode_compressed(Box::new(source), decoder_format(&format))?;
             finish_samples(samples, sample_rate, channels, config)
         }
         _ => Err(unsupported(&format)),
@@ -614,12 +625,27 @@ mod tests {
             ("tone.aac", "AAC"),
             ("tone.opus", "opus"),
             ("tone.webm", "webm"),
+            ("tone.opus", "oga"),
+            ("tone.webm", "weba"),
             ("tone.mkv", "mkv"),
         ] {
             let from_file = load_audio(testdata(name), &whisper_input()).unwrap();
             let bytes = std::fs::read(testdata(name)).unwrap();
             let from_bytes = load_audio_bytes(&bytes, format, &whisper_input()).unwrap();
             assert_eq!(from_bytes.samples, from_file.samples, "{name}");
+        }
+    }
+
+    #[test]
+    fn alternate_ogg_and_webm_extensions_decode_from_files() {
+        let dir = tempfile::tempdir().unwrap();
+        for (source, alias) in [("tone.opus", "tone.oga"), ("tone.webm", "tone.weba")] {
+            let path = dir.path().join(alias);
+            std::fs::copy(testdata(source), &path).unwrap();
+
+            let alias_audio = load_audio(&path, &whisper_input()).unwrap();
+            let source_audio = load_audio(testdata(source), &whisper_input()).unwrap();
+            assert_eq!(alias_audio.samples, source_audio.samples, "{alias}");
         }
     }
 
@@ -659,7 +685,7 @@ mod tests {
         assert_eq!(
             err.to_string(),
             "Unsupported audio format: 'wma'. \
-             Use wav, mp3, flac, ogg, opus, m4a, mp4, m4b, mov, aac, webm, mkv, mka."
+             Use wav, mp3, flac, ogg, oga, opus, m4a, mp4, m4b, mov, aac, webm, weba, mkv, mka."
         );
         // A WAV renamed to .mp3 is not MP3 data and fails rather than decoding noise.
         let wav = std::fs::read(testdata("tone.wav")).unwrap();

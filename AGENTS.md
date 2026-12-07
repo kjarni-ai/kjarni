@@ -43,7 +43,7 @@ kjarni transcribe -q --format vtt interview.wav
 kjarni transcribe -q --translate icelandic.wav      # translate to English
 ```
 
-Accepts wav, mp3, flac, ogg, opus, m4a, mp4, aac, webm and mkv. Roughly realtime on CPU with `whisper-small`.
+Accepts wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba and mkv. Roughly realtime on CPU with `whisper-small`.
 
 ### Classify text
 

@@ -385,7 +385,7 @@ pub enum Commands {
 
     /// Transcribe audio to text
     Transcribe {
-        /// Path to audio file (wav, mp3, flac, ogg, opus, m4a, mp4, aac, webm, mkv)
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
         file: String,
 
         /// Model to use (whisper-small, whisper-large-v3-turbo, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b)

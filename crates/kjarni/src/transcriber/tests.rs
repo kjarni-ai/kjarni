@@ -158,14 +158,18 @@ mod tests {
             .transcribe_file(speech_fixture())
             .expect("wav failed");
         let dir = speech_fixture().parent().unwrap().to_path_buf();
-        for name in [
-            "speech.opus",
-            "speech.webm",
-            "speech.mkv",
-            "speech_video.webm",
+        let temp = tempfile::tempdir().unwrap();
+        let oga = temp.path().join("speech.oga");
+        std::fs::copy(dir.join("speech.opus"), &oga).unwrap();
+        for (name, path) in [
+            ("speech.opus", dir.join("speech.opus")),
+            ("speech.oga", oga),
+            ("speech.webm", dir.join("speech.webm")),
+            ("speech.mkv", dir.join("speech.mkv")),
+            ("speech_video.webm", dir.join("speech_video.webm")),
         ] {
             let result = transcriber
-                .transcribe_file(dir.join(name))
+                .transcribe_file(path)
                 .unwrap_or_else(|e| panic!("{name}: {e}"));
             assert_eq!(result.text, from_wav.text, "{name}");
         }

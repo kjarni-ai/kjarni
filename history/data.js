@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796671351372,
+  "lastUpdate": 1796678690060,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8448,6 +8448,66 @@ window.BENCHMARK_DATA = {
             "value": 27.32,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "82c3b45fc140bff9242be47301a83c020e137ac7",
+          "message": "MoE: faster prefill (#257), --cpu-moe and --cpu-embeddings placement (#406)\n\n* MoE prefill: every expert's rows over its tokens in one dispatch\n\n* MoE placement: --gpu alone refuses a mixture of experts; --cpu-moe and --cpu-embeddings\n\n--cpu-moe keeps the routed experts in RAM with the rest on the GPU, as\nllama.cpp's flag does. --cpu-embeddings keeps the embedding table in RAM;\nQwen 3.5 now follows offload_embeddings, and GPU-side token ids are read\nback for the lookup. Both are load options, config file keys and flags on\ngenerate, chat, agent, serve and daemon run/install. The VRAM preflight\ncounts what each placement leaves on the GPU.",
+          "timestamp": "2026-12-07T20:59:32Z",
+          "tree_id": "455442151cb8faee410e8e1248947459e08797a2",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/82c3b45fc140bff9242be47301a83c020e137ac7"
+        },
+        "date": 1796678689278,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 679.65,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.004"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 28.55,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 313.12,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.875"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 18.68,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.870"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 553.82,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.988"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 37.95,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.015"
           }
         ]
       }

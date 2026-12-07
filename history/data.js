@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796629506302,
+  "lastUpdate": 1796640355075,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8280,6 +8280,66 @@ window.BENCHMARK_DATA = {
             "value": 48.88,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.992"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "30df86e6bbf71e9d1ee233518f613a17146001cc",
+          "message": "A cached chat turn on the CPU prefills only what is new, quickly (#335) (#387)\n\nWith the prefix cache, a later turn prefills a few tokens after a long\ncached prefix. Attention for fewer than 128 new tokens took the path that\ncopies the whole KV cache and expands it to every query head, so its cost\nfollowed the cache length: 20 new tokens after 397 cached spent more time in\nattention than all 417 at once. Multi-token passes now take the streaming\nkernel whenever the context, cached plus new, is 128 tokens or more.\n\nOn the GPU, prefill already starts where the cache stands, so prefix reuse\nwas right there; prefill_at now says so, checks that the cache holds\nstart_pos tokens, and refuses the legacy loop, as the CPU does.\n\nTests: generated token ids with and without the cache, on the CPU and the\nGPU, on a short context and a long one; and attention for a short prefill\nafter a cached prefix against a single pass over the whole prompt.",
+          "timestamp": "2026-12-07T10:21:03Z",
+          "tree_id": "3c39bd08f35ff780c560c8528cb46afe5c1c98d3",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/30df86e6bbf71e9d1ee233518f613a17146001cc"
+        },
+        "date": 1796640353953,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 501.48,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.11,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 455.25,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.979"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 25.81,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.044"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 471.66,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.78,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
           }
         ]
       }

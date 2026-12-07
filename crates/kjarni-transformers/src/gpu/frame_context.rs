@@ -97,14 +97,34 @@ pub fn read_f32_now(
     encoder: &mut GpuEncoder,
     tensor: &crate::gpu::GpuTensor,
 ) -> anyhow::Result<Vec<f32>> {
+    read_now(context, encoder, tensor, crate::gpu::DType::F32)
+}
+
+/// [`read_f32_now`] for a u32 tensor, such as token ids.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_u32_now(
+    context: &WgpuContext,
+    encoder: &mut GpuEncoder,
+    tensor: &crate::gpu::GpuTensor,
+) -> anyhow::Result<Vec<u32>> {
+    read_now(context, encoder, tensor, crate::gpu::DType::U32)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_now<T: bytemuck::Pod>(
+    context: &WgpuContext,
+    encoder: &mut GpuEncoder,
+    tensor: &crate::gpu::GpuTensor,
+    dtype: crate::gpu::DType,
+) -> anyhow::Result<Vec<T>> {
     anyhow::ensure!(
-        tensor.dtype() == crate::gpu::DType::F32,
-        "read_f32_now reads f32 tensors, not {:?}",
+        tensor.dtype() == dtype,
+        "reading {dtype:?} values from a {:?} tensor",
         tensor.dtype()
     );
-    let bytes = (tensor.num_elements() * std::mem::size_of::<f32>()) as u64;
+    let bytes = (tensor.num_elements() * std::mem::size_of::<T>()) as u64;
     let staging = context.device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("read_f32_now staging"),
+        label: Some("read_now staging"),
         size: bytes,
         usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
@@ -123,7 +143,7 @@ pub fn read_f32_now(
         .map_err(|_| anyhow::anyhow!("GPU readback channel closed"))??;
     let values = {
         let view = slice.get_mapped_range()?;
-        bytemuck::cast_slice::<u8, f32>(&view).to_vec()
+        bytemuck::cast_slice::<u8, T>(&view).to_vec()
     };
     staging.unmap();
     Ok(values)

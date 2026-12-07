@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, ensure};
+use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::{
     EmbeddingConfig, LoadedEmbeddings, WgpuContext,
     decoder::prelude::*,
@@ -424,13 +425,19 @@ impl Qwen3_5GpuDecoder {
         weights: &ModelWeights,
         config: Arc<Qwen3_5Config>,
         rope: Arc<GpuRoPE>,
-        target_dtype: Option<DType>,
-        load_mtp: bool,
+        load: &ModelLoadConfig,
     ) -> Result<Self> {
+        let (target_dtype, load_mtp) = (load.target_dtype, load.multi_token_prediction);
         let c = &config;
         ensure!(
             c.moe.is_none() || cfg!(not(target_arch = "wasm32")),
             "Qwen 3.5's mixture-of-experts models need the CPU between layers, which the browser build cannot wait for"
+        );
+        ensure!(
+            c.moe.is_none() || load.cpu_moe,
+            "this is a mixture-of-experts model, and its experts run on the CPU only. \
+             Keep them there, with the rest on the GPU, by setting cpu_moe in the load \
+             config (--cpu-moe in the CLI), or run the whole model on the CPU"
         );
         ensure!(
             c.linear_key_head_dim <= MAX_KEY_DIM && c.conv_kernel <= MAX_CONV_KERNEL,
@@ -478,8 +485,8 @@ impl Qwen3_5GpuDecoder {
             Some(context),
             weights,
             EmbeddingConfig::new(c.tensor("embed_tokens.weight"), c.hidden_size),
-            false,
-            true,
+            load.offload_embeddings,
+            !load.offload_embeddings,
             target_dtype,
         )?;
         let heads = c.num_attention_heads;

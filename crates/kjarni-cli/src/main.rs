@@ -65,6 +65,7 @@ async fn main() -> Result<()> {
             draft,
             draft_tokens,
             prompt_lookup,
+            placement,
         } => {
             commands::generate::run(
                 prompt.as_deref(),
@@ -84,6 +85,7 @@ async fn main() -> Result<()> {
                 draft.as_deref(),
                 draft_tokens,
                 prompt_lookup,
+                placement,
             )
             .await
         }
@@ -196,6 +198,7 @@ async fn main() -> Result<()> {
             cors,
             prefix_cache,
             gpu,
+            placement,
             live_streams,
             quiet,
         } => {
@@ -242,6 +245,7 @@ async fn main() -> Result<()> {
                 api_key,
                 cors,
                 gpu,
+                placement,
                 prefix_cache,
                 live_streams,
                 quiet,
@@ -401,6 +405,7 @@ async fn main() -> Result<()> {
             context,
             think,
             quiet,
+            placement,
         } => {
             commands::agent::run(commands::agent::AgentArgs {
                 context,
@@ -420,6 +425,7 @@ async fn main() -> Result<()> {
                 think,
                 quiet,
                 list_sessions: sessions,
+                placement,
             })
             .await
         }
@@ -437,6 +443,7 @@ async fn main() -> Result<()> {
             draft_tokens,
             think,
             context,
+            placement,
         } => {
             commands::chat::run(
                 &model,
@@ -451,6 +458,7 @@ async fn main() -> Result<()> {
                 draft_tokens,
                 think,
                 context,
+                placement,
             )
             .await
         }

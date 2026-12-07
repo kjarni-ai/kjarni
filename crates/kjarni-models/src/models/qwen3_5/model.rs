@@ -73,14 +73,7 @@ impl DecoderModelFactory for Qwen3_5Model {
                     .gpu
                     .clone()
                     .ok_or_else(|| anyhow!("Qwen 3.5 on the GPU needs the rotary tables there"))?;
-                let decoder = Qwen3_5GpuDecoder::new(
-                    context,
-                    weights,
-                    config,
-                    rope,
-                    load_config.target_dtype,
-                    load_config.multi_token_prediction,
-                )?;
+                let decoder = Qwen3_5GpuDecoder::new(context, weights, config, rope, &load_config)?;
                 return Ok((None, Some(Box::new(decoder))));
             }
             #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]

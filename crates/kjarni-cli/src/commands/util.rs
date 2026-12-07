@@ -22,6 +22,7 @@ pub fn no_mtp_head_error(model: &str, gguf: bool) -> String {
 }
 
 use kjarni::ModelType;
+use kjarni_cli::Placement;
 
 /// Resolve input from: direct text, file path, or stdin
 ///
@@ -163,12 +164,15 @@ pub fn model_not_found_error(name: &str, arch_hint: Option<&str>) -> String {
 /// worked.
 ///
 /// `prefer_gguf` is the `--gguf` flag: the cache can hold both formats, and only the one
-/// that will load counts.
-pub fn check_gpu_capacity(model_type: kjarni::ModelType, prefer_gguf: bool) -> anyhow::Result<()> {
-    let Some(free_bytes) = free_vram_bytes() else {
-        return Ok(());
-    };
-
+/// that will load counts. `placement` is what stays in RAM.
+///
+/// A mixture of experts is refused without `--cpu-moe` whether or not free
+/// VRAM is known: its experts cannot run on the GPU yet.
+pub fn check_gpu_capacity(
+    model_type: kjarni::ModelType,
+    prefer_gguf: bool,
+    placement: Placement,
+) -> anyhow::Result<()> {
     let dir = model_type.cache_dir(&kjarni::registry::cache_dir());
     let files: Vec<(String, u64)> = std::fs::read_dir(&dir)
         .into_iter()
@@ -180,23 +184,65 @@ pub fn check_gpu_capacity(model_type: kjarni::ModelType, prefer_gguf: bool) -> a
         })
         .collect();
     let weights = weights_to_load(&files, prefer_gguf);
-    let gpu_weight_bytes = gpu_weight_bytes(&dir, &files, &weights);
+    let parts = weight_parts(&dir, &files, &weights);
+    gpu_capacity_error(model_type, &weights, parts, placement, free_vram_bytes())
+        .map_or(Ok(()), Err)
+}
 
-    if gpu_weight_bytes == 0 {
-        return Ok(());
+/// Why `parts` cannot load on the GPU with `placement` and `free` bytes of
+/// VRAM, and what to add so they can.
+fn gpu_capacity_error(
+    model_type: kjarni::ModelType,
+    weights: &WeightsToLoad,
+    parts: WeightParts,
+    placement: Placement,
+    free: Option<u64>,
+) -> Option<anyhow::Error> {
+    if let Err(e) = placement.check(model_type) {
+        return Some(e);
     }
-
+    let gb = |b: u64| b as f64 / 1_073_741_824.0;
+    let name = model_type.cli_name();
     // The loader's own rule: the weights, their buffers and a fixed working
     // set. The KV cache is not counted, because the loader sizes the context to
     // whatever is free after these. An estimate that turns out short ends in an
     // out-of-memory error from the loader rather than a crash.
-    let needed = kjarni::context::gpu_bytes_needed(gpu_weight_bytes);
-    if needed <= free_bytes {
-        return Ok(());
+    let needed = |p: Placement| kjarni::context::gpu_bytes_needed(parts.on_gpu(p));
+    if parts.experts > 0 && !placement.cpu_moe {
+        let with = Placement {
+            cpu_moe: true,
+            ..placement
+        };
+        return Some(anyhow::anyhow!(
+            "{name} is a mixture of experts, and its experts run on the CPU only for now.\n\n\
+             Add --cpu-moe to keep them in RAM, {:.1} GB of them, with attention and the \
+             KV cache on the GPU, about {:.1} GB of VRAM. Or run on the CPU by dropping --gpu.",
+            gb(parts.experts),
+            gb(needed(with)),
+        ));
+    }
+    let free = free?;
+    if parts.on_gpu(placement) == 0 || needed(placement) <= free {
+        return None;
     }
 
-    let gb = |b: u64| b as f64 / 1_073_741_824.0;
-    let name = model_type.cli_name();
+    let cpu_embeddings = Placement {
+        cpu_embeddings: true,
+        ..placement
+    };
+    let embeddings_hint = if !placement.cpu_embeddings
+        && parts.embeddings > 0
+        && cpu_embeddings.check(model_type).is_ok()
+        && needed(cpu_embeddings) <= free
+    {
+        format!(
+            "Add --cpu-embeddings to keep the embedding table, {:.1} GB, in RAM; it \
+             costs almost no speed.\n\n",
+            gb(parts.embeddings)
+        )
+    } else {
+        String::new()
+    };
     let quantized_hint = if weights.is_gguf {
         String::new()
     } else {
@@ -205,13 +251,13 @@ pub fn check_gpu_capacity(model_type: kjarni::ModelType, prefer_gguf: bool) -> a
              kjarni model download {name} --gguf\n\n"
         )
     };
-    Err(anyhow::anyhow!(
+    Some(anyhow::anyhow!(
         "{name} needs about {:.1} GB of VRAM ({:.1} GB of weights plus working \
          memory) and only {:.1} GB is free.\n\n\
-         {quantized_hint}Or run on the CPU by dropping --gpu.",
-        gb(needed),
-        gb(gpu_weight_bytes),
-        gb(free_bytes)
+         {embeddings_hint}{quantized_hint}Or run on the CPU by dropping --gpu.",
+        gb(needed(placement)),
+        gb(parts.on_gpu(placement)),
+        gb(free)
     ))
 }
 
@@ -310,33 +356,26 @@ fn thousands(n: usize) -> String {
 /// on the tensor representation rather than only on the files' compressed-on-disk
 /// sizes. If a header cannot be read, keep the previous file-size estimate and let
 /// the working-set allowance provide the safety margin.
-fn gpu_weight_bytes(dir: &Path, files: &[(String, u64)], weights: &WeightsToLoad) -> u64 {
-    if weights.is_gguf {
-        let mut total = 0u64;
-        for (name, _) in files.iter().filter(|(name, _)| name.ends_with(".gguf")) {
-            match gguf_gpu_bytes(&dir.join(name)) {
-                Some(bytes) => total = total.saturating_add(bytes),
-                None => return weights.bytes,
-            }
-        }
-        return total;
+fn weight_parts(dir: &Path, files: &[(String, u64)], weights: &WeightsToLoad) -> WeightParts {
+    let unread = WeightParts {
+        total: weights.bytes,
+        ..Default::default()
+    };
+    let (suffix, read): (&str, fn(&Path) -> Option<WeightParts>) = if weights.is_gguf {
+        (".gguf", gguf_parts)
+    } else {
+        (".safetensors", safetensors_parts)
+    };
+    let mut parts = WeightParts::default();
+    for (name, _) in files.iter().filter(|(name, _)| name.ends_with(suffix)) {
+        let Some(file) = read(&dir.join(name)) else {
+            return unread;
+        };
+        parts.total = parts.total.saturating_add(file.total);
+        parts.experts += file.experts;
+        parts.embeddings += file.embeddings;
     }
-
-    let mut total = 0u64;
-    let mut parsed_any = false;
-    for (name, _) in files
-        .iter()
-        .filter(|(name, _)| name.ends_with(".safetensors"))
-    {
-        let path = dir.join(name);
-        if let Some(bytes) = safetensors_gpu_bytes(&path) {
-            total = total.saturating_add(bytes);
-            parsed_any = true;
-        } else {
-            return weights.bytes;
-        }
-    }
-    if parsed_any { total } else { weights.bytes }
+    if parts.total == 0 { unread } else { parts }
 }
 
 /// A mixture of experts' routed experts, which stay in RAM when the rest of the
@@ -346,22 +385,57 @@ fn is_routed_expert(tensor: &str) -> bool {
     tensor.contains("_exps.") || tensor.contains("mlp.experts.") || tensor.ends_with("mlp.experts")
 }
 
-/// The bytes of a GGUF's tensors that a GPU load uploads: all but the routed
-/// experts. Reads the file's index only.
-fn gguf_gpu_bytes(path: &Path) -> Option<u64> {
+/// The token embedding table: llama.cpp's `token_embd`, transformers'
+/// `embed_tokens`.
+fn is_embedding_table(tensor: &str) -> bool {
+    tensor == "token_embd.weight" || tensor.ends_with("embed_tokens.weight")
+}
+
+/// A model's weight bytes as loaded, and how many of them are routed experts
+/// and the embedding table, which can stay in RAM.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+struct WeightParts {
+    total: u64,
+    experts: u64,
+    embeddings: u64,
+}
+
+impl WeightParts {
+    fn add(&mut self, tensor: &str, bytes: u64) -> Option<()> {
+        self.total = self.total.checked_add(bytes)?;
+        if is_routed_expert(tensor) {
+            self.experts += bytes;
+        } else if is_embedding_table(tensor) {
+            self.embeddings += bytes;
+        }
+        Some(())
+    }
+
+    /// The bytes a GPU load uploads with `placement`.
+    fn on_gpu(&self, placement: Placement) -> u64 {
+        let experts = if placement.cpu_moe { self.experts } else { 0 };
+        let embeddings = if placement.cpu_embeddings {
+            self.embeddings
+        } else {
+            0
+        };
+        self.total - experts - embeddings
+    }
+}
+
+/// The bytes of a GGUF's tensors. Reads the file's index only.
+fn gguf_parts(path: &Path) -> Option<WeightParts> {
     use kjarni::WeightLoader;
     let loader = kjarni::GgufLoader::new(path).ok()?;
-    loader
-        .tensor_names()
-        .into_iter()
-        .filter(|name| !is_routed_expert(name))
-        .try_fold(0u64, |total, name| {
-            total.checked_add(loader.get_raw(name).ok()?.bytes.len() as u64)
-        })
+    let mut parts = WeightParts::default();
+    for name in loader.tensor_names() {
+        parts.add(name, loader.get_raw(name).ok()?.bytes.len() as u64)?;
+    }
+    Some(parts)
 }
 
 /// Read one safetensors header and calculate the loader's in-memory tensor bytes.
-fn safetensors_gpu_bytes(path: &Path) -> Option<u64> {
+fn safetensors_parts(path: &Path) -> Option<WeightParts> {
     let mut file = File::open(path).ok()?;
     let mut len_buf = [0u8; 8];
     file.read_exact(&mut len_buf).ok()?;
@@ -374,9 +448,10 @@ fn safetensors_gpu_bytes(path: &Path) -> Option<u64> {
     file.read_exact(&mut header).ok()?;
     let tensors: HashMap<String, serde_json::Value> = serde_json::from_slice(&header).ok()?;
 
-    tensors.into_iter().try_fold(0u64, |total, (name, value)| {
-        if name == "__metadata__" || is_routed_expert(&name) {
-            return Some(total);
+    let mut parts = WeightParts::default();
+    for (name, value) in tensors {
+        if name == "__metadata__" {
+            continue;
         }
         let dtype = value.get("dtype")?.as_str()?;
         let shape = value.get("shape")?.as_array()?;
@@ -394,8 +469,9 @@ fn safetensors_gpu_bytes(path: &Path) -> Option<u64> {
             "F32" => elements.checked_mul(4)?,
             _ => source_bytes,
         };
-        total.checked_add(bytes)
-    })
+        parts.add(&name, bytes)?;
+    }
+    Some(parts)
 }
 
 /// Free VRAM in bytes, or `None` when it cannot be determined.
@@ -577,7 +653,7 @@ mod tests {
         .unwrap();
 
         // BF16 stays 2 bytes, F16 widens to F32 (4 bytes), and F32 stays 4 bytes.
-        assert_eq!(safetensors_gpu_bytes(&path), Some(16 + 16 + 8));
+        assert_eq!(safetensors_parts(&path).unwrap().total, 16 + 16 + 8);
     }
 
     #[test]
@@ -601,8 +677,15 @@ mod tests {
             .concat(),
         )
         .unwrap();
-        // The shared expert and the router; neither routed expert.
-        assert_eq!(safetensors_gpu_bytes(&path), Some(8 + 8));
+        // Two routed experts; the shared expert and the router are not.
+        assert_eq!(
+            safetensors_parts(&path),
+            Some(WeightParts {
+                total: 80,
+                experts: 64,
+                embeddings: 0
+            })
+        );
     }
 
     /// The tiny Qwen 3.5 mixture of experts as llama.cpp lays it out: the
@@ -628,7 +711,19 @@ mod tests {
         let all: u64 = loader.tensor_names().into_iter().map(size).sum();
         let routed: u64 = experts.iter().map(|n| size(n)).sum();
         assert!(routed > 0);
-        assert_eq!(gguf_gpu_bytes(&path), Some(all - routed));
+        let parts = gguf_parts(&path).unwrap();
+        assert_eq!((parts.total, parts.experts), (all, routed));
+        assert_eq!(parts.embeddings, size("token_embd.weight"));
+        let cpu_moe = Placement {
+            cpu_moe: true,
+            cpu_embeddings: false,
+        };
+        assert_eq!(parts.on_gpu(cpu_moe), all - routed);
+        let both = Placement {
+            cpu_embeddings: true,
+            ..cpu_moe
+        };
+        assert_eq!(parts.on_gpu(both), all - routed - size("token_embd.weight"));
     }
 
     #[test]
@@ -641,7 +736,90 @@ mod tests {
             bytes: 23,
             is_gguf: false,
         };
-        assert_eq!(gpu_weight_bytes(dir.path(), &files, &weights), 23);
+        assert_eq!(weight_parts(dir.path(), &files, &weights).total, 23);
+    }
+
+    fn gb(n: f64) -> u64 {
+        (n * 1_073_741_824.0) as u64
+    }
+
+    /// qwen3.5-35b-a3b's Q4_K_M, roughly: 21 GB, 19.5 of them experts.
+    fn moe_parts() -> WeightParts {
+        WeightParts {
+            total: gb(21.0),
+            experts: gb(19.5),
+            embeddings: gb(0.5),
+        }
+    }
+
+    fn capacity_error(
+        model: &str,
+        parts: WeightParts,
+        cpu_moe: bool,
+        cpu_embeddings: bool,
+        free: Option<u64>,
+    ) -> Option<String> {
+        let weights = WeightsToLoad {
+            bytes: parts.total,
+            is_gguf: true,
+        };
+        let placement = Placement {
+            cpu_moe,
+            cpu_embeddings,
+        };
+        let model = kjarni::ModelType::from_cli_name(model).unwrap();
+        gpu_capacity_error(model, &weights, parts, placement, free).map(|e| e.to_string())
+    }
+
+    /// Its experts cannot run on the GPU, so --gpu alone is refused even
+    /// when free VRAM is unknown, and the message names the flag to add.
+    #[test]
+    fn a_mixture_of_experts_on_the_gpu_is_refused_without_cpu_moe() {
+        for free in [None, Some(gb(48.0))] {
+            let error = capacity_error("qwen3.5-35b-a3b", moe_parts(), false, false, free).unwrap();
+            assert!(error.contains("Add --cpu-moe"), "{error}");
+        }
+        assert_eq!(
+            capacity_error("qwen3.5-35b-a3b", moe_parts(), true, false, Some(gb(11.0))),
+            None
+        );
+    }
+
+    /// When the embedding table is what tips it over, the message says so.
+    #[test]
+    fn a_model_that_fits_without_its_embeddings_is_pointed_to_cpu_embeddings() {
+        let parts = WeightParts {
+            total: gb(10.0),
+            experts: 0,
+            embeddings: gb(1.0),
+        };
+        let needed = kjarni::context::gpu_bytes_needed(parts.total);
+        let without = kjarni::context::gpu_bytes_needed(parts.total - parts.embeddings);
+        let free = (needed + without) / 2;
+        let error = capacity_error("qwen3.5-9b", parts, false, false, Some(free)).unwrap();
+        assert!(error.contains("Add --cpu-embeddings"), "{error}");
+        assert_eq!(
+            capacity_error("qwen3.5-9b", parts, false, true, Some(free)),
+            None
+        );
+        // Not when it would still not fit.
+        let error = capacity_error("qwen3.5-9b", parts, false, false, Some(without - 1)).unwrap();
+        assert!(!error.contains("--cpu-embeddings"), "{error}");
+    }
+
+    /// Only Qwen 3.5 keeps its embeddings on the CPU for now.
+    #[test]
+    fn cpu_embeddings_is_refused_for_models_that_cannot_follow_it() {
+        let parts = WeightParts {
+            total: gb(1.0),
+            ..Default::default()
+        };
+        let error = capacity_error("llama3.2-1b-instruct", parts, false, true, None).unwrap();
+        assert!(error.contains("Qwen 3.5"), "{error}");
+        assert_eq!(
+            capacity_error("qwen3.5-0.8b", parts, false, true, None),
+            None
+        );
     }
 
     #[test]

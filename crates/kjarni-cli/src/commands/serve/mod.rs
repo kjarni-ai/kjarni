@@ -51,6 +51,7 @@ pub struct ServeOptions {
     pub api_key: Option<String>,
     pub cors: bool,
     pub gpu: bool,
+    pub placement: kjarni_cli::Placement,
     pub prefix_cache: bool,
     /// Live transcription streams a GPU model has room for.
     pub live_streams: usize,
@@ -154,7 +155,8 @@ async fn log_request(request: Request, next: Next) -> Response {
 
 pub async fn run(options: ServeOptions) -> Result<()> {
     let models = Models::new(options.defaults, options.gpu, options.prefix_cache)
-        .with_live_streams(options.live_streams);
+        .with_live_streams(options.live_streams)
+        .with_placement(options.placement);
     for (endpoint, name) in &options.preload {
         if !options.quiet {
             eprintln!("Loading {name}...");

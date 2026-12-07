@@ -188,6 +188,12 @@ pub struct ModelLoadConfig {
     /// Also load the model's multi-token-prediction head, when the checkpoint
     /// has one, to draft for speculative decoding.
     pub multi_token_prediction: bool,
+    /// On the GPU, keep a mixture of experts' routed experts in RAM and run
+    /// them on the CPU; attention, the shared expert's neighbours and the KV
+    /// cache stay on the GPU. The experts are most of such a model's weights,
+    /// so this fits a model far larger than the card. A mixture-of-experts
+    /// model on the GPU needs this set until its experts can run there.
+    pub cpu_moe: bool,
 }
 
 impl ModelLoadConfig {
@@ -215,6 +221,12 @@ impl ModelLoadConfig {
     /// Sets quantization for the language model head
     pub fn with_quantized_lm_head(mut self, dtype: DType) -> Self {
         self.quantize_lm_head = Some(dtype);
+        self
+    }
+
+    /// Sets whether to keep a mixture of experts' routed experts on the CPU.
+    pub fn with_cpu_moe(mut self, cpu_moe: bool) -> Self {
+        self.cpu_moe = cpu_moe;
         self
     }
 

@@ -50,6 +50,7 @@ pub async fn run(
     draft_tokens: usize,
     think: bool,
     context: Option<usize>,
+    placement: kjarni_cli::Placement,
 ) -> Result<()> {
     // Fail on an unknown model here, with suggestions, rather than letting the
     // builder report it without context. A folder is checked by loading it.
@@ -76,7 +77,7 @@ pub async fn run(
         if model_path.is_none()
             && let Some(mt) = kjarni::ModelType::from_cli_name(model)
         {
-            super::util::check_gpu_capacity(mt, gguf)?;
+            super::util::check_gpu_capacity(mt, gguf, placement)?;
         }
         if let Some(free) = super::util::free_vram_bytes() {
             builder = builder.free_memory(free);
@@ -88,8 +89,8 @@ pub async fn run(
 
     // Quantized weights, when the model publishes them. Measurably faster to
     // decode and much smaller in memory; falls back to safetensors otherwise.
-    if gguf {
-        builder = builder.with_load_config(|c| c.prefer_gguf(true));
+    if gguf || placement != kjarni_cli::Placement::default() {
+        builder = builder.with_load_config(|c| placement.load(c.prefer_gguf(gguf)));
     }
 
     if draft == Some(MTP_DRAFT) {

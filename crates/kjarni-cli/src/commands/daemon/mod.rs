@@ -76,6 +76,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
             model,
             model_path,
             gpu,
+            placement,
             full_precision,
             think,
             port,
@@ -98,6 +99,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
                 model,
                 model_path,
                 gpu,
+                placement,
                 full_precision,
                 think,
                 port,
@@ -117,6 +119,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
         DaemonCommands::Install {
             model,
             gpu,
+            placement,
             cpu,
             full_precision,
             port,
@@ -131,6 +134,7 @@ pub async fn run(action: DaemonCommands) -> Result<()> {
                 allow_hosts: allowed_hosts(&allow_host)?,
                 model,
                 gpu,
+                placement,
                 cpu,
                 full_precision,
                 port,
@@ -159,6 +163,7 @@ struct RunOptions {
     /// `--model-path`: a local file or folder, instead of a registry model.
     model_path: Option<String>,
     gpu: bool,
+    placement: kjarni_cli::Placement,
     full_precision: bool,
     /// `--think`: reasoning on for this run, whatever the settings say.
     think: bool,
@@ -183,6 +188,7 @@ impl RunOptions {
     fn chat_options(&self) -> ChatOptions {
         ChatOptions {
             gpu: self.gpu,
+            placement: self.placement,
             full_precision: self.full_precision,
             max_tokens: self.max_tokens,
             context: self.context,
@@ -257,6 +263,8 @@ async fn load_chat(model: &str, options: &ChatOptions) -> Result<Chat> {
 #[derive(Debug, Clone, Copy)]
 struct ChatOptions {
     gpu: bool,
+    /// What stays in RAM when the model runs on the GPU.
+    placement: kjarni_cli::Placement,
     full_precision: bool,
     /// Tokens in one reply at most.
     max_tokens: usize,
@@ -268,6 +276,7 @@ struct ChatOptions {
 async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) -> Result<Chat> {
     let ChatOptions {
         gpu,
+        placement,
         full_precision,
         max_tokens,
         context,
@@ -288,7 +297,7 @@ async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) 
         if path.is_none()
             && let Some(mt) = kjarni::ModelType::from_cli_name(model)
         {
-            crate::commands::util::check_gpu_capacity(mt, !full_precision)?;
+            crate::commands::util::check_gpu_capacity(mt, !full_precision, placement)?;
         }
         if let Some(free) = crate::commands::util::free_vram_bytes() {
             builder = builder.free_memory(free);
@@ -300,9 +309,7 @@ async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) 
     if let Some(path) = path {
         builder = builder.model_path(path);
     }
-    if !full_precision {
-        builder = builder.with_load_config(|c| c.prefer_gguf(true));
-    }
+    builder = builder.with_load_config(|c| placement.load(c.prefer_gguf(!full_precision)));
     let chat = builder
         .build()
         .await
@@ -693,6 +700,7 @@ fn status() -> Result<()> {
 struct InstallOptions {
     model: Option<String>,
     gpu: bool,
+    placement: kjarni_cli::Placement,
     cpu: bool,
     full_precision: bool,
     port: u16,
@@ -740,6 +748,9 @@ fn run_arguments(options: &InstallOptions, gpu: bool, workdir: &Path, log: &Path
         if on {
             args.push(flag.into());
         }
+    }
+    if gpu {
+        args.extend(options.placement.args().into_iter().map(String::from));
     }
     args
 }

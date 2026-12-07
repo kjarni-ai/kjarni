@@ -119,7 +119,14 @@ impl DecoderAttention {
         // few, and 8 of the 10 seconds Qwen 0.5B took before its first token.
         let mask_is_causal =
             attention_mask.is_some_and(|m| is_plain_causal(m, seq_len, start_write));
-        if !is_decode && seq_len >= 128 && (mask_is_noop || mask_is_causal) && !streaming_disabled()
+        // The materialised path below copies the whole cache and expands it to
+        // every query head, so its cost follows the cache length, not the new
+        // rows: a few tokens prefilled after a long cached prefix pay for all of
+        // it. The streaming path reads the cache in place.
+        if !is_decode
+            && total_len >= STREAMING_MIN_CONTEXT
+            && (mask_is_noop || mask_is_causal)
+            && !streaming_disabled()
         {
             let context = super::streaming_attention::streaming_causal_attention(
                 &q_heads,
@@ -273,6 +280,10 @@ fn is_plain_causal(mask: &Array2<f32>, seq_len: usize, past: usize) -> bool {
 /// Set `KJARNI_NO_STREAMING_ATTN=1` to force the materialising path. Kept so the
 /// two can be compared against each other in one build, and so a bug here can be
 /// ruled out without a rebuild.
+/// Context length (cached plus new tokens) from which a multi-token forward
+/// pass uses the streaming kernel rather than materialising the score matrix.
+const STREAMING_MIN_CONTEXT: usize = 128;
+
 fn streaming_disabled() -> bool {
     use std::sync::OnceLock;
     static OFF: OnceLock<bool> = OnceLock::new();
@@ -783,5 +794,81 @@ mod decoder_attention_test {
             diff < 1e-4,
             "streaming and materialised prefill differ by {diff}"
         );
+    }
+
+    /// A few tokens prefilled after a cached prefix, as a cached chat turn
+    /// does, must give the rows a single pass over the whole prompt gives. At a
+    /// context of 200 the tail takes the streaming path; at 100 it materialises
+    /// the scores. Both are checked against the single pass.
+    #[test]
+    fn a_short_prefill_after_a_cached_prefix_matches_one_pass() {
+        let (hidden_size, num_heads, num_kv_heads) = (128, 4, 2);
+        let head_dim = hidden_size / num_heads;
+        let kv_dim = num_kv_heads * head_dim;
+        let attn = DecoderAttention::new(
+            hidden_size,
+            num_heads,
+            create_test_layer(hidden_size, hidden_size, 1),
+            create_test_layer(kv_dim, hidden_size, 2),
+            create_test_layer(kv_dim, hidden_size, 3),
+            create_test_layer(hidden_size, hidden_size, 4),
+            Some(num_kv_heads),
+        );
+        let rope = crate::rope::RoPE::new(head_dim, 512, 10000.0);
+        let hidden_for = |seq: usize| {
+            Array3::from_shape_fn((1, seq, hidden_size), |(_, s, h)| {
+                ((s * 31 + h * 7) % 97) as f32 * 0.02 - 1.0
+            })
+        };
+        for (total, tail) in [(200, 20), (100, 20), (200, 2)] {
+            let hidden = hidden_for(total);
+
+            let mut k = Array3::zeros((1, total, kv_dim));
+            let mut v = Array3::zeros((1, total, kv_dim));
+            let one_pass = attn
+                .forward(
+                    &hidden,
+                    Some(&crate::utils::create_causal_mask(total, total)),
+                    k.view_mut(),
+                    v.view_mut(),
+                    0,
+                    Some(&rope),
+                )
+                .unwrap();
+
+            let head = total - tail;
+            let mut k = Array3::zeros((1, total, kv_dim));
+            let mut v = Array3::zeros((1, total, kv_dim));
+            attn.forward(
+                &hidden.slice(s![.., ..head, ..]).to_owned(),
+                Some(&crate::utils::create_causal_mask(head, head)),
+                k.slice_mut(s![.., ..head, ..]),
+                v.slice_mut(s![.., ..head, ..]),
+                0,
+                Some(&rope),
+            )
+            .unwrap();
+            let rest = attn
+                .forward(
+                    &hidden.slice(s![.., head.., ..]).to_owned(),
+                    Some(&crate::utils::create_causal_mask(tail, total)),
+                    k.view_mut(),
+                    v.view_mut(),
+                    head,
+                    Some(&rope),
+                )
+                .unwrap();
+
+            let diff = one_pass
+                .slice(s![.., head.., ..])
+                .iter()
+                .zip(rest.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0f32, f32::max);
+            assert!(
+                diff < 1e-4,
+                "{tail} tokens after {head} cached differ from one pass by {diff}"
+            );
+        }
     }
 }

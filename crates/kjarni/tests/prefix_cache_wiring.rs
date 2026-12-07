@@ -284,3 +284,98 @@ async fn a_conversation_only_prefills_the_new_turn() {
         );
     }
 }
+
+/// The generated token ids for each prompt, in order, from one generator.
+async fn token_ids(generator: &Generator, prompts: &[String]) -> Vec<Vec<u32>> {
+    use futures::StreamExt;
+    let mut all = Vec::new();
+    for prompt in prompts {
+        let mut stream = generator.stream(prompt).await.expect("start stream");
+        let mut ids = Vec::new();
+        while let Some(token) = stream.next().await {
+            ids.push(token.expect("token").id);
+        }
+        all.push(ids);
+    }
+    all
+}
+
+/// Prompts that each extend the previous one by a little, as a conversation
+/// does, so every call after the first prefills a short tail after a cached
+/// prefix. The first set keeps the whole context under 128 tokens, the second
+/// goes well past it: the CPU attends to a short context and a long one by
+/// different paths.
+fn growing_prompts(head: &str) -> Vec<String> {
+    let mut prompt = head.to_string();
+    let mut prompts = Vec::new();
+    for q in [
+        "Q: What is the capital of France?\nA:",
+        " Paris.\nQ: And of Germany?\nA:",
+        " Berlin.\nQ: And of Italy?\nA:",
+        " Rome.\nQ: And of Spain?\nA:",
+    ] {
+        prompt.push_str(q);
+        prompts.push(prompt.clone());
+    }
+    prompts
+}
+
+async fn assert_reuse_gives_the_same_tokens(gpu: bool) {
+    let _serial = SERIAL.lock().await;
+    for head in [
+        "Answer in one word.\n".to_string(),
+        format!("{}\n", shared_document()),
+    ] {
+        let prompts = growing_prompts(&head);
+        let build = |cache: bool| {
+            let mut b = Generator::builder("qwen2.5-0.5b-instruct")
+                .greedy()
+                .max_tokens(8)
+                .quiet();
+            b = if gpu { b.gpu() } else { b.cpu() };
+            if cache {
+                b = b.prefix_cache(true);
+            }
+            b.build()
+        };
+        // Without the cache, each prompt on a fresh generator.
+        let plain = build(false).await.expect("build generator");
+        let mut want = Vec::new();
+        for p in &prompts {
+            want.extend(token_ids(&plain, std::slice::from_ref(p)).await);
+        }
+        let before = reused_so_far().len();
+        let cached = build(true).await.expect("build generator");
+        let got = token_ids(&cached, &prompts).await;
+        assert_eq!(
+            got,
+            want,
+            "prefix reuse changed the generated tokens (gpu: {gpu}, head of {} bytes)",
+            head.len()
+        );
+        // Every call after the first reused a prefix, so the test exercised reuse.
+        let logged = &reused_so_far()[before..];
+        assert_eq!(logged.len(), prompts.len());
+        assert!(
+            logged[1..].iter().all(|&(reused, _)| reused > 0),
+            "a later prompt reused nothing: {logged:?}"
+        );
+    }
+}
+
+/// Reuse must not change a single generated token, on a short context and a
+/// long one. Compared as token ids, not text.
+#[tokio::test]
+#[cfg_attr(
+    debug_assertions,
+    ignore = "decoder generation is orders of magnitude slower unoptimised; run with --release"
+)]
+async fn reuse_gives_the_same_tokens_on_the_cpu() {
+    assert_reuse_gives_the_same_tokens(false).await;
+}
+
+#[tokio::test]
+#[ignore = "needs a GPU"]
+async fn reuse_gives_the_same_tokens_on_the_gpu() {
+    assert_reuse_gives_the_same_tokens(true).await;
+}

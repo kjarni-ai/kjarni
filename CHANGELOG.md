@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- **A cached chat turn on the CPU prefills only what is new, quickly.** With
+  the prefix cache, a later turn prefills a few tokens after a long cached
+  prefix, and attention for fewer than 128 new tokens took the path that
+  copies the whole KV cache and expands it to every query head, so 20 new
+  tokens after 400 cached cost more attention time than all 417 at once.
+  Multi-token passes now take the streaming kernel whenever the context
+  (cached plus new) is 128 tokens or more. A cached turn of a three-turn
+  conversation, median of 7: Qwen2.5-0.5B 1.17s to 0.81s, Llama 3.2 1B 2.15s
+  to 1.62s; the same tokens, and uncached generation unchanged. On the GPU,
+  `prefill_at` now checks that the cache stands where the caller says and
+  refuses prefix reuse on the legacy loop, as the CPU does. Part of #335.
+
 ## 0.8.9
 
 - **Token counting in the bindings.** `Chat.CountTokens` in C#,

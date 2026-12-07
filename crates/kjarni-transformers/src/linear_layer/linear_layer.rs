@@ -459,11 +459,11 @@ impl LinearLayer {
                     self.bias_slice(),
                 )
             }
-            // A few rows, such as a cached chat turn's new tokens: read each
-            // weight once for all of them.
+            // From a chat turn's few new tokens to a long prompt: blocks of
+            // input rows and weights that stay in cache.
             #[cfg(not(target_arch = "wasm32"))]
             LinearData::BF16(w) if input.nrows() > 1 => {
-                ops::matmul::matmul_2d_bf16_rows(input, &w.view(), self.bias_slice())
+                ops::matmul::matmul_2d_bf16_blocked(input, &w.view(), self.bias_slice())
             }
             LinearData::BF16(w) => {
                 let mut result = ops::matmul::matmul_2d_cpu_bf16(input, &w.view());

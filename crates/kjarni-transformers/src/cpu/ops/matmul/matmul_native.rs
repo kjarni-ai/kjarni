@@ -2159,24 +2159,48 @@ mod par_n_tests {
     }
 }
 
-/// Weight rows per task in [`matmul_2d_bf16_rows`]: a multiple of the kernels'
-/// three-row tile, small enough that every thread gets several tasks.
-const BF16_ROWS_TASK: usize = 48;
-
-/// Computes `C = A @ W^T + bias` for a few rows of f32 input and BF16 weights,
-/// reading and converting each weight once for every row of `A`.
+/// [`matmul_2d_bf16_blocked_with`] with blocks that fit L2 on current desktop
+/// cores: 64 input rows; all of `k` up to 2048 and 1024 at a time above that;
+/// and 96 weight rows, or fewer when that would leave threads idle, as with a
+/// few rows into a narrow layer.
 ///
-/// For more than one input row and fewer than [`BF16_GEMM_MIN_ROWS`]. One row
-/// goes through [`matmul_2d_cpu_bf16`]'s matrix-vector kernel; many rows
-/// through [`matmul_2d_dequant_tiled`].
-pub fn matmul_2d_bf16_rows(
+/// Splitting `k` writes the output once per block, which costs more than it
+/// saves for a wide output such as a 128k-token vocabulary, so it is split only
+/// where the slices would not fit together.
+pub fn matmul_2d_bf16_blocked(
     a: &ArrayView2<f32>,
     w: &ArrayView2<bf16>,
     bias: Option<&[f32]>,
 ) -> Array2<f32> {
+    let (m, n) = (a.nrows(), w.nrows());
+    let tasks = 2 * rayon::current_num_threads();
+    let m_tiles = m.div_ceil(64);
+    let nb = [96, 48, 24]
+        .into_iter()
+        .find(|&nb| m_tiles * n.div_ceil(nb) >= tasks)
+        .unwrap_or(24);
+    let kc = if a.ncols() <= 2048 { a.ncols() } else { 1024 };
+    matmul_2d_bf16_blocked_with(a, w, bias, 64, nb, kc)
+}
+
+/// `A @ W^T` for a BF16 weight, in tiles of `mb` input rows by `nb` weight rows
+/// that run in parallel. Used from two input rows up to [`BF16_GEMM_MIN_ROWS`];
+/// a single row has its own kernel. Each tile works through `k` in blocks of `kc`, so the
+/// slices of `a` and `w` it reads stay in cache while it uses them, whatever
+/// the number of rows.
+#[doc(hidden)]
+pub fn matmul_2d_bf16_blocked_with(
+    a: &ArrayView2<f32>,
+    w: &ArrayView2<bf16>,
+    bias: Option<&[f32]>,
+    mb: usize,
+    nb: usize,
+    kc: usize,
+) -> Array2<f32> {
     let (m, k) = a.dim();
     let (n, k2) = w.dim();
     assert_eq!(k, k2, "Matmul dimension mismatch: A[k] != B[k]");
+    let (mb, nb, kc) = (mb.max(1), nb.max(1), kc.max(1));
     let a_s = a.as_standard_layout();
     let w_s = w.as_standard_layout();
     let a_slice = a_s.as_slice().expect("standard layout");
@@ -2184,54 +2208,59 @@ pub fn matmul_2d_bf16_rows(
     let mut c = Array2::<f32>::zeros((m, n));
 
     struct OutPtr(*mut f32);
-    // SAFETY: each task writes only its own columns of `c`.
+    // SAFETY: each task writes only its own tile of `c`.
     unsafe impl Send for OutPtr {}
     unsafe impl Sync for OutPtr {}
     let out = OutPtr(c.as_mut_ptr());
 
-    (0..n.div_ceil(BF16_ROWS_TASK))
+    let m_tiles = m.div_ceil(mb);
+    (0..m_tiles * n.div_ceil(nb))
         .into_par_iter()
         .for_each(|task| {
-            let j0 = task * BF16_ROWS_TASK;
-            let nw = BF16_ROWS_TASK.min(n - j0);
+            let (i0, j0) = ((task % m_tiles) * mb, (task / m_tiles) * nb);
+            let (rows, nw) = (mb.min(m - i0), nb.min(n - j0));
             let out = &out;
-            // SAFETY: columns j0..j0 + nw of `c` belong to this task alone; rows
-            // j0..j0 + nw of `w` and all of `a` are in bounds.
-            unsafe {
-                let cp = out.0.add(j0);
-                let wp = w_slice.as_ptr().add(j0 * k) as *const u16;
-                #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
-                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
-                    return kernels::x86::bf16::matmul_rows_bf16(
-                        cp,
-                        n,
-                        a_slice.as_ptr(),
-                        m,
-                        wp,
-                        nw,
-                        k,
-                    );
-                }
-                #[cfg(target_arch = "aarch64")]
-                if std::arch::is_aarch64_feature_detected!("neon") {
-                    return kernels::aarch64::bf16::matmul_rows_bf16_neon(
-                        cp,
-                        n,
-                        a_slice.as_ptr(),
-                        m,
-                        wp,
-                        nw,
-                        k,
-                    );
-                }
-                for i in 0..m {
-                    let a_row = &a_slice[i * k..(i + 1) * k];
-                    for jj in 0..nw {
-                        let w_row = &w_slice[(j0 + jj) * k..(j0 + jj + 1) * k];
-                        *cp.add(i * n + jj) =
-                            w_row.iter().zip(a_row).map(|(x, y)| x.to_f32() * y).sum();
+            let mut k0 = 0;
+            while k0 < k {
+                let kl = kc.min(k - k0);
+                // SAFETY: rows i0..i0 + rows, columns j0..j0 + nw of `c` belong
+                // to this task alone; the slices of `a` and `w` read are in
+                // bounds.
+                unsafe {
+                    let cp = out.0.add(i0 * n + j0);
+                    let ap = a_slice.as_ptr().add(i0 * k + k0);
+                    let wp = (w_slice.as_ptr() as *const u16).add(j0 * k + k0);
+                    let accumulate = k0 > 0;
+                    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+                    if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+                        kernels::x86::bf16::matmul_rows_bf16(
+                            cp, n, ap, k, rows, wp, k, nw, kl, accumulate,
+                        );
+                        k0 += kl;
+                        continue;
+                    }
+                    #[cfg(target_arch = "aarch64")]
+                    if std::arch::is_aarch64_feature_detected!("neon") {
+                        kernels::aarch64::bf16::matmul_rows_bf16_neon(
+                            cp, n, ap, k, rows, wp, k, nw, kl, accumulate,
+                        );
+                        k0 += kl;
+                        continue;
+                    }
+                    for i in 0..rows {
+                        for jj in 0..nw {
+                            let sum: f32 = (0..kl)
+                                .map(|q| {
+                                    *ap.add(i * k + q)
+                                        * f32::from_bits((*wp.add(jj * k + q) as u32) << 16)
+                                })
+                                .sum();
+                            let o = cp.add(i * n + jj);
+                            *o = if accumulate { *o + sum } else { sum };
+                        }
                     }
                 }
+                k0 += kl;
             }
         });
 
@@ -2246,12 +2275,12 @@ pub fn matmul_2d_bf16_rows(
 
 /// Rows of input at and above which a BF16 matmul converts its weights into f32
 /// tiles for faer ([`matmul_2d_dequant_tiled`]) rather than using
-/// [`matmul_2d_bf16_rows`].
+/// [`matmul_2d_bf16_blocked`].
 ///
-/// Measured on decoder feed-forward shapes (896 to 8192 wide): the multi-row
-/// kernel is faster at every shape up to 256 rows, and the tiled GEMM from
-/// between 384 and 512 rows.
-pub const BF16_GEMM_MIN_ROWS: usize = 256;
+/// Measured on Qwen2.5 0.5B and 1.5B and Llama 3.2 1B feed-forward shapes: the
+/// blocked kernel is faster or level at every shape up to 2048 rows, and the
+/// tiled GEMM up to 10% faster on half of them at 4096.
+pub const BF16_GEMM_MIN_ROWS: usize = 4096;
 
 /// Rows of input at and above which a quantized matmul dequantizes the
 /// weights into f32 tiles and runs them through faer, instead of one
@@ -2578,7 +2607,7 @@ mod quantized_dispatch_tests {
 }
 
 #[cfg(test)]
-mod bf16_rows_tests {
+mod bf16_blocked_tests {
     use super::*;
 
     fn weights(n: usize, k: usize) -> Array2<bf16> {
@@ -2619,7 +2648,7 @@ mod bf16_rows_tests {
         let (a, w) = (input(m, k), weights(n, k));
         let bias: Vec<f32> = (0..n).map(|j| (j % 9) as f32 * 0.25 - 1.0).collect();
         let bias = with_bias.then_some(bias.as_slice());
-        let got = matmul_2d_bf16_rows(&a.view(), &w.view(), bias);
+        let got = matmul_2d_bf16_blocked(&a.view(), &w.view(), bias);
         let (want, mag) = reference(&a, &w, bias);
         for (idx, (g, (e, s))) in got.iter().zip(want.iter().zip(&mag)).enumerate() {
             let tol = s * 1e-6 + 1e-6;
@@ -2632,10 +2661,23 @@ mod bf16_rows_tests {
 
     #[test]
     fn matches_f64_reference_across_row_counts() {
-        // Row counts around the 4-row tile and the GEMM switch; 100 weight
-        // rows leave a partial three-row tile and a partial 48-row task; k = 70
-        // leaves a tail after the vector loop.
-        for m in [2, 3, 4, 5, 7, 16, 17, 32, 64, BF16_GEMM_MIN_ROWS - 1] {
+        // Row counts around the 4-row tile, the 64-row block and the GEMM
+        // switch; 100 weight rows leave a partial three-row tile and a partial
+        // weight block; k = 70 leaves a tail after the vector loop.
+        for m in [
+            2,
+            3,
+            4,
+            5,
+            7,
+            16,
+            17,
+            32,
+            64,
+            65,
+            200,
+            BF16_GEMM_MIN_ROWS - 1,
+        ] {
             check(m, 100, 70, m % 2 == 0);
         }
     }
@@ -2650,7 +2692,7 @@ mod bf16_rows_tests {
     fn matches_the_tiled_gemm_and_the_per_row_kernel() {
         let (m, n, k) = (17, 130, 256);
         let (a, w) = (input(m, k), weights(n, k));
-        let rows = matmul_2d_bf16_rows(&a.view(), &w.view(), None);
+        let rows = matmul_2d_bf16_blocked(&a.view(), &w.view(), None);
         let per_row = matmul_2d_cpu_bf16(&a.view(), &w.view());
         let ws = w.as_slice().unwrap();
         let tiled = matmul_2d_dequant_tiled(&a.view(), n, None, |r, out| {
@@ -2669,11 +2711,42 @@ mod bf16_rows_tests {
     }
 
     #[test]
+    fn blocks_in_k_add_up_to_the_whole_sum() {
+        // k = 2100 is two full 1024-wide blocks and a 52-wide one; 130 rows
+        // are two full 64-row blocks and a partial one.
+        check(130, 40, 2100, true);
+    }
+
+    #[test]
+    fn any_block_sizes_give_the_same_result() {
+        // Blocks that do not divide the matrix, and k blocks with a tail after
+        // the vector loop inside each block.
+        let (m, n, k) = (23, 50, 70);
+        let (a, w) = (input(m, k), weights(n, k));
+        let (want, mag) = reference(&a, &w, None);
+        for (mb, nb, kc) in [
+            (1, 1, 1),
+            (5, 7, 20),
+            (4, 3, 8),
+            (23, 50, 70),
+            (64, 96, 1024),
+        ] {
+            let got = matmul_2d_bf16_blocked_with(&a.view(), &w.view(), None, mb, nb, kc);
+            for (idx, (g, (e, s))) in got.iter().zip(want.iter().zip(&mag)).enumerate() {
+                assert!(
+                    (*g as f64 - e).abs() <= s * 1e-6 + 1e-6,
+                    "blocks {mb}x{nb}x{kc} at {idx}: {g} vs {e}"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn hand_computed_value() {
         // 0x4000 is 2.0 in bf16: each output is twice the sum of its input row.
         let a = Array2::from_shape_fn((3, 19), |(i, j)| (i * 19 + j) as f32);
         let w = Array2::from_elem((4, 19), bf16::from_bits(0x4000));
-        let got = matmul_2d_bf16_rows(&a.view(), &w.view(), None);
+        let got = matmul_2d_bf16_blocked(&a.view(), &w.view(), None);
         for i in 0..3 {
             let want = 2.0 * (0..19).map(|j| (i * 19 + j) as f32).sum::<f32>();
             assert!(

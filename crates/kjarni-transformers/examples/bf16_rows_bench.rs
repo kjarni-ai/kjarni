@@ -1,5 +1,5 @@
 //! Times a BF16 linear layer at decoder shapes for a few input rows, through
-//! the per-row kernel, the multi-row kernel and the tiled GEMM.
+//! the one-row kernel, the blocked kernel and the tiled GEMM.
 //!
 //! cargo run --release -p kjarni-transformers --example bf16_rows_bench
 use half::bf16;
@@ -55,7 +55,7 @@ fn main() {
         let w = Array2::from_shape_fn((n, k), |(i, j)| {
             bf16::from_f32(((i * 7 + j * 13) % 61) as f32 / 61.0 - 0.5)
         });
-        println!("{name} ({n}x{k})\n   m   per-row     rows    tiled  (ms)");
+        println!("{name} ({n}x{k})\n   m   per-row  blocked    tiled  (ms)");
         let ms: Vec<usize> = std::env::var("MS")
             .map(|s| s.split(',').map(|x| x.parse().unwrap()).collect())
             .unwrap_or(vec![1, 2, 4, 8, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128]);
@@ -63,9 +63,6 @@ fn main() {
             let a = Array2::from_shape_fn((m, k), |(i, j)| ((i * 3 + j) % 17) as f32 / 17.0 - 0.5);
             let per_row = median_ms(|| {
                 std::hint::black_box(mm::matmul_2d_cpu_bf16(&a.view(), &w.view()));
-            });
-            let rows = median_ms(|| {
-                std::hint::black_box(mm::matmul_2d_bf16_rows(&a.view(), &w.view(), None));
             });
             let ws = w.as_slice().unwrap();
             let tiled = median_ms(|| {
@@ -75,7 +72,10 @@ fn main() {
                     }
                 }));
             });
-            println!("{m:4} {per_row:9.3} {rows:8.3} {tiled:8.3}");
+            let blocked = median_ms(|| {
+                std::hint::black_box(mm::matmul_2d_bf16_blocked(&a.view(), &w.view(), None));
+            });
+            println!("{m:4} {per_row:9.3} {blocked:8.3} {tiled:8.3}");
         }
     }
 }

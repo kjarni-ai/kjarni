@@ -46,6 +46,7 @@ impl GpuTransformerEncoder {
         meta: ModelMetadata,
         layout: ModelLayout,
         load_cfg: ModelLoadConfig,
+        shared: Option<&LoadedEmbeddings>,
     ) -> Result<Self> {
         let target_dt = load_cfg.target_dtype;
 
@@ -54,21 +55,32 @@ impl GpuTransformerEncoder {
             .as_ref()
             .context("ModelLayout is missing the required 'encoder' layout")?;
 
-        let embeddings = LoadedEmbeddings::new(
-            Some(&context),
-            weights,
-            EmbeddingConfig {
-                // RoBERTa, XLM-R and MPNet number positions from padding_idx + 1,
-                // so their position embeddings start at row 2, as on the CPU path.
-                position_offset: meta.extra_pos_embeddings,
-                ..EmbeddingConfig::new(&layout.token_embedding, meta.hidden_size)
-                    .with_position_embedding(encoder_layout.position_embedding.clone())
-                    .with_type_embedding(encoder_layout.token_type_embedding.clone())
-            },
-            load_cfg.offload_embeddings,
-            true, // Load to GPU
-            target_dt,
-        )?;
+        let config = EmbeddingConfig {
+            // RoBERTa, XLM-R and MPNet number positions from padding_idx + 1,
+            // so their position embeddings start at row 2, as on the CPU path.
+            position_offset: meta.extra_pos_embeddings,
+            ..EmbeddingConfig::new(&layout.token_embedding, meta.hidden_size)
+                .with_position_embedding(encoder_layout.position_embedding.clone())
+                .with_type_embedding(encoder_layout.token_type_embedding.clone())
+        };
+        // The pipeline's table when there is one, not a second copy of it.
+        let embeddings = match shared {
+            Some(shared) => shared.sharing_words(
+                weights,
+                config,
+                load_cfg.offload_embeddings,
+                !load_cfg.offload_embeddings,
+                target_dt,
+            )?,
+            None => LoadedEmbeddings::new(
+                Some(&context),
+                weights,
+                config,
+                load_cfg.offload_embeddings,
+                true,
+                target_dt,
+            )?,
+        };
 
         let emb_norm_w_name = encoder_layout
             .embedding_norm_weight

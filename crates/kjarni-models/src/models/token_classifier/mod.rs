@@ -8,6 +8,7 @@
 //! `pipeline("ner", aggregation_strategy="simple")` does.
 
 use anyhow::{Result, anyhow};
+use kjarni_transformers::LoadedEmbeddings;
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::gpu::{GpuFrameContext, GpuTensor, GpuTensorPool};
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
@@ -156,6 +157,7 @@ impl EncoderModelFactory for TokenClassifier {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuEncoder>>, Option<Box<dyn GpuEncoder>>)> {
         <SequenceClassifier as EncoderModelFactory>::build_backends(
             weights,
@@ -164,6 +166,7 @@ impl EncoderModelFactory for TokenClassifier {
             load_config,
             context,
             device,
+            embeddings,
         )
     }
 

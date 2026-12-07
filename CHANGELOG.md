@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **The embedding table is loaded once.** Decoders and encoders on the GPU
+  held the token embedding table twice: once in the pipeline, for the CPU
+  path and a tied LM head, and once more in the GPU decoder or encoder.
+  They now share the pipeline's copy, as the seq2seq models already did.
+  Peak GPU memory, i7-13700 with an RTX A2000: bge-m3 4,748 to 2,867 MiB,
+  Llama 3.2 1B (bf16) 3,936 to 2,935, Qwen3.5-0.8B 2,657 to 1,897,
+  Qwen2.5-0.5B 1,804 to 1,284, Qwen3.5-2B (GGUF) 3,178 to 2,878,
+  Qwen3.5-35B-A3B with `--cpu-moe` 3,791 to 3,533. bge-m3 on the CPU drops
+  from 3,377 to 2,453 MiB of RAM. Same output and speed. GPT-2 loads its own
+  way and still keeps two copies (#407).
+
 - **Qwen 3.5 mixture-of-experts models on the GPU, with the experts in RAM.**
   Qwen3.5-35B-A3B's Q4_K_M file is 20.5 GB, most of it routed experts, of
   which each token uses eight. With `--gpu --cpu-moe` (`cpu_moe` in the load

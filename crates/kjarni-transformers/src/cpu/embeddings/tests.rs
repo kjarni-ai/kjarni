@@ -136,6 +136,99 @@ mod embeddings_tests {
         Ok(())
     }
 
+    fn same_words(a: &EmbeddingData, b: &EmbeddingData) -> bool {
+        match (a, b) {
+            (EmbeddingData::F32(a), EmbeddingData::F32(b)) => Arc::ptr_eq(a, b),
+            (EmbeddingData::BF16(a), EmbeddingData::BF16(b)) => Arc::ptr_eq(a, b),
+            (EmbeddingData::Q8_0(a), EmbeddingData::Q8_0(b)) => Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+
+    /// A decoder's or encoder's table built on the pipeline's words holds the
+    /// same data, not a copy, and adds its own position table.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn sharing_words_reuses_the_table_on_each_device() -> Result<()> {
+        let context = WgpuContext::new().await?;
+        let words: Vec<f32> = (0..12).map(|i| i as f32).collect();
+        let positions = vec![0.5; 8];
+        let (_dir, weights) =
+            create_dummy_weights(vec![("w", words, vec![6, 2]), ("p", positions, vec![4, 2])]);
+        let plain = EmbeddingConfig::builder("w", 2).build();
+        let with_positions = EmbeddingConfig::builder("w", 2)
+            .position_embedding("p")
+            .build();
+
+        let pipeline = LoadedEmbeddings::new(Some(&context), &weights, plain, true, true, None)?;
+        let shared = pipeline.sharing_words(&weights, with_positions.clone(), true, true, None)?;
+        assert!(same_words(
+            &pipeline.cpu.as_ref().unwrap().word_embeddings,
+            &shared.cpu.as_ref().unwrap().word_embeddings
+        ));
+        assert_eq!(
+            pipeline
+                .gpu_weights
+                .as_ref()
+                .unwrap()
+                .word_embeddings
+                .buffer_id(),
+            shared
+                .gpu_weights
+                .as_ref()
+                .unwrap()
+                .word_embeddings
+                .buffer_id()
+        );
+
+        // The shared table looks tokens up as one loaded on its own does.
+        let own =
+            LoadedEmbeddings::new(Some(&context), &weights, with_positions, false, true, None)?;
+        let ids = arr2(&[[5u32, 1, 3]]);
+        let mut encoder = crate::gpu::GpuEncoder::from_encoder(
+            context.device.create_command_encoder(&Default::default()),
+        );
+        let mut pool = GpuTensorPool::new(context.clone());
+        let ids_gpu = GpuTensor::from_ndarray(&context, &ids)?;
+        let got = shared.embed(
+            &mut encoder,
+            &mut pool,
+            ModelInput::TokensGpu(&ids_gpu),
+            None,
+            0,
+        )?;
+        let want = own.embed(
+            &mut encoder,
+            &mut pool,
+            ModelInput::TokensGpu(&ids_gpu),
+            None,
+            0,
+        )?;
+        context.queue.submit(Some(encoder.finish()));
+        assert_eq!(
+            got.to_ndarray_3d::<f32>().await?,
+            want.to_ndarray_3d::<f32>().await?
+        );
+        assert_eq!(shared.embed_cpu(&ids, None, 0)?[[0, 0, 1]], 11.0 + 0.5);
+
+        // Only devices the pipeline loaded the words on.
+        let cpu_only = LoadedEmbeddings::new(
+            Some(&context),
+            &weights,
+            EmbeddingConfig::builder("w", 2).build(),
+            true,
+            false,
+            None,
+        )?;
+        let plain = EmbeddingConfig::builder("w", 2).build();
+        assert!(
+            cpu_only
+                .sharing_words(&weights, plain, false, true, None)
+                .is_err()
+        );
+        Ok(())
+    }
+
     #[test]
     fn test_scaling_embeddings() {
         let hidden_size = 4;

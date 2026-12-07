@@ -1,3 +1,4 @@
+use kjarni_transformers::LoadedEmbeddings;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -62,6 +63,7 @@ impl DecoderModelFactory for Qwen3_5Model {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuDecoder>>, Option<Box<dyn GpuDecoder>>)> {
         let config = Qwen3_5Config::from_weights(weights)?;
         if device.is_gpu() {
@@ -73,7 +75,14 @@ impl DecoderModelFactory for Qwen3_5Model {
                     .gpu
                     .clone()
                     .ok_or_else(|| anyhow!("Qwen 3.5 on the GPU needs the rotary tables there"))?;
-                let decoder = Qwen3_5GpuDecoder::new(context, weights, config, rope, &load_config)?;
+                let decoder = Qwen3_5GpuDecoder::new(
+                    context,
+                    weights,
+                    config,
+                    rope,
+                    &load_config,
+                    embeddings,
+                )?;
                 return Ok((None, Some(Box::new(decoder))));
             }
             #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]

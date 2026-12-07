@@ -72,8 +72,8 @@ impl AudioLoaderConfig {
 /// File extensions the loader decodes. MP4, M4A, M4B and MOV are read for
 /// their AAC audio track, and `.aac` is a raw ADTS stream; AAC-LC only.
 pub const AUDIO_EXTENSIONS: &[&str] = &[
-    "wav", "mp3", "flac", "ogg", "oga", "opus", "m4a", "mp4", "m4b", "mov", "aac",
-    "webm", "weba", "mkv", "mka",
+    "wav", "mp3", "flac", "ogg", "oga", "opus", "m4a", "mp4", "m4b", "mov", "aac", "webm", "weba",
+    "mkv", "mka",
 ];
 
 fn decoder_format(format: &str) -> &str {

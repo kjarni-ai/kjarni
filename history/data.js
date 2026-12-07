@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796640355075,
+  "lastUpdate": 1796655875220,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8340,6 +8340,66 @@ window.BENCHMARK_DATA = {
             "value": 26.78,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "147996890+sivajisj2@users.noreply.github.com",
+            "name": "Sivaji Gadidala",
+            "username": "sivajisj2"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "aee0a9f62e1ea46921cd11a98e8d934f20658ec9",
+          "message": "Accept .oga and .weba audio (#391) (#394)\n\n* fix(audio): accept oga and weba extensions\n\n* style: format audio extension list",
+          "timestamp": "2026-12-07T14:43:49Z",
+          "tree_id": "2b948b7bbd09a6d4fbe66cdfb05923ed00b9a097",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/aee0a9f62e1ea46921cd11a98e8d934f20658ec9"
+        },
+        "date": 1796655874201,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 681.85,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.42,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.986"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 371.99,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.996"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 27.36,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.049"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 555.75,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.993"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.12,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.983"
           }
         ]
       }

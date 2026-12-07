@@ -8,6 +8,7 @@ use anyhow::{Context, Result, anyhow, ensure};
 use kjarni_transformers::{
     EmbeddingConfig, LoadedEmbeddings, WgpuContext,
     decoder::prelude::*,
+    feedforward::MoeFeedForward,
     gpu::{
         ComputeKernel, GpuRoPEAttention, GpuTensor, GpuTensorPool, Kernel,
         cache::{GpuKVCache, GpuRecurrentState, kv_shader},
@@ -25,6 +26,7 @@ use ndarray::{Array1, Array2, Axis, concatenate};
 
 use super::cache::SNAPSHOT_TAIL;
 use super::config::{LayerKind, Qwen3_5Config};
+use super::cpu_decoder::build_moe;
 
 /// Snapshots of the recurrent state kept on the GPU, as on the CPU.
 const SNAPSHOTS: usize = 8;
@@ -218,11 +220,21 @@ enum Mixer {
     DeltaNet(DeltaNet),
 }
 
+/// A layer's feed-forward: on the GPU, or, for a mixture of experts, the
+/// router and experts on the CPU, where their weights stay. A mixture-of-experts
+/// model's experts are most of its size and each token uses a few of them.
+enum Mlp {
+    Dense(GpuSwiGLUFFNWeights),
+    // The browser build refuses these models at load, so never reads it.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Experts(Box<MoeFeedForward>),
+}
+
 struct Layer {
     input_norm: GpuRMSNormWeights,
     mixer: Mixer,
     post_norm: GpuRMSNormWeights,
-    mlp: GpuSwiGLUFFNWeights,
+    mlp: Mlp,
 }
 
 pub struct Qwen3_5GpuDecoder {
@@ -327,11 +339,15 @@ fn build_layer(
         input_norm: norm(t("input_layernorm.weight"))?,
         mixer,
         post_norm: norm(t("post_attention_layernorm.weight"))?,
-        mlp: GpuSwiGLUFFNWeights::new(
-            matrix(t("mlp.gate_proj.weight"))?,
-            matrix(t("mlp.up_proj.weight"))?,
-            matrix(t("mlp.down_proj.weight"))?,
-        )?,
+        mlp: if c.moe.is_some() {
+            Mlp::Experts(Box::new(build_moe(weights, c, t, target_dtype)?))
+        } else {
+            Mlp::Dense(GpuSwiGLUFFNWeights::new(
+                matrix(t("mlp.gate_proj.weight"))?,
+                matrix(t("mlp.up_proj.weight"))?,
+                matrix(t("mlp.down_proj.weight"))?,
+            )?)
+        },
     })
 }
 
@@ -413,8 +429,8 @@ impl Qwen3_5GpuDecoder {
     ) -> Result<Self> {
         let c = &config;
         ensure!(
-            c.moe.is_none(),
-            "Qwen 3.5's mixture-of-experts models run on the CPU for now"
+            c.moe.is_none() || cfg!(not(target_arch = "wasm32")),
+            "Qwen 3.5's mixture-of-experts models need the CPU between layers, which the browser build cannot wait for"
         );
         ensure!(
             c.linear_key_head_dim <= MAX_KEY_DIM && c.conv_kernel <= MAX_CONV_KERNEL,
@@ -611,8 +627,7 @@ impl Qwen3_5GpuDecoder {
             &normed,
         );
         let mlp = pool.get(vec![rows, width]);
-        self.ffn
-            .encode(encoder, &head.layer.mlp, &normed, &mlp, pool);
+        self.mlp(encoder, pool, &head.layer.mlp, &normed, &mlp)?;
         let summed = pool.get(vec![rows, width]);
         self.add.encode(encoder, &[&mixed_in, &mlp], &summed);
         let out = pool.get(vec![batch, seq, width]);
@@ -623,6 +638,42 @@ impl Qwen3_5GpuDecoder {
             &out,
         );
         Ok(out)
+    }
+
+    /// `out = mlp(normed)`, for `rows` by `hidden` tensors. For experts this
+    /// waits for the GPU, runs them on the CPU and writes the result back; the
+    /// commands after it are recorded into a fresh encoder.
+    fn mlp(
+        &self,
+        encoder: &mut kjarni_transformers::gpu::GpuEncoder,
+        pool: &mut GpuTensorPool,
+        mlp: &Mlp,
+        normed: &GpuTensor,
+        out: &GpuTensor,
+    ) -> Result<()> {
+        match mlp {
+            Mlp::Dense(weights) => {
+                self.ffn.encode(encoder, weights, normed, out, pool);
+                Ok(())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Mlp::Experts(moe) => {
+                let (rows, hidden) = normed.dims2();
+                let values =
+                    kjarni_transformers::gpu::read_f32_now(&self.context, encoder, normed)?;
+                let x = ndarray::Array3::from_shape_vec((1, rows, hidden), values)?;
+                let y = moe.forward(&x)?;
+                let y = y.as_standard_layout();
+                kjarni_transformers::gpu::write_f32(
+                    &self.context,
+                    out,
+                    y.as_slice().expect("standard layout"),
+                );
+                Ok(())
+            }
+            #[cfg(target_arch = "wasm32")]
+            Mlp::Experts(_) => Err(anyhow!("experts on the CPU need a native build")),
+        }
     }
 
     fn linear(
@@ -992,7 +1043,7 @@ impl GpuDecoder for Qwen3_5GpuDecoder {
                 &normed,
             );
             let mlp = pool.get(vec![rows, hidden]);
-            self.ffn.encode(encoder, &layer.mlp, &normed, &mlp, pool);
+            self.mlp(encoder, pool, &layer.mlp, &normed, &mlp)?;
             current = mixed_in;
             pool.release_since(&checkpoint, &[&current, &mlp]);
             pending = Some(mlp);

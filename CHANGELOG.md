@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Qwen 3.5 mixture-of-experts models on the GPU, with the experts in RAM.**
+  Qwen3.5-35B-A3B's Q4_K_M file is 20.5 GB, most of it routed experts, of
+  which each token uses eight. With `--gpu`, attention, the Gated DeltaNet
+  layers and the norms now run on the GPU, and the router, the routed experts
+  and the shared expert run on the CPU between them, as llama.cpp's
+  `--n-cpu-moe` does. On an i7-13700 with an RTX A2000 (12 GB), decode goes
+  from 6.2 to 13.0 tokens/s, with under 1 GB of GPU memory and the same greedy
+  output as on the CPU; llama.cpp's Vulkan backend with the experts on the CPU
+  does 16.3. Prefill is unchanged, at about 30 tokens/s (#257). The GPU memory
+  check before a load no longer counts the routed experts (#203).
+
 - **Telegram and browser audio extensions.** `.oga` uses the existing Ogg
   decoder, and `.weba` uses the WebM decoder, so voice notes and audio-only
   browser recordings can be transcribed by file path or from bytes.

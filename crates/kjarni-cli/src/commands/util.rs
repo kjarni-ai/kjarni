@@ -312,7 +312,14 @@ fn thousands(n: usize) -> String {
 /// the working-set allowance provide the safety margin.
 fn gpu_weight_bytes(dir: &Path, files: &[(String, u64)], weights: &WeightsToLoad) -> u64 {
     if weights.is_gguf {
-        return weights.bytes;
+        let mut total = 0u64;
+        for (name, _) in files.iter().filter(|(name, _)| name.ends_with(".gguf")) {
+            match gguf_gpu_bytes(&dir.join(name)) {
+                Some(bytes) => total = total.saturating_add(bytes),
+                None => return weights.bytes,
+            }
+        }
+        return total;
     }
 
     let mut total = 0u64;
@@ -332,6 +339,27 @@ fn gpu_weight_bytes(dir: &Path, files: &[(String, u64)], weights: &WeightsToLoad
     if parsed_any { total } else { weights.bytes }
 }
 
+/// A mixture of experts' routed experts, which stay in RAM when the rest of the
+/// model runs on the GPU: llama.cpp's stacked `ffn_*_exps`, or transformers'
+/// `mlp.experts.*`. The shared expert (`_shexp`, `shared_expert`) goes to the GPU.
+fn is_routed_expert(tensor: &str) -> bool {
+    tensor.contains("_exps.") || tensor.contains("mlp.experts.") || tensor.ends_with("mlp.experts")
+}
+
+/// The bytes of a GGUF's tensors that a GPU load uploads: all but the routed
+/// experts. Reads the file's index only.
+fn gguf_gpu_bytes(path: &Path) -> Option<u64> {
+    use kjarni::WeightLoader;
+    let loader = kjarni::GgufLoader::new(path).ok()?;
+    loader
+        .tensor_names()
+        .into_iter()
+        .filter(|name| !is_routed_expert(name))
+        .try_fold(0u64, |total, name| {
+            total.checked_add(loader.get_raw(name).ok()?.bytes.len() as u64)
+        })
+}
+
 /// Read one safetensors header and calculate the loader's in-memory tensor bytes.
 fn safetensors_gpu_bytes(path: &Path) -> Option<u64> {
     let mut file = File::open(path).ok()?;
@@ -347,7 +375,7 @@ fn safetensors_gpu_bytes(path: &Path) -> Option<u64> {
     let tensors: HashMap<String, serde_json::Value> = serde_json::from_slice(&header).ok()?;
 
     tensors.into_iter().try_fold(0u64, |total, (name, value)| {
-        if name == "__metadata__" {
+        if name == "__metadata__" || is_routed_expert(&name) {
             return Some(total);
         }
         let dtype = value.get("dtype")?.as_str()?;
@@ -550,6 +578,57 @@ mod tests {
 
         // BF16 stays 2 bytes, F16 widens to F32 (4 bytes), and F32 stays 4 bytes.
         assert_eq!(safetensors_gpu_bytes(&path), Some(16 + 16 + 8));
+    }
+
+    #[test]
+    fn routed_experts_do_not_count_toward_gpu_memory() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("model.safetensors");
+        let header = serde_json::json!({
+            "model.layers.0.mlp.experts.3.up_proj.weight": {"dtype": "F32", "shape": [2, 4], "data_offsets": [0, 32]},
+            "model.layers.1.mlp.experts.gate_up_proj": {"dtype": "F32", "shape": [2, 4], "data_offsets": [32, 64]},
+            "model.layers.0.mlp.shared_expert.up_proj.weight": {"dtype": "F32", "shape": [1, 2], "data_offsets": [64, 72]},
+            "model.layers.0.mlp.gate.weight": {"dtype": "F32", "shape": [1, 2], "data_offsets": [72, 80]}
+        });
+        let encoded = serde_json::to_vec(&header).unwrap();
+        std::fs::write(
+            &path,
+            [
+                &(encoded.len() as u64).to_le_bytes()[..],
+                &encoded,
+                &[0u8; 80],
+            ]
+            .concat(),
+        )
+        .unwrap();
+        // The shared expert and the router; neither routed expert.
+        assert_eq!(safetensors_gpu_bytes(&path), Some(8 + 8));
+    }
+
+    /// The tiny Qwen 3.5 mixture of experts as llama.cpp lays it out: the
+    /// stacked expert tensors of its four layers are left out, and nothing else.
+    #[test]
+    fn a_gguf_mixture_of_experts_counts_all_but_its_routed_experts() {
+        use kjarni::WeightLoader;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kjarni-models/src/models/qwen3_5/testdata/moe/tiny.gguf");
+        let loader = kjarni::GgufLoader::new(&path).unwrap();
+        let mut experts: Vec<&str> = loader
+            .tensor_names()
+            .into_iter()
+            .filter(|n| is_routed_expert(n))
+            .collect();
+        experts.sort();
+        let want: Vec<String> = (0..4)
+            .flat_map(|l| ["down", "gate", "up"].map(|p| format!("blk.{l}.ffn_{p}_exps.weight")))
+            .collect();
+        assert_eq!(experts, want);
+
+        let size = |n: &str| loader.get_raw(n).unwrap().bytes.len() as u64;
+        let all: u64 = loader.tensor_names().into_iter().map(size).sum();
+        let routed: u64 = experts.iter().map(|n| size(n)).sum();
+        assert!(routed > 0);
+        assert_eq!(gguf_gpu_bytes(&path), Some(all - routed));
     }
 
     #[test]

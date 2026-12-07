@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796655875220,
+  "lastUpdate": 1796671351372,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8400,6 +8400,54 @@ window.BENCHMARK_DATA = {
             "value": 38.12,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.983"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "bb98e6228859c62363d511fc9bd955dc7c007c64",
+          "message": "BF16 prefill: blocked kernel from 2 to 4095 rows (#385) (#399)\n\n* BF16 linear layers read each weight once for a few rows (#385)\n\nInputs of 2 to 255 rows go through a multi-row AVX2/NEON kernel that\nloads each BF16 weight row once and applies it to up to four input\nrows, instead of one pass over the weights per row or the tiled GEMM.\nPrefill of a short prompt on Qwen2.5-0.5B goes from 646 to 191 ms and\non Llama 3.2 1B from 1.05 to 0.40 s, with the same output. F32 and\nquantized paths are unchanged.\n\nAdds a kernel microbench (bf16_rows_bench) and an end-to-end A/B\nharness (linear_ab).\n\n* BF16 prompts: blocked kernel from 2 to 4095 rows\n\nThe multi-row kernel now takes row strides and can add to its output, and\na driver runs it over tiles of 64 input rows by up to 96 weight rows, with\nk in blocks of 1024 above 2048, so the slices it reads stay in L2. It\nreplaces both the multi-row driver, which re-read all the input for every\n48 weight rows, and the tiled GEMM up to 4095 rows; the tiled GEMM stays\nfrom 4096, where it is up to 10% faster on half the shapes measured.\n\nKernel throughput is about 900 GFLOP/s at every size from 2 to 4096 rows\non an i7-13700, against 140 to 900 for the tiled GEMM. A 400-word prompt\nprefills 22 to 32% faster than on main on Qwen2.5 0.5B and 1.5B, Llama\n3.2 1B and Qwen3.5 0.8B, with the same output.\n\nAdds prefill_gemm_bench, which times the tiled, blocked and f32 paths at\nprompt sizes.",
+          "timestamp": "2026-12-07T18:58:14Z",
+          "tree_id": "dccfe5c220e5e5f07c4277bdcadaecf2b1ebe546",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/bb98e6228859c62363d511fc9bd955dc7c007c64"
+        },
+        "date": 1796671350838,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 684.6,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.993"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 60.95,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 472.05,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.32,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
           }
         ]
       }

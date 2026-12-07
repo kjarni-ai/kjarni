@@ -88,6 +88,56 @@ pub fn submit_recorded(context: &WgpuContext, encoder: &mut GpuEncoder) {
     context.queue.submit(Some(recorded.finish()));
 }
 
+/// Runs what `encoder` has recorded, waits for it, and returns `tensor`'s f32
+/// values, so the CPU can work on a pass's intermediate result, such as the
+/// hidden states a layer's experts take. `encoder` is left fresh.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn read_f32_now(
+    context: &WgpuContext,
+    encoder: &mut GpuEncoder,
+    tensor: &crate::gpu::GpuTensor,
+) -> anyhow::Result<Vec<f32>> {
+    anyhow::ensure!(
+        tensor.dtype() == crate::gpu::DType::F32,
+        "read_f32_now reads f32 tensors, not {:?}",
+        tensor.dtype()
+    );
+    let bytes = (tensor.num_elements() * std::mem::size_of::<f32>()) as u64;
+    let staging = context.device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("read_f32_now staging"),
+        size: bytes,
+        usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+        mapped_at_creation: false,
+    });
+    encoder.copy_buffer_to_buffer(tensor.buffer(), 0, &staging, 0, bytes);
+    submit_recorded(context, encoder);
+
+    let slice = staging.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |r| {
+        let _ = tx.send(r);
+    });
+    crate::gpu_ops::context::drain(&context.device);
+    context.check_out_of_memory()?;
+    rx.recv()
+        .map_err(|_| anyhow::anyhow!("GPU readback channel closed"))??;
+    let values = {
+        let view = slice.get_mapped_range()?;
+        bytemuck::cast_slice::<u8, f32>(&view).to_vec()
+    };
+    staging.unmap();
+    Ok(values)
+}
+
+/// Writes `values` into the start of `tensor`. The write lands before any
+/// command submitted after this call, and after every one submitted before.
+pub fn write_f32(context: &WgpuContext, tensor: &crate::gpu::GpuTensor, values: &[f32]) {
+    debug_assert!(values.len() <= tensor.num_elements());
+    context
+        .queue
+        .write_buffer(tensor.buffer(), 0, bytemuck::cast_slice(values));
+}
+
 /// After layer `layer` of a pass ending at `end_layer`: submits every
 /// LAYERS_PER_SUBMIT layers, except after the last, which the frame submits.
 pub fn submit_between_layers(

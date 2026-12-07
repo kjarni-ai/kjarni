@@ -583,14 +583,17 @@ mod q4_k_m {
 /// itself across cache cut-backs.
 #[cfg(not(target_arch = "wasm32"))]
 mod gpu {
-    use super::tiny::{dir, expected, floats, ids};
+    use super::tiny::{dir, expected, expected_in, floats, ids};
     use super::*;
     use crate::models::qwen3_5::cache::SNAPSHOT_TAIL;
     use kjarni_transformers::WgpuContext;
 
     async fn model(file: Option<&str>) -> (Qwen3_5Model, GpuDecoderBackend) {
+        model_at(file.map_or_else(dir, |f| dir().join(f))).await
+    }
+
+    async fn model_at(path: PathBuf) -> (Qwen3_5Model, GpuDecoderBackend) {
         let ctx = WgpuContext::new().await.unwrap();
-        let path = file.map_or_else(dir, |f| dir().join(f));
         let model =
             Qwen3_5Model::from_pretrained(&path, Device::Wgpu, Some(ctx.clone()), None, None)
                 .unwrap();
@@ -624,8 +627,14 @@ mod gpu {
     }
 
     async fn matches_transformers(file: Option<&str>) {
-        let e = expected();
-        let (m, backend) = model(file).await;
+        matches_transformers_in(&dir(), file).await;
+    }
+
+    /// The model in `folder`, or its `file`, against the `expected.json` there.
+    async fn matches_transformers_in(folder: &std::path::Path, file: Option<&str>) {
+        let e = expected_in(folder);
+        let (m, backend) =
+            model_at(file.map_or_else(|| folder.to_path_buf(), |f| folder.join(f))).await;
         let prompt = ids(&e["short_ids"]);
         let mut cache = m.new_cache(1, 64, 1).unwrap();
         let got = logits(&m, &backend, &prompt, cache.as_mut()).await;
@@ -661,6 +670,21 @@ mod gpu {
     #[ignore = "GPU required"]
     async fn the_tiny_gguf_matches_transformers_on_the_gpu() {
         matches_transformers(Some("tiny.gguf")).await;
+    }
+
+    /// The tiny mixture of experts: attention and Gated DeltaNet on the GPU,
+    /// the router, experts and shared expert on the CPU between them.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn the_tiny_mixture_of_experts_matches_transformers_with_experts_on_the_cpu() {
+        matches_transformers_in(&dir().join("moe"), None).await;
+    }
+
+    /// The same as llama.cpp lays it out, its experts stacked per layer.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn the_tiny_mixture_of_experts_gguf_matches_transformers_with_experts_on_the_cpu() {
+        matches_transformers_in(&dir().join("moe"), Some("tiny.gguf")).await;
     }
 
     /// A prompt that shares a prefix with the last one starts from the

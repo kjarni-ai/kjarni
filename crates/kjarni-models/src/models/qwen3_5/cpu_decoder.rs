@@ -305,46 +305,75 @@ pub(super) fn build_layer(
             t("mlp.up_proj.weight"),
             t("mlp.down_proj.weight"),
         )?),
-        Some(moe) => {
-            let experts = (0..moe.num_experts)
-                .map(|e| {
-                    let [gate, up, down] = expert_names(c, t, e, moe.expert_size, weights);
-                    swiglu(gate, up, down).with_context(|| format!("expert {e} of {}", t("mlp")))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let shared = if moe.shared_size > 0 {
-                let name = t("mlp.shared_expert_gate.weight");
-                // `[1, hidden]`, or `[hidden]` from llama.cpp.
-                let gate = if weights.tensor_shape(&name)?.len() == 2 {
-                    weights.get_array2(&name)?.row(0).to_owned()
-                } else {
-                    vector(name)?
-                };
-                Some(SharedExpert {
-                    mlp: swiglu(
-                        t("mlp.shared_expert.gate_proj.weight"),
-                        t("mlp.shared_expert.up_proj.weight"),
-                        t("mlp.shared_expert.down_proj.weight"),
-                    )?,
-                    gate: Some(gate),
-                })
-            } else {
-                None
-            };
-            FeedForward::Experts(MoeFeedForward {
-                router: linear(t("mlp.gate.weight"))?,
-                experts,
-                top_k: moe.top_k,
-                normalize_top_k: true,
-                shared,
-            })
-        }
+        Some(_) => FeedForward::Experts(build_moe(weights, c, t, target_dtype)?),
     };
     Ok(Qwen3_5Layer {
         input_norm: norm(vector(t("input_layernorm.weight"))?),
         mixer,
         post_norm: norm(vector(t("post_attention_layernorm.weight"))?),
         mlp,
+    })
+}
+
+/// The mixture-of-experts feed-forward of the layer `t` names: router, routed
+/// experts and the gated shared expert. The GPU decoder runs it on the CPU
+/// too, where the experts' weights stay.
+pub(super) fn build_moe(
+    weights: &ModelWeights,
+    c: &Qwen3_5Config,
+    t: &dyn Fn(&str) -> String,
+    target_dtype: Option<DType>,
+) -> Result<MoeFeedForward> {
+    let moe = c
+        .moe
+        .ok_or_else(|| anyhow!("{} is not a mixture of experts", t("mlp")))?;
+    let linear = |name: String| -> Result<LinearLayer> {
+        LinearLayer::builder(weights, &name)
+            .with_target_dtype(target_dtype)
+            .build()
+            .with_context(|| format!("loading {name}"))
+    };
+    let swiglu = |gate: String, up: String, down: String| -> Result<SwiGluFeedForward> {
+        Ok(SwiGluFeedForward::new(
+            linear(gate)?,
+            linear(up)?,
+            linear(down)?,
+            Activation::SilU,
+        ))
+    };
+    let experts = (0..moe.num_experts)
+        .map(|e| {
+            let [gate, up, down] = expert_names(c, t, e, moe.expert_size, weights);
+            swiglu(gate, up, down).with_context(|| format!("expert {e} of {}", t("mlp")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let shared = if moe.shared_size > 0 {
+        let name = t("mlp.shared_expert_gate.weight");
+        // `[1, hidden]`, or `[hidden]` from llama.cpp.
+        let gate = if weights.tensor_shape(&name)?.len() == 2 {
+            weights.get_array2(&name)?.row(0).to_owned()
+        } else {
+            weights
+                .get_array1(&name)
+                .with_context(|| format!("loading {name}"))?
+        };
+        Some(SharedExpert {
+            mlp: swiglu(
+                t("mlp.shared_expert.gate_proj.weight"),
+                t("mlp.shared_expert.up_proj.weight"),
+                t("mlp.shared_expert.down_proj.weight"),
+            )?,
+            gate: Some(gate),
+        })
+    } else {
+        None
+    };
+    Ok(MoeFeedForward {
+        router: linear(t("mlp.gate.weight"))?,
+        experts,
+        top_k: moe.top_k,
+        normalize_top_k: true,
+        shared,
     })
 }
 

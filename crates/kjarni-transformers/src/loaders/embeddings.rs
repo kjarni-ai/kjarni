@@ -448,9 +448,28 @@ impl LoadedEmbeddings {
                         self.config.scale_embeddings,
                         pool,
                     );
-                } else {
-                    return Err(anyhow!("tokens on GPU but embeddings are CPU-only"));
                 }
+                // The table is in RAM: read the ids back and look them up
+                // there. Decoding keeps its next token on the GPU; one id is
+                // four bytes, read while the GPU is otherwise idle.
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(cpu_layer) = &self.cpu {
+                    anyhow::ensure!(
+                        token_type_ids.is_none(),
+                        "token types with CPU embeddings and GPU tokens"
+                    );
+                    let values = crate::gpu::read_u32_now(ctx, encoder, ids)?;
+                    let shape = (ids.shape()[0], ids.shape()[1]);
+                    let ids = Array2::from_shape_vec(shape, values)?;
+                    let hidden = cpu_layer.forward(
+                        &ids,
+                        None,
+                        position_offset + self.config.position_offset,
+                        self.config.scale_embeddings,
+                    );
+                    return GpuTensor::from_ndarray(ctx, &hidden);
+                }
+                return Err(anyhow!("tokens on GPU but embeddings are CPU-only"));
             }
             _ => unreachable!(),
         }

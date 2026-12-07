@@ -587,17 +587,39 @@ mod gpu {
     use super::*;
     use crate::models::qwen3_5::cache::SNAPSHOT_TAIL;
     use kjarni_transformers::WgpuContext;
+    use kjarni_transformers::models::base::ModelLoadConfig;
 
     async fn model(file: Option<&str>) -> (Qwen3_5Model, GpuDecoderBackend) {
-        model_at(file.map_or_else(dir, |f| dir().join(f))).await
+        model_at(file.map_or_else(dir, |f| dir().join(f)), None).await
     }
 
-    async fn model_at(path: PathBuf) -> (Qwen3_5Model, GpuDecoderBackend) {
-        let ctx = WgpuContext::new().await.unwrap();
+    async fn load_at(
+        path: &std::path::Path,
+        load: Option<ModelLoadConfig>,
+    ) -> anyhow::Result<(Qwen3_5Model, GpuDecoderBackend)> {
+        let ctx = WgpuContext::new().await?;
         let model =
-            Qwen3_5Model::from_pretrained(&path, Device::Wgpu, Some(ctx.clone()), None, None)
-                .unwrap();
-        (model, GpuDecoderBackend::new(ctx).unwrap())
+            Qwen3_5Model::from_pretrained(path, Device::Wgpu, Some(ctx.clone()), load, None)?;
+        Ok((model, GpuDecoderBackend::new(ctx)?))
+    }
+
+    async fn model_at(
+        path: PathBuf,
+        load: Option<ModelLoadConfig>,
+    ) -> (Qwen3_5Model, GpuDecoderBackend) {
+        load_at(&path, load).await.unwrap()
+    }
+
+    fn cpu_moe() -> Option<ModelLoadConfig> {
+        Some(ModelLoadConfig::default().with_cpu_moe(true))
+    }
+
+    fn cpu_embeddings(cpu_moe: bool) -> Option<ModelLoadConfig> {
+        Some(
+            ModelLoadConfig::default()
+                .with_cpu_moe(cpu_moe)
+                .with_offload_embeddings(true),
+        )
     }
 
     async fn logits(
@@ -627,14 +649,22 @@ mod gpu {
     }
 
     async fn matches_transformers(file: Option<&str>) {
-        matches_transformers_in(&dir(), file).await;
+        matches_transformers_in(&dir(), file, None).await;
     }
 
-    /// The model in `folder`, or its `file`, against the `expected.json` there.
-    async fn matches_transformers_in(folder: &std::path::Path, file: Option<&str>) {
+    /// The model in `folder`, or its `file`, loaded with `load`, against the
+    /// `expected.json` there.
+    async fn matches_transformers_in(
+        folder: &std::path::Path,
+        file: Option<&str>,
+        load: Option<ModelLoadConfig>,
+    ) {
         let e = expected_in(folder);
-        let (m, backend) =
-            model_at(file.map_or_else(|| folder.to_path_buf(), |f| folder.join(f))).await;
+        let (m, backend) = model_at(
+            file.map_or_else(|| folder.to_path_buf(), |f| folder.join(f)),
+            load,
+        )
+        .await;
         let prompt = ids(&e["short_ids"]);
         let mut cache = m.new_cache(1, 64, 1).unwrap();
         let got = logits(&m, &backend, &prompt, cache.as_mut()).await;
@@ -677,14 +707,62 @@ mod gpu {
     #[tokio::test]
     #[ignore = "GPU required"]
     async fn the_tiny_mixture_of_experts_matches_transformers_with_experts_on_the_cpu() {
-        matches_transformers_in(&dir().join("moe"), None).await;
+        matches_transformers_in(&dir().join("moe"), None, cpu_moe()).await;
     }
 
     /// The same as llama.cpp lays it out, its experts stacked per layer.
     #[tokio::test]
     #[ignore = "GPU required"]
     async fn the_tiny_mixture_of_experts_gguf_matches_transformers_with_experts_on_the_cpu() {
-        matches_transformers_in(&dir().join("moe"), Some("tiny.gguf")).await;
+        matches_transformers_in(&dir().join("moe"), Some("tiny.gguf"), cpu_moe()).await;
+    }
+
+    /// Its experts cannot run on the GPU yet, so a load that would put them
+    /// there is refused, and the error says how to keep them on the CPU.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn a_mixture_of_experts_on_the_gpu_needs_its_experts_kept_on_the_cpu() {
+        for file in [None, Some("tiny.gguf")] {
+            let path = file.map_or_else(|| dir().join("moe"), |f| dir().join("moe").join(f));
+            let error = load_at(&path, None).await.err().expect("refused");
+            assert!(format!("{error:#}").contains("--cpu-moe"), "{error:#}");
+        }
+    }
+
+    /// The embedding table in RAM: tokens are looked up on the CPU and their
+    /// rows copied to the GPU, with the same result.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn embeddings_on_the_cpu_give_the_same_result() {
+        matches_transformers_in(&dir(), None, cpu_embeddings(false)).await;
+        matches_transformers_in(&dir(), Some("tiny.gguf"), cpu_embeddings(false)).await;
+        matches_transformers_in(&dir().join("moe"), Some("tiny.gguf"), cpu_embeddings(true)).await;
+    }
+
+    /// Decoding keeps its next token on the GPU; with the table in RAM that
+    /// token is read back and looked up on the CPU.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn decoding_one_token_at_a_time_reads_its_token_back_for_cpu_embeddings() {
+        let e = expected();
+        let (m, backend) = model_at(dir(), cpu_embeddings(false)).await;
+        let prompt = ids(&e["short_ids"]);
+        let want = ids(&e["short_greedy"]);
+        let mut cache = m.new_cache(1, prompt.len() + want.len(), 1).unwrap();
+        let first = logits(&m, &backend, &prompt, cache.as_mut()).await;
+        let mut out = vec![argmax(first.row(prompt.len() - 1))];
+        let mut token = backend.new_decode_token().unwrap();
+        while out.len() < want.len() {
+            backend
+                .update_decode_token(&mut token, *out.last().unwrap())
+                .unwrap();
+            let next = backend
+                .decode_one(&m, &token, prompt.len() + out.len(), cache.as_mut())
+                .await
+                .unwrap();
+            out.push(argmax(next.view()));
+        }
+        assert_eq!(out, want);
     }
 
     /// A prompt that shares a prefix with the last one starts from the

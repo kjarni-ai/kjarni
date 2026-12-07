@@ -127,6 +127,13 @@ impl LoadConfigBuilder {
         self
     }
 
+    /// On the GPU, keep a mixture of experts' routed experts in RAM and run
+    /// them on the CPU, with everything else on the GPU.
+    pub fn cpu_moe(mut self, cpu_moe: bool) -> Self {
+        self.inner.cpu_moe = cpu_moe;
+        self
+    }
+
     /// Build the LoadConfig.
     pub fn build(self) -> LoadConfig {
         LoadConfig { inner: self.inner }

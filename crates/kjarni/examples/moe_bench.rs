@@ -36,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
         let b = Generator::builder(model)
             .greedy()
             .max_tokens(n)
-            .with_load_config(|c| c.prefer_gguf(true));
+            .with_load_config(|c| c.prefer_gguf(true).cpu_moe(gpu));
         if gpu { b.gpu() } else { b }
     };
     let t = Instant::now();

@@ -30,6 +30,58 @@ pub struct Cli {
     pub verbose: u8,
 }
 
+/// What stays in RAM and runs on the CPU when the rest of a model is on the
+/// GPU. The names follow llama.cpp's.
+#[derive(clap::Args, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Placement {
+    /// With --gpu, keep a mixture of experts' routed experts in RAM and run
+    /// them on the CPU, with attention and the KV cache on the GPU. The
+    /// experts are most of such a model, so it fits a far smaller card.
+    /// Mixture-of-experts models such as qwen3.5-35b-a3b need it on the GPU
+    #[arg(long)]
+    pub cpu_moe: bool,
+
+    /// With --gpu, keep the token embedding table in RAM, about 1 GB for
+    /// Qwen 3.5, and look each token up on the CPU. Costs almost no speed.
+    /// Qwen 3.5 models for now
+    #[arg(long)]
+    pub cpu_embeddings: bool,
+}
+
+impl Placement {
+    /// Adds these choices to a load config.
+    pub fn load(
+        self,
+        config: kjarni::common::LoadConfigBuilder,
+    ) -> kjarni::common::LoadConfigBuilder {
+        config
+            .cpu_moe(self.cpu_moe)
+            .offload_embeddings(self.cpu_embeddings)
+    }
+
+    /// Refuses a choice `model` cannot follow.
+    pub fn check(self, model: kjarni::ModelType) -> anyhow::Result<()> {
+        if self.cpu_embeddings && model.architecture() != kjarni::ModelArchitecture::Qwen3_5 {
+            anyhow::bail!(
+                "--cpu-embeddings works with Qwen 3.5 models only for now, and {} is not one",
+                model.cli_name()
+            );
+        }
+        Ok(())
+    }
+
+    /// The flags that ask for these choices again, for a command line.
+    pub fn args(self) -> Vec<&'static str> {
+        [
+            (self.cpu_moe, "--cpu-moe"),
+            (self.cpu_embeddings, "--cpu-embeddings"),
+        ]
+        .into_iter()
+        .filter_map(|(on, flag)| on.then_some(flag))
+        .collect()
+    }
+}
+
 #[derive(Subcommand, Debug, PartialEq)]
 pub enum Commands {
     /// Manage models (list, download, info)
@@ -88,6 +140,9 @@ pub enum Commands {
         /// Use GPU
         #[arg(long)]
         gpu: bool,
+
+        #[command(flatten)]
+        placement: Placement,
 
         /// Disable streaming output
         #[arg(long)]
@@ -372,6 +427,9 @@ pub enum Commands {
         #[arg(long)]
         gpu: bool,
 
+        #[command(flatten)]
+        placement: Placement,
+
         /// How many /v1/audio/live streams a streaming speech model on the GPU
         /// takes at once, stepped together. Each takes about 200 MB of GPU
         /// memory. On the CPU there is no limit
@@ -633,6 +691,9 @@ pub enum Commands {
         #[arg(long)]
         gpu: bool,
 
+        #[command(flatten)]
+        placement: Placement,
+
         /// Folder the tools work in. Default: the current folder
         #[arg(short = 'C', long)]
         dir: Option<String>,
@@ -713,6 +774,9 @@ pub enum Commands {
         /// Run on the GPU
         #[arg(long)]
         gpu: bool,
+
+        #[command(flatten)]
+        placement: Placement,
 
         /// Suppress progress output
         #[arg(short, long)]
@@ -849,6 +913,9 @@ pub enum DaemonCommands {
         #[arg(long)]
         gpu: bool,
 
+        #[command(flatten)]
+        placement: Placement,
+
         /// Load full-precision safetensors instead of the Q4_K_M GGUF
         #[arg(long)]
         full_precision: bool,
@@ -921,6 +988,9 @@ pub enum DaemonCommands {
         /// Run the model on the GPU
         #[arg(long, conflicts_with = "cpu")]
         gpu: bool,
+
+        #[command(flatten)]
+        placement: Placement,
 
         /// Run the model on the CPU, even when a GPU is free
         #[arg(long)]

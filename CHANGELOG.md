@@ -4,14 +4,31 @@
 
 - **Qwen 3.5 mixture-of-experts models on the GPU, with the experts in RAM.**
   Qwen3.5-35B-A3B's Q4_K_M file is 20.5 GB, most of it routed experts, of
-  which each token uses eight. With `--gpu`, attention, the Gated DeltaNet
-  layers and the norms now run on the GPU, and the router, the routed experts
-  and the shared expert run on the CPU between them, as llama.cpp's
-  `--n-cpu-moe` does. On an i7-13700 with an RTX A2000 (12 GB), decode goes
-  from 6.2 to 13.0 tokens/s, with under 1 GB of GPU memory and the same greedy
-  output as on the CPU; llama.cpp's Vulkan backend with the experts on the CPU
-  does 16.3. Prefill is unchanged, at about 30 tokens/s (#257). The GPU memory
-  check before a load no longer counts the routed experts (#203).
+  which each token uses eight. With `--gpu --cpu-moe` (`cpu_moe` in the load
+  config), attention, the Gated DeltaNet layers and the norms run on the GPU,
+  and the router, the routed experts and the shared expert run on the CPU
+  between them, as llama.cpp's `--cpu-moe` does. On an i7-13700 with an RTX
+  A2000 (12 GB), decode goes from 6.2 to 13.0 tokens/s, in about 4 GB of GPU
+  memory, with the same greedy output as on the CPU; llama.cpp's Vulkan
+  backend with the experts on the CPU does 16.3. `--gpu` alone refuses a
+  mixture-of-experts model, since its experts cannot run on the GPU yet, and
+  says to add `--cpu-moe`. The GPU memory check counts what each placement
+  leaves on the GPU (#203).
+
+- **Mixture-of-experts prefill is two to three times faster.** An expert sees
+  a handful of tokens of a short prompt, too few for a matrix multiply, and
+  the experts ran one after another, each inside its own parallel loop. Each
+  expert's rows now run over all its tokens, with every expert used in one
+  parallel pass, as single-token decode already did. Qwen3.5-35B-A3B Q4_K_M,
+  a 700-token prompt: first token on the CPU from 22–34 s to 13 s, with the
+  experts on the CPU and the rest on the GPU from 23–27 s to 12 s (#257).
+
+- **`--cpu-embeddings` keeps the embedding table in RAM** when the rest of the
+  model runs on the GPU (`offload_embeddings` in the load config, which
+  Qwen 3.5 now follows). Tokens are looked up on the CPU and their rows copied
+  over, for almost no speed, with the same output. Qwen 3.5 models only for now; other models refuse the
+  flag. Both flags are on `generate`, `chat`, `agent`, `serve` and
+  `daemon run`/`install`, and in the config file per model (part of #202).
 
 - **Telegram and browser audio extensions.** `.oga` uses the existing Ogg
   decoder, and `.weba` uses the WebM decoder, so voice notes and audio-only

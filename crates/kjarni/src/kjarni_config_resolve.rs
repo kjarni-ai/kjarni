@@ -46,6 +46,7 @@ impl KjarniConfig {
             quiet: false,
             // Asked for per generator, with the speculation that uses it.
             multi_token_prediction: false,
+            cpu_moe: self.load.cpu_moe,
         };
 
         // Apply model-specific overrides
@@ -58,6 +59,9 @@ impl KjarniConfig {
             }
             if let Some(offload) = model_override.offload_lm_head {
                 config.offload_lm_head = offload;
+            }
+            if let Some(cpu_moe) = model_override.cpu_moe {
+                config.cpu_moe = cpu_moe;
             }
             if let Some(quantize) = model_override.quantize_lm_head.as_ref() {
                 config.quantize_lm_head = parse_quantize(quantize);
@@ -205,6 +209,16 @@ mod tests {
             let other = c.get_generation_overrides("llama3.2-1b-instruct", Task::Chat);
             assert_eq!(other.temperature, Some(0.2), "{key}");
         }
+    }
+
+    #[test]
+    fn experts_on_the_cpu_for_every_model_or_one() {
+        let one = parse("[models.\"qwen3.5-35b-a3b\"]\ncpu_moe = true\n");
+        assert!(one.get_load_config("qwen3.5-35b-a3b").cpu_moe);
+        assert!(!one.get_load_config("qwen3.5-0.8b").cpu_moe);
+        let all = parse("[load]\ncpu_moe = true\n[models.\"qwen3.5-0.8b\"]\ncpu_moe = false\n");
+        assert!(all.get_load_config("qwen3.5-35b-a3b").cpu_moe);
+        assert!(!all.get_load_config("qwen3.5-0.8b").cpu_moe);
     }
 
     #[test]

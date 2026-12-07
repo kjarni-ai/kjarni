@@ -148,6 +148,8 @@ pub struct Models {
     device: KjarniDevice,
     prefix_cache: bool,
     live_streams: usize,
+    /// What stays in RAM when a chat model runs on the GPU.
+    placement: kjarni_cli::Placement,
     decoders: Pool<LoadedDecoder>,
     embedders: Pool<Embedder>,
     classifiers: Pool<Classifier>,
@@ -209,6 +211,7 @@ impl Models {
             },
             prefix_cache,
             live_streams: 1,
+            placement: kjarni_cli::Placement::default(),
             decoders: Pool::new(),
             embedders: Pool::new(),
             classifiers: Pool::new(),
@@ -267,17 +270,24 @@ impl Models {
     pub async fn decoder(&self, name: &str) -> Result<Arc<LoadedDecoder>, ApiError> {
         let device = self.device;
         let prefix_cache = self.prefix_cache;
+        let placement = self.placement;
         self.decoders
             .get(name, || async move {
                 let mut chat = Chat::builder(name).device(device).quiet();
                 if prefix_cache {
                     chat = chat.prefix_cache(true);
                 }
+                if placement != kjarni_cli::Placement::default() {
+                    chat = chat.with_load_config(|c| placement.load(c));
+                }
                 let decoder = match compute(chat.build()).await {
                     Ok(chat) => Decoder::Chat(Box::new(chat)),
                     // Not a chat model; it can still complete text.
                     Err(chat_error) => {
-                        let generator = Generator::builder(name).device(device).quiet();
+                        let mut generator = Generator::builder(name).device(device).quiet();
+                        if placement != kjarni_cli::Placement::default() {
+                            generator = generator.with_load_config(|c| placement.load(c));
+                        }
                         match compute(generator.build()).await {
                             Ok(generator) => Decoder::Raw(Box::new(generator)),
                             Err(_) => return Err(chat_error.to_string()),
@@ -329,6 +339,11 @@ impl Models {
     /// the GPU has room for at once.
     pub fn with_live_streams(mut self, streams: usize) -> Self {
         self.live_streams = streams.max(1);
+        self
+    }
+
+    pub fn with_placement(mut self, placement: kjarni_cli::Placement) -> Self {
+        self.placement = placement;
         self
     }
 

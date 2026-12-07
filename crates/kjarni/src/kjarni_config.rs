@@ -464,6 +464,8 @@ pub struct ModelOverride {
     #[serde(default)]
     pub offload_lm_head: Option<bool>,
     #[serde(default)]
+    pub cpu_moe: Option<bool>,
+    #[serde(default)]
     pub quantize_lm_head: Option<String>,
 
     #[serde(default)]
@@ -500,6 +502,9 @@ pub struct LoadTaskConfig {
     pub quantize_embeddings: Option<String>,
     #[serde(default)]
     pub prefer_gguf: bool,
+    /// Keep a mixture of experts' routed experts on the CPU when running on the GPU.
+    #[serde(default)]
+    pub cpu_moe: bool,
     #[serde(default)]
     pub max_batch_size: Option<usize>,
     #[serde(default)]
@@ -515,6 +520,7 @@ impl Default for LoadTaskConfig {
             quantize_lm_head: None,
             quantize_embeddings: None,
             prefer_gguf: false,
+            cpu_moe: false,
             max_batch_size: None,
             max_sequence_length: None,
         }

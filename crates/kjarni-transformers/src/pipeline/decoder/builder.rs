@@ -128,7 +128,9 @@ impl<'a> DecoderPipelineBuilder<'a> {
             Some(embeddings) => embeddings,
             None => self.load_embeddings()?,
         };
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         let tied_weights = layout.lm_head == layout.token_embedding;
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         let ctx = self.context.as_ref();
 
         #[cfg(feature = "alloc-stats")]

@@ -66,6 +66,9 @@ impl DecoderModelFactory for Qwen3_5Model {
         embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuDecoder>>, Option<Box<dyn GpuDecoder>>)> {
         let config = Qwen3_5Config::from_weights(weights)?;
+        // The browser's CPU build has no GPU decoder to share them with.
+        #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+        let _ = embeddings;
         if device.is_gpu() {
             #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             {

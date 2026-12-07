@@ -405,10 +405,11 @@ impl LinearLayer {
                 }
             },
             // Prompt-sized inputs: dequantize tiles once and multiply them, rather
-            // than re-reading every weight for every row. See DEQUANT_GEMM_MIN_ROWS.
+            // than re-reading every weight for every row. See DEQUANT_GEMM_MIN_ROWS and
+            // BF16_GEMM_MIN_ROWS.
             // Native only: wasm32 keeps the per-row kernels (matmul_wasm).
             #[cfg(not(target_arch = "wasm32"))]
-            LinearData::BF16(w) if input.nrows() >= ops::matmul::DEQUANT_GEMM_MIN_ROWS => {
+            LinearData::BF16(w) if input.nrows() >= ops::matmul::BF16_GEMM_MIN_ROWS => {
                 let k = w.ncols();
                 let ws = w.as_slice().expect("contiguous BF16 weight");
                 ops::matmul::matmul_2d_dequant_tiled(
@@ -457,6 +458,12 @@ impl LinearLayer {
                     w.shape[0],
                     self.bias_slice(),
                 )
+            }
+            // A few rows, such as a cached chat turn's new tokens: read each
+            // weight once for all of them.
+            #[cfg(not(target_arch = "wasm32"))]
+            LinearData::BF16(w) if input.nrows() > 1 => {
+                ops::matmul::matmul_2d_bf16_rows(input, &w.view(), self.bias_slice())
             }
             LinearData::BF16(w) => {
                 let mut result = ops::matmul::matmul_2d_cpu_bf16(input, &w.view());

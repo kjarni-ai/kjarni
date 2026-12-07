@@ -2159,7 +2159,101 @@ mod par_n_tests {
     }
 }
 
-/// Rows of input at and above which a quantized or BF16 matmul dequantizes the
+/// Weight rows per task in [`matmul_2d_bf16_rows`]: a multiple of the kernels'
+/// three-row tile, small enough that every thread gets several tasks.
+const BF16_ROWS_TASK: usize = 48;
+
+/// Computes `C = A @ W^T + bias` for a few rows of f32 input and BF16 weights,
+/// reading and converting each weight once for every row of `A`.
+///
+/// For more than one input row and fewer than [`BF16_GEMM_MIN_ROWS`]. One row
+/// goes through [`matmul_2d_cpu_bf16`]'s matrix-vector kernel; many rows
+/// through [`matmul_2d_dequant_tiled`].
+pub fn matmul_2d_bf16_rows(
+    a: &ArrayView2<f32>,
+    w: &ArrayView2<bf16>,
+    bias: Option<&[f32]>,
+) -> Array2<f32> {
+    let (m, k) = a.dim();
+    let (n, k2) = w.dim();
+    assert_eq!(k, k2, "Matmul dimension mismatch: A[k] != B[k]");
+    let a_s = a.as_standard_layout();
+    let w_s = w.as_standard_layout();
+    let a_slice = a_s.as_slice().expect("standard layout");
+    let w_slice = w_s.as_slice().expect("standard layout");
+    let mut c = Array2::<f32>::zeros((m, n));
+
+    struct OutPtr(*mut f32);
+    // SAFETY: each task writes only its own columns of `c`.
+    unsafe impl Send for OutPtr {}
+    unsafe impl Sync for OutPtr {}
+    let out = OutPtr(c.as_mut_ptr());
+
+    (0..n.div_ceil(BF16_ROWS_TASK))
+        .into_par_iter()
+        .for_each(|task| {
+            let j0 = task * BF16_ROWS_TASK;
+            let nw = BF16_ROWS_TASK.min(n - j0);
+            let out = &out;
+            // SAFETY: columns j0..j0 + nw of `c` belong to this task alone; rows
+            // j0..j0 + nw of `w` and all of `a` are in bounds.
+            unsafe {
+                let cp = out.0.add(j0);
+                let wp = w_slice.as_ptr().add(j0 * k) as *const u16;
+                #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+                if is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma") {
+                    return kernels::x86::bf16::matmul_rows_bf16(
+                        cp,
+                        n,
+                        a_slice.as_ptr(),
+                        m,
+                        wp,
+                        nw,
+                        k,
+                    );
+                }
+                #[cfg(target_arch = "aarch64")]
+                if std::arch::is_aarch64_feature_detected!("neon") {
+                    return kernels::aarch64::bf16::matmul_rows_bf16_neon(
+                        cp,
+                        n,
+                        a_slice.as_ptr(),
+                        m,
+                        wp,
+                        nw,
+                        k,
+                    );
+                }
+                for i in 0..m {
+                    let a_row = &a_slice[i * k..(i + 1) * k];
+                    for jj in 0..nw {
+                        let w_row = &w_slice[(j0 + jj) * k..(j0 + jj + 1) * k];
+                        *cp.add(i * n + jj) =
+                            w_row.iter().zip(a_row).map(|(x, y)| x.to_f32() * y).sum();
+                    }
+                }
+            }
+        });
+
+    if let Some(b) = bias {
+        c.as_slice_mut()
+            .expect("standard layout")
+            .par_chunks_mut(n)
+            .for_each(|row| row.iter_mut().zip(b).for_each(|(x, y)| *x += y));
+    }
+    c
+}
+
+/// Rows of input at and above which a BF16 matmul converts its weights into f32
+/// tiles for faer ([`matmul_2d_dequant_tiled`]) rather than using
+/// [`matmul_2d_bf16_rows`].
+///
+/// Measured on decoder feed-forward shapes (896 to 8192 wide): the multi-row
+/// kernel is faster at every shape up to 256 rows, and the tiled GEMM from
+/// between 384 and 512 rows.
+pub const BF16_GEMM_MIN_ROWS: usize = 256;
+
+/// Rows of input at and above which a quantized matmul dequantizes the
 /// weights into f32 tiles and runs them through faer, instead of one
 /// matrix-vector product per row.
 ///
@@ -2479,6 +2573,114 @@ mod quantized_dispatch_tests {
                 check("tile43", &out);
                 check("cpu_batched", &matmul_2d_cpu_f32_batched(&av, &wv, b));
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod bf16_rows_tests {
+    use super::*;
+
+    fn weights(n: usize, k: usize) -> Array2<bf16> {
+        Array2::from_shape_fn((n, k), |(i, j)| {
+            bf16::from_f32(((i * 7 + j * 13) % 61) as f32 / 61.0 - 0.5)
+        })
+    }
+
+    fn input(m: usize, k: usize) -> Array2<f32> {
+        Array2::from_shape_fn((m, k), |(i, j)| {
+            ((i * 31 + j * 17) % 101) as f32 / 50.0 - 1.0
+        })
+    }
+
+    /// `A @ W^T + bias` in f64 from the same bf16 weights, and the sum of
+    /// |terms| per output, which bounds f32 rounding.
+    fn reference(a: &Array2<f32>, w: &Array2<bf16>, bias: Option<&[f32]>) -> (Vec<f64>, Vec<f64>) {
+        let (m, k) = a.dim();
+        let n = w.nrows();
+        let (mut want, mut mag) = (vec![0f64; m * n], vec![0f64; m * n]);
+        for i in 0..m {
+            for j in 0..n {
+                let mut s = bias.map_or(0.0, |b| b[j] as f64);
+                let mut g = s.abs();
+                for p in 0..k {
+                    let t = a[[i, p]] as f64 * w[[j, p]].to_f64();
+                    s += t;
+                    g += t.abs();
+                }
+                want[i * n + j] = s;
+                mag[i * n + j] = g;
+            }
+        }
+        (want, mag)
+    }
+
+    fn check(m: usize, n: usize, k: usize, with_bias: bool) {
+        let (a, w) = (input(m, k), weights(n, k));
+        let bias: Vec<f32> = (0..n).map(|j| (j % 9) as f32 * 0.25 - 1.0).collect();
+        let bias = with_bias.then_some(bias.as_slice());
+        let got = matmul_2d_bf16_rows(&a.view(), &w.view(), bias);
+        let (want, mag) = reference(&a, &w, bias);
+        for (idx, (g, (e, s))) in got.iter().zip(want.iter().zip(&mag)).enumerate() {
+            let tol = s * 1e-6 + 1e-6;
+            assert!(
+                (*g as f64 - e).abs() <= tol,
+                "m={m} n={n} k={k} at {idx}: {g} vs {e} (tol {tol})"
+            );
+        }
+    }
+
+    #[test]
+    fn matches_f64_reference_across_row_counts() {
+        // Row counts around the 4-row tile and the GEMM switch; 100 weight
+        // rows leave a partial three-row tile and a partial 48-row task; k = 70
+        // leaves a tail after the vector loop.
+        for m in [2, 3, 4, 5, 7, 16, 17, 32, 64, BF16_GEMM_MIN_ROWS - 1] {
+            check(m, 100, 70, m % 2 == 0);
+        }
+    }
+
+    #[test]
+    fn matches_f64_reference_at_model_widths() {
+        check(20, 96, 896, true);
+        check(9, 50, 4864, false);
+    }
+
+    #[test]
+    fn matches_the_tiled_gemm_and_the_per_row_kernel() {
+        let (m, n, k) = (17, 130, 256);
+        let (a, w) = (input(m, k), weights(n, k));
+        let rows = matmul_2d_bf16_rows(&a.view(), &w.view(), None);
+        let per_row = matmul_2d_cpu_bf16(&a.view(), &w.view());
+        let ws = w.as_slice().unwrap();
+        let tiled = matmul_2d_dequant_tiled(&a.view(), n, None, |r, out| {
+            for (o, x) in out.iter_mut().zip(&ws[r * k..(r + 1) * k]) {
+                *o = x.to_f32();
+            }
+        });
+        for other in [&per_row, &tiled] {
+            let d = rows
+                .iter()
+                .zip(other.iter())
+                .map(|(x, y)| (x - y).abs())
+                .fold(0.0, f32::max);
+            assert!(d < 1e-4, "max difference {d}");
+        }
+    }
+
+    #[test]
+    fn hand_computed_value() {
+        // 0x4000 is 2.0 in bf16: each output is twice the sum of its input row.
+        let a = Array2::from_shape_fn((3, 19), |(i, j)| (i * 19 + j) as f32);
+        let w = Array2::from_elem((4, 19), bf16::from_bits(0x4000));
+        let got = matmul_2d_bf16_rows(&a.view(), &w.view(), None);
+        for i in 0..3 {
+            let want = 2.0 * (0..19).map(|j| (i * 19 + j) as f32).sum::<f32>();
+            assert!(
+                got.row(i).iter().all(|&g| g == want),
+                "row {i}: {:?}",
+                got.row(i)
+            );
         }
     }
 }

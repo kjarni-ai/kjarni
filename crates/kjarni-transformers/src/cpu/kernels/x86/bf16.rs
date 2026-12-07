@@ -83,3 +83,94 @@ pub(crate) unsafe fn matmul_vec_bf16(
         }
     }
 }
+
+/// `c[i * ldc + j] = a[i] · w[j]` for the `m` input rows of `a` and the `nw`
+/// weight rows of `w`, each `k` long.
+///
+/// For a few input rows at once, such as a cached chat turn's new tokens. Each
+/// eight-wide block of weights is converted from BF16 once and used for up to
+/// four input rows, in a tile of four input rows by three weight rows.
+///
+/// # Safety
+/// `a` holds `m * k` floats, `w` holds `nw * k` values, and `c` has room for
+/// row `m - 1`, column `nw - 1` at stride `ldc`. AVX2 and FMA are available.
+#[target_feature(enable = "avx2", enable = "fma")]
+pub(crate) unsafe fn matmul_rows_bf16(
+    c: *mut f32,
+    ldc: usize,
+    a: *const f32,
+    m: usize,
+    w: *const u16,
+    nw: usize,
+    k: usize,
+) {
+    let mut j = 0;
+    while j < nw {
+        let wn = (nw - j).min(3);
+        let mut i = 0;
+        while i < m {
+            let rn = (m - i).min(4);
+            // SAFETY: rows i..i + rn of `a` and j..j + wn of `w` are in bounds.
+            unsafe {
+                let (cp, ap, wp) = (c.add(i * ldc + j), a.add(i * k), w.add(j * k));
+                match (rn, wn) {
+                    (4, 3) => tile::<4, 3>(cp, ldc, ap, wp, k),
+                    (4, 2) => tile::<4, 2>(cp, ldc, ap, wp, k),
+                    (4, 1) => tile::<4, 1>(cp, ldc, ap, wp, k),
+                    (3, 3) => tile::<3, 3>(cp, ldc, ap, wp, k),
+                    (3, 2) => tile::<3, 2>(cp, ldc, ap, wp, k),
+                    (3, 1) => tile::<3, 1>(cp, ldc, ap, wp, k),
+                    (2, 3) => tile::<2, 3>(cp, ldc, ap, wp, k),
+                    (2, 2) => tile::<2, 2>(cp, ldc, ap, wp, k),
+                    (2, 1) => tile::<2, 1>(cp, ldc, ap, wp, k),
+                    (1, 3) => tile::<1, 3>(cp, ldc, ap, wp, k),
+                    (1, 2) => tile::<1, 2>(cp, ldc, ap, wp, k),
+                    _ => tile::<1, 1>(cp, ldc, ap, wp, k),
+                }
+            }
+            i += rn;
+        }
+        j += wn;
+    }
+}
+
+/// One `R` by `W` tile of [`matmul_rows_bf16`].
+#[target_feature(enable = "avx2", enable = "fma")]
+#[inline]
+unsafe fn tile<const R: usize, const W: usize>(
+    c: *mut f32,
+    ldc: usize,
+    a: *const f32,
+    w: *const u16,
+    k: usize,
+) {
+    // SAFETY: the caller guarantees R rows of `a`, W rows of `w` and the R by W
+    // block of `c`.
+    unsafe {
+        let mut acc = [[_mm256_setzero_ps(); W]; R];
+        let mut p = 0;
+        while p + 8 <= k {
+            let mut wf = [_mm256_setzero_ps(); W];
+            for (t, v) in wf.iter_mut().enumerate() {
+                let u = _mm_loadu_si128(w.add(t * k + p) as *const __m128i);
+                *v = _mm256_castsi256_ps(_mm256_slli_epi32(_mm256_cvtepu16_epi32(u), 16));
+            }
+            for (r, row) in acc.iter_mut().enumerate() {
+                let av = _mm256_loadu_ps(a.add(r * k + p));
+                for (s, wv) in row.iter_mut().zip(&wf) {
+                    *s = _mm256_fmadd_ps(av, *wv, *s);
+                }
+            }
+            p += 8;
+        }
+        for (r, row) in acc.iter().enumerate() {
+            for (t, s) in row.iter().enumerate() {
+                let mut sum = hsum_ps_avx(*s);
+                for q in p..k {
+                    sum += *a.add(r * k + q) * f32::from_bits((*w.add(t * k + q) as u32) << 16);
+                }
+                *c.add(r * ldc + t) = sum;
+            }
+        }
+    }
+}

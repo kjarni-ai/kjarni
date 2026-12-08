@@ -1,0 +1,41 @@
+# Fails a pull request that changes the C API or the Go binding in a way that
+# breaks programs built against the last release: a function removed or its
+# signature changed, a struct field removed, renamed, retyped or reordered, an
+# enum value removed or renumbered. Additions pass; a struct field added at the
+# end is reported. A deliberate break passes with the `breaking` label and an
+# entry starting with **Breaking under Unreleased in CHANGELOG.md.
+#
+# Runs again when a label is added or removed, so labelling is enough.
+name: API compatibility
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  api-compat:
+    name: C API and Go binding
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test the check itself
+        working-directory: scripts
+        run: python3 -m unittest test_check_api_compat -v
+      - name: Compare with the latest release
+        env:
+          BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'breaking') }}
+        run: |
+          if [ "$BREAKING" = "true" ]; then
+            python3 scripts/check_api_compat.py --allow-breaking
+          else
+            python3 scripts/check_api_compat.py
+          fi

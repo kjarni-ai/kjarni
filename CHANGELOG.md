@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **CI fails a pull request that breaks the C API or the Go binding.**
+  `scripts/check_api_compat.py` compares `kjarni.h` and the Go binding's
+  exported functions and types with the latest release: a function removed or
+  changed, a struct field removed, renamed, retyped or reordered, or an enum
+  value removed or renumbered fails; additions pass, and a field added at the
+  end of a struct is reported. A deliberate break passes with the `breaking`
+  label and a Breaking entry in this file (#388).
+
 - **Large f32 layers are faster from 2 to 511 input rows.** An f32 linear
   layer of 4M weights or more (16 MB) now uses the blocked kernel from the
   quantized prefill, reading its weights as they are, instead of the

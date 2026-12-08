@@ -43,6 +43,94 @@ namespace Kjarni
             return downloaded != 0;
         }
 
+        /// <summary>
+        /// The model cache folder in use: the one <see cref="SetCacheDir"/> set, else
+        /// <c>KJARNI_CACHE_DIR</c>, else the platform's cache folder.
+        /// </summary>
+        public static string CacheDir
+        {
+            get
+            {
+                Native.CheckError(Native.kjarni_models_cache_dir(out var dir));
+                return Native.TakeString(dir);
+            }
+        }
+
+        /// <summary>
+        /// Makes <paramref name="dir"/> the model cache for this process, for models
+        /// created afterwards; null goes back to <c>KJARNI_CACHE_DIR</c> and the platform
+        /// default. Use this rather than <see cref="Environment.SetEnvironmentVariable(string, string)"/>,
+        /// which on Linux and macOS does not reach native code.
+        /// </summary>
+        public static void SetCacheDir(string? dir) =>
+            Native.CheckError(Native.kjarni_models_set_cache_dir(dir));
+
+        /// <summary>
+        /// Whether creating a model downloads it when it is missing (true, the default).
+        /// Set to false and a constructor throws a <see cref="KjarniException"/> with
+        /// <see cref="KjarniErrorCode.ModelNotDownloaded"/> at once, rather than fetching
+        /// gigabytes with no progress shown: download first with <see cref="DownloadAsync"/>.
+        /// </summary>
+        public static bool AutoDownload
+        {
+            get => Native.kjarni_models_auto_download() != 0;
+            set => Native.kjarni_models_set_auto_download(value ? 1 : 0);
+        }
+
+        /// <summary>The model's folder in the cache, whether or not it is there.</summary>
+        public static string Folder(string name)
+        {
+            if (name is null) throw new ArgumentNullException(nameof(name));
+            Native.CheckError(Native.kjarni_model_folder(name, out var folder));
+            return Native.TakeString(folder);
+        }
+
+        /// <summary>The bytes in the model's folder, a partial download included;
+        /// 0 when it has none.</summary>
+        public static long BytesOnDisk(string name)
+        {
+            if (name is null) throw new ArgumentNullException(nameof(name));
+            Native.CheckError(Native.kjarni_model_bytes_on_disk(name, out var bytes));
+            return (long)bytes;
+        }
+
+        /// <summary>Whether the model's folder holds an interrupted download, which the
+        /// next <see cref="Download"/> resumes.</summary>
+        public static bool IsPartial(string name)
+        {
+            if (name is null) throw new ArgumentNullException(nameof(name));
+            Native.CheckError(Native.kjarni_model_is_partial(name, out var partial));
+            return partial != 0;
+        }
+
+        /// <summary>
+        /// Deletes the model from the cache, a partial download included, and returns
+        /// whether there was anything to delete. Throws a <see cref="KjarniException"/>
+        /// with <see cref="KjarniErrorCode.ModelInUse"/> while the model is loaded in this
+        /// process.
+        /// </summary>
+        public static bool Delete(string name)
+        {
+            if (name is null) throw new ArgumentNullException(nameof(name));
+            Native.CheckError(Native.kjarni_model_delete(name, out var deleted));
+            return deleted != 0;
+        }
+
+        /// <summary>
+        /// Copies a model into the cache from <paramref name="folder"/>, such as one copied
+        /// from another machine's cache, for a machine with no connection. The folder holds
+        /// what a download leaves: config.json, the tokenizer, and model.safetensors or a
+        /// sharded index with every shard. Replaces what the cache had. Throws with
+        /// <see cref="KjarniErrorCode.InvalidConfig"/> when files are missing, and
+        /// <see cref="KjarniErrorCode.ModelInUse"/> while the model is loaded.
+        /// </summary>
+        public static void Import(string name, string folder)
+        {
+            if (name is null) throw new ArgumentNullException(nameof(name));
+            if (folder is null) throw new ArgumentNullException(nameof(folder));
+            Native.CheckError(Native.kjarni_model_import(name, folder));
+        }
+
         /// <summary>About how many bytes downloading <paramref name="name"/> fetches.</summary>
         public static long DownloadBytes(string name)
         {

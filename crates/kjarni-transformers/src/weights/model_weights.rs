@@ -1,6 +1,5 @@
 //! High-level interface for loading model weights.
 
-#[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 use std::sync::Arc;
 
@@ -38,7 +37,9 @@ struct ModelWeightsInner {
     conversions:
         std::sync::Mutex<std::collections::HashMap<String, Arc<dyn std::any::Any + Send + Sync>>>,
     /// The folder these weights were read from, counted as in use while they
-    /// are alive; see [`folder_in_use`].
+    /// are alive; see [`folder_in_use`]. Browsers load from bytes, so it stays
+    /// empty there.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     open: std::sync::OnceLock<OpenFolder>,
 }
 
@@ -51,6 +52,7 @@ static OPEN_FOLDERS: std::sync::Mutex<Vec<(std::path::PathBuf, usize)>> =
 struct OpenFolder(std::path::PathBuf);
 
 impl OpenFolder {
+    #[cfg(not(target_arch = "wasm32"))]
     fn new(path: &Path) -> Self {
         let folder = if path.is_dir() {
             path.to_path_buf()

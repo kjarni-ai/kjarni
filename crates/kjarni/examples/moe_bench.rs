@@ -32,6 +32,9 @@ async fn main() -> anyhow::Result<()> {
                 .collect::<Vec<_>>()
                 .join(" "))
     );
+    // PROMPT: the whole prompt instead, such as one that keeps the model
+    // writing so every requested token is decoded.
+    let prompt = std::env::var("PROMPT").unwrap_or(prompt);
     let build = |n: usize| {
         let b = Generator::builder(model)
             .greedy()

@@ -127,6 +127,7 @@ impl ClipVisionModel {
             config.metadata(),
             config.layout(),
             ModelLoadConfig::default(),
+            None,
         )?;
         let blocks = Blocks::Gpu { encoder, context };
         Self::with_blocks(config, preprocessor, weights, blocks)

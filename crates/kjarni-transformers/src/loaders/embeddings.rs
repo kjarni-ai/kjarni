@@ -279,6 +279,52 @@ impl LoadedEmbeddings {
         })
     }
 
+    /// A table for `config` on this one's word embeddings rather than a
+    /// second copy of them, on the CPU if `load_cpu` and the GPU if
+    /// `load_gpu`; this table must have them there. Position and type
+    /// embeddings are `config`'s own.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    pub fn sharing_words(
+        &self,
+        weights: &ModelWeights,
+        config: EmbeddingConfig,
+        load_cpu: bool,
+        load_gpu: bool,
+        target_dtype: Option<DType>,
+    ) -> Result<Self> {
+        let cpu = self.cpu.as_ref().map(|e| e.word_embeddings.clone());
+        let gpu = self.gpu_weights.as_ref().map(|w| w.word_embeddings.clone());
+        anyhow::ensure!(
+            !load_cpu || cpu.is_some(),
+            "the shared word embeddings are not in RAM"
+        );
+        anyhow::ensure!(
+            !load_gpu || gpu.is_some(),
+            "the shared word embeddings are not on the GPU"
+        );
+        Self::with_shared_words(
+            self.context.as_ref(),
+            weights,
+            config,
+            cpu.filter(|_| load_cpu),
+            gpu.filter(|_| load_gpu),
+            load_cpu,
+            load_gpu,
+            target_dtype,
+        )
+    }
+
+    /// [`Self::sharing_words`] for the CPU-only build.
+    #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+    pub fn sharing_words(&self, weights: &ModelWeights, config: EmbeddingConfig) -> Result<Self> {
+        let cpu = self
+            .cpu
+            .as_ref()
+            .map(|e| e.word_embeddings.clone())
+            .ok_or_else(|| anyhow!("the shared word embeddings are not in RAM"))?;
+        Self::with_shared_words(weights, config, cpu)
+    }
+
     /// [`Self::new`] with the word embeddings already loaded, shared with
     /// another table, such as an encoder's and a decoder's. CPU only.
     #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]

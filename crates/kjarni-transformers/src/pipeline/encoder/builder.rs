@@ -28,6 +28,7 @@ pub struct EncoderPipelineBuilder<'a> {
     // Backends
     cpu_encoder: Option<Box<dyn CpuEncoder>>,
     gpu_encoder: Option<Box<dyn GpuEncoder>>,
+    embeddings: Option<LoadedEmbeddings>,
 
     // Optional head
     cpu_head: Option<CpuSequenceClassificationHead>,
@@ -45,6 +46,7 @@ impl<'a> EncoderPipelineBuilder<'a> {
             context: None,
             cpu_encoder: None,
             gpu_encoder: None,
+            embeddings: None,
             cpu_head: None,
             pooling_strategy: PoolingStrategy::Mean, // Default for embeddings
         }
@@ -80,55 +82,72 @@ impl<'a> EncoderPipelineBuilder<'a> {
         self
     }
 
-    pub fn build(self) -> Result<EncoderPipeline> {
-        let meta = self.config.metadata();
-        let layout = self.config.layout();
-        let ctx = self.context.as_ref();
-        let target_dtype = self.load_config.target_dtype;
+    /// Uses `embeddings`, from [`Self::load_embeddings`], rather than
+    /// loading the table again.
+    pub fn with_embeddings(mut self, embeddings: LoadedEmbeddings) -> Self {
+        self.embeddings = Some(embeddings);
+        self
+    }
 
-        // Determine execution plan
-        let primary_device = if ctx.is_some() {
+    fn plan(&self) -> ExecutionPlan {
+        let primary_device = if self.context.is_some() {
             Device::Wgpu
         } else {
             Device::Cpu
         };
-        let plan = ExecutionPlan::from_load_config(primary_device, &self.load_config);
+        ExecutionPlan::from_load_config(primary_device, &self.load_config)
+    }
 
-        // Get encoder layout
+    /// The model's embedding table, on the device the plan runs embeddings
+    /// on. Load it once, give the encoders its words with
+    /// [`LoadedEmbeddings::sharing_words`], and pass it back with
+    /// [`Self::with_embeddings`].
+    pub fn load_embeddings(&self) -> Result<LoadedEmbeddings> {
+        let meta = self.config.metadata();
+        let layout = self.config.layout();
+        let plan = self.plan();
         let enc_layout = layout
             .encoder
             .as_ref()
             .ok_or_else(|| anyhow!("Pipeline requires an EncoderLayout in ModelLayout"))?;
-
-        // Load embeddings
         let mut emb_builder = EmbeddingConfig::builder(&layout.token_embedding, meta.hidden_size)
             .position_offset(meta.extra_pos_embeddings);
-
         if let Some(pos) = &enc_layout.position_embedding {
             emb_builder = emb_builder.position_embedding(pos);
         }
         if let Some(tok) = &enc_layout.token_type_embedding {
             emb_builder = emb_builder.type_embedding(tok);
         }
-
         let emb_load_cpu = plan.embeddings == Device::Cpu;
         let emb_load_gpu = plan.embeddings == Device::Wgpu;
-
         // The wasm constructor takes no context and no device flags, since there is
         // only ever the CPU path there.
         #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
-        let embeddings = LoadedEmbeddings::new(
-            ctx,
+        return LoadedEmbeddings::new(
+            self.context.as_ref(),
             self.weights,
             emb_builder.build(),
             emb_load_cpu,
             emb_load_gpu,
-            target_dtype,
-        )?;
+            self.load_config.target_dtype,
+        );
         #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
-        let embeddings = {
+        {
             let _ = (emb_load_cpu, emb_load_gpu);
-            LoadedEmbeddings::new(self.weights, emb_builder.build(), target_dtype)?
+            LoadedEmbeddings::new(
+                self.weights,
+                emb_builder.build(),
+                self.load_config.target_dtype,
+            )
+        }
+    }
+
+    pub fn build(mut self) -> Result<EncoderPipeline> {
+        let meta = self.config.metadata();
+        let plan = self.plan();
+        let embeddings = match self.embeddings.take() {
+            Some(embeddings) => embeddings,
+            None => self.load_embeddings()?,
         };
 
         //  Build pipeline config

@@ -16,6 +16,7 @@ pub struct DecoderPipelineBuilder<'a> {
     context: Option<Arc<WgpuContext>>,
     cpu_backend: Option<Box<dyn CpuDecoder>>,
     gpu_backend: Option<Box<dyn GpuDecoder>>,
+    embeddings: Option<LoadedEmbeddings>,
 }
 
 impl<'a> DecoderPipelineBuilder<'a> {
@@ -27,6 +28,7 @@ impl<'a> DecoderPipelineBuilder<'a> {
             context: None,
             cpu_backend: None,
             gpu_backend: None,
+            embeddings: None,
         }
     }
 
@@ -50,31 +52,34 @@ impl<'a> DecoderPipelineBuilder<'a> {
         self
     }
 
-    pub fn build(self) -> Result<DecoderPipeline> {
-        let meta = self.config.metadata();
-        let layout = self.config.layout();
-        let ctx = self.context.as_ref();
-        let target_dt = self.load_config.target_dtype;
-        // Determine Device Strategy
-        let primary_device = if ctx.is_some() {
+    /// Uses `embeddings`, from [`Self::load_embeddings`], rather than
+    /// loading the table again.
+    pub fn with_embeddings(mut self, embeddings: LoadedEmbeddings) -> Self {
+        self.embeddings = Some(embeddings);
+        self
+    }
+
+    fn plan(&self) -> ExecutionPlan {
+        let primary_device = if self.context.is_some() {
             Device::Wgpu
         } else {
             Device::Cpu
         };
-        let plan = ExecutionPlan::from_load_config(primary_device, &self.load_config);
+        ExecutionPlan::from_load_config(primary_device, &self.load_config)
+    }
 
-        // Extract Decoder Layout
+    /// The model's embedding table, on the devices the plan needs it: where
+    /// the embeddings run, and where a tied LM head runs. Load it once, give
+    /// the decoders its words with [`LoadedEmbeddings::sharing_words`], and
+    /// pass it back with [`Self::with_embeddings`].
+    pub fn load_embeddings(&self) -> Result<LoadedEmbeddings> {
+        let meta = self.config.metadata();
+        let layout = self.config.layout();
+        let plan = self.plan();
         let dec_layout = layout
             .decoder
             .as_ref()
             .ok_or_else(|| anyhow!("Pipeline requires a DecoderLayout in ModelLayout"))?;
-
-        #[cfg(feature = "alloc-stats")]
-        let start_ram = crate::utils::alloc_stats::get_current_ram_usage_mb();
-        #[cfg(feature = "alloc-stats")]
-        log::debug!("[Builder] Pre-Embeddings RAM: {:.2} MB", start_ram);
-
-        // Load Embeddings
         let mut emb_builder = EmbeddingConfig::builder(&layout.token_embedding, meta.hidden_size);
         if let Some(pos) = &dec_layout.position_embedding {
             emb_builder = emb_builder.position_embedding(pos);
@@ -82,6 +87,10 @@ impl<'a> DecoderPipelineBuilder<'a> {
         if let Some(tok) = &dec_layout.token_type_embedding {
             emb_builder = emb_builder.type_embedding(tok);
         }
+        let config = emb_builder
+            .position_offset(meta.extra_pos_embeddings)
+            .scale_embeddings(meta.scale_embeddings)
+            .build();
         let tied_weights = layout.lm_head == layout.token_embedding;
         let emb_load_cpu =
             plan.embeddings == Device::Cpu || (tied_weights && plan.lm_head == Device::Cpu);
@@ -90,29 +99,39 @@ impl<'a> DecoderPipelineBuilder<'a> {
         // The wasm constructor takes no context and no device flags: CPU is the only
         // path there.
         #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
-        let embeddings = LoadedEmbeddings::new(
-            ctx,
+        return LoadedEmbeddings::new(
+            self.context.as_ref(),
             self.weights,
-            emb_builder
-                .position_offset(meta.extra_pos_embeddings)
-                .scale_embeddings(meta.scale_embeddings)
-                .build(),
+            config,
             emb_load_cpu,
             emb_load_gpu,
-            target_dt,
-        )?;
+            self.load_config.target_dtype,
+        );
         #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
-        let embeddings = {
+        {
             let _ = (emb_load_cpu, emb_load_gpu);
-            LoadedEmbeddings::new(
-                self.weights,
-                emb_builder
-                    .position_offset(meta.extra_pos_embeddings)
-                    .scale_embeddings(meta.scale_embeddings)
-                    .build(),
-                target_dt,
-            )?
+            LoadedEmbeddings::new(self.weights, config, self.load_config.target_dtype)
+        }
+    }
+
+    pub fn build(mut self) -> Result<DecoderPipeline> {
+        let meta = self.config.metadata();
+        let layout = self.config.layout();
+        let plan = self.plan();
+
+        #[cfg(feature = "alloc-stats")]
+        let start_ram = crate::utils::alloc_stats::get_current_ram_usage_mb();
+        #[cfg(feature = "alloc-stats")]
+        log::debug!("[Builder] Pre-Embeddings RAM: {:.2} MB", start_ram);
+
+        let embeddings = match self.embeddings.take() {
+            Some(embeddings) => embeddings,
+            None => self.load_embeddings()?,
         };
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+        let tied_weights = layout.lm_head == layout.token_embedding;
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+        let ctx = self.context.as_ref();
 
         #[cfg(feature = "alloc-stats")]
         let mid_ram = crate::utils::alloc_stats::get_current_ram_usage_mb();
@@ -177,7 +196,7 @@ impl<'a> DecoderPipelineBuilder<'a> {
             self.weights,
             None,
             LMHeadConfig::new(&layout.lm_head, meta.vocab_size, meta.hidden_size),
-            target_dt,
+            self.load_config.target_dtype,
         )?;
         #[cfg(feature = "alloc-stats")]
         let end_ram = crate::utils::alloc_stats::get_current_ram_usage_mb();

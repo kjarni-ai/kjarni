@@ -26,7 +26,7 @@ use crate::pipeline::decoder::DecoderPipelineBuilder;
 use crate::tensor::DType;
 use crate::traits::{Device, ModelConfig, ModelLayout, ModelMetadata};
 use crate::weights::ModelWeights;
-use crate::{ChatTemplate, WgpuContext};
+use crate::{ChatTemplate, LoadedEmbeddings, WgpuContext};
 
 pub trait DecoderModelFactory: Sized {
     type Config: ModelConfig + 'static;
@@ -39,6 +39,7 @@ pub trait DecoderModelFactory: Sized {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuDecoder>>, Option<Box<dyn GpuDecoder>>)>;
 
     fn new_from_pipeline(
@@ -162,6 +163,12 @@ impl DecoderLoader {
         let generation_defaults = Self::try_load_generation_defaults(model_path);
 
         // Build Backends
+        // The table is loaded once; a decoder that embeds tokens itself
+        // shares its words.
+        let builder = DecoderPipelineBuilder::new(&weights, config.clone())
+            .with_load_config(load_config)
+            .with_context_opt(context.clone());
+        let embeddings = builder.load_embeddings()?;
         let (cpu_decoder, gpu_decoder) = M::build_backends(
             &weights,
             &meta,
@@ -170,13 +177,13 @@ impl DecoderLoader {
             load_config,
             context.as_ref(),
             device,
+            &embeddings,
         )?;
 
         //  Build Pipeline via Builder (Coordinates tied weights internally)
-        let pipeline: DecoderPipeline = DecoderPipelineBuilder::new(&weights, config.clone())
-            .with_load_config(load_config)
+        let pipeline: DecoderPipeline = builder
+            .with_embeddings(embeddings)
             .with_backends(cpu_decoder, gpu_decoder)
-            .with_context_opt(context)
             .build()?;
         // A registry model has its template written out; any other folder
         // brings its own, the Jinja chat_template of its tokenizer config. A
@@ -312,6 +319,12 @@ impl DecoderLoader {
         #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
         let rope = LoadedRoPE::new(&M::rope_metadata(&config))?;
 
+        // The table is loaded once; a decoder that embeds tokens itself
+        // shares its words.
+        let builder = DecoderPipelineBuilder::new(&weights, config.clone())
+            .with_load_config(load_config)
+            .with_context_opt(context.clone());
+        let embeddings = builder.load_embeddings()?;
         let (cpu_decoder, gpu_decoder) = M::build_backends(
             &weights,
             &meta,
@@ -320,12 +333,12 @@ impl DecoderLoader {
             load_config,
             context.as_ref(),
             device,
+            &embeddings,
         )?;
 
-        let pipeline: DecoderPipeline = DecoderPipelineBuilder::new(&weights, config.clone())
-            .with_load_config(load_config)
+        let pipeline: DecoderPipeline = builder
+            .with_embeddings(embeddings)
             .with_backends(cpu_decoder, gpu_decoder)
-            .with_context_opt(context)
             .build()?;
 
         let chat_template = model_type.and_then(chat_template_for);

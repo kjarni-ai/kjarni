@@ -2,6 +2,7 @@
 
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use kjarni_transformers::LoadedEmbeddings;
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::gpu::{GpuFrameContext, GpuTensor, GpuTensorPool};
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
@@ -75,6 +76,7 @@ impl EncoderModelFactory for CrossEncoder {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuEncoder>>, Option<Box<dyn GpuEncoder>>)> {
         let mut cpu = None;
         let mut gpu = None;
@@ -97,6 +99,7 @@ impl EncoderModelFactory for CrossEncoder {
                     meta.clone(),
                     layout.clone(),
                     load_config,
+                    Some(embeddings),
                 )?) as Box<dyn GpuEncoder>);
             }
             // No GPU backend exists on wasm, and no context can be built,

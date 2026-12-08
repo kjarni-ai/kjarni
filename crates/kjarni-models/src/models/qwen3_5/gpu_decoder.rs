@@ -426,6 +426,7 @@ impl Qwen3_5GpuDecoder {
         config: Arc<Qwen3_5Config>,
         rope: Arc<GpuRoPE>,
         load: &ModelLoadConfig,
+        shared: &LoadedEmbeddings,
     ) -> Result<Self> {
         let (target_dtype, load_mtp) = (load.target_dtype, load.multi_token_prediction);
         let c = &config;
@@ -481,8 +482,8 @@ impl Qwen3_5GpuDecoder {
             None
         };
 
-        let embeddings = LoadedEmbeddings::new(
-            Some(context),
+        // The pipeline's table, not a second copy of it.
+        let embeddings = shared.sharing_words(
             weights,
             EmbeddingConfig::new(c.tensor("embed_tokens.weight"), c.hidden_size),
             load.offload_embeddings,

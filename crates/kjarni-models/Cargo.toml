@@ -91,3 +91,7 @@ harness = false
 [[test]]
 name = "encoder_benchmark"
 required-features = ["alloc-stats"]
+
+[[example]]
+name = "qwen3_5_vision"
+required-features = ["image-io"]

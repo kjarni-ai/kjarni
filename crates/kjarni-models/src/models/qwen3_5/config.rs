@@ -38,7 +38,13 @@ struct RopeParameters {
     rope_theta: f32,
     #[serde(default)]
     partial_rotary_factor: Option<f32>,
+    #[serde(default)]
+    mrope_section: Option<[usize; 3]>,
 }
+
+/// How many rotary frequencies M-RoPE gives the time, height and width
+/// positions, as Qwen 3.5 ships.
+const DEFAULT_MROPE_SECTION: [usize; 3] = [11, 11, 10];
 
 fn default_rope_theta() -> f32 {
     10_000_000.0
@@ -152,6 +158,9 @@ pub struct Qwen3_5Config {
     pub rope_theta: f32,
     /// How many leading dimensions of each attention head are rotated.
     pub rotary_dim: usize,
+    /// How many of the rotary frequencies take an image token's time, height
+    /// and width position, interleaved; a text token's three are equal.
+    pub mrope_section: [usize; 3],
     pub eos_token_id: Vec<u32>,
     pub bos_token_id: Option<u32>,
     pub pad_token_id: Option<u32>,
@@ -327,6 +336,10 @@ impl Qwen3_5Config {
             linear_num_value_heads: text.linear_num_value_heads,
             rope_theta,
             rotary_dim,
+            mrope_section: rope
+                .as_ref()
+                .and_then(|r| r.mrope_section)
+                .unwrap_or(DEFAULT_MROPE_SECTION),
             eos_token_id,
             bos_token_id: text.bos_token_id,
             pad_token_id: text.pad_token_id,
@@ -454,6 +467,7 @@ impl Qwen3_5Config {
             linear_num_value_heads: num_v,
             rope_theta: float("rope.freq_base").unwrap_or_else(default_rope_theta),
             rotary_dim,
+            mrope_section: DEFAULT_MROPE_SECTION,
             eos_token_id: eos.into_iter().collect(),
             bos_token_id: None,
             pad_token_id: loader.get_u32("tokenizer.ggml.padding_token_id"),

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Quantized prompts are 1.4 to 3 times faster on the CPU.** A GGUF
+  model's prompt of 16 rows or more dequantized whole tiles of each weight
+  into RAM and multiplied them with faer, which was slow for a few rows and
+  for narrow layers. Each task now dequantizes a block of weight rows, `k` in
+  slices that stay in cache, and multiplies it by its input rows with the
+  blocked kernel BF16 got in 0.8.9, below 2048 rows. Whole prompts on an
+  i7-13700: Qwen2.5-0.5B Q4_K_M 40 words 625 to 200 ms, 400 words 1,040 to
+  650 ms; Llama 3.2 1B 2,040 to 1,485 ms; Llama 3.2 3B 5,890 to 4,120 ms;
+  Qwen3.5-2B 3,160 to 2,195 ms. Against llama.cpp the log-probabilities after
+  each prompt are as close as before (#401).
+
 - **Qwen 3.5 reads images, on the CPU, from Rust.** The vision encoder of a
   multimodal Qwen 3.5 checkpoint loads with `Qwen3_5Vision::load`, an image
   becomes patches with `ImageProcessorConfig::preprocess_rgb8` (PIL's bicubic

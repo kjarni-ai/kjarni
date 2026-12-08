@@ -2293,6 +2293,15 @@ pub const BF16_GEMM_MIN_ROWS: usize = 4096;
 /// multiply.
 pub const DEQUANT_GEMM_MIN_ROWS: usize = 16;
 
+/// Rows of input below which a quantized matmul uses
+/// [`matmul_2d_dequant_blocked`] rather than [`matmul_2d_dequant_tiled`].
+///
+/// Measured with the `quant_prefill_bench` example at Qwen2.5 0.5B, Llama 3.2
+/// 1B and 3B shapes in Q4_K, Q6_K and Q8_0: the blocked path is 2 to 27 times
+/// faster at 16 to 512 rows, faster or level up to 1536 except on the smallest
+/// layer, and level to 10% slower at 2048.
+pub const DEQUANT_BLOCKED_MAX_ROWS: usize = 2048;
+
 /// Floats per dequantized tile: 8MB, enough output rows for faer to block well
 /// while keeping the scratch small even for a 14336 x 4096 weight.
 const DEQUANT_TILE_FLOATS: usize = 2 << 20;
@@ -2347,8 +2356,29 @@ where
     c
 }
 
-/// [`matmul_2d_dequant_tiled`] for block-quantized weights.
+/// `A @ W^T` for a block-quantized `n x k` weight and a prompt's rows. On x86
+/// with AVX2 and FMA and fewer than [`DEQUANT_BLOCKED_MAX_ROWS`] rows,
+/// [`matmul_2d_dequant_blocked`]; otherwise [`matmul_2d_dequant_tiled`].
 pub fn matmul_2d_dequant_blocks<B: crate::tensor::Dequantizable + Sync>(
+    a: &ArrayView2<f32>,
+    blocks: &[B],
+    n: usize,
+    bias: Option<&[f32]>,
+) -> Array2<f32> {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    if a.nrows() < DEQUANT_BLOCKED_MAX_ROWS
+        && is_x86_feature_detected!("avx2")
+        && is_x86_feature_detected!("fma")
+    {
+        return matmul_2d_dequant_blocked(a, blocks, n, bias);
+    }
+    matmul_2d_dequant_tiled_blocks(a, blocks, n, bias)
+}
+
+/// [`matmul_2d_dequant_tiled`] for block-quantized weights: whole tiles of
+/// weight rows dequantized, then faer.
+#[doc(hidden)]
+pub fn matmul_2d_dequant_tiled_blocks<B: crate::tensor::Dequantizable + Sync>(
     a: &ArrayView2<f32>,
     blocks: &[B],
     n: usize,
@@ -2361,6 +2391,112 @@ pub fn matmul_2d_dequant_blocks<B: crate::tensor::Dequantizable + Sync>(
             B::dequantize_block(block, &mut out[j * B::BLOCK_SIZE..(j + 1) * B::BLOCK_SIZE]);
         }
     })
+}
+
+/// `A @ W^T` for a block-quantized weight, the way
+/// [`matmul_2d_bf16_blocked`] does BF16: tasks of `nb` weight rows by up to
+/// 256 input rows run in parallel, and each works through `k` in slices of
+/// `kc`. A task dequantizes its weights' slice into an f32 buffer that stays in
+/// cache, then multiplies it by its input rows 64 at a time, so each weight is
+/// dequantized once per 256 rows rather than read from a tile in RAM for each
+/// row. `kc` is a whole number of quantization blocks.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub fn matmul_2d_dequant_blocked<B: crate::tensor::Dequantizable + Sync>(
+    a: &ArrayView2<f32>,
+    blocks: &[B],
+    n: usize,
+    bias: Option<&[f32]>,
+) -> Array2<f32> {
+    let (m, k) = a.dim();
+    let bs = B::BLOCK_SIZE;
+    assert!(
+        k.is_multiple_of(bs),
+        "k = {k} is not a whole number of {bs}-value blocks"
+    );
+    let per_row = k / bs;
+    assert_eq!(
+        blocks.len(),
+        n * per_row,
+        "{} blocks for a {n} x {k} weight",
+        blocks.len()
+    );
+    const MC: usize = 256;
+    const MB: usize = 64;
+    let tasks = 2 * rayon::current_num_threads();
+    let m_chunks = m.div_ceil(MC);
+    let nb = [96, 48, 24]
+        .into_iter()
+        .find(|&nb| m_chunks * n.div_ceil(nb) >= tasks)
+        .unwrap_or(24);
+    let kc = if k <= 2048 {
+        k
+    } else {
+        (1024 / bs).max(1) * bs
+    };
+
+    let a_s = a.as_standard_layout();
+    let a_slice = a_s.as_slice().expect("standard layout");
+    let mut c = Array2::<f32>::zeros((m, n));
+    struct OutPtr(*mut f32);
+    // SAFETY: each task writes only its own tile of `c`.
+    unsafe impl Send for OutPtr {}
+    unsafe impl Sync for OutPtr {}
+    let out = OutPtr(c.as_mut_ptr());
+
+    (0..m_chunks * n.div_ceil(nb))
+        .into_par_iter()
+        .for_each_init(
+            || vec![0f32; nb * kc],
+            |w, task| {
+                let (i0, j0) = ((task % m_chunks) * MC, (task / m_chunks) * nb);
+                let (rows, nw) = (MC.min(m - i0), nb.min(n - j0));
+                let out = &out;
+                let mut k0 = 0;
+                while k0 < k {
+                    let kl = kc.min(k - k0);
+                    let (b0, bn) = (k0 / bs, kl / bs);
+                    for (r, dst) in w.chunks_mut(kl).take(nw).enumerate() {
+                        let row = &blocks[(j0 + r) * per_row + b0..][..bn];
+                        for (block, d) in row.iter().zip(dst.chunks_mut(bs)) {
+                            B::dequantize_block(block, d);
+                        }
+                    }
+                    let mut i = 0;
+                    while i < rows {
+                        let rn = MB.min(rows - i);
+                        // SAFETY: rows i0 + i.. of `c`, columns j0..j0 + nw,
+                        // belong to this task alone; `a`'s rows and the
+                        // buffer's `nw` rows of `kl` are in bounds; the caller
+                        // checked for AVX2 and FMA.
+                        unsafe {
+                            kernels::x86::f32::matmul_rows_f32(
+                                out.0.add((i0 + i) * n + j0),
+                                n,
+                                a_slice.as_ptr().add((i0 + i) * k + k0),
+                                k,
+                                rn,
+                                w.as_ptr(),
+                                kl,
+                                nw,
+                                kl,
+                                k0 > 0,
+                            );
+                        }
+                        i += rn;
+                    }
+                    k0 += kl;
+                }
+            },
+        );
+
+    if let Some(b) = bias {
+        c.as_slice_mut()
+            .expect("standard layout")
+            .par_chunks_mut(n)
+            .for_each(|row| row.iter_mut().zip(b).for_each(|(x, y)| *x += y));
+    }
+    c
 }
 
 #[cfg(test)]
@@ -2472,6 +2608,65 @@ mod dequant_tiled_tests {
         let tiled = matmul_2d_dequant_blocks(&a.view(), &blocks, N, None);
         assert!(max_rel(&tiled, &reference(&a, blocks.clone(), N)) < 1e-4);
         assert!(max_rel(&tiled, &matmul_2d_cpu_q6_k(&a.view(), &blocks)) < 2e-2);
+    }
+
+    /// The blocked path against the tiled one past every edge it has: two
+    /// chunks of input rows and a partial third, weights split into blocks
+    /// with a partial last one, and `k` in slices of 1024 with a partial last
+    /// slice. Both dequantize the same blocks and sum in f32, so they agree to
+    /// rounding.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[test]
+    fn the_blocked_path_matches_the_tiled_one_at_every_edge() {
+        if !(is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")) {
+            return;
+        }
+        let (m, n, k) = (531, 103, 2560);
+        let a = input(m, k);
+        let bias: Vec<f32> = (0..n).map(|i| i as f32 * 0.01 - 0.5).collect();
+        fn check<B: crate::tensor::Dequantizable + Sync>(
+            a: &Array2<f32>,
+            blocks: &[B],
+            n: usize,
+            bias: &[f32],
+            name: &str,
+        ) {
+            let blocked = matmul_2d_dequant_blocked(&a.view(), blocks, n, Some(bias));
+            let tiled = matmul_2d_dequant_tiled_blocks(&a.view(), blocks, n, Some(bias));
+            let d = max_rel(&blocked, &tiled);
+            assert!(d < 1e-5, "{name}: {d:e}");
+        }
+        let w = Array2::from_shape_fn((n, k), |(i, j)| ((i * 7 + j * 3) % 41) as f32 / 20.0 - 1.0);
+        let q8 = crate::cpu::kernels::quantize::quantize_matrix_q8_0(&w).unwrap();
+        check(&a, &q8, n, &bias, "Q8_0");
+        let q4: Vec<BlockQ4_K> = (0..n * k / 256)
+            .map(|b| BlockQ4_K {
+                d: f16::from_f32(0.01 + (b % 7) as f32 * 0.002),
+                dmin: f16::from_f32(0.005 + (b % 5) as f32 * 0.001),
+                scales: std::array::from_fn(|i| byte(b * 12 + i)),
+                qs: std::array::from_fn(|i| byte(b * 1000 + i)),
+            })
+            .collect();
+        check(&a, &q4, n, &bias, "Q4_K");
+        let q5: Vec<BlockQ5_K> = (0..n * k / 256)
+            .map(|b| BlockQ5_K {
+                d: f16::from_f32(0.01 + (b % 7) as f32 * 0.002),
+                dmin: f16::from_f32(0.005 + (b % 5) as f32 * 0.001),
+                scales: std::array::from_fn(|i| byte(b * 12 + i)),
+                qh: std::array::from_fn(|i| byte(b * 700 + i)),
+                qs: std::array::from_fn(|i| byte(b * 1000 + i)),
+            })
+            .collect();
+        check(&a, &q5, n, &bias, "Q5_K");
+        let q6: Vec<BlockQ6_K> = (0..n * k / 256)
+            .map(|b| BlockQ6_K {
+                ql: std::array::from_fn(|i| byte(b * 300 + i)),
+                qh: std::array::from_fn(|i| byte(b * 300 + 128 + i)),
+                scales: std::array::from_fn(|i| (byte(b * 16 + i) % 64) as i8 - 32),
+                d: f16::from_f32(0.002 + (b % 3) as f32 * 0.001),
+            })
+            .collect();
+        check(&a, &q6, n, &bias, "Q6_K");
     }
 
     #[test]

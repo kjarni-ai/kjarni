@@ -11,8 +11,9 @@ pub use registry::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use registry::{
-    DownloadCancelled, DownloadProgress, DownloadWatch, download_file, download_model_files,
-    download_sharded_weights, watch_downloads,
+    DownloadCancelled, DownloadProgress, DownloadWatch, NotDownloaded, allow_downloads,
+    auto_download, download_file, download_model_files, download_sharded_weights,
+    set_auto_download, set_cache_dir, watch_downloads,
 };
 
 #[cfg(test)]

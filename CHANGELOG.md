@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Managing the model cache from the bindings.** An app that downloads its
+  models on first run can now also show what is on disk and clean up. C#
+  `Models`, Python `kjarni.models`, Go and C++ `kjarni::models` gain the
+  cache folder in use and a way to set it for the process (`KJARNI_CACHE_DIR`
+  set from .NET does not reach native code on Linux and macOS), a model's
+  folder, its bytes on disk, whether it holds an interrupted download, delete,
+  and import from a folder, for a machine with no connection. Delete and
+  import refuse a model loaded in the process, with the new error code
+  `KJARNI_ERROR_CODE_MODEL_IN_USE`. Turning automatic downloads off makes a
+  constructor fail at once with `KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED`
+  rather than fetch gigabytes with no progress shown; explicit downloads still
+  work. The same functions are in `kjarni::registry` for Rust. A sharded
+  checkpoint now counts as downloaded only with every shard its index lists
+  (#363).
+
 - **CI fails a pull request that breaks the C API, the Go binding or the .NET
   packages.**
   `scripts/check_api_compat.py` compares `kjarni.h` and the Go binding's

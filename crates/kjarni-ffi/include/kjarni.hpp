@@ -1629,6 +1629,85 @@ struct DownloadProgress {
     return out;
 }
 
+/// The model cache folder in use: the one `set_cache_dir` set, else
+/// `KJARNI_CACHE_DIR`, else the platform's cache folder.
+[[nodiscard]] inline Result<std::string> cache_dir() {
+    char* out = nullptr;
+    if (auto e = ::kjarni::detail::check(kjarni_models_cache_dir(&out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return ::kjarni::detail::take_string(out);
+}
+
+/// Makes `dir` the model cache for this process, for models created
+/// afterwards; an empty `dir` goes back to `KJARNI_CACHE_DIR` and the default.
+[[nodiscard]] inline std::expected<void, Error> set_cache_dir(std::string_view dir) {
+    const std::string d{dir};
+    return ::kjarni::detail::check(kjarni_models_set_cache_dir(d.empty() ? nullptr : d.c_str()));
+}
+
+/// Whether creating a model downloads it when it is missing (the default).
+[[nodiscard]] inline bool auto_download() { return kjarni_models_auto_download() != 0; }
+
+/// With `false`, creating a model that is not downloaded fails at once with
+/// `KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED` rather than fetching it: download
+/// it first with `download`.
+inline void set_auto_download(bool on) { kjarni_models_set_auto_download(on ? 1 : 0); }
+
+/// The model's folder in the cache, whether or not it is there.
+[[nodiscard]] inline Result<std::string> folder(std::string_view name) {
+    const std::string n{name};
+    char* out = nullptr;
+    if (auto e = ::kjarni::detail::check(kjarni_model_folder(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return ::kjarni::detail::take_string(out);
+}
+
+/// The bytes in the model's folder, a partial download included.
+[[nodiscard]] inline Result<std::uint64_t> bytes_on_disk(std::string_view name) {
+    const std::string n{name};
+    std::uint64_t out = 0;
+    if (auto e = ::kjarni::detail::check(kjarni_model_bytes_on_disk(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out;
+}
+
+/// Whether the model's folder holds an interrupted download, which the next
+/// `download` resumes.
+[[nodiscard]] inline Result<bool> is_partial(std::string_view name) {
+    const std::string n{name};
+    std::int32_t out = 0;
+    if (auto e = ::kjarni::detail::check(kjarni_model_is_partial(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out != 0;
+}
+
+/// Deletes the model from the cache, a partial download included, and says
+/// whether there was anything to delete. Fails with
+/// `KJARNI_ERROR_CODE_MODEL_IN_USE` while it is loaded in this process.
+[[nodiscard]] inline Result<bool> remove(std::string_view name) {
+    const std::string n{name};
+    std::int32_t out = 0;
+    if (auto e = ::kjarni::detail::check(kjarni_model_delete(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out != 0;
+}
+
+/// Copies a model into the cache from `folder`, for a machine with no
+/// connection: config.json, the tokenizer, and model.safetensors or a sharded
+/// index with every shard. Fails with `KJARNI_ERROR_CODE_INVALID_CONFIG` when
+/// files are missing and `KJARNI_ERROR_CODE_MODEL_IN_USE` while it is loaded.
+[[nodiscard]] inline std::expected<void, Error> import_folder(std::string_view name,
+                                                               std::string_view folder) {
+    const std::string n{name};
+    const std::string f{folder};
+    return ::kjarni::detail::check(kjarni_model_import(n.c_str(), f.c_str()));
+}
+
 namespace detail {
 struct DownloadState {
     const std::function<void(const DownloadProgress&)>* handler;

@@ -40,6 +40,16 @@ namespace Kjarni
         /// </summary>
         Panic = 11,
 
+        /// <summary>
+        /// The model is not in the cache, and automatic downloads are off
+        /// (<see cref="Models.AutoDownload"/>); download it first.
+        /// </summary>
+        ModelNotDownloaded = 12,
+
+        /// <summary>The model is loaded in this process, so it cannot be deleted or
+        /// replaced; dispose of it first.</summary>
+        ModelInUse = 13,
+
         /// <summary>An error the engine did not classify.</summary>
         Unknown = 255,
     }
@@ -441,6 +451,40 @@ namespace Kjarni
             KjarniDownloadProgressCallback? progress,
             IntPtr userData,
             IntPtr cancelToken);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_models_cache_dir(out IntPtr dir);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_models_set_cache_dir(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string? dir);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_models_set_auto_download(int on);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int kjarni_models_auto_download();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_folder(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out IntPtr folder);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_bytes_on_disk(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out ulong bytes);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_is_partial(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out int partial);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_delete(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out int deleted);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_import(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string folder);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_float_array_free(KjarniFloatArray arr);

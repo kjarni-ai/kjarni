@@ -171,6 +171,263 @@ pub unsafe extern "C" fn kjarni_model_download(
     })
 }
 
+/// A path as a C string the caller frees with `kjarni_string_free`.
+fn path_out(path: &std::path::Path, out: *mut *mut c_char) -> KjarniErrorCode {
+    match CString::new(path.to_string_lossy().into_owned()) {
+        Ok(s) => {
+            unsafe { *out = s.into_raw() };
+            KjarniErrorCode::Ok
+        }
+        Err(_) => {
+            set_last_error("the path holds a nul byte".to_string());
+            KjarniErrorCode::InvalidUtf8
+        }
+    }
+}
+
+/// The model cache folder in use: the one `kjarni_models_set_cache_dir` set,
+/// else `KJARNI_CACHE_DIR`, else the platform's cache folder.
+///
+/// # Safety
+///
+/// `out` must be a valid, writable pointer; it receives a string the caller
+/// frees with `kjarni_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_models_cache_dir(out: *mut *mut c_char) -> KjarniErrorCode {
+    crate::panic::guard("kjarni_models_cache_dir", KjarniErrorCode::Panic, || {
+        if out.is_null() {
+            return KjarniErrorCode::NullPointer;
+        }
+        path_out(&kjarni::registry::cache_dir(), out)
+    })
+}
+
+/// Makes `dir` the model cache for this process, ahead of `KJARNI_CACHE_DIR`;
+/// null goes back to `KJARNI_CACHE_DIR` and the platform's cache folder. For a
+/// host whose environment variables do not reach native code, such as .NET on
+/// Linux and macOS. Affects models created afterwards.
+///
+/// # Safety
+///
+/// `dir` must be null or a nul-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_models_set_cache_dir(dir: *const c_char) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_models_set_cache_dir",
+        KjarniErrorCode::Panic,
+        || {
+            if dir.is_null() {
+                kjarni::registry::set_cache_dir(None);
+                return KjarniErrorCode::Ok;
+            }
+            match unsafe { CStr::from_ptr(dir) }.to_str() {
+                Ok(d) => {
+                    kjarni::registry::set_cache_dir(Some(d.into()));
+                    KjarniErrorCode::Ok
+                }
+                Err(_) => KjarniErrorCode::InvalidUtf8,
+            }
+        },
+    )
+}
+
+/// Whether creating a model downloads it when it is missing (1, the default),
+/// or fails at once with `KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED` (0), for an
+/// app that downloads up front with `kjarni_model_download` and its progress.
+/// `kjarni_model_download` downloads either way.
+#[unsafe(no_mangle)]
+pub extern "C" fn kjarni_models_set_auto_download(on: i32) {
+    kjarni::registry::set_auto_download(on != 0);
+}
+
+/// See `kjarni_models_set_auto_download`: 1 or 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn kjarni_models_auto_download() -> i32 {
+    i32::from(kjarni::registry::auto_download())
+}
+
+/// The model's folder in the cache, whether or not it is there.
+///
+/// # Safety
+///
+/// - `name` must be a nul-terminated string.
+/// - `out` must be a valid, writable pointer; it receives a string the caller
+///   frees with `kjarni_string_free`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_model_folder(
+    name: *const c_char,
+    out: *mut *mut c_char,
+) -> KjarniErrorCode {
+    crate::panic::guard("kjarni_model_folder", KjarniErrorCode::Panic, || {
+        if out.is_null() {
+            return KjarniErrorCode::NullPointer;
+        }
+        let name = match unsafe { model_name(name) } {
+            Ok(n) => n,
+            Err(code) => return code,
+        };
+        match kjarni::registry::model_path(name) {
+            Ok(path) => path_out(&path, out),
+            Err(e) => unknown(e),
+        }
+    })
+}
+
+/// The bytes in the model's folder, a partial download included; 0 when it
+/// has none.
+///
+/// # Safety
+///
+/// - `name` must be a nul-terminated string.
+/// - `out` must be a valid, writable pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_model_bytes_on_disk(
+    name: *const c_char,
+    out: *mut u64,
+) -> KjarniErrorCode {
+    crate::panic::guard("kjarni_model_bytes_on_disk", KjarniErrorCode::Panic, || {
+        if out.is_null() {
+            return KjarniErrorCode::NullPointer;
+        }
+        let name = match unsafe { model_name(name) } {
+            Ok(n) => n,
+            Err(code) => return code,
+        };
+        match kjarni::registry::model_bytes_on_disk(name) {
+            Ok(bytes) => {
+                unsafe { *out = bytes };
+                KjarniErrorCode::Ok
+            }
+            Err(e) => unknown(e),
+        }
+    })
+}
+
+/// Whether the model's folder holds an interrupted download, which the next
+/// `kjarni_model_download` resumes: 1 or 0.
+///
+/// # Safety
+///
+/// - `name` must be a nul-terminated string.
+/// - `out` must be a valid, writable pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_model_is_partial(
+    name: *const c_char,
+    out: *mut i32,
+) -> KjarniErrorCode {
+    crate::panic::guard("kjarni_model_is_partial", KjarniErrorCode::Panic, || {
+        if out.is_null() {
+            return KjarniErrorCode::NullPointer;
+        }
+        let name = match unsafe { model_name(name) } {
+            Ok(n) => n,
+            Err(code) => return code,
+        };
+        match kjarni::registry::is_model_partial(name) {
+            Ok(yes) => {
+                unsafe { *out = i32::from(yes) };
+                KjarniErrorCode::Ok
+            }
+            Err(e) => unknown(e),
+        }
+    })
+}
+
+/// Deletes the model's folder from the cache, a partial download included.
+/// `deleted`, if not null, receives 1 if there was one and 0 if not. Fails
+/// with `KJARNI_ERROR_CODE_MODEL_IN_USE` while the model is loaded in this
+/// process.
+///
+/// # Safety
+///
+/// - `name` must be a nul-terminated string.
+/// - `deleted` must be null or a valid, writable pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_model_delete(
+    name: *const c_char,
+    deleted: *mut i32,
+) -> KjarniErrorCode {
+    crate::panic::guard("kjarni_model_delete", KjarniErrorCode::Panic, || {
+        let name = match unsafe { model_name(name) } {
+            Ok(n) => n,
+            Err(code) => return code,
+        };
+        match kjarni::registry::is_model_in_use(name) {
+            Err(e) => return unknown(e),
+            Ok(true) => {
+                set_last_error(format!("{name} is loaded in this process; free it first"));
+                return KjarniErrorCode::ModelInUse;
+            }
+            Ok(false) => {}
+        }
+        match kjarni::registry::delete_model(name) {
+            Ok(yes) => {
+                if !deleted.is_null() {
+                    unsafe { *deleted = i32::from(yes) };
+                }
+                KjarniErrorCode::Ok
+            }
+            Err(e) => {
+                set_last_error(format!("{e:#}"));
+                KjarniErrorCode::Unknown
+            }
+        }
+    })
+}
+
+/// Copies the model from `folder` into the cache, for a machine with no
+/// connection: `folder` holds what a download leaves (config.json, the
+/// tokenizer, and model.safetensors or a sharded index with every shard).
+/// Replaces what the cache had. Fails with `KJARNI_ERROR_CODE_INVALID_CONFIG`
+/// when files are missing, and `KJARNI_ERROR_CODE_MODEL_IN_USE` while the
+/// model is loaded in this process.
+///
+/// # Safety
+///
+/// `name` and `folder` must be nul-terminated strings.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_model_import(
+    name: *const c_char,
+    folder: *const c_char,
+) -> KjarniErrorCode {
+    crate::panic::guard("kjarni_model_import", KjarniErrorCode::Panic, || {
+        let name = match unsafe { model_name(name) } {
+            Ok(n) => n,
+            Err(code) => return code,
+        };
+        let folder = match unsafe { model_name(folder) } {
+            Ok(f) => std::path::Path::new(f),
+            Err(code) => return code,
+        };
+        match kjarni::registry::is_model_in_use(name) {
+            Err(e) => return unknown(e),
+            Ok(true) => {
+                set_last_error(format!("{name} is loaded in this process; free it first"));
+                return KjarniErrorCode::ModelInUse;
+            }
+            Ok(false) => {}
+        }
+        match kjarni::registry::folder_holds_model(name, folder) {
+            Err(e) => return unknown(e),
+            Ok(true) => {}
+            Ok(false) => {
+                set_last_error(format!(
+                    "{} does not hold {name}: it needs config.json, the tokenizer and the weights",
+                    folder.display()
+                ));
+                return KjarniErrorCode::InvalidConfig;
+            }
+        }
+        match kjarni::registry::import_model(name, folder) {
+            Ok(()) => KjarniErrorCode::Ok,
+            Err(e) => {
+                set_last_error(format!("{e:#}"));
+                KjarniErrorCode::Unknown
+            }
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

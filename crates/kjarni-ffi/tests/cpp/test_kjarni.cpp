@@ -536,6 +536,64 @@ void test_models() {
     }
 }
 
+/// Points the process at a temporary cache, so main runs it last.
+void test_model_cache() {
+    section("managing the model cache");
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "kjarni-cpp-model-cache";
+    fs::remove_all(root);
+    const auto cache = root / "cache";
+    const auto source = root / "source";
+    fs::create_directories(cache);
+    fs::create_directories(source);
+    const std::string name = "minilm-l6-v2";
+
+    ok(kjarni::models::set_cache_dir(cache.string()).has_value(), "the cache folder can be set");
+    auto dir = kjarni::models::cache_dir();
+    ok(dir && *dir == cache.string(), "the cache folder in use is the one set");
+    auto folder = kjarni::models::folder(name);
+    ok(folder && folder->starts_with(cache.string()), "a model's folder is in the cache");
+
+    fs::create_directories(*folder);
+    std::ofstream(fs::path(*folder) / "model.safetensors.part", std::ios::binary) << std::string(10, '\0');
+    auto partial = kjarni::models::is_partial(name);
+    auto bytes = kjarni::models::bytes_on_disk(name);
+    ok(partial && *partial && bytes && *bytes == 10, "a partial download is seen and counted");
+    auto removed = kjarni::models::remove(name);
+    ok(removed && *removed && !fs::exists(*folder), "a model's folder can be deleted");
+
+    kjarni::models::set_auto_download(false);
+    auto e = kjarni::Embedder::create({.model = name, .quiet = true});
+    kjarni::models::set_auto_download(true);
+    ok(!e && e.error().code() == KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED,
+       "with downloads off a missing model fails at once");
+
+    std::ofstream(source / "config.json") << "{}";
+    auto refused = kjarni::models::import_folder(name, source.string());
+    ok(!refused && refused.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a folder without weights is not imported");
+    const std::string header = R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}})";
+    {
+        std::ofstream w(source / "model.safetensors", std::ios::binary);
+        const std::uint64_t n = header.size();
+        const float one = 1.0f;
+        w.write(reinterpret_cast<const char*>(&n), sizeof n);
+        w << header;
+        w.write(reinterpret_cast<const char*>(&one), sizeof one);
+    }
+    std::ofstream(source / "tokenizer.json") << "{}";
+    ok(kjarni::models::import_folder(name, source.string()).has_value(), "a whole folder is imported");
+    auto have = kjarni::models::is_downloaded(name);
+    ok(have && *have, "an imported model is downloaded");
+    removed = kjarni::models::remove(name);
+    ok(removed && *removed, "an imported model can be deleted");
+
+    ok(kjarni::models::set_cache_dir("").has_value(), "the cache folder can be reset");
+    dir = kjarni::models::cache_dir();
+    ok(dir && *dir != cache.string(), "the default cache is back");
+    fs::remove_all(root);
+}
+
 void test_transcription_progress() {
     section("transcription progress");
 
@@ -950,6 +1008,7 @@ int main() {
     test_quantized_chat();
     test_conversation();
     test_version();
+    test_model_cache();
 
     std::fprintf(stderr, "\n%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

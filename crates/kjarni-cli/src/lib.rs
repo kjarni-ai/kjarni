@@ -1200,6 +1200,17 @@ pub enum IndexCommands {
         #[arg(short, long, default_value = "minilm-l6-v2")]
         model: String,
 
+        /// Transcribe recordings too (audio, and the sound of video files) and
+        /// index their transcripts, each passage with the time it is spoken.
+        /// Hours of audio take minutes.
+        #[arg(long)]
+        audio: bool,
+
+        /// The speech-to-text model for --audio, such as qwen3-asr-0.6b for its
+        /// 30 languages; implies --audio [default: whisper-small]
+        #[arg(long, value_name = "MODEL")]
+        transcription_model: Option<String>,
+
         /// Run on the GPU
         #[arg(long)]
         gpu: bool,
@@ -1229,6 +1240,17 @@ pub enum IndexCommands {
         /// Encoder model. Defaults to the model the index was built with.
         #[arg(short, long)]
         model: Option<String>,
+
+        /// Transcribe recordings too (audio, and the sound of video files) and
+        /// index their transcripts, each passage with the time it is spoken.
+        /// Hours of audio take minutes.
+        #[arg(long)]
+        audio: bool,
+
+        /// The speech-to-text model for --audio, such as qwen3-asr-0.6b for its
+        /// 30 languages; implies --audio [default: whisper-small]
+        #[arg(long, value_name = "MODEL")]
+        transcription_model: Option<String>,
 
         /// Run on the GPU
         #[arg(long)]

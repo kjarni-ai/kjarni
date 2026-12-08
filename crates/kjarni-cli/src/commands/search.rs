@@ -227,11 +227,12 @@ fn format_results_pretty(results: &[SearchResult], query: &str) -> String {
             .map(|s| s.as_str())
             .unwrap_or("unknown");
 
-        let page = r
-            .metadata
-            .get("page")
-            .map(|p| format!(", page {p}"))
-            .unwrap_or_default();
+        let page = kjarni::folder_search::place(
+            r.metadata.get("page").and_then(|p| p.parse().ok()),
+            r.metadata
+                .get(kjarni::folder_search::START_KEY)
+                .and_then(|t| t.parse().ok()),
+        );
 
         // Rank + title
         output.push_str(&format!(

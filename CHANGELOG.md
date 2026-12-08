@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **Search recordings by what is said in them.** `kjarni index create` and
+  `index add` take `--audio`, and `search_folder` (MCP) and `FolderSearch`
+  read recordings by default: audio files, and the sound of video files (mp3,
+  wav, m4a, ogg, opus, flac, mp4, mov, mkv, webm and the rest the transcriber
+  reads), are transcribed with whisper-small and their transcripts indexed in
+  passages of at most 30 seconds. A hit names its time, such as
+  `standup.mp3 at 12:41`, in `kjarni search` and in `search_folder`'s answer.
+  `--transcription-model` picks another model, such as `qwen3-asr-0.6b` for
+  its 30 languages. A recording is transcribed again only when it changes.
+  `IndexerBuilder::audio` and `transcription_model` in Rust (#224).
+
 - **Managing the model cache from the bindings.** An app that downloads its
   models on first run can now also show what is on disk and clean up. C#
   `Models`, Python `kjarni.models`, Go and C++ `kjarni::models` gain the

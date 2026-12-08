@@ -5,6 +5,9 @@ use kjarni_transformers::Device;
 use std::path::PathBuf;
 use tokio::sync::watch;
 
+/// The model [`IndexerBuilder::audio`] transcribes recordings with.
+pub const DEFAULT_TRANSCRIPTION_MODEL: &str = "whisper-small";
+
 pub struct IndexerBuilder {
     // Model config
     pub(crate) model: String,
@@ -21,6 +24,8 @@ pub struct IndexerBuilder {
     pub(crate) recursive: bool,
     pub(crate) include_hidden: bool,
     pub(crate) max_file_size: Option<usize>,
+    /// The speech-to-text model that transcribes recordings, when they are indexed.
+    pub(crate) transcription_model: Option<String>,
 
     // Index config
     pub(crate) max_docs_per_segment: usize,
@@ -45,6 +50,7 @@ impl IndexerBuilder {
             recursive: true,
             include_hidden: false,
             max_file_size: Some(10 * 1024 * 1024), // 10MB default
+            transcription_model: None,
             max_docs_per_segment: 10_000,
             batch_size: 32,
             quiet: false,
@@ -119,6 +125,28 @@ impl IndexerBuilder {
     }
     pub fn max_file_size(mut self, bytes: usize) -> Self {
         self.max_file_size = Some(bytes);
+        self
+    }
+
+    /// Index recordings too: audio files, and the sound of video files, as
+    /// [`AUDIO_EXTENSIONS`](crate::transcriber::AUDIO_EXTENSIONS) lists them.
+    /// Each is transcribed with [`DEFAULT_TRANSCRIPTION_MODEL`] and its
+    /// transcript indexed in passages that carry when they are spoken. Off by
+    /// default: transcription takes minutes for hours of audio. A recording is
+    /// transcribed again only when it changes, with [`Indexer::sync`].
+    pub fn audio(mut self, on: bool) -> Self {
+        self.transcription_model = on.then(|| {
+            self.transcription_model
+                .take()
+                .unwrap_or_else(|| DEFAULT_TRANSCRIPTION_MODEL.to_string())
+        });
+        self
+    }
+
+    /// Index recordings, transcribed with `model`, such as "qwen3-asr-0.6b"
+    /// for its 30 languages.
+    pub fn transcription_model(mut self, model: &str) -> Self {
+        self.transcription_model = Some(model.to_string());
         self
     }
 

@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796719797388,
+  "lastUpdate": 1796720901518,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8688,6 +8688,66 @@ window.BENCHMARK_DATA = {
             "value": 39.41,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f5a60b4ce8cfda14575f9b3c87daea594665d43e",
+          "message": "Quantized prefill: dequantize weight blocks into cache and use the blocked kernel (#411)\n\nBelow 2048 rows, a quantized matmul on x86 with AVX2 and FMA works in tasks\nof weight rows by up to 256 input rows. Each dequantizes its weights' k slice\ninto an f32 buffer and multiplies it with an f32 version of the BF16 blocked\nrow kernel. Other targets and larger inputs keep the tiled faer path.",
+          "timestamp": "2026-12-08T08:32:45Z",
+          "tree_id": "4106c24cc011fa0ba6d194f588b0fc1f50aa786a",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/f5a60b4ce8cfda14575f9b3c87daea594665d43e"
+        },
+        "date": 1796720901149,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 442.08,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 45,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.011"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 437.5,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.083"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 24.31,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.058"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 957.32,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.986"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 52.22,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
           }
         ]
       }

@@ -20,7 +20,7 @@ use ndarray::{Array2, Array3};
 
 use super::cache::{HybridCache, HybridDims, LinearState, SNAPSHOT_TAIL};
 use super::config::{LayerKind, Qwen3_5Config};
-use super::layers::{GatedAttention, GatedDeltaNet, offset_norm};
+use super::layers::{GatedAttention, GatedDeltaNet, Positions, offset_norm};
 use super::mtp::Qwen3_5Mtp;
 
 pub enum Mixer {
@@ -144,7 +144,22 @@ impl Qwen3_5CpuDecoder {
         end_layer: usize,
     ) -> Result<Array3<f32>> {
         cache.check_usable()?;
-        let seq = hidden_states.shape()[1];
+        let (batch, seq, _) = hidden_states.dim();
+        // An image prompt's tokens come with their own positions; later text
+        // continues past the image's, which is fewer than its tokens.
+        let explicit = cache.take_positions();
+        let start = cache.get_seq_length();
+        let positions = match &explicit {
+            Some(each) => {
+                anyhow::ensure!(
+                    batch == 1 && each.len() == seq,
+                    "{} positions for a pass of {batch} x {seq} tokens",
+                    each.len()
+                );
+                Positions::Each(each)
+            }
+            None => Positions::From(cache.position_of(position_offset)),
+        };
         let whole = start_layer == 0 && end_layer == self.layers.len();
         // A prefill also keeps the state from just before its end, and a pass
         // the state after each of its last few tokens when the cache is asked
@@ -167,7 +182,7 @@ impl Qwen3_5CpuDecoder {
             let mixed = match &layer.mixer {
                 Mixer::Attention(attention, slot) => {
                     let (k, v) = kv.get_context_view_mut(*slot, seq)?;
-                    attention.forward(&normed, k, v, position_offset, &self.rope)?
+                    attention.forward(&normed, k, v, positions, &self.rope)?
                 }
                 Mixer::DeltaNet(net, slot) => {
                     let (out, kept) = net.forward(&normed, &mut states[*slot], &capture)?;
@@ -181,8 +196,11 @@ impl Qwen3_5CpuDecoder {
             let normed = layer.post_norm.forward_3d(&hidden);
             hidden += &layer.mlp.forward(&normed)?;
         }
+        if let Some(each) = &explicit {
+            let next = each.iter().flatten().max().map_or(0, |p| p + 1);
+            cache.set_rope_delta(next as isize - (start + seq) as isize);
+        }
         if end_layer == self.layers.len() {
-            let start = cache.get_seq_length();
             let mut trail = Vec::with_capacity(rewind.len());
             for (&n, states) in capture.iter().zip(captured) {
                 if rewind.contains(&n) {
@@ -245,6 +263,7 @@ pub(super) fn build_layer(
                 head_dim: c.head_dim,
                 rotary_dim: c.rotary_dim,
                 gated: c.attention_gate,
+                mrope_section: c.mrope_section,
             };
             Mixer::Attention(attention, slot)
         }

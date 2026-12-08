@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Qwen 3.5 reads images, on the CPU, from Rust.** The vision encoder of a
+  multimodal Qwen 3.5 checkpoint loads with `Qwen3_5Vision::load`, an image
+  becomes patches with `ImageProcessorConfig::preprocess_rgb8` (PIL's bicubic
+  resize, as transformers' processor), and `Qwen3_5Model::forward_with_images`
+  runs a prompt whose `<|image_pad|>` runs take the images' rows, with
+  M-RoPE's time, height and width positions; tokens decoded after it continue
+  past the image's positions. Against transformers 5.16 in f32: the patches,
+  the encoder and merger outputs and every prompt token's logits of a tiny
+  random model with two images, and Qwen3.5-0.8B's reply to a drawn red
+  circle, "A red circle." The `qwen3_5_vision` example asks a question about
+  an image file. Chat templates, the CLI, the server, GGUF `mmproj` files and
+  the GPU come later (#201).
+
 - **A mixture of experts' experts run on the GPU, all or some of them.**
   `--gpu` alone puts the whole model on the GPU when it fits, router and
   experts included. `--n-cpu-moe N` (`n_cpu_moe` in the load config) keeps

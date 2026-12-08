@@ -92,6 +92,74 @@ fn greedy_decoding_token_by_token_matches_transformers() {
     assert_eq!(out, GREEDY);
 }
 
+/// A red circle, radius 80, on white, 256x256: the size the image
+/// processor leaves as it is. transformers 5.16.1, f32, answers "A red
+/// circle." to the chat prompt below.
+#[test]
+#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+fn an_image_prompt_matches_transformers() {
+    use super::vision::{ImageProcessorConfig, Qwen3_5Vision, image_placeholder};
+    use kjarni_transformers::weights::ModelWeights;
+    let Some(dir) = model_dir() else { return };
+    let model = Qwen3_5Model::from_pretrained(&dir, Device::Cpu, None, None, None).unwrap();
+    let vision = Qwen3_5Vision::load(&ModelWeights::new(&dir).unwrap()).unwrap();
+    let processor = ImageProcessorConfig::from_json(
+        &std::fs::read_to_string(dir.join("preprocessor_config.json")).unwrap(),
+    )
+    .unwrap();
+    let mut pixels = Vec::with_capacity(256 * 256 * 3);
+    for y in 0..256i32 {
+        for x in 0..256i32 {
+            let inside = (x - 128).pow(2) + (y - 128).pow(2) <= 80 * 80;
+            pixels.extend(if inside {
+                [220, 30, 30]
+            } else {
+                [255, 255, 255]
+            });
+        }
+    }
+    let image = processor.preprocess_rgb8(&pixels, 256, 256).unwrap();
+    assert_eq!(image.grid, [1, 16, 16]);
+
+    let prompt = format!(
+        "<|im_start|>user\n{}What shape is in this image, and what color is it? Answer in \
+         one short sentence.<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n",
+        image_placeholder(image.tokens(2))
+    );
+    let ids = model
+        .tokenizer()
+        .encode(prompt.as_str(), false)
+        .unwrap()
+        .get_ids()
+        .to_vec();
+    assert_eq!(ids.len(), 97);
+
+    let mut cache = model.new_cache(1, 128, 1).unwrap();
+    let l = model
+        .forward_with_images(&vision, &ids, &[image], cache.as_mut())
+        .unwrap();
+    let last = l.row(ids.len() - 1);
+    let want = [
+        -0.0039141178131103516,
+        -0.1009686291217804,
+        0.2451016902923584,
+        -0.4832921624183655,
+        -0.9675259590148926,
+        -0.07384434342384338,
+        0.26809751987457275,
+        1.1074926853179932,
+    ];
+    assert_close(last, &want, 2e-3);
+    let mut next = argmax(last);
+    let mut out = vec![next];
+    while out.len() < 7 {
+        next = argmax(logits(&model, &[next], cache.as_mut()).row(0));
+        out.push(next);
+    }
+    // " A red circle.<|im_end|>\n<|endoftext|>"
+    assert_eq!(out, [357, 2438, 12307, 13, 248046, 198, 248044]);
+}
+
 /// 272 tokens: long enough that attention runs in blocks and the recurrence
 /// carries state across hundreds of steps.
 fn long_prompt() -> String {
@@ -581,6 +649,177 @@ mod q4_k_m {
 
 /// The tiny models on the GPU against transformers, and against the GPU
 /// itself across cache cut-backs.
+/// The tiny model with a vision tower in `testdata/vision`, two synthetic
+/// images, and what transformers computed with them; its `make.py` describes
+/// them.
+mod tiny_vision {
+    use super::tiny::{floats, ids};
+    use super::*;
+    use crate::models::qwen3_5::vision::{
+        ImagePatches, ImageProcessorConfig, Qwen3_5Vision, image_positions,
+    };
+    use kjarni_transformers::weights::ModelWeights;
+
+    fn dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/models/qwen3_5/testdata/vision")
+    }
+
+    fn expected() -> serde_json::Value {
+        super::tiny::expected_in(&dir())
+    }
+
+    /// The bytes `make.py`'s `synthetic` makes: a pattern any resize blurs.
+    fn synthetic(width: usize, height: usize, seed: usize) -> Vec<u8> {
+        let mut out = Vec::with_capacity(width * height * 3);
+        for y in 0..height {
+            for x in 0..width {
+                for c in 0..3 {
+                    out.push(((x * 7 + y * 13 + c * 50 + seed * 31 + (x * y) % 17) % 256) as u8);
+                }
+            }
+        }
+        out
+    }
+
+    fn processor() -> ImageProcessorConfig {
+        ImageProcessorConfig::from_json(
+            &std::fs::read_to_string(dir().join("preprocessor_config.json")).unwrap(),
+        )
+        .unwrap()
+    }
+
+    fn images(e: &serde_json::Value) -> Vec<ImagePatches> {
+        e["sizes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                let [w, h, seed] = [0, 1, 2].map(|i| s[i].as_u64().unwrap() as usize);
+                processor()
+                    .preprocess_rgb8(&synthetic(w, h, seed), w, h)
+                    .unwrap()
+            })
+            .collect()
+    }
+
+    fn grid(v: &serde_json::Value) -> [usize; 3] {
+        [0, 1, 2].map(|i| v[i].as_u64().unwrap() as usize)
+    }
+
+    fn rows(v: &serde_json::Value) -> Vec<Vec<f32>> {
+        v.as_array().unwrap().iter().map(floats).collect()
+    }
+
+    fn assert_rows(got: &Array2<f32>, want: &[Vec<f32>], tol: f32, what: &str) {
+        assert_eq!(got.nrows(), want.len(), "{what} rows");
+        for (r, (g, w)) in got.outer_iter().zip(want).enumerate() {
+            for (c, (g, w)) in g.iter().zip(w).enumerate() {
+                assert!((g - w).abs() < tol, "{what} [{r}, {c}]: {g} vs {w}");
+            }
+        }
+    }
+
+    /// Resized with PIL's bicubic, sides rounded half to even (112x80 to
+    /// 128x64, 40x48 to 32x64), normalized, and cut into patches in 2x2 blocks.
+    #[test]
+    fn images_become_the_patches_the_image_processor_makes() {
+        let e = expected();
+        for (i, image) in images(&e).iter().enumerate() {
+            assert_eq!(image.grid, grid(&e["grids"][i]));
+            assert_rows(
+                &image.patches,
+                &rows(&e["pixel_values"][i]),
+                1e-5,
+                "patches",
+            );
+        }
+    }
+
+    /// Text on one diagonal, each image on its grid of merged patches, and the
+    /// text after an image one past its largest position.
+    #[test]
+    fn prompt_positions_match_get_rope_index() {
+        let e = expected();
+        let grids: Vec<[usize; 3]> = (0..2).map(|i| grid(&e["grids"][i])).collect();
+        let prompt = ids(&e["ids"]);
+        let got = image_positions(&prompt, 250, &grids, 2, 0).unwrap();
+        let want: Vec<[usize; 3]> = e["positions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(grid)
+            .collect();
+        assert_eq!(got, want);
+        let next = got.iter().flatten().max().unwrap() + 1;
+        assert_eq!(
+            next as i64 - prompt.len() as i64,
+            e["delta"].as_i64().unwrap()
+        );
+        // A run of image tokens that is not as long as its image is refused.
+        let short = &prompt[..prompt.len() - 6];
+        assert!(image_positions(&prompt[..5], 250, &grids[..1], 2, 0).is_err());
+        assert!(image_positions(short, 250, &grids, 2, 0).is_err());
+    }
+
+    /// The encoder's rows, then the merged rows the text model takes, from
+    /// transformers' own patches.
+    #[test]
+    fn the_vision_tower_matches_transformers() {
+        let e = expected();
+        let weights = ModelWeights::new(&dir()).unwrap();
+        let vision = Qwen3_5Vision::load(&weights).unwrap();
+        let merged = rows(&e["merged"]);
+        let mut at = 0;
+        for i in 0..2 {
+            let want = rows(&e["pixel_values"][i]);
+            let image = ImagePatches {
+                patches: Array2::from_shape_vec((want.len(), want[0].len()), want.concat())
+                    .unwrap(),
+                grid: grid(&e["grids"][i]),
+            };
+            if i == 0 {
+                let encoded = vision.encode(&image).unwrap();
+                assert_rows(&encoded, &rows(&e["encoded_first"]), 1e-4, "encoded");
+            }
+            let got = vision.forward(&image).unwrap();
+            assert_rows(&got, &merged[at..at + got.nrows()], 1e-4, "merged");
+            at += got.nrows();
+        }
+        assert_eq!(at, merged.len());
+    }
+
+    /// The prompt with both images, from the bytes: every token's logits, then
+    /// ten greedy tokens decoded one at a time past the images' positions.
+    #[test]
+    fn a_prompt_with_images_matches_transformers() {
+        let e = expected();
+        let model = Qwen3_5Model::from_pretrained(&dir(), Device::Cpu, None, None, None).unwrap();
+        let vision = Qwen3_5Vision::load(&ModelWeights::new(&dir()).unwrap()).unwrap();
+        let prompt = ids(&e["ids"]);
+        let mut cache = model.new_cache(1, 64, 1).unwrap();
+        let got = model
+            .forward_with_images(&vision, &prompt, &images(&e), cache.as_mut())
+            .unwrap();
+        assert_rows(&got, &rows(&e["logits"]), 1e-3, "logits");
+
+        let mut next = argmax(got.row(prompt.len() - 1));
+        let mut out = vec![next];
+        while out.len() < 10 {
+            next = argmax(logits(&model, &[next], cache.as_mut()).row(0));
+            out.push(next);
+        }
+        assert_eq!(out, ids(&e["greedy"]));
+    }
+
+    /// Text-only checkpoints have no vision tower, and say so.
+    #[test]
+    fn a_text_only_checkpoint_has_no_vision_tower() {
+        let weights = ModelWeights::new(&super::tiny::dir()).unwrap();
+        let error = Qwen3_5Vision::load(&weights).err().expect("refused");
+        assert!(format!("{error:#}").contains("vision"), "{error:#}");
+    }
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 mod gpu {
     use super::tiny::{dir, expected, expected_in, floats, ids};

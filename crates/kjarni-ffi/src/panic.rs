@@ -19,6 +19,7 @@
 use std::any::Any;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use crate::KjarniErrorCode;
 use crate::error::set_last_error;
 
 // The barrier only exists if unwinding does. Under `panic = "abort"` every
@@ -64,9 +65,17 @@ fn payload_message(payload: &(dyn Any + Send)) -> String {
 /// guarded. The one thing this does *not* promise is that an operation interrupted
 /// mid-flight had no side effects — a panic partway through `kjarni_indexer_create`
 /// can leave a partial index on disk, the same as a process kill would.
-pub(crate) fn guard<R>(func: &'static str, fallback: R, body: impl FnOnce() -> R) -> R {
+///
+/// A returned error code goes through [`crate::error::refine`], so a load that
+/// failed for want of a download reads as that, whichever entry point it was.
+pub(crate) fn guard<R: 'static>(func: &'static str, fallback: R, body: impl FnOnce() -> R) -> R {
     match catch_unwind(AssertUnwindSafe(body)) {
-        Ok(value) => value,
+        Ok(mut value) => {
+            if let Some(code) = (&mut value as &mut dyn Any).downcast_mut::<KjarniErrorCode>() {
+                *code = crate::error::refine(*code);
+            }
+            value
+        }
         Err(payload) => {
             set_last_error(format!("panic in {func}: {}", payload_message(&*payload)));
             fallback

@@ -37,6 +37,59 @@ struct ModelWeightsInner {
     /// by [`ModelWeights::shared_conversion`].
     conversions:
         std::sync::Mutex<std::collections::HashMap<String, Arc<dyn std::any::Any + Send + Sync>>>,
+    /// The folder these weights were read from, counted as in use while they
+    /// are alive; see [`folder_in_use`].
+    open: std::sync::OnceLock<OpenFolder>,
+}
+
+/// Folders that weights are loaded from in this process, with how many
+/// [`ModelWeights`] hold each.
+static OPEN_FOLDERS: std::sync::Mutex<Vec<(std::path::PathBuf, usize)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// One count of a folder in [`OPEN_FOLDERS`], taken back when dropped.
+struct OpenFolder(std::path::PathBuf);
+
+impl OpenFolder {
+    fn new(path: &Path) -> Self {
+        let folder = if path.is_dir() {
+            path.to_path_buf()
+        } else {
+            path.parent().unwrap_or(path).to_path_buf()
+        };
+        let folder = folder.canonicalize().unwrap_or(folder);
+        let mut open = OPEN_FOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+        match open.iter_mut().find(|(f, _)| *f == folder) {
+            Some((_, n)) => *n += 1,
+            None => open.push((folder.clone(), 1)),
+        }
+        Self(folder)
+    }
+}
+
+impl Drop for OpenFolder {
+    fn drop(&mut self) {
+        let mut open = OPEN_FOLDERS.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(i) = open.iter().position(|(f, _)| *f == self.0) {
+            open[i].1 -= 1;
+            if open[i].1 == 0 {
+                open.swap_remove(i);
+            }
+        }
+    }
+}
+
+/// Whether weights from `folder`, or from a folder inside it, are loaded in
+/// this process.
+pub fn folder_in_use(folder: &Path) -> bool {
+    let folder = folder
+        .canonicalize()
+        .unwrap_or_else(|_| folder.to_path_buf());
+    OPEN_FOLDERS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .iter()
+        .any(|(f, _)| f.starts_with(&folder))
 }
 
 /// High-level interface for loading model weights.
@@ -56,6 +109,19 @@ impl ModelWeights {
     /// Creates a new ModelWeights from a path.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn new(path: &Path) -> Result<Self> {
+        Ok(Self::read(path)?.opened_from(path))
+    }
+
+    /// Counts the folder `path` is in, or is, as in use while these weights
+    /// are alive.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn opened_from(self, path: &Path) -> Self {
+        let _ = self.inner.open.set(OpenFolder::new(path));
+        self
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn read(path: &Path) -> Result<Self> {
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("gguf") {
             return Self::from_gguf_file(path);
         }
@@ -76,6 +142,7 @@ impl ModelWeights {
                     is_gguf: false,
                     shared: Default::default(),
                     conversions: Default::default(),
+                    open: Default::default(),
                 }),
             });
         }
@@ -96,6 +163,7 @@ impl ModelWeights {
                         is_gguf: false,
                         shared: Default::default(),
                         conversions: Default::default(),
+                        open: Default::default(),
                     }),
                 });
             }
@@ -116,6 +184,7 @@ impl ModelWeights {
                         is_gguf: false,
                         shared: Default::default(),
                         conversions: Default::default(),
+                        open: Default::default(),
                     }),
                 });
             }
@@ -142,6 +211,7 @@ impl ModelWeights {
                 is_gguf: false,
                 shared: Default::default(),
                 conversions: Default::default(),
+                open: Default::default(),
             }),
         })
     }
@@ -167,6 +237,7 @@ impl ModelWeights {
                 is_gguf: false,
                 shared: Default::default(),
                 conversions: Default::default(),
+                open: Default::default(),
             }),
         })
     }
@@ -174,6 +245,11 @@ impl ModelWeights {
     /// Creates ModelWeights from a specific file.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_file(path: &Path) -> Result<Self> {
+        Ok(Self::read_file(path)?.opened_from(path))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn read_file(path: &Path) -> Result<Self> {
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("gguf") {
             return Self::from_gguf_file(path);
         }
@@ -192,6 +268,7 @@ impl ModelWeights {
                     is_gguf: false,
                     shared: Default::default(),
                     conversions: Default::default(),
+                    open: Default::default(),
                 }),
             });
         }
@@ -216,6 +293,7 @@ impl ModelWeights {
                 is_gguf: true,
                 shared: Default::default(),
                 conversions: Default::default(),
+                open: Default::default(),
             }),
         })
     }

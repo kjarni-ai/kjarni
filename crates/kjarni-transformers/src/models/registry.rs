@@ -1571,7 +1571,31 @@ impl ModelType {
 
     /// Check if this model is downloaded in the given cache directory
     pub fn is_downloaded(&self, base_dir: &Path) -> bool {
-        let model_dir = self.cache_dir(base_dir);
+        self.has_files(&self.cache_dir(base_dir))
+    }
+
+    /// Whether `model_dir` holds what this model loads from: its config, its
+    /// tokenizer if it has one, and its weights, every shard a sharded
+    /// checkpoint's index lists included.
+    pub fn has_files(&self, model_dir: &Path) -> bool {
+        let model_dir = model_dir.to_path_buf();
+        let index = model_dir.join("model.safetensors.index.json");
+        if index.exists() {
+            let shards = std::fs::read_to_string(&index)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| {
+                    v.get("weight_map")?.as_object().map(|m| {
+                        m.values()
+                            .filter_map(|f| f.as_str().map(str::to_string))
+                            .collect::<std::collections::BTreeSet<_>>()
+                    })
+                });
+            match shards {
+                Some(shards) if shards.iter().all(|f| model_dir.join(f).exists()) => {}
+                _ => return false,
+            }
+        }
 
         // Check for essential files
         let config_exists = model_dir.join("config.json").exists();
@@ -1631,7 +1655,11 @@ pub async fn download_model_files(
     format: WeightsFormat,
     quiet: bool,
 ) -> Result<PathBuf> {
-    tokio::fs::create_dir_all(model_dir).await?;
+    // With downloads off a missing file fails in `download_file`; an absent
+    // model leaves no empty folder behind.
+    if downloads_allowed() {
+        tokio::fs::create_dir_all(model_dir).await?;
+    }
 
     // A vision encoder has no vocabulary, so this is absent rather than empty.
     if let Some(url) = paths.tokenizer_url {
@@ -1887,7 +1915,59 @@ impl DownloadWatch {
 #[cfg(not(target_arch = "wasm32"))]
 tokio::task_local! {
     static WATCH: std::sync::Arc<DownloadWatch>;
+    static ASKED: ();
 }
+
+/// Whether loading a model may download what it lacks; see
+/// [`set_auto_download`].
+#[cfg(not(target_arch = "wasm32"))]
+static AUTO_DOWNLOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether loading a model downloads what it lacks (the default), or fails at
+/// once with [`NotDownloaded`]. Off, files arrive only inside
+/// [`allow_downloads`], as an explicit download runs: for an app that downloads
+/// up front with progress and should never fetch gigabytes inside a
+/// constructor.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_auto_download(on: bool) {
+    AUTO_DOWNLOAD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_auto_download`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn auto_download() -> bool {
+    AUTO_DOWNLOAD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Runs `work` with downloads allowed even when [`auto_download`] is off: an
+/// explicit download.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn allow_downloads<F: std::future::Future>(work: F) -> F::Output {
+    ASKED.scope((), work).await
+}
+
+/// Whether a download may start here: automatic downloads are on, or this is
+/// inside [`allow_downloads`].
+#[cfg(not(target_arch = "wasm32"))]
+fn downloads_allowed() -> bool {
+    auto_download() || ASKED.try_with(|_| ()).is_ok()
+}
+
+/// A file a model needs is missing and automatic downloads are off.
+#[derive(Debug)]
+pub struct NotDownloaded(pub String);
+
+impl std::fmt::Display for NotDownloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is not downloaded, and automatic downloads are off; download the model first",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NotDownloaded {}
 
 /// Runs `work` with every download it makes on this task reported to, and
 /// stopped by, `watch`.
@@ -1945,6 +2025,9 @@ async fn download_file_with(
     let local_path = model_dir.join(filename);
     if local_path.exists() {
         return Ok(());
+    }
+    if !downloads_allowed() {
+        return Err(NotDownloaded(local_path.display().to_string()).into());
     }
     if current_watch().is_some_and(|w| w.cancelled()) {
         return Err(DownloadCancelled.into());
@@ -2198,10 +2281,26 @@ pub async fn download_sharded_weights(
     Ok(())
 }
 
-/// Returns the default cache directory for Kjarni models.
+/// The cache folder [`set_cache_dir`] chose, if any.
+#[cfg(not(target_arch = "wasm32"))]
+static CACHE_DIR: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+/// Makes `dir` the model cache for this process, ahead of `KJARNI_CACHE_DIR`
+/// and the platform default; `None` goes back to them. For a host, such as
+/// .NET on Linux, whose environment variables do not reach native code.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_cache_dir(dir: Option<PathBuf>) {
+    *CACHE_DIR.write().unwrap_or_else(|e| e.into_inner()) = dir;
+}
+
+/// Returns the default cache directory for Kjarni models: the folder
+/// [`set_cache_dir`] chose, else `KJARNI_CACHE_DIR`, else the platform's cache
+/// folder.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_default_cache_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("KJARNI_CACHE_DIR") {
+    if let Some(dir) = CACHE_DIR.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        dir
+    } else if let Ok(dir) = std::env::var("KJARNI_CACHE_DIR") {
         PathBuf::from(dir)
     } else {
         dirs::cache_dir()

@@ -30,7 +30,7 @@ pub use gguf_loader::{GgufHfMapper, GgufLoader};
 
 #[cfg(not(target_arch = "wasm32"))]
 pub use mmap_cache::{clear_mmap_cache, mmap_cache_stats};
-pub use model_weights::{AttentionLayout, ModelWeights, raw_to_typed};
+pub use model_weights::{AttentionLayout, ModelWeights, folder_in_use, raw_to_typed};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pytorch_loader::PyTorchLoader;
 pub use safetensors_loader::SafeTensorsLoader;

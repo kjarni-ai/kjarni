@@ -1190,7 +1190,7 @@ fn install_carries_allowed_hosts_into_the_startup_entry() {
         gpu: false,
         placement: kjarni_cli::Placement {
             cpu_moe: true,
-            cpu_embeddings: false,
+            ..Default::default()
         },
         cpu: false,
         full_precision: false,
@@ -1827,6 +1827,7 @@ fn max_tokens_and_context_reach_every_chat_model_the_daemon_loads() {
         placement: kjarni_cli::Placement {
             cpu_moe: true,
             cpu_embeddings: true,
+            n_cpu_moe: None,
         },
         full_precision: false,
         think: false,

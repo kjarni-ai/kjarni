@@ -35,11 +35,17 @@ pub struct Cli {
 #[derive(clap::Args, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Placement {
     /// With --gpu, keep a mixture of experts' routed experts in RAM and run
-    /// them on the CPU, with attention and the KV cache on the GPU. The
-    /// experts are most of such a model, so it fits a far smaller card.
-    /// Mixture-of-experts models such as qwen3.5-35b-a3b need it on the GPU
+    /// them on the CPU, with attention, the shared expert and the KV cache on
+    /// the GPU. The experts are most of such a model, so it fits a far
+    /// smaller card
     #[arg(long)]
     pub cpu_moe: bool,
+
+    /// With --gpu, keep the routed experts of the first N layers in RAM and
+    /// the rest on the GPU: for a mixture of experts that almost fits. The
+    /// lower N, the more runs on the GPU
+    #[arg(long, value_name = "N", conflicts_with = "cpu_moe")]
+    pub n_cpu_moe: Option<usize>,
 
     /// With --gpu, keep the token embedding table in RAM, about 1 GB for
     /// Qwen 3.5, and look each token up on the CPU. Costs almost no speed.
@@ -56,6 +62,7 @@ impl Placement {
     ) -> kjarni::common::LoadConfigBuilder {
         config
             .cpu_moe(self.cpu_moe)
+            .n_cpu_moe(self.n_cpu_moe.unwrap_or(0))
             .offload_embeddings(self.cpu_embeddings)
     }
 
@@ -71,14 +78,19 @@ impl Placement {
     }
 
     /// The flags that ask for these choices again, for a command line.
-    pub fn args(self) -> Vec<&'static str> {
-        [
+    pub fn args(self) -> Vec<String> {
+        let mut args: Vec<String> = [
             (self.cpu_moe, "--cpu-moe"),
             (self.cpu_embeddings, "--cpu-embeddings"),
         ]
         .into_iter()
-        .filter_map(|(on, flag)| on.then_some(flag))
-        .collect()
+        .filter(|&(on, _)| on)
+        .map(|(_, flag)| flag.to_string())
+        .collect();
+        if let Some(n) = self.n_cpu_moe {
+            args.extend(["--n-cpu-moe".to_string(), n.to_string()]);
+        }
+        args
     }
 }
 

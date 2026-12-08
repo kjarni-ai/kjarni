@@ -750,7 +750,7 @@ fn run_arguments(options: &InstallOptions, gpu: bool, workdir: &Path, log: &Path
         }
     }
     if gpu {
-        args.extend(options.placement.args().into_iter().map(String::from));
+        args.extend(options.placement.args());
     }
     args
 }

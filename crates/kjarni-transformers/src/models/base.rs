@@ -189,11 +189,14 @@ pub struct ModelLoadConfig {
     /// has one, to draft for speculative decoding.
     pub multi_token_prediction: bool,
     /// On the GPU, keep a mixture of experts' routed experts in RAM and run
-    /// them on the CPU; attention, the shared expert's neighbours and the KV
-    /// cache stay on the GPU. The experts are most of such a model's weights,
-    /// so this fits a model far larger than the card. A mixture-of-experts
-    /// model on the GPU needs this set until its experts can run there.
+    /// them on the CPU; attention, the shared expert and the KV cache stay on
+    /// the GPU. The experts are most of such a model's weights, so this fits a
+    /// model far larger than the card.
     pub cpu_moe: bool,
+    /// On the GPU, keep the routed experts of the first `n_cpu_moe` layers in
+    /// RAM, as [`Self::cpu_moe`] does for every layer, and the rest on the
+    /// GPU: the most of a model a card can hold. 0 keeps none in RAM.
+    pub n_cpu_moe: usize,
 }
 
 impl ModelLoadConfig {
@@ -228,6 +231,18 @@ impl ModelLoadConfig {
     pub fn with_cpu_moe(mut self, cpu_moe: bool) -> Self {
         self.cpu_moe = cpu_moe;
         self
+    }
+
+    /// Sets how many layers, from the first, keep their routed experts on the
+    /// CPU.
+    pub fn with_n_cpu_moe(mut self, layers: usize) -> Self {
+        self.n_cpu_moe = layers;
+        self
+    }
+
+    /// Whether layer `layer`'s routed experts stay on the CPU.
+    pub fn experts_on_cpu(&self, layer: usize) -> bool {
+        self.cpu_moe || layer < self.n_cpu_moe
     }
 
     /// Sets whether to offload embeddings to CPU.

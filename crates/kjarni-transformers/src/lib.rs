@@ -44,6 +44,7 @@ pub mod normalization {
 }
 
 pub mod feedforward {
+    pub use crate::cpu::feedforward::moe::route;
     pub use crate::cpu::feedforward::{
         FeedForward, LegacyFeedForward, MoeFeedForward, SharedExpert, StdFeedForward,
         StdFeedForwardNew, SwiGluFeedForward,

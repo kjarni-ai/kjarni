@@ -382,7 +382,7 @@ pub(super) fn build_moe(
 /// layer's experts stacked in one, whose rows for expert `e` are named with a
 /// `[start:end]` range: transformers stacks gate over up in `gate_up_proj`, and
 /// llama.cpp keeps `gate`, `up` and `down` apart.
-fn expert_names(
+pub(super) fn expert_names(
     c: &Qwen3_5Config,
     t: &dyn Fn(&str) -> String,
     e: usize,

@@ -166,8 +166,6 @@ pub fn model_not_found_error(name: &str, arch_hint: Option<&str>) -> String {
 /// `prefer_gguf` is the `--gguf` flag: the cache can hold both formats, and only the one
 /// that will load counts. `placement` is what stays in RAM.
 ///
-/// A mixture of experts is refused without `--cpu-moe` whether or not free
-/// VRAM is known: its experts cannot run on the GPU yet.
 pub fn check_gpu_capacity(
     model_type: kjarni::ModelType,
     prefer_gguf: bool,
@@ -208,23 +206,42 @@ fn gpu_capacity_error(
     // whatever is free after these. An estimate that turns out short ends in an
     // out-of-memory error from the loader rather than a crash.
     let needed = |p: Placement| kjarni::context::gpu_bytes_needed(parts.on_gpu(p));
-    if parts.experts > 0 && !placement.cpu_moe {
-        let with = Placement {
-            cpu_moe: true,
-            ..placement
-        };
-        return Some(anyhow::anyhow!(
-            "{name} is a mixture of experts, and its experts run on the CPU only for now.\n\n\
-             Add --cpu-moe to keep them in RAM, {:.1} GB of them, with attention and the \
-             KV cache on the GPU, about {:.1} GB of VRAM. Or run on the CPU by dropping --gpu.",
-            gb(parts.experts),
-            gb(needed(with)),
-        ));
-    }
     let free = free?;
     if parts.on_gpu(placement) == 0 || needed(placement) <= free {
         return None;
     }
+    // Experts left on the GPU: the fewest layers whose experts, kept in RAM,
+    // make it fit, or all of them.
+    let experts_hint = if parts.experts > 0 && !placement.cpu_moe {
+        let layers = parts.expert_layers.max(1) as usize;
+        let split = |n: usize| Placement {
+            n_cpu_moe: Some(n),
+            ..placement
+        };
+        let all = Placement {
+            cpu_moe: true,
+            n_cpu_moe: None,
+            ..placement
+        };
+        let first = placement.n_cpu_moe.map_or(1, |n| n + 1);
+        let cpu_moe = format!(
+            "--cpu-moe to keep all of them in RAM, {:.1} GB, with attention and the KV \
+             cache on the GPU, about {:.1} GB of VRAM.\n\n",
+            gb(parts.experts),
+            gb(needed(all)),
+        );
+        match (first..layers).find(|&n| needed(split(n)) <= free) {
+            Some(n) => format!(
+                "Add --n-cpu-moe {n} to keep the experts of the first {n} of its {layers} \
+                 layers in RAM and the rest on the GPU, about {:.1} GB of VRAM; the \
+                 fewer layers in RAM, the faster. Or add {cpu_moe}",
+                gb(needed(split(n))),
+            ),
+            None => format!("Add {cpu_moe}"),
+        }
+    } else {
+        String::new()
+    };
 
     let cpu_embeddings = Placement {
         cpu_embeddings: true,
@@ -254,7 +271,7 @@ fn gpu_capacity_error(
     Some(anyhow::anyhow!(
         "{name} needs about {:.1} GB of VRAM ({:.1} GB of weights plus working \
          memory) and only {:.1} GB is free.\n\n\
-         {embeddings_hint}{quantized_hint}Or run on the CPU by dropping --gpu.",
+         {experts_hint}{embeddings_hint}{quantized_hint}Or run on the CPU by dropping --gpu.",
         gb(needed(placement)),
         gb(parts.on_gpu(placement)),
         gb(free)
@@ -374,6 +391,7 @@ fn weight_parts(dir: &Path, files: &[(String, u64)], weights: &WeightsToLoad) ->
         parts.total = parts.total.saturating_add(file.total);
         parts.experts += file.experts;
         parts.embeddings += file.embeddings;
+        parts.expert_layers = parts.expert_layers.max(file.expert_layers);
     }
     if parts.total == 0 { unread } else { parts }
 }
@@ -383,6 +401,15 @@ fn weight_parts(dir: &Path, files: &[(String, u64)], weights: &WeightsToLoad) ->
 /// `mlp.experts.*`. The shared expert (`_shexp`, `shared_expert`) goes to the GPU.
 fn is_routed_expert(tensor: &str) -> bool {
     tensor.contains("_exps.") || tensor.contains("mlp.experts.") || tensor.ends_with("mlp.experts")
+}
+
+/// The layer a tensor belongs to: llama.cpp's `blk.N.`, transformers'
+/// `layers.N.`.
+fn layer_index(tensor: &str) -> Option<u64> {
+    let (_, rest) = tensor
+        .split_once("blk.")
+        .or_else(|| tensor.split_once("layers."))?;
+    rest.split('.').next()?.parse().ok()
 }
 
 /// The token embedding table: llama.cpp's `token_embd`, transformers'
@@ -398,6 +425,8 @@ struct WeightParts {
     total: u64,
     experts: u64,
     embeddings: u64,
+    /// The layers that have routed experts, each taken to hold an equal share.
+    expert_layers: u64,
 }
 
 impl WeightParts {
@@ -405,6 +434,9 @@ impl WeightParts {
         self.total = self.total.checked_add(bytes)?;
         if is_routed_expert(tensor) {
             self.experts += bytes;
+            if let Some(layer) = layer_index(tensor) {
+                self.expert_layers = self.expert_layers.max(layer + 1);
+            }
         } else if is_embedding_table(tensor) {
             self.embeddings += bytes;
         }
@@ -413,7 +445,13 @@ impl WeightParts {
 
     /// The bytes a GPU load uploads with `placement`.
     fn on_gpu(&self, placement: Placement) -> u64 {
-        let experts = if placement.cpu_moe { self.experts } else { 0 };
+        let experts = match placement.n_cpu_moe {
+            _ if placement.cpu_moe => self.experts,
+            Some(n) if self.expert_layers > 0 => {
+                self.experts * (n as u64).min(self.expert_layers) / self.expert_layers
+            }
+            _ => 0,
+        };
         let embeddings = if placement.cpu_embeddings {
             self.embeddings
         } else {
@@ -683,7 +721,8 @@ mod tests {
             Some(WeightParts {
                 total: 80,
                 experts: 64,
-                embeddings: 0
+                embeddings: 0,
+                expert_layers: 2,
             })
         );
     }
@@ -716,8 +755,14 @@ mod tests {
         assert_eq!(parts.embeddings, size("token_embd.weight"));
         let cpu_moe = Placement {
             cpu_moe: true,
-            cpu_embeddings: false,
+            ..Default::default()
         };
+        let split = Placement {
+            n_cpu_moe: Some(1),
+            ..Default::default()
+        };
+        assert_eq!(parts.expert_layers, 4);
+        assert_eq!(parts.on_gpu(split), all - routed / 4);
         assert_eq!(parts.on_gpu(cpu_moe), all - routed);
         let both = Placement {
             cpu_embeddings: true,
@@ -749,6 +794,7 @@ mod tests {
             total: gb(21.0),
             experts: gb(19.5),
             embeddings: gb(0.5),
+            expert_layers: 40,
         }
     }
 
@@ -759,28 +805,76 @@ mod tests {
         cpu_embeddings: bool,
         free: Option<u64>,
     ) -> Option<String> {
-        let weights = WeightsToLoad {
-            bytes: parts.total,
-            is_gguf: true,
-        };
         let placement = Placement {
             cpu_moe,
             cpu_embeddings,
+            n_cpu_moe: None,
+        };
+        placed_error(model, parts, placement, free)
+    }
+
+    fn placed_error(
+        model: &str,
+        parts: WeightParts,
+        placement: Placement,
+        free: Option<u64>,
+    ) -> Option<String> {
+        let weights = WeightsToLoad {
+            bytes: parts.total,
+            is_gguf: true,
         };
         let model = kjarni::ModelType::from_cli_name(model).unwrap();
         gpu_capacity_error(model, &weights, parts, placement, free).map(|e| e.to_string())
     }
 
-    /// Its experts cannot run on the GPU, so --gpu alone is refused even
-    /// when free VRAM is unknown, and the message names the flag to add.
+    /// A mixture of experts loads on the GPU whole when it fits, or when free
+    /// VRAM is unknown.
     #[test]
-    fn a_mixture_of_experts_on_the_gpu_is_refused_without_cpu_moe() {
+    fn a_mixture_of_experts_that_fits_loads_its_experts_on_the_gpu() {
         for free in [None, Some(gb(48.0))] {
-            let error = capacity_error("qwen3.5-35b-a3b", moe_parts(), false, false, free).unwrap();
-            assert!(error.contains("Add --cpu-moe"), "{error}");
+            assert_eq!(
+                capacity_error("qwen3.5-35b-a3b", moe_parts(), false, false, free),
+                None
+            );
         }
+    }
+
+    /// When it does not fit, the message names the fewest layers to keep in
+    /// RAM that make it fit, and --cpu-moe; with the number given, the next
+    /// that fits; and --cpu-moe alone when no split fits.
+    #[test]
+    fn a_mixture_of_experts_that_does_not_fit_is_pointed_to_n_cpu_moe() {
+        let parts = moe_parts();
+        let split = |n: usize| Placement {
+            n_cpu_moe: Some(n),
+            ..Default::default()
+        };
+        // Room for the rest and 20 of 40 layers' experts: 20 stay in RAM.
+        let free = kjarni::context::gpu_bytes_needed(parts.on_gpu(split(20)));
+        let error = capacity_error("qwen3.5-35b-a3b", parts, false, false, Some(free)).unwrap();
+        assert!(error.contains("Add --n-cpu-moe 20 "), "{error}");
+        assert!(error.contains("Or add --cpu-moe to keep all"), "{error}");
+        let error = placed_error("qwen3.5-35b-a3b", parts, split(10), Some(free)).unwrap();
+        assert!(error.contains("Add --n-cpu-moe 20 "), "{error}");
         assert_eq!(
-            capacity_error("qwen3.5-35b-a3b", moe_parts(), true, false, Some(gb(11.0))),
+            placed_error("qwen3.5-35b-a3b", parts, split(20), Some(free)),
+            None
+        );
+        assert_eq!(
+            placed_error("qwen3.5-35b-a3b", parts, split(30), Some(free)),
+            None
+        );
+
+        let all = Placement {
+            cpu_moe: true,
+            ..Default::default()
+        };
+        let free = kjarni::context::gpu_bytes_needed(parts.on_gpu(all));
+        let error = capacity_error("qwen3.5-35b-a3b", parts, false, false, Some(free)).unwrap();
+        assert!(!error.contains("--n-cpu-moe"), "{error}");
+        assert!(error.contains("Add --cpu-moe to keep all"), "{error}");
+        assert_eq!(
+            placed_error("qwen3.5-35b-a3b", parts, all, Some(free)),
             None
         );
     }
@@ -792,6 +886,7 @@ mod tests {
             total: gb(10.0),
             experts: 0,
             embeddings: gb(1.0),
+            expert_layers: 0,
         };
         let needed = kjarni::context::gpu_bytes_needed(parts.total);
         let without = kjarni::context::gpu_bytes_needed(parts.total - parts.embeddings);

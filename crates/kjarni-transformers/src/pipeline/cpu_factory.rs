@@ -77,6 +77,17 @@ impl<'a> CpuLayerFactory<'a> {
     ) -> Result<LinearLayer> {
         use ndarray::s;
 
+        // A quantized row is a whole number of blocks, so a range of rows is a
+        // run of whole blocks that `ModelWeights` reads as a tensor of its own.
+        if self.weights.tensor_dtype(base_name)?.is_quantized() {
+            let name = format!("{base_name}[{start}:{end}]");
+            return LinearLayer::builder(self.weights, &name)
+                .with_optional_bias(bias_name)
+                .with_target_dtype(self.target_dtype)
+                .with_f32_strategy(self.f32_strategy)
+                .build();
+        }
+
         let full = self.weights.get_typed_tensor(base_name)?;
         let rows = full.shape().first().copied().unwrap_or(0);
         anyhow::ensure!(
@@ -106,7 +117,7 @@ impl<'a> CpuLayerFactory<'a> {
             }
             other => anyhow::bail!(
                 "cannot take a row range of '{base_name}': {:?} is not stored as a plain \
-                 2D array. Fused projections are only split for F32 and BF16 checkpoints.",
+                 2D array or in quantized blocks.",
                 other.dtype()
             ),
         }

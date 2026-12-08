@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Phi-3.5 loads from GGUF** (`phi3.5-mini-instruct` with `--gguf`), on the
+  CPU and the GPU. The loader maps Phi-3's fused `attn_qkv` and `ffn_up`,
+  splits them by row range in quantized blocks (any dtype, on both devices),
+  and reads LongRoPE's factor lists, which llama.cpp stores as tensors, along
+  with the token ids and trained context from the file. Against llama.cpp on
+  the same file every greedy token matches up to a near tie (#365).
+
 - **Quantized prompts are 1.4 to 3 times faster on the CPU.** A GGUF
   model's prompt of 16 rows or more dequantized whole tiles of each weight
   into RAM and multiplied them with faer, which was slow for a few rows and

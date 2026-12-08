@@ -45,6 +45,15 @@ LOGDIR="$PWD/.test-logs"
 # from here, so they test what was just built.
 RELEASE_DIR="$(realpath -m "${CARGO_TARGET_DIR:-$PWD/target}")/release"
 export RUST_BACKTRACE="${RUST_BACKTRACE:-1}"
+# A release link with fat LTO takes up to about 5 GB, and cargo starts one per
+# core: 24 of them ran a 64 GB machine out of memory. One job per 6 GB of
+# memory keeps the build inside it, on any machine.
+if [ -z "${CARGO_BUILD_JOBS:-}" ] && [ -r /proc/meminfo ]; then
+    jobs=$(( $(awk '/^MemTotal:/ {print $2}' /proc/meminfo) / (6 * 1024 * 1024) ))
+    [ "$jobs" -lt 1 ] && jobs=1
+    [ "$jobs" -gt "$(nproc)" ] && jobs=$(nproc)
+    export CARGO_BUILD_JOBS=$jobs
+fi
 # Heavy binding tests skip when CI is set (GitHub Actions sets it); here they run.
 unset CI
 
@@ -271,6 +280,10 @@ setup_coverage() {
     export LLVM_PROFILE_FILE="$COV_DIR/profiles/kjarni-%p-%m.profraw"
     # Symbols stay, so the report can name functions.
     export CARGO_PROFILE_RELEASE_STRIP=false
+    # Fat LTO on instrumented code costs the most memory and time of the whole
+    # build and changes nothing coverage measures.
+    export CARGO_PROFILE_RELEASE_LTO=off
+    export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
     # Used and available memory every 5 seconds, to see the peak of the run.
     ( while sleep 5; do echo "$(date +%T) $(free -m | awk '/^Mem:/ {print $3, $7}')"; done ) \
         > "$COV_DIR/memory.log" &

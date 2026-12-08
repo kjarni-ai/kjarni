@@ -1051,13 +1051,11 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads the transcription model"]
     async fn transcribe_returns_subtitles_and_write_subtitles_saves_them() {
-        let whisper = ModelType::from_cli_name(TRANSCRIBE_MODEL)
-            .is_some_and(|m| m.is_downloaded(&kjarni::registry::cache_dir()));
-        if !whisper {
-            eprintln!("skipping: {TRANSCRIBE_MODEL} is not downloaded");
-            return;
-        }
+        kjarni::registry::download_model(TRANSCRIBE_MODEL, false, true)
+            .await
+            .unwrap();
         let dir = tempfile::tempdir().unwrap();
         let audio = dir.path().join("speech.wav");
         std::fs::copy(
@@ -1089,17 +1087,12 @@ mod tests {
         assert!(srt.contains(" --> "), "{srt}");
     }
 
-    fn summarizer_downloaded() -> bool {
-        ModelType::from_cli_name(SUMMARIZE_MODEL)
-            .is_some_and(|m| m.is_downloaded(&kjarni::registry::cache_dir()))
-    }
-
     #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads distilbart-cnn"]
     async fn summarize_reads_text_and_files_and_splits_long_ones() {
-        if !summarizer_downloaded() {
-            eprintln!("skipping: {SUMMARIZE_MODEL} is not downloaded");
-            return;
-        }
+        kjarni::registry::download_model(SUMMARIZE_MODEL, false, true)
+            .await
+            .unwrap();
         let mut server = Server::default();
         let call = |args: Value| json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"summarize","arguments":args}});
         let paragraph = "The Eiffel Tower is 324 metres tall, about the same height as an 81-storey building, and the tallest structure in Paris. Its base is square, measuring 125 metres on each side. During its construction, the Eiffel Tower surpassed the Washington Monument to become the tallest man-made structure in the world.";

@@ -2036,12 +2036,7 @@ mod q6k_path_tests {
             println!("Skipping: needs AVX2+FMA");
             return;
         }
-        let path = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf");
-        if !path.exists() {
-            println!("Skipping: model not present");
-            return;
-        }
+        let path = crate::test_models::llama32_3b_q4km();
         let w = ModelWeights::new(&path).unwrap();
         assert_eq!(
             w.tensor_dtype("output.weight").unwrap(),

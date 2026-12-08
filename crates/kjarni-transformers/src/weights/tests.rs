@@ -1,23 +1,20 @@
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use crate::weights::{ModelWeights, WeightLoader, gguf_loader::GgufLoader};
 
-    const SAFETENSORS_PATH: &str = "/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-1B";
-    const GGUF_PATH: &str = "/home/olafurj/.cache/kjarni/llama-3.2-1b-instruct-q4_k_m/Llama-3.2-1B-Instruct-Q4_K_M.gguf";
+    /// Llama 3.2 1B Instruct as safetensors and as Q4_K_M, the same weights twice.
+    fn safetensors_path() -> std::path::PathBuf {
+        crate::test_models::llama32_1b()
+    }
 
-    fn skip_if_missing(path: &str) -> bool {
-        !Path::new(path).exists()
+    fn gguf_path() -> std::path::PathBuf {
+        crate::test_models::llama32_1b_q4km()
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_embedding_lookup_matches() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let emb = gguf_weights
             .get_array2("model.embed_tokens.weight")
@@ -32,13 +29,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_transpose_hypothesis() {
-        if skip_if_missing(SAFETENSORS_PATH) || skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let st_weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let st_weights = ModelWeights::new(&safetensors_path()).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let st_q = st_weights
             .get_array2("model.layers.0.self_attn.q_proj.weight")
@@ -86,13 +80,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_vs_safetensors_embedding_lookup() {
-        if skip_if_missing(SAFETENSORS_PATH) || skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let st_weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let st_weights = ModelWeights::new(&safetensors_path()).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let st_emb = st_weights.get_array2("model.embed_tokens.weight").unwrap();
         let gguf_emb = gguf_weights
@@ -115,12 +106,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_q4k_dequantization_sanity() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let _raw = gguf_weights
             .loader()
@@ -139,13 +127,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_first_layer_forward() {
-        if skip_if_missing(SAFETENSORS_PATH) || skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let st_weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let st_weights = ModelWeights::new(&safetensors_path()).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let st_q = st_weights
             .get_array2("model.layers.0.self_attn.q_proj.weight")
@@ -171,12 +156,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_safetensors_loader_basic() {
-        if skip_if_missing(SAFETENSORS_PATH) {
-            return;
-        }
-
-        let weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
+        let weights = ModelWeights::new(&safetensors_path()).unwrap();
 
         assert!(
             !weights.config_json().is_empty(),
@@ -204,12 +186,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_loader_basic() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let weights = ModelWeights::new(&gguf_path()).unwrap();
 
         assert!(
             !weights.config_json().is_empty(),
@@ -231,12 +210,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_dtypes() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let tensors = [
             "model.embed_tokens.weight",
@@ -252,13 +228,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_embedding_shape_matches() {
-        if skip_if_missing(SAFETENSORS_PATH) || skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let st_weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let st_weights = ModelWeights::new(&safetensors_path()).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let st_emb = st_weights
             .loader()
@@ -276,13 +249,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_layer_shapes_match() {
-        if skip_if_missing(SAFETENSORS_PATH) || skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let st_weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let st_weights = ModelWeights::new(&safetensors_path()).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let tensors_to_check = [
             "model.layers.0.self_attn.q_proj.weight",
@@ -309,12 +279,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_dequantization_norm() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let norm = weights.get_array1("model.norm.weight").unwrap();
 
@@ -329,12 +296,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_dequantization_layer_weight() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let q_proj = weights
             .get_array2("model.layers.0.self_attn.q_proj.weight")
@@ -351,13 +315,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_norm_values_similar() {
-        if skip_if_missing(SAFETENSORS_PATH) || skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let st_weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let st_weights = ModelWeights::new(&safetensors_path()).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let st_norm = st_weights.get_array1("model.norm.weight").unwrap();
         let gguf_norm = gguf_weights.get_array1("model.norm.weight").unwrap();
@@ -375,12 +336,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_quantized_weight_reasonable_range() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let weights = ModelWeights::new(&gguf_path()).unwrap();
 
         for layer_idx in [0, 5, 10, 15] {
             let name = format!("model.layers.{}.self_attn.q_proj.weight", layer_idx);
@@ -402,12 +360,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_name_translation() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let loader = GgufLoader::new(Path::new(GGUF_PATH)).unwrap();
+        let loader = GgufLoader::new(&gguf_path()).unwrap();
 
         let required_tensors = [
             "model.embed_tokens.weight",
@@ -436,12 +391,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_list_gguf_tensors() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let _loader = GgufLoader::new(Path::new(GGUF_PATH)).unwrap();
+        let _loader = GgufLoader::new(&gguf_path()).unwrap();
 
         let probe_names = [
             "token_embd.weight",
@@ -464,12 +416,9 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_embedding_values_sane() {
-        if skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let emb = weights.get_array2("model.embed_tokens.weight").unwrap();
 
@@ -493,13 +442,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_first_layer_norm_output() {
-        if skip_if_missing(SAFETENSORS_PATH) || skip_if_missing(GGUF_PATH) {
-            return;
-        }
-
-        let st_weights = ModelWeights::new(Path::new(SAFETENSORS_PATH)).unwrap();
-        let gguf_weights = ModelWeights::new(Path::new(GGUF_PATH)).unwrap();
+        let st_weights = ModelWeights::new(&safetensors_path()).unwrap();
+        let gguf_weights = ModelWeights::new(&gguf_path()).unwrap();
 
         let st_norm = st_weights
             .get_array1("model.layers.0.input_layernorm.weight")

@@ -6,26 +6,20 @@
 // ship green today, which is how the live site served a bundle without
 // classification or chat for days.
 //
-//   KJARNI_KJQ_DIR=/tmp/kjq node run.mjs
+//   node run.mjs
 //
-// Needs `crates/kjarni-wasm/pkg` to exist (wasm-pack build --target web) and a
-// directory of .kjq fixtures.
+// Needs `crates/kjarni-wasm/pkg` to exist (wasm-pack build --target web). The
+// .kjq models are the pinned ones in tests/golden/kjq.json, downloaded once.
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { kjqPath } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg");
-const modelDir = process.env.KJARNI_KJQ_DIR;
-
-if (!modelDir) {
-  console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
-  console.error("Build one with scripts/quantize_model.py; see tests/browser/README.md.");
-  process.exit(2);
-}
+const pkgDir = join(here, "../../pkg");
 
 // instantiateStreaming refuses anything that is not application/wasm, and the
 // module graph will not load without the right JS type either.
@@ -40,7 +34,15 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   let file;
   if (url.pathname.startsWith("/pkg/")) file = join(pkgDir, basename(url.pathname));
-  else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/models/")) {
+    try {
+      file = await kjqPath(basename(url.pathname));
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+      return;
+    }
+  }
   else file = join(here, "harness.html");
 
   try {

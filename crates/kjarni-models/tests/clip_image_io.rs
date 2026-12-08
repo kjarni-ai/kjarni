@@ -5,28 +5,29 @@
 
 #![cfg(feature = "image-io")]
 
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
+
 use kjarni_models::models::clip::{ClipVisionModel, decode_image_file};
 use std::path::PathBuf;
 
-fn fixtures() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("KJARNI_CLIP_FIXTURES") {
-        return PathBuf::from(dir)
-            .is_dir()
-            .then(|| PathBuf::from(std::env::var("KJARNI_CLIP_FIXTURES").unwrap()));
-    }
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/clip");
-    dir.is_dir().then_some(dir)
+/// The committed fixtures, from `bench/clip_reference.py` (see their README).
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/clip")
 }
 
-fn model_dir() -> Option<PathBuf> {
-    let dir = std::env::var("KJARNI_CLIP_MODEL")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            let home = std::env::var("HOME").ok()?;
-            Some(PathBuf::from(home).join(".cache/kjarni/laion_CLIP-ViT-B-32-laion2B-s34B-b79K"))
-        })?;
-    dir.is_dir().then_some(dir)
+/// CLIP ViT-B/32, pinned: the model the fixtures were made with.
+fn model_dir() -> PathBuf {
+    golden::model(
+        "kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K",
+        "62a0d1dc58d80853cc6d589bde7b5cdd5962ea26",
+        &[
+            "config.json",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "tokenizer.json",
+        ],
+    )
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
@@ -40,10 +41,7 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 /// anything other than an exact match is a bug in the channel handling.
 #[test]
 fn png_decodes_to_the_original_pixels() {
-    let Some(fx) = fixtures() else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES");
-        return;
-    };
+    let fx = fixtures();
     let raw = std::fs::read(fx.join("fixture.rgb8")).expect("raw rgb");
     let decoded = decode_image_file(&fx.join("fixture.png")).expect("decode png");
 
@@ -59,14 +57,11 @@ fn png_decodes_to_the_original_pixels() {
 /// wrong places rather than an error.
 #[test]
 fn grayscale_and_rgba_become_rgb() {
-    let Some(fx) = fixtures() else { return };
+    let fx = fixtures();
 
     for name in ["fixture_gray.png", "fixture_rgba.png"] {
         let path = fx.join(name);
-        if !path.exists() {
-            eprintln!("skipping {name}: not present");
-            continue;
-        }
+        assert!(path.exists(), "{name} is committed");
         let img = decode_image_file(&path).expect("decode");
         assert_eq!(img.width, 320, "{name} width");
         assert_eq!(img.height, 240, "{name} height");
@@ -85,7 +80,7 @@ fn grayscale_and_rgba_become_rgb() {
 /// Decoding is picked by magic bytes, so a JPEG named `.png` still works.
 #[test]
 fn format_is_detected_from_content_not_extension() {
-    let Some(fx) = fixtures() else { return };
+    let fx = fixtures();
     let jpeg = std::fs::read(fx.join("fixture.jpg")).expect("jpeg bytes");
     let img = kjarni_models::models::clip::decode_image(&jpeg).expect("decode by content");
     assert_eq!((img.width, img.height), (320, 240));
@@ -99,12 +94,9 @@ fn format_is_detected_from_content_not_extension() {
 /// handling, which show up as differences an order of magnitude larger.
 #[test]
 fn jpeg_decoding_agrees_with_an_independent_decoder() {
-    let Some(fx) = fixtures() else { return };
+    let fx = fixtures();
     let reference = fx.join("fixture_jpeg_pil.rgb8");
-    if !reference.exists() {
-        eprintln!("skipping: no fixture_jpeg_pil.rgb8; rerun bench/clip_reference.py");
-        return;
-    }
+    assert!(reference.exists(), "{} is committed", reference.display());
 
     let ours = decode_image_file(&fx.join("fixture.jpg")).expect("decode jpeg");
     let theirs = std::fs::read(reference).expect("reference bytes");
@@ -137,18 +129,15 @@ fn jpeg_decoding_agrees_with_an_independent_decoder() {
 /// compression. A photograph would score far higher, and asserting a high number
 /// here would be asserting something about the fixture, not about the code.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn embedding_from_a_jpeg_tracks_the_reference() {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: fixtures or model missing");
-        return;
-    };
+    let (fx, dir) = (fixtures(), model_dir());
     let reference: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(fx.join("reference.json")).expect("ref"))
             .expect("parse reference");
-    let Some(expected) = reference["png_vs_jpeg_cosine"].as_f64() else {
-        eprintln!("skipping: reference.json predates png_vs_jpeg_cosine");
-        return;
-    };
+    let expected = reference["png_vs_jpeg_cosine"]
+        .as_f64()
+        .expect("reference.json has png_vs_jpeg_cosine");
 
     let model = ClipVisionModel::from_dir(&dir).expect("load vision tower");
     let from_png = model

@@ -1,0 +1,453 @@
+{
+ "audio": {
+  "repo_path": "crates/kjarni/tests/fixtures/speech.wav"
+ },
+ "models": {
+  "openai/whisper-base": {
+   "cases": {
+    "auto": {
+     "ids": [
+      400,
+      370,
+      452,
+      7177,
+      6280,
+      11,
+      1029,
+      406,
+      437,
+      428,
+      1941,
+      393,
+      360,
+      337,
+      291,
+      11,
+      1029,
+      437,
+      291,
+      393,
+      360,
+      337,
+      428,
+      1941,
+      13
+     ],
+     "text": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    "timestamps": {
+     "ids": [
+      50364,
+      400,
+      370,
+      452,
+      7177,
+      6280,
+      11,
+      1029,
+      406,
+      437,
+      428,
+      1941,
+      393,
+      360,
+      337,
+      291,
+      11,
+      1029,
+      437,
+      291,
+      393,
+      360,
+      337,
+      428,
+      1941,
+      13,
+      50914
+     ],
+     "text": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    }
+   },
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "added_tokens.json",
+       "config.json",
+       "generation_config.json",
+       "merges.txt",
+       "model.safetensors",
+       "normalizer.json",
+       "preprocessor_config.json",
+       "special_tokens_map.json",
+       "tokenizer.json",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "openai/whisper-base",
+      "revision": "e37978b90ca9030d5170a5c07aadb050351a65bb"
+     }
+    ]
+   },
+   "multilingual": true
+  },
+  "openai/whisper-base.en": {
+   "cases": {
+    "auto": {
+     "ids": [
+      843,
+      523,
+      616,
+      5891,
+      3399,
+      1265,
+      407,
+      644,
+      534,
+      1499,
+      460,
+      466,
+      329,
+      345,
+      11,
+      1265,
+      644,
+      345,
+      460,
+      466,
+      329,
+      534,
+      1499,
+      13
+     ],
+     "text": " And so my fellow Americans ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans ask not what your country can do for you, ask what you can do for your country."
+    },
+    "timestamps": {
+     "ids": [
+      50363,
+      843,
+      523,
+      616,
+      5891,
+      3399,
+      11,
+      1265,
+      407,
+      644,
+      534,
+      1499,
+      460,
+      466,
+      329,
+      345,
+      11,
+      1265,
+      644,
+      345,
+      460,
+      466,
+      329,
+      534,
+      1499,
+      13,
+      50913
+     ],
+     "text": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    }
+   },
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "added_tokens.json",
+       "config.json",
+       "generation_config.json",
+       "merges.txt",
+       "model.safetensors",
+       "normalizer.json",
+       "preprocessor_config.json",
+       "special_tokens_map.json",
+       "tokenizer.json",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "openai/whisper-base.en",
+      "revision": "911407f4214e0e1d82085af863093ec0b66f9cd6"
+     }
+    ]
+   },
+   "multilingual": false
+  },
+  "openai/whisper-small": {
+   "cases": {
+    "auto": {
+     "ids": [
+      400,
+      370,
+      452,
+      7177,
+      6280,
+      11,
+      1029,
+      406,
+      437,
+      428,
+      1941,
+      393,
+      360,
+      337,
+      291,
+      11,
+      1029,
+      437,
+      291,
+      393,
+      360,
+      337,
+      428,
+      1941,
+      13
+     ],
+     "text": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    },
+    "timestamps": {
+     "ids": [
+      50364,
+      400,
+      370,
+      452,
+      7177,
+      6280,
+      11,
+      1029,
+      406,
+      437,
+      428,
+      1941,
+      393,
+      360,
+      337,
+      291,
+      11,
+      1029,
+      437,
+      291,
+      393,
+      360,
+      337,
+      428,
+      1941,
+      13,
+      50914
+     ],
+     "text": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country."
+    }
+   },
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "added_tokens.json",
+       "config.json",
+       "generation_config.json",
+       "merges.txt",
+       "model.safetensors",
+       "normalizer.json",
+       "preprocessor_config.json",
+       "special_tokens_map.json",
+       "tokenizer.json",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "openai/whisper-small",
+      "revision": "973afd24965f72e36ca33b3055d56a652f456b4d"
+     }
+    ]
+   },
+   "multilingual": true
+  },
+  "openai/whisper-tiny": {
+   "cases": {
+    "auto": {
+     "ids": [
+      400,
+      370,
+      452,
+      7177,
+      6280,
+      1029,
+      406,
+      437,
+      428,
+      1941,
+      393,
+      360,
+      337,
+      291,
+      1029,
+      437,
+      291,
+      393,
+      360,
+      337,
+      428,
+      1941,
+      13
+     ],
+     "text": " And so my fellow Americans ask not what your country can do for you ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+    },
+    "timestamps": {
+     "ids": [
+      50364,
+      400,
+      370,
+      452,
+      7177,
+      6280,
+      1029,
+      406,
+      437,
+      428,
+      1941,
+      393,
+      360,
+      337,
+      291,
+      11,
+      1029,
+      437,
+      291,
+      393,
+      360,
+      337,
+      428,
+      1941,
+      13,
+      50889
+     ],
+     "text": " And so my fellow Americans ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans ask not what your country can do for you, ask what you can do for your country."
+    }
+   },
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "added_tokens.json",
+       "config.json",
+       "generation_config.json",
+       "merges.txt",
+       "model.safetensors",
+       "normalizer.json",
+       "preprocessor_config.json",
+       "special_tokens_map.json",
+       "tokenizer.json",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "openai/whisper-tiny",
+      "revision": "169d4a4341b33bc18d8881c4b69c2e104e1cc0af"
+     }
+    ]
+   },
+   "multilingual": true
+  },
+  "openai/whisper-tiny.en": {
+   "cases": {
+    "auto": {
+     "ids": [
+      843,
+      523,
+      616,
+      5891,
+      3399,
+      1265,
+      407,
+      644,
+      534,
+      1499,
+      460,
+      466,
+      329,
+      345,
+      11,
+      1265,
+      644,
+      345,
+      460,
+      466,
+      329,
+      534,
+      1499,
+      13
+     ],
+     "text": " And so my fellow Americans ask not what your country can do for you, ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans ask not what your country can do for you, ask what you can do for your country."
+    },
+    "timestamps": {
+     "ids": [
+      50363,
+      843,
+      523,
+      616,
+      5891,
+      3399,
+      1265,
+      407,
+      644,
+      534,
+      1499,
+      460,
+      466,
+      329,
+      345,
+      50763,
+      50763,
+      1265,
+      644,
+      345,
+      460,
+      466,
+      329,
+      534,
+      1499,
+      13,
+      50913
+     ],
+     "text": " And so my fellow Americans ask not what your country can do for you ask what you can do for your country.",
+     "with_specials": " And so my fellow Americans ask not what your country can do for you ask what you can do for your country."
+    }
+   },
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "added_tokens.json",
+       "config.json",
+       "generation_config.json",
+       "merges.txt",
+       "model.safetensors",
+       "normalizer.json",
+       "preprocessor_config.json",
+       "special_tokens_map.json",
+       "tokenizer.json",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "openai/whisper-tiny.en",
+      "revision": "87c7102498dcde7456f24cfd30239ca606ed9063"
+     }
+    ]
+   },
+   "multilingual": false
+  }
+ },
+ "transformers": "4.57.3"
+}

@@ -117,9 +117,11 @@ async fn greedy_output_follows_the_schema() {
 async fn sampled_outputs_follow_the_schema() {
     let model = load().await;
     let prompt = chat_prompt("Describe any European capital.");
-    // Hot sampling wanders, and every output must still parse. The bound on
-    // the string makes the schema finish within the token budget; without it
-    // a sampled string can run on past the budget and stop unclosed.
+    // Hot sampling wanders, and every output must still parse. The bounds on
+    // the string and the number make the schema finish within the token
+    // budget; without them a sampled string, or a number's decimals, can run on
+    // past the budget and stop unclosed. JSON Schema can't cap a number's
+    // digits, but an integer with a range is a bounded pattern.
     let hot = DecodingStrategy::Sample(SamplingParams {
         temperature: 1.5,
         top_k: None,
@@ -128,6 +130,8 @@ async fn sampled_outputs_follow_the_schema() {
     });
     let mut schema = city_schema();
     schema["properties"]["city"]["maxLength"] = json!(20);
+    schema["properties"]["population_millions"] =
+        json!({"type": "integer", "minimum": 0, "maximum": 100});
     for _ in 0..5 {
         let out = generate(
             model.clone(),
@@ -143,6 +147,12 @@ async fn sampled_outputs_follow_the_schema() {
         );
         assert!(
             value["city"].as_str().unwrap().chars().count() <= 20,
+            "{out}"
+        );
+        assert!(
+            value["population_millions"]
+                .as_u64()
+                .is_some_and(|n| n <= 100),
             "{out}"
         );
     }

@@ -1,0 +1,876 @@
+{
+ "models": [
+  {
+   "cases": [
+    {
+     "default": "Wo ist der Bahnhof?",
+     "from": "en",
+     "greedy": "Wo ist der Bahnhof?",
+     "input": "Where is the train station?",
+     "prompt": "Where is the train station?",
+     "prompt_ids": [
+      1653,
+      19,
+      4,
+      4339,
+      2663,
+      31,
+      0
+     ],
+     "to": "de"
+    },
+    {
+     "default": "Der Ausschuss hat seine Entscheidung auf das nächste Frühjahr verschoben.",
+     "from": "English",
+     "greedy": "Der Ausschuss hat seine Entscheidung auf das nächste Frühjahr verschoben.",
+     "input": "The committee postponed its decision until next spring.",
+     "prompt": "The committee postponed its decision until next spring.",
+     "prompt_ids": [
+      36,
+      5700,
+      39953,
+      136,
+      1206,
+      943,
+      835,
+      6453,
+      3,
+      0
+     ],
+     "to": "German"
+    },
+    {
+     "default": "Müllers Café öffnet um 19:30 Uhr.",
+     "from": "en",
+     "greedy": "Müllers Café öffnet um 7:30 Uhr.",
+     "input": "Müller's café opens at 7:30.",
+     "prompt": "Müller's café opens at 7:30.",
+     "prompt_ids": [
+      12713,
+      22,
+      6,
+      23194,
+      10661,
+      67,
+      300,
+      9323,
+      3,
+      0
+     ],
+     "to": "de"
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "generation_config.json",
+       "pytorch_model.bin",
+       "source.spm",
+       "target.spm",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "Helsinki-NLP/opus-mt-en-de",
+      "revision": "6183067f769a302e3861815543b9f312c71b0ca4"
+     }
+    ]
+   },
+   "kind": "translate",
+   "repo": "Helsinki-NLP/opus-mt-en-de"
+  },
+  {
+   "cases": [
+    {
+     "default": "I don't have time today.",
+     "from": "de",
+     "greedy": "I don't have time today.",
+     "input": "Ich habe heute keine Zeit.",
+     "prompt": "Ich habe heute keine Zeit.",
+     "prompt_ids": [
+      105,
+      334,
+      666,
+      277,
+      296,
+      3,
+      0
+     ],
+     "to": "en"
+    },
+    {
+     "default": "The road is closed for construction work.",
+     "from": "German",
+     "greedy": "The road is closed for construction work.",
+     "input": "Die Straße ist wegen Bauarbeiten gesperrt.",
+     "prompt": "Die Straße ist wegen Bauarbeiten gesperrt.",
+     "prompt_ids": [
+      55,
+      3766,
+      29,
+      1677,
+      40295,
+      34024,
+      3,
+      0
+     ],
+     "to": "English"
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "generation_config.json",
+       "pytorch_model.bin",
+       "source.spm",
+       "target.spm",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "Helsinki-NLP/opus-mt-de-en",
+      "revision": "1a922f3b32a8e809e17a47d4b32142d8105924e5"
+     }
+    ]
+   },
+   "kind": "translate",
+   "repo": "Helsinki-NLP/opus-mt-de-en"
+  },
+  {
+   "cases": [
+    {
+     "default": "Le temps est beau aujourd'hui.",
+     "from": "en",
+     "greedy": "Le temps est beau aujourd'hui.",
+     "input": "The weather is nice today.",
+     "prompt": ">>fr<< The weather is nice today.",
+     "prompt_ids": [
+      14,
+      46,
+      7032,
+      28,
+      2922,
+      1071,
+      3,
+      0
+     ],
+     "to": "fr"
+    },
+    {
+     "default": "¿Dónde está la biblioteca?",
+     "from": "en",
+     "greedy": "¿Dónde está la biblioteca?",
+     "input": "Where is the library?",
+     "prompt": ">>es<< Where is the library?",
+     "prompt_ids": [
+      16,
+      1132,
+      28,
+      4,
+      12430,
+      19,
+      0
+     ],
+     "to": "es"
+    },
+    {
+     "default": "Vorrei un caffe', per favore.",
+     "from": "en",
+     "greedy": "Vorrei un caffe', per favore.",
+     "input": "I would like a coffee, please.",
+     "prompt": ">>it<< I would like a coffee, please.",
+     "prompt_ids": [
+      41,
+      22,
+      201,
+      217,
+      9,
+      6600,
+      2,
+      1549,
+      3,
+      0
+     ],
+     "to": "Italian"
+    },
+    {
+     "default": "As crianças estão a brincar no jardim.",
+     "from": "en",
+     "greedy": "As crianças estão a brincar no jardim.",
+     "input": "The children are playing in the garden.",
+     "prompt": ">>pt<< The children are playing in the garden.",
+     "prompt_ids": [
+      45,
+      46,
+      518,
+      63,
+      5617,
+      13,
+      4,
+      6048,
+      3,
+      0
+     ],
+     "to": "pt"
+    },
+    {
+     "default": "Bună seara, prieteni.",
+     "from": "en",
+     "greedy": "Bună seara, prieteni.",
+     "input": "Good evening, my friends.",
+     "prompt": ">>ro<< Good evening, my friends.",
+     "prompt_ids": [
+      54,
+      1797,
+      6182,
+      2,
+      154,
+      2463,
+      3,
+      0
+     ],
+     "to": "ro"
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "generation_config.json",
+       "pytorch_model.bin",
+       "source.spm",
+       "target.spm",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "Helsinki-NLP/opus-mt-en-ROMANCE",
+      "revision": "f8f3a28e8b6272d0ccc0290b832f699e154ae431"
+     }
+    ]
+   },
+   "kind": "translate",
+   "repo": "Helsinki-NLP/opus-mt-en-ROMANCE"
+  },
+  {
+   "cases": [
+    {
+     "default": "It's a good weather today.",
+     "from": "is",
+     "greedy": "It's a good weather today.",
+     "input": "Veðrið er gott í dag.",
+     "prompt": "Veðrið er gott í dag.",
+     "prompt_ids": [
+      4852,
+      7898,
+      148,
+      15,
+      669,
+      13,
+      407,
+      2,
+      0
+     ],
+     "to": "en"
+    },
+    {
+     "default": "Thord lives in Reykjavík and works at the hospital.",
+     "from": "Icelandic",
+     "greedy": "Thord lives in Reykjavík and works at the hospital.",
+     "input": "Þórður býr í Reykjavík og vinnur á spítalanum.",
+     "prompt": "Þórður býr í Reykjavík og vinnur á spítalanum.",
+     "prompt_ids": [
+      3632,
+      71,
+      1581,
+      4802,
+      13,
+      23161,
+      11,
+      4210,
+      17,
+      26903,
+      2,
+      0
+     ],
+     "to": "English"
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "generation_config.json",
+       "pytorch_model.bin",
+       "source.spm",
+       "target.spm",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "Helsinki-NLP/opus-mt-is-en",
+      "revision": "9c8013f3466cda98e801d63e607120c6178baa13"
+     }
+    ]
+   },
+   "kind": "translate",
+   "repo": "Helsinki-NLP/opus-mt-is-en"
+  },
+  {
+   "cases": [
+    {
+     "default": "Veđriđ er gott í dag.",
+     "from": "en",
+     "greedy": "Veđriđ er gott í dag.",
+     "input": "The weather is nice today.",
+     "prompt": "The weather is nice today.",
+     "prompt_ids": [
+      62,
+      10343,
+      27,
+      1444,
+      736,
+      2,
+      0
+     ],
+     "to": "is"
+    },
+    {
+     "default": "Viđ förum í sundlaugina á morgun.",
+     "from": "en",
+     "greedy": "Viđ förum í sundlaugina á morgun.",
+     "input": "We are going to the swimming pool tomorrow.",
+     "prompt": "We are going to the swimming pool tomorrow.",
+     "prompt_ids": [
+      128,
+      54,
+      303,
+      10,
+      4,
+      21061,
+      9525,
+      2659,
+      2,
+      0
+     ],
+     "to": "is"
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "generation_config.json",
+       "pytorch_model.bin",
+       "source.spm",
+       "target.spm",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "Helsinki-NLP/opus-mt-en-is",
+      "revision": "5fd990e8cfe41bcf3169ff12d0ffbe5910a3b897"
+     }
+    ]
+   },
+   "kind": "translate",
+   "repo": "Helsinki-NLP/opus-mt-en-is"
+  },
+  {
+   "cases": [
+    {
+     "default": "How old are you?",
+     "from": "English",
+     "greedy": "Wie old sind Sie?",
+     "input": "How old are you?",
+     "prompt": "translate English to German: How old are you?",
+     "prompt_ids": [
+      13959,
+      1566,
+      12,
+      2968,
+      10,
+      571,
+      625,
+      33,
+      25,
+      58,
+      1
+     ],
+     "to": "German"
+    },
+    {
+     "default": "La maison est superbe.",
+     "from": "en",
+     "greedy": "Le roi est d'une grande ville.",
+     "input": "The house is wonderful.",
+     "prompt": "translate English to French: The house is wonderful.",
+     "prompt_ids": [
+      13959,
+      1566,
+      12,
+      2379,
+      10,
+      37,
+      629,
+      19,
+      1627,
+      5,
+      1
+     ],
+     "to": "fr"
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "generation_config.json",
+       "model.safetensors",
+       "special_tokens_map.json",
+       "spiece.model",
+       "tokenizer.json",
+       "tokenizer_config.json"
+      ],
+      "repo": "google/flan-t5-base",
+      "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2"
+     }
+    ]
+   },
+   "kind": "translate",
+   "repo": "google/flan-t5-base"
+  },
+  {
+   "cases": [
+    {
+     "default": " The tower is 324 metres (1,063 ft) tall, about the same height as an 81-storey building . It was the first structure to reach a height of 300 metres . Excluding transmitters, it is the second tallest free-standing structure in France after the Millau Viaduct .",
+     "from": null,
+     "greedy": " The Eiffel Tower is 324 metres tall, about the same height as an 81-storey building . It is the tallest structure in Paris and is the second tallest free-standing structure in France . It was the first structure to reach a height of 300 metres .",
+     "input": "The tower is 324 metres (1,063 ft) tall, about the same height as an 81-storey building, and the tallest structure in Paris. Its base is square, measuring 125 metres (410 ft) on each side. During its construction, the Eiffel Tower surpassed the Washington Monument to become the tallest man-made structure in the world, a title it held for 41 years until the Chrysler Building in New York City was finished in 1930. It was the first structure to reach a height of 300 metres. Due to the addition of a broadcasting aerial at the top of the tower in 1957, it is now taller than the Chrysler Building by 5.2 metres (17 ft). Excluding transmitters, the Eiffel Tower is the second tallest free-standing structure in France after the Millau Viaduct.",
+     "prompt": "The tower is 324 metres (1,063 ft) tall, about the same height as an 81-storey building, and the tallest structure in Paris. Its base is square, measuring 125 metres (410 ft) on each side. During its construction, the Eiffel Tower surpassed the Washington Monument to become the tallest man-made structure in the world, a title it held for 41 years until the Chrysler Building in New York City was finished in 1930. It was the first structure to reach a height of 300 metres. Due to the addition of a broadcasting aerial at the top of the tower in 1957, it is now taller than the Chrysler Building by 5.2 metres (17 ft). Excluding transmitters, the Eiffel Tower is the second tallest free-standing structure in France after the Millau Viaduct.",
+     "prompt_ids": [
+      0,
+      133,
+      9368,
+      16,
+      36593,
+      7472,
+      36,
+      134,
+      6,
+      4124,
+      246,
+      16935,
+      43,
+      6764,
+      6,
+      59,
+      5,
+      276,
+      6958,
+      25,
+      41,
+      7694,
+      12,
+      8005,
+      219,
+      745,
+      6,
+      8,
+      5,
+      28038,
+      3184,
+      11,
+      2201,
+      4,
+      3139,
+      1542,
+      16,
+      3925,
+      6,
+      14978,
+      10529,
+      7472,
+      36,
+      31132,
+      16935,
+      43,
+      15,
+      349,
+      526,
+      4,
+      1590,
+      63,
+      1663,
+      6,
+      5,
+      381,
+      4822,
+      523,
+      7186,
+      17068,
+      5,
+      663,
+      23001,
+      7,
+      555,
+      5,
+      28038,
+      313,
+      12,
+      7078,
+      3184,
+      11,
+      5,
+      232,
+      6,
+      10,
+      1270,
+      24,
+      547,
+      13,
+      3492,
+      107,
+      454,
+      5,
+      15465,
+      6919,
+      11,
+      188,
+      469,
+      412,
+      21,
+      1550,
+      11,
+      15891,
+      4,
+      85,
+      21,
+      5,
+      78,
+      3184,
+      7,
+      1338,
+      10,
+      6958,
+      9,
+      2993,
+      7472,
+      4,
+      11050,
+      7,
+      5,
+      1285,
+      9,
+      10,
+      16687,
+      14278,
+      23,
+      5,
+      299,
+      9,
+      5,
+      9368,
+      11,
+      23778,
+      6,
+      24,
+      16,
+      122,
+      26647,
+      87,
+      5,
+      15465,
+      6919,
+      30,
+      195,
+      4,
+      176,
+      7472,
+      36,
+      1360,
+      16935,
+      322,
+      3015,
+      19586,
+      25556,
+      2696,
+      6,
+      5,
+      381,
+      4822,
+      523,
+      7186,
+      16,
+      5,
+      200,
+      28038,
+      481,
+      12,
+      8190,
+      3184,
+      11,
+      1470,
+      71,
+      5,
+      5388,
+      1180,
+      16376,
+      625,
+      21491,
+      4,
+      2
+     ],
+     "to": null
+    },
+    {
+     "default": " The plan adds two lines and raises evening frequency to every ten minutes . Opponents say the cost, estimated at 2.1 billion kronur, should be covered by the state . The new harbour district is expected to house 4,000 residents by 2030 . The first new line is due to open next autumn .",
+     "from": null,
+     "greedy": " The plan adds two lines and raises evening frequency to every ten minutes . Opponents say the cost should be covered by the state rather than the city . The first new line is due to open next autumn . The harbour district is expected to house 4,000 residents by 2030 .",
+     "input": "Reykjavik's city council voted on Tuesday to extend the bus network to the new harbour district, which is expected to house 4,000 residents by 2030. The plan adds two lines and raises evening frequency to every ten minutes. Opponents said the cost, estimated at 2.1 billion kronur, should be covered by the state rather than the city. The first new line is due to open next autumn.",
+     "prompt": "Reykjavik's city council voted on Tuesday to extend the bus network to the new harbour district, which is expected to house 4,000 residents by 2030. The plan adds two lines and raises evening frequency to every ten minutes. Opponents said the cost, estimated at 2.1 billion kronur, should be covered by the state rather than the city. The first new line is due to open next autumn.",
+     "prompt_ids": [
+      0,
+      500,
+      2981,
+      36085,
+      1469,
+      967,
+      18,
+      343,
+      1676,
+      2763,
+      15,
+      294,
+      7,
+      4442,
+      5,
+      2353,
+      1546,
+      7,
+      5,
+      92,
+      23849,
+      1418,
+      6,
+      61,
+      16,
+      421,
+      7,
+      790,
+      204,
+      6,
+      151,
+      1196,
+      30,
+      12060,
+      4,
+      20,
+      563,
+      3639,
+      80,
+      2301,
+      8,
+      7700,
+      1559,
+      13135,
+      7,
+      358,
+      2724,
+      728,
+      4,
+      11053,
+      19245,
+      26,
+      5,
+      701,
+      6,
+      2319,
+      23,
+      132,
+      4,
+      134,
+      325,
+      449,
+      2839,
+      710,
+      6,
+      197,
+      28,
+      2913,
+      30,
+      5,
+      194,
+      1195,
+      87,
+      5,
+      343,
+      4,
+      20,
+      78,
+      92,
+      516,
+      16,
+      528,
+      7,
+      490,
+      220,
+      13270,
+      4,
+      2
+     ],
+     "to": null
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "merges.txt",
+       "pytorch_model.bin",
+       "tokenizer_config.json",
+       "vocab.json"
+      ],
+      "repo": "sshleifer/distilbart-cnn-12-6",
+      "revision": "a4f8f3ea906ed274767e9906dbaede7531d660ff"
+     }
+    ]
+   },
+   "kind": "summarize",
+   "repo": "sshleifer/distilbart-cnn-12-6"
+  },
+  {
+   "cases": [
+    {
+     "default": "A new bus network in Reykjavik has been approved by the city council, bringing the city's bus network to a new level.",
+     "from": null,
+     "greedy": "A new bus network in Reykjavik has been approved by the government. But opponents say the cost of the upgrade should be covered by the state.",
+     "input": "Reykjavik's city council voted on Tuesday to extend the bus network to the new harbour district, which is expected to house 4,000 residents by 2030. The plan adds two lines and raises evening frequency to every ten minutes. Opponents said the cost, estimated at 2.1 billion kronur, should be covered by the state rather than the city. The first new line is due to open next autumn.",
+     "prompt": "summarize: Reykjavik's city council voted on Tuesday to extend the bus network to the new harbour district, which is expected to house 4,000 residents by 2030. The plan adds two lines and raises evening frequency to every ten minutes. Opponents said the cost, estimated at 2.1 billion kronur, should be covered by the state rather than the city. The first new line is due to open next autumn.",
+     "prompt_ids": [
+      21603,
+      10,
+      419,
+      63,
+      157,
+      1191,
+      21346,
+      31,
+      7,
+      690,
+      6098,
+      3,
+      11060,
+      30,
+      2818,
+      12,
+      4285,
+      8,
+      2601,
+      1229,
+      12,
+      8,
+      126,
+      26401,
+      3939,
+      6,
+      84,
+      19,
+      1644,
+      12,
+      629,
+      3,
+      13161,
+      2797,
+      57,
+      23939,
+      5,
+      37,
+      515,
+      617,
+      7,
+      192,
+      2356,
+      11,
+      3033,
+      7,
+      2272,
+      7321,
+      12,
+      334,
+      3,
+      324,
+      676,
+      5,
+      4495,
+      9977,
+      7,
+      243,
+      8,
+      583,
+      6,
+      5861,
+      44,
+      3,
+      14489,
+      2108,
+      3,
+      22318,
+      29,
+      450,
+      6,
+      225,
+      36,
+      2303,
+      57,
+      8,
+      538,
+      1066,
+      145,
+      8,
+      690,
+      5,
+      37,
+      166,
+      126,
+      689,
+      19,
+      788,
+      12,
+      539,
+      416,
+      15417,
+      5,
+      1
+     ],
+     "to": null
+    }
+   ],
+   "dir": {
+    "folder": [
+     {
+      "files": [
+       "config.json",
+       "generation_config.json",
+       "model.safetensors",
+       "special_tokens_map.json",
+       "spiece.model",
+       "tokenizer.json",
+       "tokenizer_config.json"
+      ],
+      "repo": "google/flan-t5-base",
+      "revision": "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2"
+     }
+    ]
+   },
+   "kind": "summarize",
+   "repo": "google/flan-t5-base"
+  }
+ ],
+ "torch": "2.9.1+cu128",
+ "transformers": "4.57.3"
+}

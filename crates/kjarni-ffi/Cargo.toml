@@ -47,5 +47,6 @@ workspace = true
 
 [dev-dependencies]
 tempfile = "3.23.0"
+reqwest = { workspace = true }
 # The live test reads its audio fixture as a microphone would record it.
 kjarni-transformers = { workspace = true }

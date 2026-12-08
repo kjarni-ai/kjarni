@@ -243,23 +243,6 @@ mod tests {
         (dir, path)
     }
 
-    /// A snapshot of `repo` in the Hugging Face cache that has `file`.
-    fn cached(repo: &str, file: &str) -> Option<std::ffi::CString> {
-        let home = std::env::var_os("HF_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME")
-                    .map(|h| std::path::Path::new(&h).join(".cache/huggingface"))
-            })?;
-        let snapshots = home.join(format!("hub/models--{}/snapshots", repo.replace('/', "--")));
-        std::fs::read_dir(snapshots)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .find(|p| p.join(file).exists())
-            .map(|p| std::ffi::CString::new(p.to_str().unwrap()).unwrap())
-    }
-
     #[test]
     fn a_folder_of_another_family_is_invalid_config() {
         let (_dir, path) = folder_of("bart");
@@ -277,11 +260,21 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads opus-mt-en-ROMANCE"]
     fn translates_from_a_marian_folder() {
-        let Some(path) = cached("Helsinki-NLP/opus-mt-en-ROMANCE", "pytorch_model.bin") else {
-            eprintln!("skipping: opus-mt-en-ROMANCE not in the Hugging Face cache");
-            return;
-        };
+        let dir = crate::test_models::golden::model(
+            "Helsinki-NLP/opus-mt-en-ROMANCE",
+            "f8f3a28e8b6272d0ccc0290b832f699e154ae431",
+            &[
+                "config.json",
+                "pytorch_model.bin",
+                "source.spm",
+                "target.spm",
+                "vocab.json",
+                "tokenizer_config.json",
+            ],
+        );
+        let path = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
         unsafe {
             let mut config = kjarni_translator_config_default();
             config.model_path = path.as_ptr();
@@ -347,11 +340,9 @@ mod tests {
     }
 
     #[test]
-    fn translates_when_the_model_is_present() {
-        if !kjarni::registry::is_model_downloaded("flan-t5-base").unwrap_or(false) {
-            eprintln!("skipping: flan-t5-base is not downloaded");
-            return;
-        }
+    #[ignore = "downloads flan-t5-base"]
+    fn translates_with_flan_t5_base() {
+        crate::test_models::ensure("flan-t5-base", false);
         unsafe {
             let mut config = kjarni_translator_config_default();
             config.quiet = 1;

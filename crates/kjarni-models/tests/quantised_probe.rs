@@ -13,19 +13,25 @@
 //! Run with `--nocapture`; it reports rather than asserting a threshold, because
 //! the number is the point.
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
+
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use std::time::Instant;
 
 use kjarni_models::SentenceEncoder;
 use kjarni_models::models::qwen::QwenModel;
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::tensor::DType;
 use kjarni_transformers::traits::Device;
 
-fn model_dir() -> Option<PathBuf> {
-    let d = kjarni_transformers::models::get_default_cache_dir()
-        .join("sentence-transformers_all-MiniLM-L6-v2");
-    d.join("model.safetensors").exists().then_some(d)
+/// A published `.kjq` file, pinned in `tests/golden/kjq.json`, downloaded once.
+fn published_kjq(name: &str) -> Vec<u8> {
+    let path = golden::path(&golden::load("kjq")[name]);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
 }
 
 /// Encoders cannot run quantised, and this records why.
@@ -38,10 +44,7 @@ fn model_dir() -> Option<PathBuf> {
 #[tokio::test]
 #[cfg_attr(debug_assertions, ignore = "run with --release")]
 async fn encoders_do_not_support_quantised_weights() {
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: minilm-l6-v2 not cached");
-        return;
-    };
+    let dir = registry::ensure(ModelType::MiniLML6V2);
 
     let cfg = ModelLoadConfig {
         target_dtype: Some(DType::Q8_0),
@@ -65,16 +68,11 @@ async fn encoders_do_not_support_quantised_weights() {
 /// fused path is reachable with quantised weights, keeping `.kjq` quantised
 /// buys nothing until that path learns the other dtypes.
 #[tokio::test]
-#[cfg_attr(debug_assertions, ignore = "run with --release")]
+#[ignore = "downloads qwen2.5-0.5b-instruct"]
 async fn can_a_decoder_run_quantised() {
     use kjarni_transformers::pipeline::DecoderLoader;
 
-    let dir =
-        kjarni_transformers::models::get_default_cache_dir().join("Qwen_Qwen2.5-0.5B-Instruct");
-    if !dir.join("model.safetensors").exists() {
-        eprintln!("skipping: qwen2.5-0.5b not cached");
-        return;
-    }
+    let dir = registry::ensure(ModelType::Qwen2_5_0_5B_Instruct);
 
     use kjarni_transformers::common::GenerationConfig;
     use kjarni_transformers::decoder::generator::DecoderGenerator;
@@ -135,39 +133,32 @@ async fn can_a_decoder_run_quantised() {
 fn kjq_container_reads_both_encodings() {
     use kjarni_transformers::weights::kjq::{self, KjqEncoding};
 
-    let dir = std::env::var("KJARNI_KJQ_DIR").unwrap_or_else(|_| "/tmp/kjq".into());
-    let v1 = std::path::Path::new(&dir).join("all-MiniLM-L6-v2-q8.kjq");
-    let v8 = std::path::Path::new(&dir).join("all-MiniLM-L6-v2-kjq8.kjq");
+    let u = kjq::unpack(&published_kjq("all-MiniLM-L6-v2-q8")).expect("KJQ1 must still unpack");
+    assert_eq!(u.encoding, KjqEncoding::Kjq1);
+    assert!(!u.config_json.is_empty() && !u.tokenizer_json.is_empty());
+    eprintln!("  KJQ1: {} bytes of f32 safetensors", u.safetensors.len());
 
-    if let Ok(bytes) = std::fs::read(&v1) {
-        let u = kjq::unpack(&bytes).expect("KJQ1 must still unpack");
-        assert_eq!(u.encoding, KjqEncoding::Kjq1);
-        assert!(!u.config_json.is_empty() && !u.tokenizer_json.is_empty());
-        eprintln!("  KJQ1: {} bytes of f32 safetensors", u.safetensors.len());
-    } else {
-        eprintln!("  skipping KJQ1: {} not present", v1.display());
+    // A small KJQ8 made from the committed tiny BERT by
+    // `quantize_model.py --format kjq8`.
+    let v8 = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/kjq/tiny-bert-kjq8.kjq");
+    let bytes = std::fs::read(&v8).unwrap_or_else(|e| panic!("{} is committed: {e}", v8.display()));
+    let u = kjq::unpack(&bytes).expect("KJQ8 must unpack");
+    assert_eq!(u.encoding, KjqEncoding::Kjq8);
+    assert!(!u.config_json.is_empty() && !u.tokenizer_json.is_empty());
+    assert!(!u.blocks.is_empty(), "KJQ8 must yield block tensors");
+    let total: usize = u.blocks.iter().map(|b| b.bytes.len()).sum();
+    // 34 bytes per block: one f16 scale plus 32 int8 values.
+    for b in &u.blocks {
+        let expected = b.shape[0] * b.shape[1] / 32 * 34;
+        assert_eq!(
+            b.bytes.len(),
+            expected,
+            "{} has the wrong block length",
+            b.name
+        );
     }
-
-    if let Ok(bytes) = std::fs::read(&v8) {
-        let u = kjq::unpack(&bytes).expect("KJQ8 must unpack");
-        assert_eq!(u.encoding, KjqEncoding::Kjq8);
-        assert!(!u.config_json.is_empty() && !u.tokenizer_json.is_empty());
-        assert!(!u.blocks.is_empty(), "KJQ8 must yield block tensors");
-        let total: usize = u.blocks.iter().map(|b| b.bytes.len()).sum();
-        // 34 bytes per block: one f16 scale plus 32 int8 values.
-        for b in &u.blocks {
-            let expected = b.shape[0] * b.shape[1] / 32 * 34;
-            assert_eq!(
-                b.bytes.len(),
-                expected,
-                "{} has the wrong block length",
-                b.name
-            );
-        }
-        eprintln!("  KJQ8: {} block tensors, {total} bytes", u.blocks.len());
-    } else {
-        eprintln!("  skipping KJQ8: {} not present", v8.display());
-    }
+    eprintln!("  KJQ8: {} block tensors, {total} bytes", u.blocks.len());
 }
 
 /// An unknown magic must be rejected, and say what it expected.
@@ -190,22 +181,15 @@ fn kjq_rejects_an_unknown_magic() {
 /// browser can load this model only if the weights stay in blocks from the
 /// container all the way into the decoder.
 #[tokio::test]
-#[cfg_attr(debug_assertions, ignore = "generation is far too slow unoptimised")]
+#[ignore = "downloads qwen05b-q8.kjq (530 MB)"]
 async fn kjq8_decoder_loads_and_generates() {
     use kjarni_transformers::common::GenerationConfig;
     use kjarni_transformers::decoder::generator::DecoderGenerator;
     use kjarni_transformers::pipeline::DecoderLoader;
     use kjarni_transformers::weights::kjq::{self, KjqEncoding};
 
-    let dir = std::env::var("KJARNI_KJQ_DIR").unwrap_or_else(|_| "/tmp/kjq".into());
-    // Named `-q8` though it carries KJQ8: that is the basename the published
-    // path uses, and the fixture builder follows it.
-    let path = std::path::Path::new(&dir).join("qwen05b-q8.kjq");
-    let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skipping: {} not present", path.display());
-        eprintln!("  build it with: quantize_model.py --format kjq8");
-        return;
-    };
+    // Named `-q8` though it carries KJQ8: that is the published basename.
+    let bytes = published_kjq("qwen05b-q8");
 
     let unpacked = kjq::unpack(&bytes).expect("unpack KJQ8");
     assert_eq!(unpacked.encoding, KjqEncoding::Kjq8);
@@ -282,12 +266,7 @@ async fn kjq8_decoder_loads_onto_the_gpu() {
     use kjarni_transformers::pipeline::DecoderLoader;
     use kjarni_transformers::weights::kjq::{self, KjqEncoding};
 
-    let dir = std::env::var("KJARNI_KJQ_DIR").unwrap_or_else(|_| "/tmp/kjq".into());
-    let path = std::path::Path::new(&dir).join("qwen05b-q8.kjq");
-    let Ok(bytes) = std::fs::read(&path) else {
-        eprintln!("skipping: {} not present", path.display());
-        return;
-    };
+    let bytes = published_kjq("qwen05b-q8");
 
     let unpacked = kjq::unpack(&bytes).expect("unpack KJQ8");
     assert_eq!(unpacked.encoding, KjqEncoding::Kjq8);

@@ -7,22 +7,19 @@
 //! en-ROMANCE, which takes the target as a `>>code<<` token), BART in
 //! pytorch_model.bin with vocab.json and merges.txt, and T5 in safetensors.
 //!
-//! Runs when `KJARNI_SEQ2SEQ_REFERENCE` names the file the reference script
-//! writes:
+//! Golden values: `tests/golden/seq2seq.json`, from `scripts/references/seq2seq.py`.
 //!
-//!     KJARNI_SEQ2SEQ_REFERENCE=ref.json \
-//!         cargo test --release -p kjarni --test seq2seq_from_folder -- --nocapture
+//!     cargo test --release -p kjarni --test seq2seq_from_folder -- --ignored --nocapture
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use kjarni::summarizer::Summarizer;
 use kjarni::translator::Translator;
 use serde_json::Value;
 
-fn reference() -> Option<Value> {
-    let Ok(path) = std::env::var("KJARNI_SEQ2SEQ_REFERENCE") else {
-        eprintln!("skipping: KJARNI_SEQ2SEQ_REFERENCE not set");
-        return None;
-    };
-    Some(serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap())
+fn reference() -> Value {
+    golden::load("seq2seq")
 }
 
 fn models<'a>(reference: &'a Value, kind: &'a str) -> impl Iterator<Item = &'a Value> {
@@ -34,15 +31,16 @@ fn models<'a>(reference: &'a Value, kind: &'a str) -> impl Iterator<Item = &'a V
 }
 
 #[tokio::test]
+#[ignore = "downloads translation models"]
 async fn translation_from_a_folder_matches_transformers() {
-    let Some(reference) = reference() else { return };
+    let reference = reference();
     let mut failures = Vec::new();
     for model in models(&reference, "translate") {
         let repo = model["repo"].as_str().unwrap();
-        let dir = model["dir"].as_str().unwrap();
+        let dir = golden::path(&model["dir"]);
         for greedy in [false, true] {
             let mut builder = Translator::builder("")
-                .model_path(dir)
+                .model_path(&dir)
                 .cpu()
                 .with_load_config(|b| b.f32())
                 .quiet();
@@ -83,15 +81,16 @@ async fn translation_from_a_folder_matches_transformers() {
 }
 
 #[tokio::test]
+#[ignore = "downloads summarization models"]
 async fn summarization_from_a_folder_matches_transformers() {
-    let Some(reference) = reference() else { return };
+    let reference = reference();
     let mut failures = Vec::new();
     for model in models(&reference, "summarize") {
         let repo = model["repo"].as_str().unwrap();
-        let dir = model["dir"].as_str().unwrap();
+        let dir = golden::path(&model["dir"]);
         for greedy in [false, true] {
             let mut builder = Summarizer::builder("")
-                .model_path(dir)
+                .model_path(&dir)
                 .cpu()
                 .with_load_config(|b| b.f32())
                 .quiet();
@@ -117,18 +116,13 @@ async fn summarization_from_a_folder_matches_transformers() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// Refusals that need no model: a folder whose family cannot do the task.
+/// Refusals: a folder whose family cannot do the task.
 #[tokio::test]
+#[ignore = "downloads a Marian and a BART model"]
 async fn folders_of_the_wrong_family_are_refused() {
-    let Some(reference) = reference() else { return };
-    let marian = models(&reference, "translate").next().unwrap()["dir"]
-        .as_str()
-        .unwrap()
-        .to_string();
-    let bart = models(&reference, "summarize").next().unwrap()["dir"]
-        .as_str()
-        .unwrap()
-        .to_string();
+    let reference = reference();
+    let marian = golden::path(&models(&reference, "translate").next().unwrap()["dir"]);
+    let bart = golden::path(&models(&reference, "summarize").next().unwrap()["dir"]);
 
     let err = Summarizer::builder("")
         .model_path(&marian)

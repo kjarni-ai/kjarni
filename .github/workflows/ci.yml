@@ -126,31 +126,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      # For the quantizer's own tests. The .kjq files the Rust tests read are the
+      # published ones, pinned in tests/golden/kjq.json and downloaded by the tests.
       - name: Install quantizer dependencies
         run: pip install -r crates/kjarni-wasm/scripts/requirements.txt
-
-      # Both the kjarni-models and kjarni-wasm .kjq suites look for fixtures in a
-      # sibling website checkout that CI does not have. All of them skipped and
-      # passed green while testing nothing. Export the fixtures here from the
-      # weights already cached above; KJARNI_KJQ_DIR makes a missing one fail loudly.
-      - name: Export .kjq fixtures
-        run: |
-          set -euo pipefail
-          mkdir -p /tmp/kjq
-          Q="python3 crates/kjarni-wasm/scripts/quantize_model.py"
-          C="$HOME/.cache/kjarni"
-          $Q --model-dir "$C/sentence-transformers_all-MiniLM-L6-v2"                   --output /tmp/kjq/all-MiniLM-L6-v2-q8.kjq
-          $Q --model-dir "$C/cross-encoder_ms-marco-MiniLM-L-6-v2"                     --output /tmp/kjq/ms-marco-MiniLM-L-6-v2-q8.kjq
-          $Q --model-dir "$C/distilbert_distilbert-base-uncased-finetuned-sst-2-english" --output /tmp/kjq/distilbert-sentiment-q8.kjq
-          $Q --model-dir "$C/Qwen_Qwen2.5-0.5B-Instruct"                               --output /tmp/kjq/qwen05b-q8.kjq
-          # whisper-tiny is not in the registry; its transcripts are pinned to this revision.
-          W=/tmp/whisper-tiny
-          mkdir -p "$W"
-          for f in config.json tokenizer.json model.safetensors; do
-            curl -fsSL -o "$W/$f" "https://huggingface.co/openai/whisper-tiny/resolve/169d4a4341b33bc18d8881c4b69c2e104e1cc0af/$f"
-          done
-          $Q --format f32 --model-dir "$W" --output /tmp/kjq/whisper-tiny-f32.kjq
-          ls -la /tmp/kjq
 
       # Run from the scripts directory: `discover -s <nested/path>` fails with
       # "Start directory is not importable" unless the tree is a package.
@@ -168,8 +147,6 @@ jobs:
       # encoder capacity check -- and would pay fat LTO for no benefit here.
       # See [profile.ci] in the root Cargo.toml.
       - name: Run tests (optimised)
-        env:
-          KJARNI_KJQ_DIR: /tmp/kjq
         run: cargo test --workspace --profile ci --features kjarni-models/image-io
 
   # ─── GPU kernels on lavapipe ────────────────────────────────────
@@ -259,8 +236,6 @@ jobs:
       # GPU tests self-skip via SkippableFact when no adapter is present,
       # so the whole suite runs on a CPU-only runner.
       - name: Run C# tests
-        env:
-          KJARNI_SKIP_HEAVY: "1"
         run: >
           dotnet test
           crates/kjarni-ffi/bindings/csharp/Kjarni.sln
@@ -337,9 +312,9 @@ jobs:
         run: cargo build --release --package kjarni-cli
 
       # The C++ job is the one that runs every capability against a real model,
-      # about 4GB in all. The other binding jobs set KJARNI_SKIP_HEAVY, since
-      # each would otherwise cache its own copy and together overrun the
-      # repository's 10GB cache.
+      # about 4GB in all. The other binding jobs skip their heavy tests on CI
+      # (GitHub Actions sets CI), since each would otherwise cache its own copy
+      # and together overrun the repository's 10GB cache.
       - name: Download models used by the C++ tests
         run: |
           CLI=./target/release/kjarni
@@ -512,8 +487,6 @@ jobs:
       # `go test ./...` stays hermetic for anyone who has cloned the module.
       - name: Run Go integration tests
         working-directory: crates/kjarni-ffi/bindings/go
-        env:
-          KJARNI_SKIP_HEAVY: "1"
         run: go test -tags integration -v ./...
 
   # ─── Python binding tests ───────────────────────────────────────
@@ -557,8 +530,6 @@ jobs:
 
       - name: Run Python tests
         working-directory: crates/kjarni-ffi/bindings/python
-        env:
-          KJARNI_SKIP_HEAVY: "1"
         run: python3 -m unittest discover -s tests -p "test_*.py" -v
 
   # ─── WASM check (kjarni-transformers engine) ────────────────────
@@ -655,16 +626,6 @@ jobs:
           cargo build --release --package kjarni-cli
           ./target/release/kjarni model download minilm-l6-v2
 
-      # Served locally rather than fetched from Hugging Face: the point of this
-      # job is the bundle, and a network hiccup should not turn into a red build.
-      - name: Export the .kjq fixture
-        run: |
-          pip install -r crates/kjarni-wasm/scripts/requirements.txt
-          mkdir -p /tmp/kjq
-          python3 crates/kjarni-wasm/scripts/quantize_model.py \
-            --model-dir ~/.cache/kjarni/sentence-transformers_all-MiniLM-L6-v2 \
-            --output /tmp/kjq/all-MiniLM-L6-v2-q8.kjq
-
       - name: Install the browser
         working-directory: crates/kjarni-wasm/tests/browser
         run: |
@@ -673,8 +634,6 @@ jobs:
 
       - name: Run
         working-directory: crates/kjarni-wasm/tests/browser
-        env:
-          KJARNI_KJQ_DIR: /tmp/kjq
         run: node run.mjs
 
       # The TypeScript wrapper on top of the bundle, served from the page's own
@@ -687,8 +646,6 @@ jobs:
 
       - name: Run the wrapper
         working-directory: crates/kjarni-wasm/tests/browser
-        env:
-          KJARNI_KJQ_DIR: /tmp/kjq
         run: node wrapper.mjs
 
   # ─── Linux x86_64 ──────────────────────────────────────────────
@@ -864,7 +821,6 @@ jobs:
         shell: bash
         env:
           KJARNI_CACHE_DIR: ${{ runner.temp }}/kjarni-models
-          KJARNI_SKIP_HEAVY: "1"
         run: |
           ./target/x86_64-pc-windows-msvc/release/kjarni.exe model download minilm-l6-v2
           ./target/x86_64-pc-windows-msvc/release/kjarni.exe model download distilbert-sentiment

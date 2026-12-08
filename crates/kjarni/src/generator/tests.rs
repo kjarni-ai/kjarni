@@ -336,19 +336,17 @@ mod integration_tests {
     use futures::StreamExt;
     use kjarni_transformers::common::DecodingStrategy;
 
-    fn model_available(model: &str) -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name(model)
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_basic_generation() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -372,11 +370,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_generation_produces_text() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -402,11 +398,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_generation_with_max_tokens() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -422,11 +416,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_greedy_generation() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -449,11 +441,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_greedy_actually_greedy() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -476,11 +466,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_generation_with_config_override() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -505,11 +493,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_streaming_generation() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -534,11 +520,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_stream_matches_generate() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -567,11 +551,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_stream_text_convenience() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -612,11 +594,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_generator_accessors() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -635,11 +615,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_sequential_generation() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = Generator::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -664,11 +642,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_concurrent_generation() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let r#gen = std::sync::Arc::new(
             Generator::builder("qwen2.5-0.5b-instruct")
@@ -703,11 +679,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_module_generate_function() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let result = generate("qwen2.5-0.5b-instruct", "Hello").await;
         assert!(result.is_ok());

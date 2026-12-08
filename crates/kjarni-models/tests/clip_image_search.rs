@@ -6,32 +6,33 @@
 
 #![cfg(feature = "image-io")]
 
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
+
 use kjarni_models::models::clip::ImageIndex;
 use std::path::PathBuf;
 
-/// Committed alongside the other fixtures, so this runs with nothing set up.
-fn photos() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("KJARNI_CLIP_PHOTOS") {
-        let dir = PathBuf::from(dir);
-        return dir.is_dir().then_some(dir);
-    }
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/clip/photos");
-    dir.is_dir().then_some(dir)
+/// The committed photos, from `bench/clip_reference.py`.
+fn photos() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/clip/photos")
 }
 
-fn model_dir() -> Option<PathBuf> {
-    let dir = std::env::var("KJARNI_CLIP_MODEL")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            let home = std::env::var("HOME").ok()?;
-            Some(PathBuf::from(home).join(".cache/kjarni/laion_CLIP-ViT-B-32-laion2B-s34B-b79K"))
-        })?;
-    dir.is_dir().then_some(dir)
+/// CLIP ViT-B/32, pinned: the model the fixtures were made with.
+fn model_dir() -> PathBuf {
+    golden::model(
+        "kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K",
+        "62a0d1dc58d80853cc6d589bde7b5cdd5962ea26",
+        &[
+            "config.json",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "tokenizer.json",
+        ],
+    )
 }
 
-fn index() -> Option<ImageIndex> {
-    let (dir, model) = (photos()?, model_dir()?);
+fn index() -> ImageIndex {
+    let (dir, model) = (photos(), model_dir());
     let mut idx = ImageIndex::load(&model).expect("load CLIP");
     let report = idx.add_directory(&dir).expect("scan photos");
     assert!(
@@ -44,7 +45,7 @@ fn index() -> Option<ImageIndex> {
         "expected at least 4 photos, got {}",
         report.added
     );
-    Some(idx)
+    idx
 }
 
 /// The headline claim: a description finds the right photo.
@@ -52,11 +53,9 @@ fn index() -> Option<ImageIndex> {
 /// Ranking, not absolute score. CLIP cosines are small even for a strong match,
 /// so what matters is that the intended image comes first.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn a_description_finds_the_right_photo() {
-    let Some(idx) = index() else {
-        eprintln!("skipping: set KJARNI_CLIP_PHOTOS and download clip-vit-base-32");
-        return;
-    };
+    let idx = index();
 
     let cases = [
         ("a sandy beach under a blue sky", "beach_holiday"),
@@ -98,10 +97,9 @@ fn a_description_finds_the_right_photo() {
 /// A photo index gets rebuilt whenever a directory changes, so this is the normal
 /// case and not an edge one.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn rescanning_does_not_duplicate() {
-    let (Some(dir), Some(model)) = (photos(), model_dir()) else {
-        return;
-    };
+    let (dir, model) = (photos(), model_dir());
     let mut idx = ImageIndex::load(&model).expect("load");
 
     let first = idx.add_directory(&dir).expect("scan").added;
@@ -114,9 +112,10 @@ fn rescanning_does_not_duplicate() {
 
 /// Vectors survive a save and load, and searching still returns the same answer.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn a_saved_index_reloads_and_still_searches() {
-    let Some(idx) = index() else { return };
-    let Some(model) = model_dir() else { return };
+    let idx = index();
+    let model = model_dir();
 
     let file = std::env::temp_dir().join("kjarni-clip-index-test.json");
     idx.save(&file).expect("save");
@@ -137,8 +136,9 @@ fn a_saved_index_reloads_and_still_searches() {
 /// An index built with a different checkpoint must be refused, not silently
 /// searched against vectors it cannot compare with.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn an_index_with_the_wrong_dimension_is_rejected() {
-    let Some(model) = model_dir() else { return };
+    let model = model_dir();
     let mut idx = ImageIndex::load(&model).expect("load");
 
     let file = std::env::temp_dir().join("kjarni-clip-bad-dim.json");
@@ -168,10 +168,7 @@ fn an_index_with_the_wrong_dimension_is_rejected() {
 #[test]
 #[ignore = "GPU required"]
 fn indexing_on_the_gpu_matches_the_cpu() {
-    let (Some(dir), Some(model)) = (photos(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_PHOTOS and download clip-vit-base-32");
-        return;
-    };
+    let (dir, model) = (photos(), model_dir());
     let scratch = tempfile::tempdir().unwrap();
     for entry in std::fs::read_dir(&dir).unwrap() {
         let path = entry.unwrap().path();

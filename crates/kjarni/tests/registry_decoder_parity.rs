@@ -27,10 +27,13 @@
 //! after a near tie the two runs continue from different histories, so the
 //! comparison stops there.
 //!
-//! Models too large for float32 here (`GGUF_ONLY`) are checked against
-//! llama.cpp only; models a GPU of this size cannot hold are skipped on the
-//! GPU with the issue that would let them run there, and so are float32
-//! models that do not fit, which the memory check refuses.
+//! Every model either runs or prints a "not tested in ..." line with the
+//! reason, which `test-everything.sh` collects into its model table: float32
+//! needs about four bytes a parameter of memory, and a model with no float32
+//! reference yet (`GGUF_ONLY`) is checked against llama.cpp only. On the GPU,
+//! a model the card cannot hold is refused by the memory check and reported
+//! the same way. Nothing here names a machine, so on a larger one the same
+//! models run.
 //!
 //! `every_registry_decoder_has_a_reference` runs everywhere. The rest are
 //! `#[ignore]`d: they download every model, so they run in
@@ -51,8 +54,23 @@ use kjarni_transformers::models::registry::{WeightsFormat, download_model_files}
 use ndarray::{Array1, Array2};
 use serde_json::Value;
 
-/// Too large for float32 on this kind of machine; checked against llama.cpp.
+/// No float32 transformers reference yet: generating one needs more memory than
+/// the machine that writes the references has. They are checked against
+/// llama.cpp, and in float32 as soon as `tests/parity/decoder-<name>.json` exists.
 const GGUF_ONLY: [&str; 2] = ["qwen3.5-27b", "qwen3.5-35b-a3b"];
+
+/// The machine's memory in GB, where the system says (Linux).
+fn total_memory_gb() -> Option<f64> {
+    let info = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: f64 = info
+        .lines()
+        .find(|l| l.starts_with("MemTotal:"))?
+        .split_whitespace()
+        .nth(1)?
+        .parse()
+        .ok()?;
+    Some(kb / 1e6)
+}
 
 /// Logits after the prompt, float32 on both sides. Measured differences are
 /// listed in the report; these bounds are well above them and well below what
@@ -76,16 +94,10 @@ const GGUF_NEAR_TIE: f32 = 0.3;
 const GGUF_GPU_NEAR_TIE: f32 = 0.4;
 
 /// GGUF models that do not run on a GPU this size yet, with why.
-const GGUF_NOT_ON_THIS_GPU: [(&str, &str); 2] = [
-    (
-        "qwen3.5-27b",
-        "needs about 38 GB of GPU memory; splitting its layers between GPU and CPU is #202",
-    ),
-    (
-        "qwen3.5-35b-a3b",
-        "mixture-of-experts models run on the CPU; experts on the CPU with the rest on the GPU is #203",
-    ),
-];
+const GGUF_NOT_ON_THIS_GPU: [(&str, &str); 1] = [(
+    "qwen3.5-27b",
+    "needs about 38 GB of GPU memory; splitting its layers between GPU and CPU is #202",
+)];
 
 /// GGUF files that do not load yet, with the issue that tracks each.
 const GGUF_KNOWN_BROKEN: [(&str, &str); 0] = [];
@@ -392,7 +404,26 @@ async fn check(device: Device) {
     };
     for model_type in decoders() {
         let name = model_type.cli_name();
-        if GGUF_ONLY.contains(&name) || !selected(name) {
+        if !selected(name) {
+            continue;
+        }
+        // Each "not tested" line names the reason, so the report lists the gap;
+        // on a machine that can hold the model, it runs.
+        let f32_gb = model_type.info().params_millions as f64 * 4.0 / 1000.0;
+        if GGUF_ONLY.contains(&name) && !reference_path(name).exists() {
+            eprintln!(
+                "{name:24} {device:?}: not tested in float32: no transformers reference \
+                 (about {f32_gb:.0} GB in float32; write tests/parity/decoder-{name}.json)"
+            );
+            continue;
+        }
+        if let Some(memory) = total_memory_gb()
+            && f32_gb * 1.2 > memory
+        {
+            eprintln!(
+                "{name:24} {device:?}: not tested in float32: needs about {f32_gb:.0} GB of \
+                 memory, this machine has {memory:.0} GB"
+            );
             continue;
         }
         let reference = read(&reference_path(name));
@@ -403,10 +434,12 @@ async fn check(device: Device) {
             Ok(model) => model,
             Err(e) => {
                 let message = format!("{e:#}");
-                eprintln!("{name:24} {device:?}: does not load: {message}");
                 if device == Device::Wgpu && fits_message(&message) {
-                    eprintln!("    skipped: too large for this GPU in float32");
+                    eprintln!(
+                        "{name:24} {device:?}: not tested in float32: too large for this GPU ({message})"
+                    );
                 } else {
+                    eprintln!("{name:24} {device:?}: does not load: {message}");
                     failed.insert(name, vec![format!("does not load: {message}")]);
                 }
                 continue;
@@ -469,11 +502,15 @@ async fn check_gguf(device: Device) {
     for model_type in decoders() {
         let name = model_type.cli_name();
         let info = model_type.info();
-        if info.paths.gguf_url.is_none() || !selected(name) {
+        if !selected(name) {
+            continue;
+        }
+        if info.paths.gguf_url.is_none() {
+            eprintln!("{name:24} {device:?}: not tested in GGUF: the registry has no GGUF for it");
             continue;
         }
         if let Some((_, issue)) = GGUF_KNOWN_BROKEN.iter().find(|(n, _)| *n == name) {
-            eprintln!("{name:24} {device:?}: skipped, its GGUF does not load yet ({issue})");
+            eprintln!("{name:24} {device:?}: not tested in GGUF: it does not load yet ({issue})");
             continue;
         }
         let reference = read(&gguf_reference_path(name));
@@ -485,12 +522,27 @@ async fn check_gguf(device: Device) {
             .await
             .unwrap();
         let file = if named.exists() { named } else { downloaded };
-        let model = match load_decoder(&file, device, None).await {
+        // A mixture of experts too large for the GPU runs with its experts on
+        // the CPU and the rest on the GPU, as `--cpu-moe` does.
+        let loaded = match load_decoder(&file, device, None).await {
+            Err(e) if device == Device::Wgpu && fits_message(&format!("{e:#}")) => {
+                let cpu_moe = ModelLoadConfig::default().with_cpu_moe(true);
+                match load_decoder(&file, device, Some(cpu_moe)).await {
+                    Ok(model) => {
+                        eprintln!("{name:24} {device:?}: experts on the CPU, the rest on the GPU");
+                        Ok(model)
+                    }
+                    Err(_) => Err(e),
+                }
+            }
+            other => other,
+        };
+        let model = match loaded {
             Ok(model) => model,
             Err(e) => {
                 let not_here = GGUF_NOT_ON_THIS_GPU.iter().find(|(n, _)| *n == name);
                 if let (Device::Wgpu, Some((_, why))) = (device, not_here) {
-                    eprintln!("{name:24} {device:?}: skipped, {why} ({e:#})");
+                    eprintln!("{name:24} {device:?}: not tested in GGUF: {why} ({e:#})");
                     continue;
                 }
                 eprintln!("{name:24} {device:?}: does not load: {e:#}");

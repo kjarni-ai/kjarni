@@ -1,15 +1,14 @@
 //! Models' own Jinja chat templates, rendered as transformers 4.57's
 //! `apply_chat_template(tokenize=False)` renders them.
 //!
-//! The sweep runs when `KJARNI_TEMPLATE_REFERENCE` names the file the
-//! reference script writes and `KJARNI_TEMPLATE_MODELS` the folder of model
-//! folders it read:
+//! Golden values: `tests/golden/templates.json`, from
+//! `scripts/references/templates.py`, with each model's template files pinned.
 //!
-//!     KJARNI_TEMPLATE_REFERENCE=ref.json KJARNI_TEMPLATE_MODELS=models \
-//!         cargo test -p kjarni-transformers --test chat_templates -- --nocapture
+//!     cargo test -p kjarni-transformers --test chat_templates -- --ignored --nocapture
 #![cfg(not(target_arch = "wasm32"))]
 
-use std::path::Path;
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use kjarni_transformers::chat::jinja::JinjaChatTemplate;
 use kjarni_transformers::{Conversation, Message};
@@ -30,19 +29,14 @@ fn conversation(messages: &Value) -> Conversation {
 }
 
 #[test]
+#[ignore = "downloads the template files of 30 models"]
 fn templates_render_what_transformers_renders() {
-    let (Ok(path), Ok(models)) = (
-        std::env::var("KJARNI_TEMPLATE_REFERENCE"),
-        std::env::var("KJARNI_TEMPLATE_MODELS"),
-    ) else {
-        eprintln!("skipping: KJARNI_TEMPLATE_REFERENCE and KJARNI_TEMPLATE_MODELS not set");
-        return;
-    };
-    let reference: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let reference: Value = golden::load("templates");
     let mut failures = Vec::new();
     let mut checked = 0;
     for (name, cases) in reference["models"].as_object().unwrap() {
-        let template = match JinjaChatTemplate::from_dir(&Path::new(&models).join(name)) {
+        let template = match JinjaChatTemplate::from_dir(&golden::path(&reference["folders"][name]))
+        {
             Ok(Some(t)) => t,
             Ok(None) => {
                 failures.push(format!("{name}: no template found"));

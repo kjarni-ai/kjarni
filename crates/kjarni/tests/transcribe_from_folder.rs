@@ -4,29 +4,27 @@
 //! `generate(return_timestamps=True)`, since the transcriber decodes with
 //! timestamps to drop text past the end of the audio.
 //!
-//! Runs when `KJARNI_WHISPER_REFERENCE` names the file the reference script
-//! writes:
+//! Golden values: `tests/golden/whisper.json`, from `scripts/references/whisper.py`.
 //!
-//!     KJARNI_WHISPER_REFERENCE=ref.json \
-//!         cargo test --release -p kjarni --test transcribe_from_folder -- --nocapture
+//!     cargo test --release -p kjarni --test transcribe_from_folder -- --ignored --nocapture
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use futures::StreamExt;
 use kjarni::transcriber::Transcriber;
 use serde_json::Value;
 
 #[tokio::test]
+#[ignore = "downloads five Whisper models"]
 async fn whisper_from_a_folder_matches_transformers() {
-    let Ok(path) = std::env::var("KJARNI_WHISPER_REFERENCE") else {
-        eprintln!("skipping: KJARNI_WHISPER_REFERENCE not set");
-        return;
-    };
-    let reference: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-    let audio = reference["audio"].as_str().unwrap();
+    let reference: Value = golden::load("whisper");
+    let audio = golden::path(&reference["audio"]);
     let mut failures = Vec::new();
     for (name, model) in reference["models"].as_object().unwrap() {
-        let dir = model["dir"].as_str().unwrap();
+        let dir = golden::path(&model["dir"]);
         let transcriber = match Transcriber::builder("custom")
-            .model_path(dir)
+            .model_path(&dir)
             .cpu()
             .quiet()
             .build()
@@ -39,7 +37,7 @@ async fn whisper_from_a_folder_matches_transformers() {
             }
         };
 
-        let mut stream = transcriber.stream_file(audio).await.unwrap();
+        let mut stream = transcriber.stream_file(&audio).await.unwrap();
         let mut ids = Vec::new();
         while let Some(token) = stream.next().await {
             let token = token.unwrap();
@@ -62,7 +60,7 @@ async fn whisper_from_a_folder_matches_transformers() {
             ));
         }
 
-        let whole = transcriber.transcribe_file(audio).unwrap();
+        let whole = transcriber.transcribe_file(&audio).unwrap();
         let want = model["cases"]["timestamps"]["text"].as_str().unwrap();
         eprintln!("{name}: {:?}", whole.text);
         if whole.text.trim() != want.trim() {

@@ -6,11 +6,10 @@ and a handful of captions with their token ids and text embeddings, so the Rust
 side can be checked against an implementation that shares none of its code.
 
     pip install torch transformers pillow numpy
-    python bench/clip_reference.py /tmp/clip-fixtures
-    KJARNI_CLIP_FIXTURES=/tmp/clip-fixtures \
-        cargo test -p kjarni-models --test clip_vision_parity --release
-    KJARNI_CLIP_FIXTURES=/tmp/clip-fixtures KJARNI_CLIP_PHOTOS=/tmp/clip-fixtures/photos \
-        cargo test -p kjarni-models --features image-io --release
+    python bench/clip_reference.py tests/fixtures/clip
+
+The fixtures are committed in tests/fixtures/clip; the tests read them from
+there. Rerun this only when the fixtures should change.
 
 The image is structured rather than noise on purpose: a resample-kernel mismatch
 averages out over noise and shows up plainly on edges and a checkerboard.

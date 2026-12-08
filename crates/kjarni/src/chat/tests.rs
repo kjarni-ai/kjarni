@@ -390,20 +390,17 @@ mod integration_tests {
     use super::*;
     use futures::StreamExt;
 
-    fn model_available(model: &str) -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name(model)
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_basic_chat() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -426,10 +423,7 @@ mod integration_tests {
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_chat_with_system_prompt() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .system("You are a helpful assistant. Always be concise.")
             .cpu()
@@ -449,10 +443,7 @@ mod integration_tests {
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_chat_modes() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
         for mode in [ChatMode::Default, ChatMode::Creative, ChatMode::Reasoning] {
             let chat = Chat::builder("qwen2.5-0.5b-instruct")
                 .mode(mode)
@@ -477,10 +468,7 @@ mod integration_tests {
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_conversation_accumulates_history() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -516,10 +504,7 @@ mod integration_tests {
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_conversation_clear() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .system("You are helpful")
@@ -549,10 +534,7 @@ mod integration_tests {
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_send_with_history() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -576,10 +558,7 @@ mod integration_tests {
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_streaming_chat() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -605,10 +584,7 @@ mod integration_tests {
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_conversation_streaming() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .cpu()
@@ -653,11 +629,9 @@ mod integration_tests {
         assert!(matches!(result, Err(ChatError::IncompatibleModel { .. })));
     }
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_chat_accessors() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = Chat::builder("qwen2.5-0.5b-instruct")
             .system("Test system")
@@ -679,11 +653,9 @@ mod integration_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_concurrent_chat() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let chat = std::sync::Arc::new(
             Chat::builder("qwen2.5-0.5b-instruct")
@@ -717,11 +689,9 @@ mod integration_tests {
         }
     }
     #[tokio::test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     async fn test_module_send_function() {
-        if !model_available("qwen2.5-0.5b-instruct") {
-            eprintln!("Skipping: qwen2.5-0.5b-instruct not downloaded");
-            return;
-        }
+        ensure_downloaded("qwen2.5-0.5b-instruct").await;
 
         let result = send("qwen2.5-0.5b-instruct", "Hello").await;
         assert!(result.is_ok());

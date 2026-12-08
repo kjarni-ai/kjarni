@@ -1,7 +1,7 @@
-//! Encoder output against PyTorch, for the models the local cache holds.
+//! Encoder output against PyTorch, from the committed reference file.
 //!
-//! `#[ignore]`d: needs the weights and the reference file, both local. Both of
-//! `test-everything.sh`'s test stages pass `--include-ignored`, so it runs there.
+//! `#[ignore]`d: each test downloads its model into the Kjarni cache. The
+//! nightly `test-everything.sh` runs ignored tests too.
 //!
 //! Regenerate the reference with:
 //!
@@ -11,8 +11,10 @@
 //! 1000 token mark, because that is where the encoder switches to the buffered
 //! path, which RoBERTa's position offset makes easy to get wrong.
 
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use kjarni_models::SentenceEncoder;
-use kjarni_transformers::models::get_default_cache_dir;
 use kjarni_transformers::traits::Device;
 
 fn reference() -> serde_json::Value {
@@ -53,12 +55,7 @@ async fn parity_for(model: &str) {
         panic!("{model} is not in the reference file; regenerate it");
     };
 
-    let dir = get_default_cache_dir().join(model);
-    assert!(
-        dir.join("model.safetensors").exists(),
-        "{model} is not in the model cache. This test is ignored by default and \
-         only runs with --include-ignored, so a missing model is a broken run."
-    );
+    let dir = registry::ensure_folder(model);
     let encoder =
         SentenceEncoder::from_pretrained(&dir, Device::Cpu, None, None, None).expect("load");
 
@@ -100,13 +97,13 @@ async fn parity_for(model: &str) {
 }
 
 #[tokio::test]
-#[ignore = "needs minilm and the torch reference in bench/"]
+#[ignore = "downloads minilm"]
 async fn minilm_matches_torch() {
     parity_for("sentence-transformers_all-MiniLM-L6-v2").await;
 }
 
 #[tokio::test]
-#[ignore = "needs roberta-base and the torch reference in bench/"]
+#[ignore = "downloads roberta-base"]
 async fn roberta_matches_torch() {
     parity_for("SamLowe_roberta-base-go_emotions").await;
 }
@@ -114,13 +111,13 @@ async fn roberta_matches_torch() {
 /// mpnet and distilbert both crashed from C# with "end <= axis_len" before their
 /// configs stopped inheriting `intermediate_size` = 0 from the trait default.
 #[tokio::test]
-#[ignore = "needs mpnet-base-v2 and the torch reference"]
+#[ignore = "downloads mpnet-base-v2"]
 async fn mpnet_matches_torch() {
     parity_for("sentence-transformers_all-mpnet-base-v2").await;
 }
 
 #[tokio::test]
-#[ignore = "needs distilbert and the torch reference"]
+#[ignore = "downloads distilbert"]
 async fn distilbert_matches_torch() {
     parity_for("distilbert_distilbert-base-uncased-finetuned-sst-2-english").await;
 }
@@ -129,7 +126,7 @@ async fn distilbert_matches_torch() {
 /// long-context encoder covered here, and the only one whose position embeddings
 /// are offset by the padding index.
 #[tokio::test]
-#[ignore = "needs bge-m3 in the local model cache and the torch reference"]
+#[ignore = "downloads bge-m3"]
 async fn bge_m3_matches_torch() {
     parity_for("BAAI_bge-m3").await;
 }

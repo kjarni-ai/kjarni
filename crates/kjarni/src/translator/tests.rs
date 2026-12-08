@@ -402,19 +402,17 @@ mod flan_t5_base_tests {
     use super::expected::*;
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("flan-t5-base")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_de_hello() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -429,11 +427,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_de_how_old() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -448,11 +444,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_de_good_morning() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -467,11 +461,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_de_thank_you() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -486,11 +478,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_fr_hello() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -505,11 +495,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_fr_good_morning() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -524,11 +512,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_es_hello() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -543,11 +529,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_greedy_en_to_es_thank_you() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -562,11 +546,9 @@ mod flan_t5_base_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_streaming_matches_non_streaming() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .greedy()
@@ -593,11 +575,9 @@ mod flan_t5_base_tests {
     /// settings for the task, and the winning beam's tokens. The expected text is
     /// transformers' output for this prompt on the same weights.
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn streaming_with_beams_matches_non_streaming() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .cpu()
@@ -631,19 +611,17 @@ mod flan_t5_large_tests {
     use super::expected::*;
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("flan-t5-large")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_de_hello() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -658,11 +636,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_de_how_old() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -677,11 +653,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_de_good_morning() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -696,11 +670,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_de_thank_you() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -715,11 +687,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_fr_hello() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -734,11 +704,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_fr_good_morning() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -753,11 +721,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_es_hello() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -772,11 +738,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_greedy_en_to_es_thank_you() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -791,11 +755,9 @@ mod flan_t5_large_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-large"]
     async fn test_streaming_matches_non_streaming() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-large not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-large").await;
 
         let t = Translator::builder("flan-t5-large")
             .greedy()
@@ -825,11 +787,11 @@ mod flan_t5_large_tests {
 mod error_handling_tests {
     use super::*;
 
-    fn model_available(model: &str) -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name(model)
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
@@ -851,11 +813,9 @@ mod error_handling_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_unknown_source_language() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .cpu()
@@ -872,11 +832,9 @@ mod error_handling_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_unknown_target_language() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .cpu()
@@ -893,11 +851,9 @@ mod error_handling_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_missing_default_languages() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .cpu()
@@ -911,11 +867,9 @@ mod error_handling_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_unknown_language_in_builder() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let result = Translator::builder("flan-t5-base")
             .from("klingon")
@@ -939,19 +893,17 @@ mod default_language_tests {
     use super::expected::*;
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("flan-t5-base")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_translate_default_uses_configured_languages() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .from("english")
@@ -968,11 +920,9 @@ mod default_language_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_translate_to_with_default_source() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .from("english")
@@ -988,11 +938,9 @@ mod default_language_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_translate_from_with_default_target() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .to("german")
@@ -1014,19 +962,17 @@ mod default_language_tests {
 mod accessor_tests {
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("flan-t5-base")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_translator_accessors() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Translator::builder("flan-t5-base")
             .from("english")
@@ -1057,19 +1003,17 @@ mod concurrency_tests {
     use super::*;
     use std::sync::Arc;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("flan-t5-base")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_concurrent_translations_deterministic() {
-        if !model_available() {
-            eprintln!("Skipping: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let t = Arc::new(
             Translator::builder("flan-t5-base")

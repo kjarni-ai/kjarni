@@ -31,15 +31,15 @@ namespace Kjarni.Tests
     }
 
     /// <summary>
-    /// Tests needing a model of several hundred megabytes skip when
-    /// KJARNI_SKIP_HEAVY is set, so CI can run the rest without the downloads.
-    /// Call first, before anything loads a model.
+    /// Tests needing a model of several hundred megabytes skip on CI (GitHub
+    /// Actions sets CI), so CI runs the rest without the downloads; the nightly
+    /// test-everything.sh runs them. Call first, before anything loads a model.
     /// </summary>
     internal static class Heavy
     {
         public static void SkipIfSet() =>
-            Xunit.Skip.If(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("KJARNI_SKIP_HEAVY")),
-                "KJARNI_SKIP_HEAVY is set");
+            Xunit.Skip.If(!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")),
+                "heavy test, skipped on CI");
     }
 
     /// <summary>

@@ -535,33 +535,23 @@ mod decoder_backend_tests {
 
     mod gpu_backend_tests {
         use super::*;
-        pub async fn create_gpu_context() -> Option<Arc<WgpuContext>> {
-            match WgpuContext::new().await {
-                Ok(ctx) => Some(ctx),
-                Err(e) => {
-                    eprintln!("GPU not available: {}", e);
-                    None
-                }
-            }
+        pub async fn create_gpu_context() -> Arc<WgpuContext> {
+            WgpuContext::new().await.expect("a GPU adapter")
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_gpu_backend_creation() {
-            let Some(context) = create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context);
             assert!(backend.is_ok());
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_gpu_new_decode_token_shape() {
-            let Some(context) = create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context).unwrap();
             let token = backend.new_decode_token().unwrap();
@@ -570,11 +560,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_gpu_update_decode_token() {
-            let Some(context) = create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context).unwrap();
             let mut token = backend.new_decode_token().unwrap();
@@ -586,11 +574,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_gpu_update_decode_token_sequence() {
-            let Some(context) = create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context).unwrap();
             let mut token = backend.new_decode_token().unwrap();
@@ -602,11 +588,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_gpu_multiple_tokens_independent() {
-            let Some(context) = create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context).unwrap();
 
@@ -620,11 +604,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_gpu_tensor_buffer_exists() {
-            let Some(context) = create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context).unwrap();
             let token = backend.new_decode_token().unwrap();
@@ -634,11 +616,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_gpu_context_accessor() {
-            let Some(context) = create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context.clone()).unwrap();
             let ctx = backend.context();
@@ -658,11 +638,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_any_gpu_is_gpu() {
-            let Some(context) = super::gpu_backend_tests::create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = super::gpu_backend_tests::create_gpu_context().await;
 
             let gpu = Arc::new(GpuDecoderBackend::new(context).unwrap());
             let backend = AnyDecoderBackend::gpu(gpu);
@@ -683,11 +661,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_any_gpu_new_decode_token() {
-            let Some(context) = super::gpu_backend_tests::create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = super::gpu_backend_tests::create_gpu_context().await;
 
             let gpu = Arc::new(GpuDecoderBackend::new(context).unwrap());
             let backend = AnyDecoderBackend::gpu(gpu);
@@ -710,11 +686,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_any_gpu_update_decode_token() {
-            let Some(context) = super::gpu_backend_tests::create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = super::gpu_backend_tests::create_gpu_context().await;
 
             let gpu = Arc::new(GpuDecoderBackend::new(context).unwrap());
             let backend = AnyDecoderBackend::gpu(gpu);
@@ -895,11 +869,9 @@ mod decoder_backend_tests {
         }
 
         #[tokio::test]
+        #[ignore = "GPU required"]
         async fn test_many_decode_iterations_gpu() {
-            let Some(context) = super::gpu_backend_tests::create_gpu_context().await else {
-                eprintln!("Skipping: no GPU");
-                return;
-            };
+            let context = super::gpu_backend_tests::create_gpu_context().await;
 
             let backend = GpuDecoderBackend::new(context).unwrap();
             let mut token = backend.new_decode_token().unwrap();

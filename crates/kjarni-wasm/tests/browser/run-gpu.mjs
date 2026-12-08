@@ -7,22 +7,20 @@
 // the thing only a browser can answer, which is whether the shaders agree with
 // the CPU.
 //
-//   KJARNI_KJQ_DIR=/tmp/kjq KJARNI_PKG_DIR=../../pkg-gpu node run-gpu.mjs
+//   node run-gpu.mjs
+//
+// Needs `crates/kjarni-wasm/pkg-gpu` (wasm-pack build with --features wasm-gpu).
+// The .kjq models are the pinned ones in tests/golden/kjq.json.
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { kjqPath } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
-const modelDir = process.env.KJARNI_KJQ_DIR;
-
-if (!modelDir) {
-  console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
-  process.exit(2);
-}
+const pkgDir = join(here, "../../pkg-gpu");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -35,7 +33,15 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   let file;
   if (url.pathname.startsWith("/pkg/")) file = join(pkgDir, basename(url.pathname));
-  else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/models/")) {
+    try {
+      file = await kjqPath(basename(url.pathname));
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+      return;
+    }
+  }
   else file = join(here, "harness-gpu.html");
 
   try {
@@ -59,16 +65,13 @@ const check = (ok, what, detail = "") => {
   }
 };
 
-// Headless Chromium keeps WebGPU behind flags, and on a machine with no GPU it
-// falls back to SwiftShader, which is slow but answers the correctness question
-// just as well.
+// Headless Chromium keeps WebGPU behind flags; these use the machine's Vulkan GPU.
 const browser = await chromium.launch({
   args: [
     "--enable-unsafe-webgpu",
-    "--enable-features=Vulkan,UseSkiaRenderer",
+    "--enable-features=Vulkan,WebGPUService",
     "--use-angle=vulkan",
-    "--use-vulkan=swiftshader",
-    "--enable-features=WebGPUService",
+    "--ignore-gpu-blocklist",
   ],
 });
 const page = await browser.newPage();

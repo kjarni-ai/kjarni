@@ -5,6 +5,9 @@
 //!
 //!   cargo test --release -p kjarni-models --features alloc-stats --test encoder_benchmark -- --nocapture
 
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use std::time::Instant;
 
 use kjarni_models::SentenceEncoder;
@@ -49,11 +52,7 @@ async fn encoder_timings() {
     );
 
     for (dir_name, label, max_docs) in MODELS.iter().copied() {
-        let dir = get_default_cache_dir().join(dir_name);
-        if !dir.join("model.safetensors").exists() {
-            eprintln!("  {label:<16} not cached");
-            continue;
-        }
+        let dir = registry::ensure_folder(dir_name);
         let encoder = match SentenceEncoder::from_pretrained(&dir, Device::Cpu, None, None, None) {
             Ok(e) => e,
             Err(e) => {

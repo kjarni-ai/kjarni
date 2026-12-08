@@ -1,7 +1,6 @@
 # Fails a pull request that changes the C API, the Go binding or the .NET
-# packages in a way that
-# breaks programs built against the last release: a function removed or its
-# signature changed, a struct field removed, renamed, retyped or reordered, an
+# packages in a way that breaks programs built against the last release: a
+# function removed or its signature changed, a struct field removed, renamed, retyped or reordered, an
 # enum value removed or renumbered. Additions pass; a struct field added at the
 # end is reported. A deliberate break passes with the `breaking` label and an
 # entry starting with **Breaking under Unreleased in CHANGELOG.md.

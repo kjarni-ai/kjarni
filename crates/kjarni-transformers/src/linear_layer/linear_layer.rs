@@ -279,6 +279,11 @@ impl LinearLayer {
                     // 1.3x to 1.6x. One threshold could not express that.
                     if m == 1 {
                         ops::matmul::matmul_2d_f32_batched_noalloc(input, &w.view(), bias, output);
+                    } else if m < Self::FAER_THRESHOLD
+                        && w.len() >= ops::matmul::F32_BLOCKED_MIN_WEIGHTS
+                        && ops::matmul::f32_blocked_available()
+                    {
+                        ops::matmul::matmul_2d_f32_blocked_noalloc(input, &w.view(), bias, output);
                     } else if m < Self::FAER_THRESHOLD {
                         // Column-parallel bands worked in 4x3 register tiles.
                         //

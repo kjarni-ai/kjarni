@@ -2499,6 +2499,134 @@ pub fn matmul_2d_dequant_blocked<B: crate::tensor::Dequantizable + Sync>(
     c
 }
 
+/// Weights, `n * k`, from which an f32 layer of 2 to 511 input rows uses
+/// [`matmul_2d_f32_blocked_noalloc`] rather than the column-parallel 4x3 tile:
+/// 16 MB, past what stays in cache while every task streams all of the input.
+///
+/// Measured with the `f32_prefill_bench` example: at Llama 3.2 1B's MLP
+/// (16.8M) the blocked kernel is 1.8 to 4.7 times faster from 2 to 256 rows;
+/// at Qwen2.5 0.5B's and bge-m3's MLPs (4.2M to 4.4M) up to 3.7 times faster
+/// at a few rows and level from 128; at MiniLM and BERT-base widths (2.4M and
+/// less) the two are level, so those keep the tile.
+pub const F32_BLOCKED_MIN_WEIGHTS: usize = 4 << 20;
+
+/// Whether this CPU runs [`matmul_2d_f32_blocked_noalloc`].
+pub fn f32_blocked_available() -> bool {
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    {
+        is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma")
+    }
+    #[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+    {
+        false
+    }
+}
+
+/// [`matmul_2d_f32_blocked_noalloc`] where it does not exist: the
+/// column-parallel tile. [`f32_blocked_available`] is false here.
+#[cfg(not(any(target_arch = "x86", target_arch = "x86_64")))]
+#[doc(hidden)]
+pub fn matmul_2d_f32_blocked_noalloc(
+    a: &ArrayView2<f32>,
+    w: &ArrayView2<f32>,
+    bias: Option<&[f32]>,
+    out: &mut Array2<f32>,
+) {
+    matmul_2d_f32_tile43_par_n(a, w, bias, out)
+}
+
+/// `A @ W^T` into `out` for f32 weights, blocked the way
+/// [`matmul_2d_dequant_blocked`] is: tasks of `nb` weight rows by up to 256
+/// input rows run in parallel, each through `k` in slices of `kc`, so a slice
+/// of weights stays in cache for all of its task's input rows. `out` has at
+/// least `m` rows of `n`.
+#[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+#[doc(hidden)]
+pub fn matmul_2d_f32_blocked_noalloc(
+    a: &ArrayView2<f32>,
+    w: &ArrayView2<f32>,
+    bias: Option<&[f32]>,
+    out: &mut Array2<f32>,
+) {
+    let (m, k) = a.dim();
+    let n = w.nrows();
+    assert_eq!(
+        w.ncols(),
+        k,
+        "weight is {:?}, input has {k} columns",
+        w.dim()
+    );
+    assert!(
+        out.ncols() == n && out.nrows() >= m,
+        "output is {:?}, needs {m} rows of {n}",
+        out.dim()
+    );
+    assert!(
+        is_x86_feature_detected!("avx2") && is_x86_feature_detected!("fma"),
+        "the blocked f32 kernel needs AVX2 and FMA"
+    );
+    const MC: usize = 256;
+    const MB: usize = 64;
+    let tasks = 2 * rayon::current_num_threads();
+    let m_chunks = m.div_ceil(MC);
+    let nb = [96, 48, 24]
+        .into_iter()
+        .find(|&nb| m_chunks * n.div_ceil(nb) >= tasks)
+        .unwrap_or(24);
+    let kc = if k <= 2048 { k } else { 1024 };
+
+    let a_s = a.as_standard_layout();
+    let a_slice = a_s.as_slice().expect("standard layout");
+    let w_s = w.as_standard_layout();
+    let w_slice = w_s.as_slice().expect("standard layout");
+    struct OutPtr(*mut f32);
+    // SAFETY: each task writes only its own tile of `out`.
+    unsafe impl Send for OutPtr {}
+    unsafe impl Sync for OutPtr {}
+    let c = OutPtr(out.as_slice_mut().expect("standard layout").as_mut_ptr());
+
+    (0..m_chunks * n.div_ceil(nb))
+        .into_par_iter()
+        .for_each(|task| {
+            let (i0, j0) = ((task % m_chunks) * MC, (task / m_chunks) * nb);
+            let (rows, nw) = (MC.min(m - i0), nb.min(n - j0));
+            let c = &c;
+            let mut k0 = 0;
+            while k0 < k {
+                let kl = kc.min(k - k0);
+                let mut i = 0;
+                while i < rows {
+                    let rn = MB.min(rows - i);
+                    // SAFETY: rows i0 + i.. of `out`, columns j0..j0 + nw, belong
+                    // to this task alone; the rows of `a` and `w` and the k slice
+                    // are in bounds; AVX2 and FMA were checked above.
+                    unsafe {
+                        kernels::x86::f32::matmul_rows_f32(
+                            c.0.add((i0 + i) * n + j0),
+                            n,
+                            a_slice.as_ptr().add((i0 + i) * k + k0),
+                            k,
+                            rn,
+                            w_slice.as_ptr().add(j0 * k + k0),
+                            k,
+                            nw,
+                            kl,
+                            k0 > 0,
+                        );
+                    }
+                    i += rn;
+                }
+                k0 += kl;
+            }
+        });
+
+    if let Some(b) = bias {
+        out.as_slice_mut().expect("standard layout")[..m * n]
+            .par_chunks_mut(n)
+            .for_each(|row| row.iter_mut().zip(b).for_each(|(x, y)| *x += y));
+    }
+}
+
 #[cfg(test)]
 mod dequant_tiled_tests {
     use super::*;
@@ -2667,6 +2795,31 @@ mod dequant_tiled_tests {
             })
             .collect();
         check(&a, &q6, n, &bias, "Q6_K");
+    }
+
+    /// The blocked f32 kernel against a plain product past every edge: two
+    /// chunks of input rows and a partial third, a partial block of weight
+    /// rows, and `k` in slices of 1024 with a partial last one; into an output
+    /// with spare rows, which it leaves alone.
+    #[cfg(any(target_arch = "x86", target_arch = "x86_64"))]
+    #[test]
+    fn the_blocked_f32_kernel_matches_a_plain_product_at_every_edge() {
+        if !f32_blocked_available() {
+            return;
+        }
+        let (m, n, k) = (531, 103, 2600);
+        let a = input(m, k);
+        let w = Array2::from_shape_fn((n, k), |(i, j)| ((i * 7 + j * 3) % 41) as f32 / 20.0 - 1.0);
+        let bias: Vec<f32> = (0..n).map(|i| i as f32 * 0.01 - 0.5).collect();
+        let mut want = a.dot(&w.t());
+        for mut row in want.rows_mut() {
+            row.iter_mut().zip(&bias).for_each(|(x, b)| *x += b);
+        }
+        let mut out = Array2::from_elem((m + 2, n), 7.0f32);
+        matmul_2d_f32_blocked_noalloc(&a.view(), &w.view(), Some(&bias), &mut out);
+        let got = out.slice(ndarray::s![..m, ..]).to_owned();
+        assert!(max_rel(&got, &want) < 1e-5, "{:e}", max_rel(&got, &want));
+        assert!(out.slice(ndarray::s![m.., ..]).iter().all(|&x| x == 7.0));
     }
 
     #[test]

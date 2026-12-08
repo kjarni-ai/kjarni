@@ -35,11 +35,19 @@ async fn main() -> anyhow::Result<()> {
     // PROMPT: the whole prompt instead, such as one that keeps the model
     // writing so every requested token is decoded.
     let prompt = std::env::var("PROMPT").unwrap_or(prompt);
+    // N_CPU_MOE: on the GPU, keep only the first N layers' experts on the CPU.
+    let split: Option<usize> = std::env::var("N_CPU_MOE").ok().map(|n| n.parse().unwrap());
     let build = |n: usize| {
         let b = Generator::builder(model)
             .greedy()
             .max_tokens(n)
-            .with_load_config(|c| c.prefer_gguf(true).cpu_moe(gpu));
+            .with_load_config(|c| {
+                let c = c.prefer_gguf(true);
+                match split {
+                    Some(layers) => c.n_cpu_moe(layers),
+                    None => c.cpu_moe(gpu),
+                }
+            });
         if gpu { b.gpu() } else { b }
     };
     let t = Instant::now();

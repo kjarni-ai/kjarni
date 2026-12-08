@@ -47,6 +47,7 @@ impl KjarniConfig {
             // Asked for per generator, with the speculation that uses it.
             multi_token_prediction: false,
             cpu_moe: self.load.cpu_moe,
+            n_cpu_moe: self.load.n_cpu_moe,
         };
 
         // Apply model-specific overrides
@@ -62,6 +63,9 @@ impl KjarniConfig {
             }
             if let Some(cpu_moe) = model_override.cpu_moe {
                 config.cpu_moe = cpu_moe;
+            }
+            if let Some(layers) = model_override.n_cpu_moe {
+                config.n_cpu_moe = layers;
             }
             if let Some(quantize) = model_override.quantize_lm_head.as_ref() {
                 config.quantize_lm_head = parse_quantize(quantize);
@@ -219,6 +223,9 @@ mod tests {
         let all = parse("[load]\ncpu_moe = true\n[models.\"qwen3.5-0.8b\"]\ncpu_moe = false\n");
         assert!(all.get_load_config("qwen3.5-35b-a3b").cpu_moe);
         assert!(!all.get_load_config("qwen3.5-0.8b").cpu_moe);
+        let split = parse("[load]\nn_cpu_moe = 10\n[models.\"qwen3.5-35b-a3b\"]\nn_cpu_moe = 20\n");
+        assert_eq!(split.get_load_config("qwen3.5-35b-a3b").n_cpu_moe, 20);
+        assert_eq!(split.get_load_config("qwen3.5-0.8b").n_cpu_moe, 10);
     }
 
     #[test]

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **A mixture of experts' experts run on the GPU, all or some of them.**
+  `--gpu` alone puts the whole model on the GPU when it fits, router and
+  experts included. `--n-cpu-moe N` (`n_cpu_moe` in the load config) keeps
+  the routed experts of the first N layers in RAM and the rest on the GPU, as
+  llama.cpp's flag of that name does, for a model that almost fits. When the
+  model does not fit, the error names the smallest N that does, and
+  `--cpu-moe`. With `--cpu-moe` the shared expert now runs on the GPU too.
+  Qwen3.5-35B-A3B Q4_K_M on an i7-13700 with an RTX A2000 (12 GB), decode
+  tokens/s: `--cpu-moe` 10.8 to 12.0; `--n-cpu-moe 32` 13.5,
+  `--n-cpu-moe 27` 15.1, `--n-cpu-moe 24` 15.9. A 900-token prompt's first
+  token: `--cpu-moe` 20.4 s, `--n-cpu-moe 27` 15.3 s. Same greedy output.
+
 - **The embedding table is loaded once.** Decoders and encoders on the GPU
   held the token embedding table twice: once in the pipeline, for the CPU
   path and a tied LM head, and once more in the GPU decoder or encoder.
@@ -21,10 +33,8 @@
   between them, as llama.cpp's `--cpu-moe` does. On an i7-13700 with an RTX
   A2000 (12 GB), decode goes from 6.2 to 13.0 tokens/s, in about 4 GB of GPU
   memory, with the same greedy output as on the CPU; llama.cpp's Vulkan
-  backend with the experts on the CPU does 16.3. `--gpu` alone refuses a
-  mixture-of-experts model, since its experts cannot run on the GPU yet, and
-  says to add `--cpu-moe`. The GPU memory check counts what each placement
-  leaves on the GPU (#203).
+  backend with the experts on the CPU does 16.3. The GPU memory check counts
+  what each placement leaves on the GPU (#203).
 
 - **Mixture-of-experts prefill is two to three times faster.** An expert sees
   a handful of tokens of a short prompt, too few for a matrix multiply, and

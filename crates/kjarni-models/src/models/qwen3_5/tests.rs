@@ -717,15 +717,28 @@ mod gpu {
         matches_transformers_in(&dir().join("moe"), Some("tiny.gguf"), cpu_moe()).await;
     }
 
-    /// Its experts cannot run on the GPU yet, so a load that would put them
-    /// there is refused, and the error says how to keep them on the CPU.
+    /// Everything on the GPU: the router, every expert and the shared expert.
     #[tokio::test]
     #[ignore = "GPU required"]
-    async fn a_mixture_of_experts_on_the_gpu_needs_its_experts_kept_on_the_cpu() {
+    async fn the_tiny_mixture_of_experts_matches_transformers_with_experts_on_the_gpu() {
+        matches_transformers_in(&dir().join("moe"), None, None).await;
+    }
+
+    /// The same as llama.cpp lays it out, each expert a row range of its
+    /// layer's stacked tensors, uploaded as those rows.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn the_tiny_mixture_of_experts_gguf_matches_transformers_with_experts_on_the_gpu() {
+        matches_transformers_in(&dir().join("moe"), Some("tiny.gguf"), None).await;
+    }
+
+    /// The first two layers' experts on the CPU and the last two's on the GPU.
+    #[tokio::test]
+    #[ignore = "GPU required"]
+    async fn the_tiny_mixture_of_experts_matches_transformers_with_its_experts_split() {
+        let split = Some(ModelLoadConfig::default().with_n_cpu_moe(2));
         for file in [None, Some("tiny.gguf")] {
-            let path = file.map_or_else(|| dir().join("moe"), |f| dir().join("moe").join(f));
-            let error = load_at(&path, None).await.err().expect("refused");
-            assert!(format!("{error:#}").contains("--cpu-moe"), "{error:#}");
+            matches_transformers_in(&dir().join("moe"), file, split).await;
         }
     }
 

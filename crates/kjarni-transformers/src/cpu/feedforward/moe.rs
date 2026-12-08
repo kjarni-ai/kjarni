@@ -302,17 +302,23 @@ impl MoeFeedForward {
     /// The `top_k` experts for one token's router scores, best first, with
     /// their weights.
     pub fn route(&self, scores: &[f32]) -> Vec<(usize, f32)> {
-        let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let exp: Vec<f32> = scores.iter().map(|&s| (s - max).exp()).collect();
-        let total: f32 = exp.iter().sum();
-        let mut order: Vec<usize> = (0..scores.len()).collect();
-        // Highest first; ties go to the lower index.
-        order.sort_by(|&a, &b| exp[b].total_cmp(&exp[a]).then(a.cmp(&b)));
-        order.truncate(self.top_k);
-        let picked: f32 = order.iter().map(|&e| exp[e]).sum();
-        let scale = if self.normalize_top_k { picked } else { total };
-        order.into_iter().map(|e| (e, exp[e] / scale)).collect()
+        route(scores, self.top_k, self.normalize_top_k)
     }
+}
+
+/// The `top_k` experts for one token's router scores, best first, with their
+/// weights: the softmax over all experts, renormalized over the `top_k` when
+/// `normalize`. Ties go to the lower index.
+pub fn route(scores: &[f32], top_k: usize, normalize: bool) -> Vec<(usize, f32)> {
+    let max = scores.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+    let exp: Vec<f32> = scores.iter().map(|&s| (s - max).exp()).collect();
+    let total: f32 = exp.iter().sum();
+    let mut order: Vec<usize> = (0..scores.len()).collect();
+    order.sort_by(|&a, &b| exp[b].total_cmp(&exp[a]).then(a.cmp(&b)));
+    order.truncate(top_k);
+    let picked: f32 = order.iter().map(|&e| exp[e]).sum();
+    let scale = if normalize { picked } else { total };
+    order.into_iter().map(|e| (e, exp[e] / scale)).collect()
 }
 
 #[cfg(test)]

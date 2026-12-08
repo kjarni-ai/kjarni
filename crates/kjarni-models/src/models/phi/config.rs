@@ -141,10 +141,7 @@ impl PhiConfig {
 
     pub fn from_loader(loader: &dyn WeightLoader, config_json: Option<&str>) -> Result<Arc<Self>> {
         if loader.has_metadata() {
-            // GGUF usually stores Phi3 metadata under "phi3"
             let arch = loader.get_string("general.architecture").unwrap_or("phi3");
-
-            // Helper to handle both "phi3.key" and "llama.key" (some converters map it)
             let get_val = |k: &str| {
                 loader
                     .get_u32(&format!("{}.{}", arch, k))
@@ -160,20 +157,33 @@ impl PhiConfig {
                 get_val("embedding_length").context("Missing embedding_length")? as usize;
             let n_heads = get_val("attention.head_count").context("Missing head_count")? as usize;
 
-            // Handle RoPE Scaling
-            let rope_type = loader.get_string(&format!("{}.rope.scaling.type", arch));
-            let rope_scaling = rope_type.map(|rtype| RopeScalingConfig {
-                rope_type: rtype.to_string(),
-                factor: get_f32_val("rope.scaling.factor").unwrap_or(1.0),
-                low_freq_factor: get_f32_val("rope.scaling.low_freq_factor").unwrap_or(1.0),
-                high_freq_factor: get_f32_val("rope.scaling.high_freq_factor").unwrap_or(1.0),
-                original_max_position_embeddings: get_val("rope.scaling.orig_ctx_len")
-                    .map(|v| v as usize)
-                    .unwrap_or(32768),
-                long_factor: None,
-                short_factor: None,
-                attention_factor: None,
-            });
+            // llama.cpp stores LongRoPE's factor lists as tensors and the
+            // trained context as a key; the stretch is the context over it.
+            let trained = get_val("rope.scaling.original_context_length").map(|v| v as usize);
+            let context = get_val("context_length").unwrap_or(4096) as usize;
+            let factors = |name: &str| -> Option<Vec<f32>> {
+                let view = loader.get_raw(name).ok()?;
+                (view.dtype == kjarni_transformers::tensor::DType::F32)
+                    .then(|| kjarni_transformers::weights::cast_or_copy(&view.bytes))
+            };
+            let rope_scaling = match (
+                factors("rope_factors_short.weight"),
+                factors("rope_factors_long.weight"),
+            ) {
+                (Some(short), Some(long)) => Some(RopeScalingConfig {
+                    rope_type: "longrope".to_string(),
+                    factor: 0.0,
+                    low_freq_factor: 1.0,
+                    high_freq_factor: 1.0,
+                    original_max_position_embeddings: trained.unwrap_or(0),
+                    long_factor: Some(long),
+                    short_factor: Some(short),
+                    attention_factor: get_f32_val("rope.scaling.attn_factor"),
+                }),
+                _ => None,
+            };
+            let token = |k: &str| loader.get_u32(&format!("tokenizer.ggml.{k}"));
+            let eos = token("eos_token_id").unwrap_or(32000);
 
             Ok(Arc::new(Self {
                 hidden_size,
@@ -183,26 +193,22 @@ impl PhiConfig {
                     as usize,
                 intermediate_size: get_val("feed_forward_length").unwrap_or(hidden_size as u32 * 4)
                     as usize,
-                vocab_size: kjarni_transformers::weights::gguf_vocab_size(loader, 151936),
-                max_position_embeddings: get_val("context_length").unwrap_or(32768) as usize,
-                original_max_position_embeddings: None,
-                rms_norm_eps: get_f32_val("attention.layer_norm_rms_epsilon").unwrap_or(1e-6),
-                hidden_act: loader
-                    .get_string(&format!("{}.feed_forward_activation", arch))
-                    .unwrap_or("silu")
-                    .to_string(),
-                rope_theta: get_f32_val("rope.freq_base").unwrap_or(1000000.0),
-                // Phi specific tokens (todo change to phi)
-                bos_token_id: 151643, // <|endoftext|> usually serves as BOS/EOS
-                eos_token_id: vec![151643, 151645], // <|endoftext|>, <|im_end|>
-                pad_token_id: Some(151643),
-                tie_word_embeddings: !loader.contains("output.weight"),
+                vocab_size: kjarni_transformers::weights::gguf_vocab_size(loader, 32064),
+                max_position_embeddings: context,
+                original_max_position_embeddings: trained,
+                rms_norm_eps: get_f32_val("attention.layer_norm_rms_epsilon").unwrap_or(1e-5),
+                hidden_act: "silu".to_string(),
+                rope_theta: get_f32_val("rope.freq_base").unwrap_or(10000.0),
+                bos_token_id: token("bos_token_id").unwrap_or(1),
+                eos_token_id: vec![eos],
+                pad_token_id: token("padding_token_id").or(Some(eos)),
+                tie_word_embeddings: !loader.contains("lm_head.weight"),
                 rope_scaling,
-                head_dim: get_val("attention.head_dim").map(|v| v as usize),
+                head_dim: None,
                 architectures: vec!["Phi3ForCausalLM".to_string()],
-                model_type: arch.to_string(),
-                torch_dtype: Some("bfloat16".to_string()),
-                attention_bias: true, // Phi usually has bias
+                model_type: "phi3".to_string(),
+                torch_dtype: None,
+                attention_bias: false,
                 attention_dropout: 0.0,
                 use_cache: true,
             }))

@@ -88,7 +88,7 @@ const GGUF_NOT_ON_THIS_GPU: [(&str, &str); 2] = [
 ];
 
 /// GGUF files that do not load yet, with the issue that tracks each.
-const GGUF_KNOWN_BROKEN: [(&str, &str); 1] = [("phi3.5-mini-instruct", "#365")];
+const GGUF_KNOWN_BROKEN: [(&str, &str); 0] = [];
 
 fn decoders() -> impl Iterator<Item = ModelType> {
     ModelType::all().filter(|m| {

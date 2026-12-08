@@ -37,14 +37,21 @@ async fn tiny_logits_and_greedy_decoding_match_transformers_on_the_gpu() {
     crate::models::tiny_fixture::assert_matches_transformers_on_gpu(&model, &dir(), 1e-4).await;
 }
 
-/// The same checkpoint as llama.cpp's converter lays it out; see
-/// `make_gguf.py`. Q, K and V stay fused in `attn_qkv`, gate and up in
-/// `ffn_up`, and LongRoPE's factor lists are tensors.
+/// The same checkpoint as llama.cpp's converter lays it out, in
+/// `testdata/gguf`; see `make_gguf.py`. Q, K and V stay fused in `attn_qkv`,
+/// gate and up in `ffn_up`, and LongRoPE's factor lists are tensors.
 mod gguf {
     use super::*;
 
     fn gguf(file: &str) -> PhiModel {
-        PhiModel::from_pretrained(&dir().join(file), Device::Cpu, None, None, None).unwrap()
+        PhiModel::from_pretrained(
+            &dir().join("gguf").join(file),
+            Device::Cpu,
+            None,
+            None,
+            None,
+        )
+        .unwrap()
     }
 
     #[test]
@@ -118,7 +125,7 @@ mod gguf {
     fn a_quantized_fused_projection_splits_into_its_rows() {
         use kjarni_transformers::pipeline::CpuLayerFactory;
         use kjarni_transformers::weights::ModelWeights;
-        let weights = ModelWeights::new(&dir().join("tiny_q8.gguf")).unwrap();
+        let weights = ModelWeights::new(&dir().join("gguf/tiny_q8.gguf")).unwrap();
         let factory = CpuLayerFactory::new(&weights);
         let x = ndarray::Array2::from_shape_fn((3, 64), |(i, j)| {
             ((i * 5 + j) % 11) as f32 / 11.0 - 0.5
@@ -173,7 +180,7 @@ mod gguf {
     async fn tiny_logits_and_greedy_decoding_match_transformers_on_the_gpu() {
         let ctx = kjarni_transformers::WgpuContext::new().await.unwrap();
         let model = PhiModel::from_pretrained(
-            &dir().join("tiny.gguf"),
+            &dir().join("gguf/tiny.gguf"),
             Device::Wgpu,
             Some(ctx),
             None,
@@ -194,7 +201,7 @@ mod gguf {
         use kjarni_transformers::traits::InferenceModel;
         let ctx = kjarni_transformers::WgpuContext::new().await.unwrap();
         let gpu = PhiModel::from_pretrained(
-            &dir().join("tiny_q8.gguf"),
+            &dir().join("gguf/tiny_q8.gguf"),
             Device::Wgpu,
             Some(ctx),
             None,

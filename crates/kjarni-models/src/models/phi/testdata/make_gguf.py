@@ -1,6 +1,9 @@
-"""Writes tiny.gguf and tiny_q8.gguf: the checkpoint make.py writes, laid out
-as llama.cpp's convert_hf_to_gguf.py lays out Phi-3 (its Phi3MiniModel
-class), for tests.rs.
+"""Writes gguf/tiny.gguf and gguf/tiny_q8.gguf: the checkpoint make.py writes,
+laid out as llama.cpp's convert_hf_to_gguf.py lays out Phi-3 (its Phi3MiniModel
+class), for tests.rs. They get their own folder: `kjarni inspect` on a folder
+holding a GGUF reads the GGUF, and the CLI tests inspect this one for its
+config.json. Loading a GGUF reads tokenizer.json from beside it, so a copy goes
+there too.
 
 What the converter does, and this repeats:
 - qkv_proj and gate_up_proj stay fused, as attn_qkv and ffn_up;
@@ -17,6 +20,8 @@ in quantized blocks.
     python make_gguf.py
 """
 import json
+import os
+import shutil
 import math
 import struct
 
@@ -72,6 +77,10 @@ trained = cfg["original_max_position_embeddings"]
 stretch = cfg["max_position_embeddings"] / trained
 
 
+os.makedirs("gguf", exist_ok=True)
+shutil.copy("tokenizer.json", "gguf/tokenizer.json")
+
+
 def write(path, quantized):
     w = gguf.GGUFWriter(path, "phi3")
     w.add_context_length(cfg["max_position_embeddings"])
@@ -102,5 +111,5 @@ def write(path, quantized):
     print(f"wrote {path}: {len(tensors)} tensors")
 
 
-write("tiny.gguf", quantized=False)
-write("tiny_q8.gguf", quantized=True)
+write("gguf/tiny.gguf", quantized=False)
+write("gguf/tiny_q8.gguf", quantized=True)

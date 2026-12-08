@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Large f32 layers are faster from 2 to 511 input rows.** An f32 linear
+  layer of 4M weights or more (16 MB) now uses the blocked kernel from the
+  quantized prefill, reading its weights as they are, instead of the
+  column-parallel tile, which streamed all of the input for each band of
+  outputs. At Llama 3.2 1B's MLP shapes that is 1.8 to 4.7 times faster at 2
+  to 256 rows; bge-m3 embeds 8 texts in 210 ms instead of 253 ms. MiniLM and
+  BERT-base widths keep the tile (#400).
+
 - **Phi-3.5 loads from GGUF** (`phi3.5-mini-instruct` with `--gguf`), on the
   CPU and the GPU. The loader maps Phi-3's fused `attn_qkv` and `ffn_up`,
   splits them by row range in quantized blocks (any dtype, on both devices),

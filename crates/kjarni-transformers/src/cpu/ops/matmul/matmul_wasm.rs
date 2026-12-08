@@ -273,3 +273,21 @@ pub fn matmul_2d_f32_tile43_par_n(
 ) {
     matmul_2d_f32_noalloc(a, b_weights, bias, output)
 }
+
+/// See the native `F32_BLOCKED_MIN_WEIGHTS`; wasm has no blocked kernel.
+pub const F32_BLOCKED_MIN_WEIGHTS: usize = 4 << 20;
+
+/// wasm has no blocked f32 kernel.
+pub fn f32_blocked_available() -> bool {
+    false
+}
+
+/// wasm has no blocked f32 kernel; the vector path is the only implementation.
+pub fn matmul_2d_f32_blocked_noalloc(
+    a: &ArrayView2<f32>,
+    b_weights: &ArrayView2<f32>,
+    bias: Option<&[f32]>,
+    output: &mut Array2<f32>,
+) {
+    matmul_2d_f32_noalloc(a, b_weights, bias, output)
+}

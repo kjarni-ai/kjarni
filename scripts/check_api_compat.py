@@ -184,7 +184,14 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--base", help="git ref to compare with (default: the latest tag)")
     ap.add_argument("--allow-breaking", action="store_true", help="the PR has the `breaking` label")
+    ap.add_argument(
+        "--changelog-only",
+        action="store_true",
+        help="only report whether CHANGELOG.md lists a Breaking entry under Unreleased",
+    )
     args = ap.parse_args(argv)
+    if args.changelog_only:
+        return 0 if changelog_has_breaking((ROOT / "CHANGELOG.md").read_text()) else 1
     base = args.base or git("describe", "--tags", "--abbrev=0").strip()
 
     breaks, notes = compare_c(parse_c(git("show", f"{base}:{HEADER}")), parse_c((ROOT / HEADER).read_text()))

@@ -1,4 +1,5 @@
-# Fails a pull request that changes the C API or the Go binding in a way that
+# Fails a pull request that changes the C API, the Go binding or the .NET
+# packages in a way that
 # breaks programs built against the last release: a function removed or its
 # signature changed, a struct field removed, renamed, retyped or reordered, an
 # enum value removed or renumbered. Additions pass; a struct field added at the
@@ -39,3 +40,20 @@ jobs:
           else
             python3 scripts/check_api_compat.py
           fi
+      # .NET's package validation compares each package's public surface with
+      # the same package at the last release, downloaded from NuGet.
+      - name: Compare the .NET packages with the latest release
+        env:
+          BREAKING: ${{ contains(github.event.pull_request.labels.*.name, 'breaking') }}
+        run: |
+          base="$(git describe --tags --abbrev=0)"
+          if [ "$BREAKING" = "true" ] && python3 scripts/check_api_compat.py --changelog-only; then
+            echo "breaking label and changelog entry present; skipping .NET validation"
+            exit 0
+          fi
+          for p in Kjarni Kjarni.Extensions.AI; do
+            dotnet pack "crates/kjarni-ffi/bindings/csharp/$p" -c Release -o "$RUNNER_TEMP/nupkg" \
+              -p:Version="${base#v}-check" \
+              -p:EnablePackageValidation=true \
+              -p:PackageValidationBaselineVersion="${base#v}"
+          done

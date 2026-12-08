@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796720901518,
+  "lastUpdate": 1796728138105,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8748,6 +8748,54 @@ window.BENCHMARK_DATA = {
             "value": 52.22,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a2805aa9306265d44cf7fb59d89a04e7e05adb45",
+          "message": "Load Phi-3.5 from GGUF: fused projections, quantized row ranges, LongRoPE factors (#365) (#412)\n\n* Load Phi-3.5 from GGUF: fused projections, quantized row ranges, LongRoPE factors\n\nThe GGUF loader maps qkv_proj to attn_qkv and gate_up_proj to ffn_up. A row\nrange of a quantized tensor is a run of whole blocks, so the CPU factory and\nthe GPU upload read it through ModelWeights instead of refusing. The GGUF\nconfig reads LongRoPE's short and long factors from their tensors, the trained\ncontext, the attention factor and the token ids, and has no attention bias.\nTiny F32 and Q8_0 GGUF fixtures follow llama.cpp's converter.\n\n* Phi GGUF fixtures in their own folder\n\nkjarni inspect on a folder holding a GGUF reads the GGUF, so with the\nfixtures beside config.json the CLI test that inspects phi/testdata for\nPhi3ForCausalLM read tiny.gguf instead. They move to testdata/gguf with a\ncopy of the tokenizer, which loading a GGUF reads from beside it.",
+          "timestamp": "2026-12-08T08:53:42Z",
+          "tree_id": "1927d32b2fe046e08d971e4bd00f3fde252c2f97",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/a2805aa9306265d44cf7fb59d89a04e7e05adb45"
+        },
+        "date": 1796728137370,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 703.56,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.993"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.18,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 472.48,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.19,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
           }
         ]
       }

@@ -26,6 +26,8 @@ pub async fn run(action: IndexCommands) -> Result<()> {
             chunk_size,
             chunk_overlap,
             model,
+            audio,
+            transcription_model,
             gpu,
             quiet,
         } => {
@@ -36,6 +38,7 @@ pub async fn run(action: IndexCommands) -> Result<()> {
                 chunk_size,
                 chunk_overlap,
                 &model,
+                transcription(audio, transcription_model).as_deref(),
                 gpu,
                 quiet,
             )
@@ -47,6 +50,8 @@ pub async fn run(action: IndexCommands) -> Result<()> {
             chunk_size,
             chunk_overlap,
             model,
+            audio,
+            transcription_model,
             gpu,
             quiet,
         } => {
@@ -56,6 +61,7 @@ pub async fn run(action: IndexCommands) -> Result<()> {
                 chunk_size,
                 chunk_overlap,
                 model.as_deref(),
+                transcription(audio, transcription_model).as_deref(),
                 gpu,
                 quiet,
             )
@@ -70,6 +76,12 @@ pub async fn run(action: IndexCommands) -> Result<()> {
     }
 }
 
+/// The model transcribing recordings: the one named, or the default with
+/// `--audio`; `None` leaves recordings out.
+fn transcription(audio: bool, model: Option<String>) -> Option<String> {
+    model.or_else(|| audio.then(|| kjarni::indexer::DEFAULT_TRANSCRIPTION_MODEL.to_string()))
+}
+
 /// Create a new index from documents
 async fn create(
     output: &str,
@@ -78,6 +90,7 @@ async fn create(
     chunk_size: usize,
     chunk_overlap: usize,
     model: &str,
+    transcription_model: Option<&str>,
     gpu: bool,
     quiet: bool,
 ) -> Result<()> {
@@ -95,7 +108,17 @@ async fn create(
     match &from_chunks {
         Some(path) => create_from_chunks(output, path, model, gpu, quiet).await,
         None => {
-            create_from_inputs(output, inputs, chunk_size, chunk_overlap, model, gpu, quiet).await
+            create_from_inputs(
+                output,
+                inputs,
+                chunk_size,
+                chunk_overlap,
+                model,
+                transcription_model,
+                gpu,
+                quiet,
+            )
+            .await
         }
     }
 }
@@ -106,10 +129,19 @@ async fn create_from_inputs(
     chunk_size: usize,
     chunk_overlap: usize,
     model: &str,
+    transcription_model: Option<&str>,
     gpu: bool,
     quiet: bool,
 ) -> Result<()> {
-    let indexer = build_indexer(model, gpu, chunk_size, chunk_overlap, quiet).await?;
+    let indexer = build_indexer(
+        model,
+        transcription_model,
+        gpu,
+        chunk_size,
+        chunk_overlap,
+        quiet,
+    )
+    .await?;
     if !quiet {
         eprintln!("Model: {}", indexer.model_name());
         eprintln!("Dimension: {}", indexer.dimension());
@@ -187,6 +219,7 @@ fn print_created(output: &str, documents: usize, dimension: usize, quiet: bool) 
 
 async fn build_indexer(
     model: &str,
+    transcription_model: Option<&str>,
     gpu: bool,
     chunk_size: usize,
     chunk_overlap: usize,
@@ -199,6 +232,9 @@ async fn build_indexer(
         .quiet(quiet);
     for pattern in kjarni::folder_search::EXCLUDED {
         builder = builder.exclude(pattern);
+    }
+    if let Some(model) = transcription_model {
+        builder = builder.transcription_model(model);
     }
     if gpu {
         builder = builder.gpu();
@@ -262,6 +298,7 @@ async fn add(
     chunk_size: usize,
     chunk_overlap: usize,
     model: Option<&str>,
+    transcription_model: Option<&str>,
     gpu: bool,
     quiet: bool,
 ) -> Result<()> {
@@ -284,7 +321,15 @@ async fn add(
         .map(str::to_string)
         .or(recorded)
         .unwrap_or_else(|| DEFAULT_EMBEDDING_MODEL.to_string());
-    let indexer = build_indexer(&model, gpu, chunk_size, chunk_overlap, quiet).await?;
+    let indexer = build_indexer(
+        &model,
+        transcription_model,
+        gpu,
+        chunk_size,
+        chunk_overlap,
+        quiet,
+    )
+    .await?;
 
     let input_refs: Vec<&str> = inputs.iter().map(String::as_str).collect();
     let added = indexer.add(index_path, &input_refs).await?;

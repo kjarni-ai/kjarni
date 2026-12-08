@@ -45,8 +45,8 @@ const MAX_SUMMARY_PARTS: usize = 16;
 const IMAGE_MODEL: ModelType = media::IMAGE_MODEL;
 
 const INSTRUCTIONS: &str = "Kjarni runs AI models locally on the user's machine; nothing leaves it. \
-Use search_folder to find passages in a folder of documents or code by meaning, not just by \
-exact words; the first search of a folder builds an index, later ones reuse it until files \
+Use search_folder to find passages in a folder of documents, code or recordings by meaning, \
+not just by exact words, with the time a passage is spoken in a recording; the first search of a folder builds an index, later ones reuse it until files \
 change; list_indexes shows those indexes and forget_folder deletes one. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio files (as text or SRT/VTT subtitles) and write_subtitles to save subtitles next to the audio, summarize to condense a long text or file, classify for sentiment, emotion or toxicity, \
 rerank to order candidate passages by relevance to a query, and similarity to compare two \
 texts. Models download once on first use.";
@@ -206,11 +206,11 @@ impl Server {
             text.push_str("No matching passages.");
         }
         for (i, hit) in found.results.iter().enumerate() {
-            let page = hit.page.map(|p| format!(", page {p}")).unwrap_or_default();
             text.push_str(&format!(
-                "{}. {}{page}  (score {:.3})\n{}\n\n",
+                "{}. {}{}  (score {:.3})\n{}\n\n",
                 i + 1,
                 hit.source.display(),
+                hit.place(),
                 hit.score,
                 clip(hit.text.trim(), 800)
             ));
@@ -531,7 +531,7 @@ fn tools() -> Value {
         {
             "name": "search_folder",
             "title": "Search a folder by meaning",
-            "description": "Find the passages in a folder of documents or code (PDF, txt, md, source code, json, yaml, html, ...) that best match a query, by meaning as well as by keyword. Runs locally. The first search of a folder indexes it, which takes seconds to minutes depending on its size; later searches reuse the index until files change, and a folder inside an indexed one uses that index. Build output, dependencies and hidden folders are skipped. A folder with more than 10,000 documents is refused with its largest subfolders, to search one of those instead. Returns the passages best first, each with its file, its page for a PDF, and score. PDFs are read from their text layer; scanned PDFs without one are skipped. For photos use search_images; to order passages you already have, use rerank.",
+            "description": "Find the passages in a folder of documents, code or recordings (PDF, txt, md, source code, json, yaml, html, ..., and audio or video: mp3, wav, m4a, ogg, flac, mp4, mkv, webm, mov) that best match a query, by meaning as well as by keyword. Runs locally. The first search of a folder indexes it, which takes seconds to minutes depending on its size; recordings are transcribed then, which for hours of audio takes minutes, and again only when they change. Later searches reuse the index until files change, and a folder inside an indexed one uses that index. Build output, dependencies and hidden folders are skipped. A folder with more than 10,000 documents is refused with its largest subfolders, to search one of those instead. Returns the passages best first, each with its file, its page for a PDF or the time it is spoken in a recording (such as 'at 12:41'), and score. PDFs are read from their text layer; scanned PDFs without one are skipped. For photos use search_images; to order passages you already have, use rerank.",
             "inputSchema": {
                 "type": "object",
                 "properties": {

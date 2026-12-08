@@ -192,6 +192,94 @@ fn scan_counts_what_the_indexer_would_read() {
     assert_ne!(scan(d, "other-model").stamp, note.stamp);
 }
 
+/// Recordings count as documents, whatever their size, only when they are
+/// transcribed, and turning transcription on or off changes the stamp.
+#[test]
+fn scan_counts_recordings_when_they_are_transcribed() {
+    let dir = tempfile::tempdir().unwrap();
+    let d = dir.path();
+    write(d, "a.md", "one");
+    write(d, "talks/standup.mp3", "mp3");
+    let video = std::fs::File::create(d.join("talks/demo.mp4")).unwrap();
+    video.set_len(MAX_FILE_BYTES + 1).unwrap();
+
+    let text_only = scan(d, DEFAULT_MODEL);
+    assert_eq!(text_only.documents, 1);
+    let with_audio = scan_with(d, DEFAULT_MODEL, Some(DEFAULT_TRANSCRIPTION_MODEL));
+    assert_eq!(with_audio.documents, 3);
+    assert_eq!(with_audio.documents_by_subfolder.get("talks"), Some(&2));
+    assert_ne!(with_audio.stamp, text_only.stamp);
+    assert_ne!(
+        scan_with(d, DEFAULT_MODEL, Some("qwen3-asr-0.6b")).stamp,
+        with_audio.stamp
+    );
+}
+
+#[test]
+fn times_read_as_a_clock() {
+    assert_eq!(clock(0.0), "0:00");
+    assert_eq!(clock(9.99), "0:09");
+    assert_eq!(clock(761.4), "12:41");
+    assert_eq!(clock(3723.0), "1:02:03");
+    assert_eq!(clock(-1.0), "0:00");
+    assert_eq!(place(Some(3), None), ", page 3");
+    assert_eq!(place(None, Some(761.4)), " at 12:41");
+    assert_eq!(place(None, None), "");
+}
+
+/// Recordings in a folder are transcribed on its first search: a phrase
+/// spoken in one is found, with when it is spoken, as is speech in a video.
+/// An unchanged recording is not transcribed again, and with recordings off
+/// only the note is searched.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "requires model weights"]
+async fn finds_what_is_said_in_recordings_and_when() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let cache = tempfile::tempdir().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let folder = dir.path().canonicalize().unwrap();
+    for name in ["gettysburg_40s.mp3", "speech_video.webm"] {
+        std::fs::copy(fixtures.join(name), folder.join(name)).unwrap();
+    }
+    write(
+        &folder,
+        "notes.md",
+        "Bring the projector to the meeting room.",
+    );
+    let search = FolderSearch::new().cache_dir(cache.path());
+
+    let found = search
+        .search(&folder, "a new nation conceived in liberty", 1)
+        .await
+        .unwrap();
+    assert_eq!(found.update, Some(IndexUpdate::Built { files: 3 }));
+    assert_eq!(names(&found), ["gettysburg_40s.mp3"]);
+    let hit = &found.results[0];
+    assert!(hit.text.contains("conceived in liberty"), "{}", hit.text);
+    let (start, end) = (hit.start.unwrap(), hit.end.unwrap());
+    // The passage starts where whisper-small hears "a new nation", 29 s in,
+    // as passages span at most 30 s.
+    assert!(
+        (25.0..32.0).contains(&start) && end <= 41.0,
+        "{start}..{end}"
+    );
+    assert_eq!(hit.place(), format!(" at {}", clock(start)));
+
+    let found = search
+        .search(&folder, "ask not what your country can do for you", 1)
+        .await
+        .unwrap();
+    assert_eq!(found.update, None);
+    assert_eq!(names(&found), ["speech_video.webm"]);
+    assert!(found.results[0].start.unwrap() < 5.0);
+    assert!(found.results[0].place().starts_with(" at 0:"));
+
+    let text_only = FolderSearch::new().cache_dir(cache.path()).audio(false);
+    let found = text_only.search(&folder, "liberty", 3).await.unwrap();
+    assert_eq!(names(&found), ["notes.md"]);
+    assert_eq!(found.results[0].start, None);
+}
+
 #[test]
 fn helpers() {
     assert!(wildcard("*.min.js", "app.min.js") && !wildcard("*.min.js", "app.js"));

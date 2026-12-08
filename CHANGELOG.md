@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.0
 
 - **Search recordings by what is said in them.** `kjarni index create` and
   `index add` take `--audio`, and `search_folder` (MCP) and `FolderSearch`

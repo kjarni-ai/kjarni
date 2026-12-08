@@ -85,6 +85,12 @@ Tests assert on what is computed, never on how long it took.
 - **Comments say what the code does,** not its history; history goes in the commit
   message.
 - **A line in `CHANGELOG.md`** for anything a user would notice.
+- **No breaking changes to the C API, the Go binding or the .NET packages.** Programs built against
+  the last release must keep working: add functions, enum values and struct
+  fields at the end rather than changing what is there.
+  `python3 scripts/check_api_compat.py` compares with the latest release, and CI
+  runs it. A deliberate break needs the `breaking` label on the PR and an entry
+  starting with `**Breaking` under Unreleased in the changelog.
 
 ## Benchmarks
 

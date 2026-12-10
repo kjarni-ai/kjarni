@@ -185,7 +185,13 @@ fn is_zero_shot(model: &str, model_path: Option<&str>) -> Result<bool> {
         return Ok(ModelType::resolve(model)
             .is_ok_and(|m| matches!(m.info().task, ModelTask::ZeroShotClassification)));
     };
-    let config = std::path::Path::new(path).join("config.json");
+    let path = std::path::Path::new(path);
+    let folder = if kjarni::kjq_file::is_kjq(path) {
+        kjarni::kjq_file::unpacked_folder(path, &kjarni::common::default_cache_dir())?
+    } else {
+        path.to_path_buf()
+    };
+    let config = folder.join("config.json");
     let Ok(json) = std::fs::read_to_string(&config) else {
         return Ok(false);
     };

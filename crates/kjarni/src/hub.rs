@@ -176,7 +176,8 @@ pub async fn resolve(model: &str, options: &FetchOptions) -> Result<Option<PathB
 }
 
 /// For a builder: the folder for `model` when no path was given and it names
-/// a Hub repository, fetched unless the download policy is `Never`.
+/// a Hub repository, fetched unless the download policy is `Never`; or, when
+/// the path is a `.kjq` file, the folder it unpacks to.
 pub(crate) async fn builder_folder(
     model: &str,
     model_path: &Option<PathBuf>,
@@ -186,7 +187,11 @@ pub(crate) async fn builder_folder(
     quiet: bool,
     check: Option<FolderCheck>,
 ) -> Result<Option<PathBuf>> {
-    if model_path.is_some() {
+    if let Some(path) = model_path {
+        if crate::kjq_file::is_kjq(path) {
+            let cache = cache_dir.clone().unwrap_or_else(get_default_cache_dir);
+            return crate::kjq_file::unpacked_folder(path, &cache).map(Some);
+        }
         return Ok(None);
     }
     let prefer_gguf = load_config.clone().is_some_and(|c| c.into_inner().use_gguf);

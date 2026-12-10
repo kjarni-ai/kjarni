@@ -319,11 +319,6 @@ mod engine {
                 .map_err(|e| anyhow!("output constraint: {e}"))
         }
 
-        #[cfg(test)]
-        pub(crate) fn error(&self) -> Option<String> {
-            self.matcher.get_error()
-        }
-
         /// Whether the output so far is a complete match.
         pub fn is_complete(&mut self) -> bool {
             self.matcher.is_accepting().unwrap_or(false)

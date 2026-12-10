@@ -771,6 +771,9 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public int Mode;
             public int Quiet;
             public int Quantized;
+            public int CpuMoe;
+            public int NCpuMoe;
+            public int CpuEmbeddings;
         }
 
         [StructLayout(LayoutKind.Sequential)]

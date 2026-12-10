@@ -18,6 +18,23 @@ ARTICLE = (
 )
 
 
+class ChatPlacementTest(unittest.TestCase):
+    """The placement fields' place in the C struct; no model needed."""
+
+    def test_layout_matches_the_c_struct(self):
+        import ctypes
+        from kjarni.chat import KjarniChatConfig
+        self.assertEqual(ctypes.sizeof(KjarniChatConfig), 64)
+        self.assertEqual(KjarniChatConfig.cpu_moe.offset, 52)
+        self.assertEqual(KjarniChatConfig.n_cpu_moe.offset, 56)
+        self.assertEqual(KjarniChatConfig.cpu_embeddings.offset, 60)
+
+    def test_defaults_keep_everything_on_the_device(self):
+        from kjarni._ffi import _lib
+        c = _lib.kjarni_chat_config_default()
+        self.assertEqual((c.cpu_moe, c.n_cpu_moe, c.cpu_embeddings), (0, 0, 0))
+
+
 @heavy
 class SummarizerTest(unittest.TestCase):
     @classmethod

@@ -962,6 +962,21 @@ void test_conversation() {
     ok(convo->size() == 2, "a stopped reply joins the history");
 }
 
+static_assert(sizeof(KjarniChatConfig) == 64);
+static_assert(offsetof(KjarniChatConfig, cpu_moe) == 52);
+static_assert(offsetof(KjarniChatConfig, n_cpu_moe) == 56);
+static_assert(offsetof(KjarniChatConfig, cpu_embeddings) == 60);
+
+void test_chat_placement_defaults() {
+    section("chat placement");
+    auto c = kjarni_chat_config_default();
+    ok(c.cpu_moe == 0 && c.n_cpu_moe == 0 && c.cpu_embeddings == 0,
+       "the C default keeps everything on the device");
+    kjarni::ChatOptions opts;
+    ok(!opts.cpu_moe && opts.n_cpu_moe == 0 && !opts.cpu_embeddings,
+       "the C++ default keeps everything on the device");
+}
+
 void test_version() {
     section("version");
     ok(!kjarni::version().empty(), "version is reported");
@@ -1007,6 +1022,7 @@ int main() {
     test_image_index();
     test_quantized_chat();
     test_conversation();
+    test_chat_placement_defaults();
     test_version();
     test_model_cache();
 

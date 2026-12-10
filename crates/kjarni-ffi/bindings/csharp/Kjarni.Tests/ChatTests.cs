@@ -5,6 +5,19 @@ namespace Kjarni.Tests
 {
     public class ChatTests
     {
+        [Fact]
+        public void ThePlacementFieldsSitWhereTheCStructHasThem()
+        {
+            Assert.Equal(64, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniChatConfig>());
+            Assert.Equal(52, (int)System.Runtime.InteropServices.Marshal.OffsetOf<Native.KjarniChatConfig>("CpuMoe"));
+            Assert.Equal(56, (int)System.Runtime.InteropServices.Marshal.OffsetOf<Native.KjarniChatConfig>("NCpuMoe"));
+            Assert.Equal(60, (int)System.Runtime.InteropServices.Marshal.OffsetOf<Native.KjarniChatConfig>("CpuEmbeddings"));
+            var config = Native.kjarni_chat_config_default();
+            Assert.Equal(0, config.CpuMoe);
+            Assert.Equal(0, config.NCpuMoe);
+            Assert.Equal(0, config.CpuEmbeddings);
+        }
+
         [SkippableFact]
         public void QuantizedChatReplies()
         {

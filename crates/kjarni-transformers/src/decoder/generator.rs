@@ -619,7 +619,16 @@ async fn generation_loop(
         }
 
         if let Some(c) = constrained.as_mut() {
-            c.mask(&mut logits)?;
+            // Tokens left, counting every limit: near the end the output is
+            // steered to finish, so it parses rather than stop half written.
+            let left = (max_new_tokens - step)
+                .min(max_len.saturating_sub(all_tokens.len()))
+                .min(context_limit.saturating_sub(all_tokens.len()));
+            if left <= closing_reserve(max_new_tokens) {
+                c.mask_closing(&mut logits)?;
+            } else {
+                c.mask(&mut logits)?;
+            }
         }
 
         let next_token = sample_token(logits, &config.strategy)?;
@@ -685,6 +694,12 @@ async fn generation_loop(
 /// A character spread over several byte tokens, as accented letters and emoji are in
 /// byte-level BPE, decodes to U+FFFD until its last byte arrives. A trailing U+FFFD is
 /// therefore held back until the next token completes it.
+/// How many of the last tokens of a constrained output's budget are spent
+/// finishing it: a quarter of the budget, at least 4 and at most 32.
+pub(crate) fn closing_reserve(max_new_tokens: usize) -> usize {
+    (max_new_tokens / 4).clamp(4, 32)
+}
+
 pub(crate) fn complete_tail(decoded: &str, emitted: &mut usize) -> String {
     let end = decoded.trim_end_matches('\u{FFFD}').len();
     match decoded.get(*emitted..end) {

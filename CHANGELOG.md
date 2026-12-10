@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Repeatable sampling.** A seed makes sampled output repeat: the same seed,
+  prompt, model and device give the same tokens. `seed` in Rust
+  (`GenerationConfig::seed`, `seed()` on the chat and generator builders),
+  the C API (`seed` at the end of `KjarniGenerationConfig`; -1 draws a fresh
+  seed), Python, C# (also `ChatOptions.Seed` through `IChatClient`), Go, C++,
+  `kjarni generate --seed`, and OpenAI's `seed` field on the server's
+  `/v1/chat/completions` and `/v1/completions`. Speculative decoding samples
+  from the same seeded generator. The CPU and GPU may still differ from each
+  other, since their logits differ slightly (#421).
+
 ## 0.9.0
 
 - **Search recordings by what is said in them.** `kjarni index create` and

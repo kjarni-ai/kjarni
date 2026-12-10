@@ -508,6 +508,7 @@ impl EncoderDecoderLanguageModel for BartModel {
                 }),
                 speculation: None,
                 constraint: None,
+                seed: None,
             };
         }
 
@@ -528,6 +529,7 @@ impl EncoderDecoderLanguageModel for BartModel {
                 }),
                 speculation: None,
                 constraint: None,
+                seed: None,
             };
         }
 
@@ -546,6 +548,7 @@ impl EncoderDecoderLanguageModel for BartModel {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

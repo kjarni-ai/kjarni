@@ -8,8 +8,8 @@
 use crate::{
     common::{
         CancellationToken, DecodingStrategy, GenerationConfig, SpeculationParams, StreamedToken,
-        TokenType, apply_no_repeat_ngram, apply_repetition_penalty_mut, sample_token,
-        sampling_probs,
+        TokenType, apply_no_repeat_ngram, apply_repetition_penalty_mut, generation_rng,
+        sample_token, sample_token_with, sampling_probs,
     },
     decoder::{
         backend::AnyDecoderBackend,
@@ -23,6 +23,7 @@ use crate::Cache;
 use anyhow::{Result, anyhow};
 use ndarray::{Array1, Array2, ArrayView2, s};
 use rand::Rng;
+use rand::rngs::StdRng;
 use std::sync::Arc;
 
 /// Cached draft model context for speculative decoding.
@@ -157,6 +158,7 @@ impl Proposer {
         config: &GenerationConfig,
         stop_tokens: &std::collections::HashSet<u32>,
         vocab_size: usize,
+        rng: &mut StdRng,
     ) -> Result<Proposal> {
         let mut proposal = Proposal::default();
         match self {
@@ -169,12 +171,11 @@ impl Proposer {
                     let token = match &config.strategy {
                         DecodingStrategy::Sample(params) => {
                             let distribution = sampling_probs(logits, params);
-                            let token =
-                                sample_from_distribution(&distribution, &mut rand::thread_rng());
+                            let token = sample_from_distribution(&distribution, rng);
                             proposal.distributions.push(distribution);
                             token
                         }
-                        strategy => sample_token(logits, strategy)?,
+                        strategy => sample_token_with(logits, strategy, rng)?,
                     };
                     proposal.tokens.push(token);
                     if stop_tokens.contains(&token) {
@@ -198,12 +199,11 @@ impl Proposer {
                     let token = match &config.strategy {
                         DecodingStrategy::Sample(params) => {
                             let distribution = sampling_probs(logits.clone(), params);
-                            let token =
-                                sample_from_distribution(&distribution, &mut rand::thread_rng());
+                            let token = sample_from_distribution(&distribution, rng);
                             proposal.distributions.push(distribution);
                             token
                         }
-                        strategy => sample_token(logits.clone(), strategy)?,
+                        strategy => sample_token_with(logits.clone(), strategy, rng)?,
                     };
                     proposal.tokens.push(token);
                     if stop_tokens.contains(&token) || i + 1 == count {
@@ -460,6 +460,7 @@ async fn run_loop(
     let max_len = generation_limit(prompt_len, &config);
     let context_limit = target.context_size();
     let mut speculation = SpeculationStats::default();
+    let mut rng = generation_rng(config.seed);
 
     log::info!(
         "Speculative decoding: prompt={}, max={}, depth={}",
@@ -547,6 +548,7 @@ async fn run_loop(
                 &config,
                 &stop_tokens,
                 vocab_size,
+                &mut rng,
             )
             .await?;
         let draft_tokens = &proposal.tokens;
@@ -605,7 +607,7 @@ async fn run_loop(
                 &proposal.distributions,
                 &verify_logits,
                 &|logits| sampling_probs(logits, params),
-                &mut rand::thread_rng(),
+                &mut rng,
             ),
             _ => accept_greedy(draft_tokens, &verify_logits)?,
         };

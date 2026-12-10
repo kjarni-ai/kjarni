@@ -3,7 +3,8 @@ pub use crate::common::{DecodingStrategy, GenerationConfig};
 use anyhow::{Result, anyhow};
 use ndarray::Array1;
 use ndarray::{ArrayBase, DataMut, Ix1};
-use rand::Rng;
+use rand::rngs::StdRng;
+use rand::{Rng, SeedableRng};
 
 pub fn apply_repetition_penalty_inplace<S>(
     logits: &mut ArrayBase<S, Ix1>,
@@ -85,7 +86,27 @@ pub fn apply_repetition_penalty(
     logits
 }
 
+/// The generator one generation samples from: seeded from `seed` when it is
+/// set, so the same seed, prompt, model and device give the same tokens, and
+/// from the operating system otherwise.
+pub fn generation_rng(seed: Option<u64>) -> StdRng {
+    match seed {
+        Some(seed) => StdRng::seed_from_u64(seed),
+        None => StdRng::from_entropy(),
+    }
+}
+
+/// `sample_token_with` drawing from the thread's generator.
 pub fn sample_token(logits: Array1<f32>, strategy: &DecodingStrategy) -> Result<u32> {
+    sample_token_with(logits, strategy, &mut rand::thread_rng())
+}
+
+/// The next token under `strategy`; sampling draws from `rng`.
+pub fn sample_token_with<R: Rng + ?Sized>(
+    logits: Array1<f32>,
+    strategy: &DecodingStrategy,
+    rng: &mut R,
+) -> Result<u32> {
     match strategy {
         // `partial_cmp` returns `None` for NaN, and unwrapping it turned any upstream
         // numerical fault into a bare panic with no clue where it came from. A GPU
@@ -107,7 +128,9 @@ pub fn sample_token(logits: Array1<f32>, strategy: &DecodingStrategy) -> Result<
             best.map(|(i, _)| i as u32)
                 .ok_or_else(|| anyhow!("cannot sample from an empty logit vector"))
         }
-        DecodingStrategy::Sample(params) => sample_from_probs(&sampling_probs(logits, params)),
+        DecodingStrategy::Sample(params) => {
+            sample_from_probs_with(&sampling_probs(logits, params), rng)
+        }
         DecodingStrategy::BeamSearch(_) => {
             anyhow::bail!("Beam search is not supported in this generator.")
         }
@@ -196,8 +219,13 @@ pub fn top_p_filtering(mut logits: Array1<f32>, p: f32) -> Array1<f32> {
     logits
 }
 
+/// `sample_from_probs_with` drawing from the thread's generator.
 pub fn sample_from_probs(probs: &Array1<f32>) -> Result<u32> {
-    let mut rng = rand::thread_rng();
+    sample_from_probs_with(probs, &mut rand::thread_rng())
+}
+
+/// A token drawn from `probs` with one uniform draw from `rng`.
+pub fn sample_from_probs_with<R: Rng + ?Sized>(probs: &Array1<f32>, rng: &mut R) -> Result<u32> {
     let uniform: f32 = rng.r#gen();
     let mut cumulative = 0.0;
     for (idx, &prob) in probs.iter().enumerate() {
@@ -694,4 +722,38 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg(test)]
+mod seed_tests {
+    use super::*;
+    use crate::common::SamplingParams;
+
+    fn draws(seed: u64) -> Vec<u32> {
+        let strategy = DecodingStrategy::Sample(SamplingParams {
+            temperature: 1.0,
+            top_k: None,
+            top_p: None,
+            min_p: None,
+        });
+        let mut rng = generation_rng(Some(seed));
+        (0..64)
+            .map(|_| sample_token_with(Array1::zeros(1000), &strategy, &mut rng).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn one_seed_draws_the_same_tokens_and_another_does_not() {
+        assert_eq!(draws(42), draws(42));
+        assert_ne!(draws(42), draws(43));
+    }
+
+    /// The draw for a seed is pinned, so a change to the generator or to how
+    /// a draw becomes a token shows up here rather than as changed output.
+    #[test]
+    fn a_seed_draws_pinned_tokens() {
+        assert_eq!(draws(42)[..8], PINNED);
+    }
+
+    const PINNED: [u32; 8] = [133, 526, 248, 542, 868, 636, 990, 405];
 }

@@ -9,7 +9,7 @@ use ndarray::Array2;
 
 use crate::common::{
     CancellationToken, GenerationConfig, StreamedToken, TokenType, apply_no_repeat_ngram,
-    apply_repetition_penalty_mut, sample_token,
+    apply_repetition_penalty_mut, generation_rng, sample_token_with,
 };
 use crate::constraint::{ConstrainedOutput, ConstraintCompiler};
 use crate::cpu::decoder::DraftModelContext;
@@ -465,6 +465,7 @@ async fn generation_loop(
     if prompt_len == 0 {
         return Err(anyhow!("cannot generate from empty prompt"));
     }
+    let mut rng = generation_rng(config.seed);
 
     let context_limit = model.context_size();
     let max_len = config
@@ -622,7 +623,7 @@ async fn generation_loop(
             c.mask(&mut logits)?;
         }
 
-        let next_token = sample_token(logits, &config.strategy)?;
+        let next_token = sample_token_with(logits, &config.strategy, &mut rng)?;
 
         if stop_tokens.contains(&next_token) {
             debug!("stop token {} generated at step {}", next_token, step);

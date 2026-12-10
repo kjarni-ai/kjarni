@@ -572,6 +572,9 @@ struct Generation {
     std::optional<int> top_k;
     std::optional<float> top_p;
     std::optional<int> max_new_tokens;
+    /// Seeds the sampler, so the same seed, prompt, model and device give the
+    /// same tokens. Unset, or negative, draws a fresh seed for every reply.
+    std::optional<std::int64_t> seed;
 
     /// Deterministic output: same prompt, same answer.
     ///
@@ -593,6 +596,7 @@ struct Generation {
         if (top_k) cfg.top_k = *top_k;
         if (top_p) cfg.top_p = *top_p;
         if (max_new_tokens) cfg.max_new_tokens = *max_new_tokens;
+        if (seed) cfg.seed = *seed;
         return cfg;
     }
 };

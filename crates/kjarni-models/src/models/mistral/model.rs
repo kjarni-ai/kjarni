@@ -305,6 +305,7 @@ impl DecoderLanguageModel for MistralModel {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

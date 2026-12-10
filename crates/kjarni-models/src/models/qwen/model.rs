@@ -323,6 +323,7 @@ impl DecoderLanguageModel for QwenModel {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

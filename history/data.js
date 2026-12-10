@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796749931595,
+  "lastUpdate": 1796934784902,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -8976,6 +8976,54 @@ window.BENCHMARK_DATA = {
             "value": 27.47,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "127f6920f9f75f45ec5d86d3027c69bb45bdcb1b",
+          "message": "Seed the sampler so sampled output repeats (#425)",
+          "timestamp": "2026-12-10T20:08:50Z",
+          "tree_id": "cbaec4ae9466a0c09387fa6f48e7315df0811b4d",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/127f6920f9f75f45ec5d86d3027c69bb45bdcb1b"
+        },
+        "date": 1796934784202,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 661.56,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.78,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 472.43,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.33,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.993"
           }
         ]
       }

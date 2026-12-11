@@ -39,6 +39,9 @@ ROOT="$PWD"
 STOP_ON_FAIL=0
 VERBOSE=0
 COVERAGE=0
+# Seconds the C++ and Go binding suites may take. The library they load is
+# instrumented under --coverage and several times slower, so it raises this.
+BINDING_TIMEOUT=600
 PUBLISH=0
 LOGDIR="$PWD/.test-logs"
 # Where cargo puts its output; the C# and C++ stages load the native library
@@ -164,7 +167,7 @@ stage_cpp() {
     local dir=crates/kjarni-ffi/tests/cpp
     cmake -S "$dir" -B "$dir/build" \
         -DCMAKE_BUILD_TYPE=Debug -DKJARNI_SANITIZE=ON \
-        -DKJARNI_LIB_DIR="$RELEASE_DIR" >/dev/null || return 1
+        -DKJARNI_LIB_DIR="$RELEASE_DIR" -DKJARNI_TEST_TIMEOUT="$BINDING_TIMEOUT" >/dev/null || return 1
     cmake --build "$dir/build" >/dev/null || return 1
     ASAN_OPTIONS=detect_leaks=1 LD_LIBRARY_PATH="$RELEASE_DIR" \
         ctest --test-dir "$dir/build" --output-on-failure
@@ -230,8 +233,8 @@ stage_go() {
         && cp crates/kjarni-ffi/include/kjarni.h "$mod/" || return 1
     ( cd "$mod" \
       && go vet -unsafeptr=false ./... \
-      && go test -count=1 -v ./... \
-      && go test -count=1 -tags integration -v ./... )
+      && go test -count=1 -timeout "${BINDING_TIMEOUT}s" -v ./... \
+      && go test -count=1 -timeout "${BINDING_TIMEOUT}s" -tags integration -v ./... )
     status=$?
     rm -rf "$mod"
     return $status
@@ -284,6 +287,7 @@ setup_coverage() {
     # build and changes nothing coverage measures.
     export CARGO_PROFILE_RELEASE_LTO=off
     export CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+    BINDING_TIMEOUT=3600
     # Used and available memory every 5 seconds, to see the peak of the run.
     ( while sleep 5; do echo "$(date +%T) $(free -m | awk '/^Mem:/ {print $3, $7}')"; done ) \
         > "$COV_DIR/memory.log" &

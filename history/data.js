@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796985300557,
+  "lastUpdate": 1796987323870,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9204,6 +9204,66 @@ window.BENCHMARK_DATA = {
             "value": 25.55,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.021"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "krisnaparahita@gmail.com",
+            "name": "krisna",
+            "username": "krisnaparahita"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6d0a57996f38667a6de19c178f5c55314779d536",
+          "message": "perf: map the f32 word-embedding table instead of copying it (#150) (#314)\n\n* perf: keep f32 word-embedding table in the mmapped safetensors instead of copying (#150)\n\nCPU lookups copy rows on demand from the mapping; tied output heads\nmaterialize a dense copy once. GPU path unchanged.\n\n* test: pin that an f32 embedding table is mapped, not copied (#150)\n\n---------\n\nCo-authored-by: Ólafur Aron Jóhannsson <olafurjohannss@gmail.com>",
+          "timestamp": "2026-12-11T10:36:10Z",
+          "tree_id": "aac97ae12ae56f3d0b9379910efd88f62a400172",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/6d0a57996f38667a6de19c178f5c55314779d536"
+        },
+        "date": 1796987323188,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 670.26,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 0.982"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 26.65,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6973P-C; vs previous commit: 0.982"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 502.92,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.166"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 20.68,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.868"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 464.62,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.34,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
           }
         ]
       }

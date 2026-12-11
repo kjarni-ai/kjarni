@@ -38,6 +38,7 @@ async fn generate(
     prompt: &str,
     strategy: DecodingStrategy,
     constraint: Option<OutputConstraint>,
+    seed: u64,
 ) -> String {
     let tokens: Vec<u32> = model
         .tokenizer()
@@ -49,6 +50,7 @@ async fn generate(
         max_new_tokens: Some(80),
         strategy,
         constraint,
+        seed: Some(seed),
         ..Default::default()
     };
     let (tx, mut rx) = tokio::sync::mpsc::channel(256);
@@ -90,7 +92,7 @@ async fn greedy_output_follows_the_schema() {
     let prompt = chat_prompt("Tell me about the capital of France in one sentence.");
 
     // On its own the model answers in prose, so the schema is what makes it JSON.
-    let free = generate(model.clone(), &prompt, DecodingStrategy::Greedy, None).await;
+    let free = generate(model.clone(), &prompt, DecodingStrategy::Greedy, None, 0).await;
     assert!(
         serde_json::from_str::<Value>(&free).is_err(),
         "unconstrained: {free}"
@@ -101,6 +103,7 @@ async fn greedy_output_follows_the_schema() {
         &prompt,
         DecodingStrategy::Greedy,
         Some(OutputConstraint::JsonSchema(city_schema())),
+        0,
     )
     .await;
     let value: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
@@ -132,12 +135,13 @@ async fn sampled_outputs_follow_the_schema() {
     schema["properties"]["city"]["maxLength"] = json!(20);
     schema["properties"]["population_millions"] =
         json!({"type": "integer", "minimum": 0, "maximum": 100});
-    for _ in 0..5 {
+    for seed in 0..5 {
         let out = generate(
             model.clone(),
             &prompt,
             hot.clone(),
             Some(OutputConstraint::JsonSchema(schema.clone())),
+            seed,
         )
         .await;
         let value: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
@@ -168,6 +172,7 @@ async fn any_json_object() {
         &prompt,
         DecodingStrategy::Greedy,
         Some(OutputConstraint::JsonObject),
+        0,
     )
     .await;
     let value: Value = serde_json::from_str(&out).unwrap_or_else(|e| panic!("{e}: {out}"));
@@ -184,6 +189,7 @@ async fn lark_grammar_limits_the_answer() {
         &prompt,
         DecodingStrategy::Greedy,
         Some(OutputConstraint::Lark(r#"start: "Yes" | "No""#.into())),
+        0,
     )
     .await;
     assert_eq!(out, "Yes");

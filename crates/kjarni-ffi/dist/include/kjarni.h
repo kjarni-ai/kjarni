@@ -336,6 +336,11 @@ typedef struct KjarniGenerationConfig {
    * Sampling mode. -1 = default, 0 = greedy, 1 = sample.
    */
   int32_t do_sample;
+  /**
+   * Seeds the sampler, so the same seed, prompt, model and device give the
+   * same tokens. -1 (any negative value) = a fresh seed each generation.
+   */
+  int64_t seed;
 } KjarniGenerationConfig;
 
 /**

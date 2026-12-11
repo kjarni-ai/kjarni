@@ -257,6 +257,13 @@ impl GeneratorBuilder {
         self
     }
 
+    /// Seed the sampler, so the same seed, prompt, model and device give
+    /// the same tokens. The CPU and the GPU may still differ from each other.
+    pub fn seed(mut self, seed: u64) -> Self {
+        self.generation_overrides.seed = Some(seed);
+        self
+    }
+
     /// Set the maximum number of tokens to generate.
     pub fn max_tokens(mut self, max: usize) -> Self {
         self.generation_overrides.max_new_tokens = Some(max);

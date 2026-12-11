@@ -78,6 +78,7 @@ mod tests {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 

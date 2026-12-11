@@ -53,6 +53,9 @@ pub struct KjarniGenerationConfig {
     pub max_new_tokens: i32,
     /// Sampling mode. -1 = default, 0 = greedy, 1 = sample.
     pub do_sample: i32,
+    /// Seeds the sampler, so the same seed, prompt, model and device give the
+    /// same tokens. -1 (any negative value) = a fresh seed each generation.
+    pub seed: i64,
 }
 
 /// Token callback for streaming. Return false to stop generation.
@@ -85,6 +88,7 @@ pub extern "C" fn kjarni_generation_config_default() -> KjarniGenerationConfig {
         repetition_penalty: -1.0,
         max_new_tokens: -1,
         do_sample: -1,
+        seed: -1,
     }
 }
 /// Convert FFI generation config to Rust GenerationOverrides.
@@ -125,6 +129,7 @@ fn to_overrides(config: &KjarniGenerationConfig) -> GenerationOverrides {
             1 => Some(true),
             _ => None,
         },
+        seed: u64::try_from(config.seed).ok(),
         ..Default::default()
     }
 }
@@ -1183,6 +1188,19 @@ mod quantized_tests {
             KjarniErrorCode::NullPointer
         );
         unsafe { kjarni_chat_free(chat) };
+    }
+
+    #[test]
+    fn the_seed_reaches_the_overrides_and_negative_means_none() {
+        let mut config = kjarni_generation_config_default();
+        assert_eq!(config.seed, -1);
+        assert_eq!(to_overrides(&config).seed, None);
+        config.seed = 0;
+        assert_eq!(to_overrides(&config).seed, Some(0));
+        config.seed = i64::MAX;
+        assert_eq!(to_overrides(&config).seed, Some(i64::MAX as u64));
+        config.seed = -5;
+        assert_eq!(to_overrides(&config).seed, None);
     }
 
     #[test]

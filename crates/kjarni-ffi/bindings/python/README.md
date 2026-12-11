@@ -209,8 +209,9 @@ chat.send_with_history([("user", "My name is Anna."), ("assistant", "Hi Anna.")]
 ```
 
 Sampling settings are keyword arguments: `temperature`, `top_k`, `top_p`, `min_p`,
-`repetition_penalty`, `max_new_tokens`, `do_sample`. Return `False` from a stream
-callback to stop generating.
+`repetition_penalty`, `max_new_tokens`, `do_sample`, and `seed`, which makes
+sampled output repeat: the same seed, prompt, model and device give the same
+tokens. Return `False` from a stream callback to stop generating.
 
 ## Speech, summaries, translation and photos
 

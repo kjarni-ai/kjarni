@@ -5,9 +5,10 @@ pub mod stream;
 pub use cancellation::{CancellationError, CancellationHandle, CancellationToken};
 pub use sampling::{
     apply_no_repeat_ngram, apply_no_repeat_ngram_inplace, apply_repetition_penalty,
-    apply_repetition_penalty_inplace, apply_repetition_penalty_mut, get_top_k_from_log_probs,
-    log_softmax_1d, min_p_filtering, sample_from_probs, sample_token, sampling_probs,
-    top_k_filtering, top_p_filtering,
+    apply_repetition_penalty_inplace, apply_repetition_penalty_mut, generation_rng,
+    get_top_k_from_log_probs, log_softmax_1d, min_p_filtering, sample_from_probs,
+    sample_from_probs_with, sample_token, sample_token_with, sampling_probs, top_k_filtering,
+    top_p_filtering,
 };
 pub use stream::{StreamedToken, TokenType};
 
@@ -78,6 +79,10 @@ pub struct GenerationConfig {
     /// grammar. `None` leaves the model free. Speculative decoding is not
     /// used for a constrained output.
     pub constraint: Option<crate::constraint::OutputConstraint>,
+    /// Seeds the sampler, so the same seed, prompt, model and device give the
+    /// same tokens. `None` seeds it from the operating system. Greedy decoding
+    /// and beam search draw nothing, so it changes nothing for them.
+    pub seed: Option<u64>,
 }
 impl Default for GenerationConfig {
     fn default() -> Self {
@@ -96,6 +101,7 @@ impl Default for GenerationConfig {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }
@@ -248,6 +254,7 @@ impl HFGenerationConfig {
             strategy,
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 
@@ -362,6 +369,7 @@ impl HFGenerationDefaults {
             strategy,
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

@@ -328,6 +328,7 @@ impl DecoderLanguageModel for PhiModel {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

@@ -556,6 +556,7 @@ impl EncoderDecoderLanguageModel for T5Model {
                 }),
                 speculation: None,
                 constraint: None,
+                seed: None,
             };
         }
 
@@ -574,6 +575,7 @@ impl EncoderDecoderLanguageModel for T5Model {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

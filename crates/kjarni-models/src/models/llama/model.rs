@@ -450,6 +450,7 @@ impl DecoderLanguageModel for LlamaModel {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

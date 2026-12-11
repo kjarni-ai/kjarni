@@ -302,7 +302,7 @@ namespace Kjarni.Extensions.AI
         /// <remarks>
         /// Returns <see langword="null"/> when nothing is set, so the model's own defaults
         /// apply rather than a synthesised config. Options with no Kjarni equivalent
-        /// (<c>Seed</c>, <c>StopSequences</c>, <c>FrequencyPenalty</c>, <c>PresencePenalty</c>)
+        /// (<c>StopSequences</c>, <c>FrequencyPenalty</c>, <c>PresencePenalty</c>)
         /// are ignored rather than approximated: mapping a frequency penalty onto a repetition
         /// penalty would change output in ways the caller did not ask for.
         /// </remarks>
@@ -313,7 +313,8 @@ namespace Kjarni.Extensions.AI
             bool any = options.Temperature.HasValue
                     || options.TopP.HasValue
                     || options.TopK.HasValue
-                    || options.MaxOutputTokens.HasValue;
+                    || options.MaxOutputTokens.HasValue
+                    || options.Seed.HasValue;
             if (!any) return null;
 
             var config = GenerationConfig.Default();
@@ -327,6 +328,7 @@ namespace Kjarni.Extensions.AI
             if (options.TopP is float p) config.TopP = p;
             if (options.TopK is int k) config.TopK = k;
             if (options.MaxOutputTokens is int max) config.MaxNewTokens = max;
+            if (options.Seed is long seed) config.Seed = seed;
 
             return config;
         }

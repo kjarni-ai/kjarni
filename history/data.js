@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796987323870,
+  "lastUpdate": 1796989604854,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9264,6 +9264,66 @@ window.BENCHMARK_DATA = {
             "value": 27.34,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "17850421f1c692be21cbc78bb285c57b6644b364",
+          "message": "Sync for indexes in the C API and every binding; changelog for #314 (#433)\n\nkjarni_indexer_sync embeds new and changed files, drops files that are\ngone and leaves unchanged ones alone, as the Rust Indexer::sync does,\nwith an optional progress callback and cancel token. Sync in C#, sync in\nPython, Sync in Go and sync in C++ return the added, updated, removed\nand unchanged counts. Indexer::sync_with_callback shares one body with\nsync. The header only gains the function and KjarniSyncStats.\n\nPython: create and add with a cancel token but no progress callback\npassed None where ctypes needs a function pointer and failed; they pass\na null callback now.\n\nAlso the changelog entry #314 went in without.\n\nCloses #432",
+          "timestamp": "2026-12-11T11:21:54Z",
+          "tree_id": "ae929a53308a5b03fce86d5d40e614692ee96af3",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/17850421f1c692be21cbc78bb285c57b6644b364"
+        },
+        "date": 1796989604408,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 442.39,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.71,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 503.36,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.058"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 32.77,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.172"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 473.21,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.84,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
           }
         ]
       }

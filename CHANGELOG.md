@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **`.kjq` files load outside the browser.** A `.kjq` file (config,
+  tokenizer and int8 weights in one file, `all-MiniLM-L6-v2` in 23 MB instead
+  of 88 MB) now loads wherever a model folder does: `--model-path` in the CLI,
+  `model_path` in Rust, the C API and Python, `modelPath` in C# and
+  `WithModelPath` in Go. It is unpacked once into the model cache. Native
+  builds read KJQ1 files, the format for encoders and classifiers; a
+  block-quantised decoder file (KJQ8) is refused with a reason, and loads only
+  in the browser build for now. `crates/kjarni-wasm/scripts/quantize_model.py`
+  makes one (#418).
+
 - **Where a model's parts run, from the C API and the bindings.** A mixture
   of experts such as `qwen3.5-35b-a3b` can now run on a 12 GB GPU from
   Python, C#, Go and C++: `cpu_moe` keeps the routed experts in RAM and runs

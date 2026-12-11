@@ -24,7 +24,7 @@ against golden values committed in this repository.
 |---|---|---|
 | Anyone, before a pull request | `cargo test --workspace` (what CI runs) | a few small models (MiniLM, the published `.kjq` files) |
 | Someone changing one model or kernel | that area's ignored tests: `cargo test --release -p <crate> --test <file> -- --include-ignored` | only that model |
-| The nightly run | `./test-everything.sh` | every model in the registry, about 100 GB |
+| The nightly run | `./test-everything.sh` | every model in the registry, well over 100 GB |
 
 A test that needs a large model is `#[ignore = "downloads <model>"]`, so CI and
 a plain `cargo test` leave it out. When it does run it downloads what it needs,

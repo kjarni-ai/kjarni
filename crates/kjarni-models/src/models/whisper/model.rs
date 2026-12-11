@@ -596,6 +596,7 @@ impl EncoderDecoderLanguageModel for WhisperModel {
             strategy: DecodingStrategy::Greedy,
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

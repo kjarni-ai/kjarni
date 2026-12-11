@@ -977,6 +977,15 @@ void test_chat_placement_defaults() {
        "the C++ default keeps everything on the device");
 }
 
+void test_generation_seed() {
+    section("generation seed");
+    ok(kjarni_generation_config_default().seed == -1, "the C default draws a fresh seed");
+    kjarni::Generation g;
+    ok(g.to_c().seed == -1, "no seed set keeps -1");
+    g.seed = 1234;
+    ok(g.to_c().seed == 1234, "a seed reaches the C config");
+}
+
 void test_version() {
     section("version");
     ok(!kjarni::version().empty(), "version is reported");
@@ -1023,6 +1032,7 @@ int main() {
     test_quantized_chat();
     test_conversation();
     test_chat_placement_defaults();
+    test_generation_seed();
     test_version();
     test_model_cache();
 

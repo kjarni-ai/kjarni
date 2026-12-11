@@ -39,6 +39,9 @@ type GenerationConfig struct {
 	MaxNewTokens int32
 	// DoSample is 1 to sample, 0 to decode greedily, -1 for the default.
 	DoSample int32
+	// Seed seeds the sampler, so the same seed, prompt, model and device give
+	// the same tokens. Nil draws a fresh seed for every reply.
+	Seed *int64
 }
 
 // DefaultGenerationConfig keeps every model default.
@@ -107,6 +110,7 @@ type ffiGenerationConfig struct {
 	RepetitionPenalty float32
 	MaxNewTokens    int32
 	DoSample        int32
+	Seed            int64
 }
 
 // ChatOption configures NewChat.
@@ -581,7 +585,16 @@ func toFFIGenConfig(config GenerationConfig) ffiGenerationConfig {
 		RepetitionPenalty: config.RepetitionPenalty,
 		MaxNewTokens:    config.MaxNewTokens,
 		DoSample:        config.DoSample,
+		Seed:            ffiSeed(config.Seed),
 	}
+}
+
+// ffiSeed is the C API's seed: -1 for a fresh seed each reply.
+func ffiSeed(seed *int64) int64 {
+	if seed == nil || *seed < 0 {
+		return -1
+	}
+	return *seed
 }
 // ChatRole is who wrote a turn of a transcript.
 type ChatRole int32

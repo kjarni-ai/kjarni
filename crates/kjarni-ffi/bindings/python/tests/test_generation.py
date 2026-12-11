@@ -35,6 +35,29 @@ class ChatPlacementTest(unittest.TestCase):
         self.assertEqual((c.cpu_moe, c.n_cpu_moe, c.cpu_embeddings), (0, 0, 0))
 
 
+class GenerationSeedTest(unittest.TestCase):
+    """The seed's place in the C struct and its conversion; no model needed."""
+
+    def test_layout_matches_the_c_struct(self):
+        import ctypes
+        from kjarni.chat import KjarniGenerationConfig
+        self.assertEqual(ctypes.sizeof(KjarniGenerationConfig), 40)
+        self.assertEqual(KjarniGenerationConfig.seed.offset, 32)
+
+    def test_default_draws_a_fresh_seed(self):
+        from kjarni._ffi import _lib
+        self.assertEqual(_lib.kjarni_generation_config_default().seed, -1)
+
+    def test_a_seed_reaches_the_config(self):
+        from kjarni.chat import _generation_config
+        self.assertIsNone(_generation_config(None, None, None, None, None, None, None, None))
+        cfg = _generation_config(None, None, None, None, None, None, None, 1234)._obj
+        self.assertEqual(cfg.seed, 1234)
+        self.assertEqual(cfg.do_sample, -1)
+        with self.assertRaises(ValueError):
+            _generation_config(None, None, None, None, None, None, None, -1)
+
+
 @heavy
 class SummarizerTest(unittest.TestCase):
     @classmethod

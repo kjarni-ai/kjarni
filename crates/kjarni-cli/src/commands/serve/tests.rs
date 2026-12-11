@@ -184,6 +184,24 @@ mod sampling {
         assert_eq!(o.top_p, Some(0.5));
     }
 
+    /// OpenAI's `seed` reaches the sampler from both endpoints.
+    #[test]
+    fn the_seed_reaches_the_overrides() {
+        let body = r#"{"messages": [], "temperature": 1.0, "seed": 1234}"#;
+        let request: super::super::generation::ChatRequest = serde_json::from_str(body).unwrap();
+        assert_eq!(request.sampling.overrides().unwrap().seed, Some(1234));
+
+        let body = r#"{"prompt": "Hi", "seed": 18446744073709551615}"#;
+        let request: super::super::generation::CompletionRequest =
+            serde_json::from_str(body).unwrap();
+        assert_eq!(request.sampling.overrides().unwrap().seed, Some(u64::MAX));
+
+        let body = r#"{"prompt": "Hi"}"#;
+        let request: super::super::generation::CompletionRequest =
+            serde_json::from_str(body).unwrap();
+        assert_eq!(request.sampling.overrides().unwrap().seed, None);
+    }
+
     #[test]
     fn a_sampling_value_that_is_not_a_number_is_refused() {
         let body = r#"{"messages": [], "temperature": "hot"}"#;

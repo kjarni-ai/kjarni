@@ -786,6 +786,7 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public float RepetitionPenalty;
             public int MaxNewTokens;
             public int DoSample;
+            public long Seed;
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

@@ -34,6 +34,17 @@ pub struct KjarniChatConfig {
     /// memory, and several times faster to generate on a CPU, since decoding
     /// reads every weight once per token.
     pub quantized: i32,
+    /// With the GPU, non-zero keeps a mixture of experts' routed experts in
+    /// RAM and runs them on the CPU, with everything else on the GPU. The
+    /// experts are most of such a model, so it fits a far smaller card.
+    pub cpu_moe: i32,
+    /// With the GPU, keeps the routed experts of the first N layers in RAM and
+    /// the rest on the GPU, for a mixture of experts that almost fits.
+    /// 0 = none. Ignored when cpu_moe is set.
+    pub n_cpu_moe: i32,
+    /// With the GPU, non-zero keeps the token embedding table in RAM and looks
+    /// each token up on the CPU. Qwen 3.5 models for now.
+    pub cpu_embeddings: i32,
 }
 
 /// Generation parameters. Use -1 sentinel values to keep model defaults.
@@ -74,7 +85,27 @@ pub extern "C" fn kjarni_chat_config_default() -> KjarniChatConfig {
         mode: 0,
         quiet: 0,
         quantized: 0,
+        cpu_moe: 0,
+        n_cpu_moe: 0,
+        cpu_embeddings: 0,
     }
+}
+
+/// The load settings `config` asks for: the GGUF weights, and which parts
+/// stay on the CPU when the rest is on the GPU. `None` when it asks for none.
+fn load_settings(config: &KjarniChatConfig) -> Option<kjarni::common::LoadConfigBuilder> {
+    let n_cpu_moe = usize::try_from(config.n_cpu_moe).unwrap_or(0);
+    let any = config.quantized != 0
+        || config.cpu_moe != 0
+        || n_cpu_moe != 0
+        || config.cpu_embeddings != 0;
+    any.then(|| {
+        kjarni::common::LoadConfigBuilder::new()
+            .prefer_gguf(config.quantized != 0)
+            .cpu_moe(config.cpu_moe != 0)
+            .n_cpu_moe(if config.cpu_moe != 0 { 0 } else { n_cpu_moe })
+            .offload_embeddings(config.cpu_embeddings != 0)
+    })
 }
 
 /// Get default generation configuration (all sentinels = use model defaults).
@@ -311,8 +342,8 @@ pub unsafe extern "C" fn kjarni_chat_new_with_draft(
                         builder = builder.quiet();
                     }
 
-                    if config.quantized != 0 {
-                        builder = builder.with_load_config(|b| b.prefer_gguf(true));
+                    if let Some(settings) = load_settings(config) {
+                        builder = builder.with_load_config(|_| settings);
                     }
 
                     builder.build().await.map_err(|e| {
@@ -1192,6 +1223,39 @@ mod quantized_tests {
             KjarniErrorCode::NullPointer
         );
         unsafe { kjarni_chat_free(chat) };
+    }
+
+    #[test]
+    fn the_placement_options_reach_the_load_config() {
+        let mut config = kjarni_chat_config_default();
+        assert!(load_settings(&config).is_none());
+
+        config.cpu_moe = 1;
+        let c = load_settings(&config).unwrap().build().into_inner();
+        assert!(c.cpu_moe && c.n_cpu_moe == 0 && !c.offload_embeddings && !c.use_gguf);
+
+        config.cpu_moe = 0;
+        config.n_cpu_moe = 12;
+        let c = load_settings(&config).unwrap().build().into_inner();
+        assert!(!c.cpu_moe && c.n_cpu_moe == 12);
+
+        config.n_cpu_moe = -3;
+        assert!(load_settings(&config).is_none());
+
+        config.cpu_embeddings = 1;
+        config.quantized = 1;
+        let c = load_settings(&config).unwrap().build().into_inner();
+        assert!(c.offload_embeddings && c.use_gguf && !c.cpu_moe && c.n_cpu_moe == 0);
+    }
+
+    /// cpu_moe covers every layer, so a layer count beside it changes nothing.
+    #[test]
+    fn cpu_moe_wins_over_a_layer_count() {
+        let mut config = kjarni_chat_config_default();
+        config.cpu_moe = 1;
+        config.n_cpu_moe = 5;
+        let c = load_settings(&config).unwrap().build().into_inner();
+        assert!(c.cpu_moe && c.n_cpu_moe == 0);
     }
 
     #[test]

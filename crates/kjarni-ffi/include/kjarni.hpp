@@ -614,6 +614,15 @@ struct ChatOptions {
     /// Load the 4-bit GGUF weights instead of full precision: a fraction of the
     /// memory and several times faster to generate on a CPU.
     bool quantized = false;
+    /// With `gpu`, keep a mixture of experts' routed experts in RAM and run them
+    /// on the CPU, with everything else on the GPU: a far smaller card fits.
+    bool cpu_moe = false;
+    /// With `gpu`, keep the routed experts of the first N layers in RAM and the
+    /// rest on the GPU, for a mixture of experts that almost fits. 0 = none.
+    int n_cpu_moe = 0;
+    /// With `gpu`, keep the token embedding table in RAM and look tokens up on
+    /// the CPU. Qwen 3.5 models for now.
+    bool cpu_embeddings = false;
 };
 
 /// A chat that remembers its earlier turns. Create one with `Chat::conversation`.
@@ -697,6 +706,9 @@ public:
         cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
         cfg.quiet = opts.quiet ? 1 : 0;
         cfg.quantized = opts.quantized ? 1 : 0;
+        cfg.cpu_moe = opts.cpu_moe ? 1 : 0;
+        cfg.n_cpu_moe = opts.n_cpu_moe;
+        cfg.cpu_embeddings = opts.cpu_embeddings ? 1 : 0;
 
         KjarniChat* raw = nullptr;
         if (auto e = detail::check(kjarni_chat_new(&cfg, &raw)); !e) {

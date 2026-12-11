@@ -211,6 +211,16 @@ class KjarniRerankerConfig(Structure):
         ("quiet", c_int32),
     ]
 
+class KjarniSyncStats(Structure):
+    _fields_ = [
+        ("files_added", c_size_t),
+        ("files_updated", c_size_t),
+        ("files_removed", c_size_t),
+        ("files_unchanged", c_size_t),
+        ("chunks_added", c_size_t),
+    ]
+
+
 class KjarniIndexStats(Structure):
     _fields_ = [
         ("documents_indexed", c_size_t),
@@ -415,6 +425,11 @@ _lib.kjarni_indexer_add_with_callback.restype = c_int
 _lib.kjarni_indexer_add_with_callback.argtypes = [
     c_void_p, c_char_p, POINTER(c_char_p), c_size_t,
     PROGRESS_CALLBACK_TYPE, c_void_p, c_void_p, POINTER(c_size_t)
+]
+_lib.kjarni_indexer_sync.restype = c_int
+_lib.kjarni_indexer_sync.argtypes = [
+    c_void_p, c_char_p, POINTER(c_char_p), c_size_t,
+    PROGRESS_CALLBACK_TYPE, c_void_p, c_void_p, POINTER(KjarniSyncStats)
 ]
 _lib.kjarni_index_info.restype = c_int
 _lib.kjarni_index_info.argtypes = [c_char_p, POINTER(KjarniIndexInfo)]

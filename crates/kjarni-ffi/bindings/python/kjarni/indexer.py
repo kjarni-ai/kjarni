@@ -31,7 +31,7 @@ from dataclasses import dataclass
 
 from ._ffi import (
     _lib, check_error, KjarniDevice, KjarniProgressStage,
-    KjarniIndexerConfig, KjarniIndexStats, KjarniIndexInfo,
+    KjarniIndexerConfig, KjarniIndexStats, KjarniIndexInfo, KjarniSyncStats,
     KjarniProgress, PROGRESS_CALLBACK_TYPE,
 )
 
@@ -56,6 +56,24 @@ class IndexStats:
     files_processed: int
     files_skipped: int
     elapsed_ms: int
+
+
+@dataclass
+class SyncStats:
+    """What :meth:`Indexer.sync` changed.
+
+    Attributes:
+        files_added: Files not in the index before
+        files_updated: Files whose size or modification time changed, embedded again
+        files_removed: Indexed files no longer found, their chunks removed
+        files_unchanged: Files left as they were
+        chunks_added: Chunks embedded
+    """
+    files_added: int
+    files_updated: int
+    files_removed: int
+    files_unchanged: int
+    chunks_added: int
 
 
 @dataclass
@@ -266,7 +284,7 @@ class Indexer:
         else:
             # Callback path: need to set up callbacks
             callback_ref = None  # Keep reference to prevent GC
-            c_callback = None
+            c_callback = PROGRESS_CALLBACK_TYPE()  # null function pointer
             
             if on_progress is not None:
                 def _callback_wrapper(progress: KjarniProgress, user_data):
@@ -317,7 +335,9 @@ class Indexer:
     ) -> int:
         """Add documents to an existing index.
         
-        Processes additional files and appends them to an existing index.
+        Every file given is embedded again, and a file already in the index
+        has its chunks replaced; files deleted from disk stay in the index.
+        To keep an index in step with a folder, use :meth:`sync`.
         The index must have been created with the same embedding model.
         
         Args:
@@ -356,7 +376,7 @@ class Indexer:
         else:
             # Callback path
             callback_ref = None
-            c_callback = None
+            c_callback = PROGRESS_CALLBACK_TYPE()  # null function pointer
             
             if on_progress is not None:
                 def _callback_wrapper(progress: KjarniProgress, user_data):
@@ -388,6 +408,74 @@ class Indexer:
         check_error(err)
 
         return docs_added.value
+
+    def sync(
+        self,
+        index_path: str,
+        inputs: Sequence[str],
+        on_progress: Optional[Callable[[Progress], None]] = None,
+        cancel_token: Optional[CancelToken] = None,
+    ) -> SyncStats:
+        """Bring an index up to date with its files.
+
+        Embeds new files and files whose size or modification time changed,
+        removes the chunks of indexed files that are gone from under
+        ``inputs``, and leaves unchanged files alone. Creates the index when
+        there is none.
+
+        Args:
+            index_path: Path to the index
+            inputs: Files or directories the index should match
+            on_progress: Optional callback while new and changed files are embedded
+            cancel_token: Optional token to cancel the operation
+
+        Returns:
+            What changed
+
+        Example:
+            >>> stats = indexer.sync("my_index", ["docs/"])
+            >>> print(stats.files_added, stats.files_updated, stats.files_removed)
+        """
+        if not inputs:
+            return SyncStats(0, 0, 0, 0, 0)
+
+        c_inputs = (c_char_p * len(inputs))()
+        for i, inp in enumerate(inputs):
+            c_inputs[i] = inp.encode("utf-8")
+
+        # An empty callback object is a null function pointer.
+        callback_ref = PROGRESS_CALLBACK_TYPE()
+        if on_progress is not None:
+            def _callback_wrapper(progress: KjarniProgress, user_data):
+                msg = progress.message.decode("utf-8") if progress.message else None
+                on_progress(Progress(
+                    stage=_stage_name(progress.stage),
+                    current=progress.current,
+                    total=progress.total,
+                    message=msg,
+                ))
+
+            callback_ref = PROGRESS_CALLBACK_TYPE(_callback_wrapper)
+
+        stats = KjarniSyncStats()
+        err = _lib.kjarni_indexer_sync(
+            self._handle,
+            index_path.encode("utf-8"),
+            c_inputs,
+            len(inputs),
+            callback_ref,
+            None,
+            cancel_token._handle if cancel_token else None,
+            byref(stats),
+        )
+        check_error(err)
+        return SyncStats(
+            files_added=stats.files_added,
+            files_updated=stats.files_updated,
+            files_removed=stats.files_removed,
+            files_unchanged=stats.files_unchanged,
+            chunks_added=stats.chunks_added,
+        )
 
     @staticmethod
     def info(index_path: str) -> IndexInfo:

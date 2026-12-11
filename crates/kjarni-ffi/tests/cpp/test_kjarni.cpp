@@ -21,6 +21,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -469,6 +470,43 @@ void test_index_and_search() {
 }
 
 // ─── Transcriber ─────────────────────────────────────────────────
+
+void test_index_sync() {
+    section("indexer: sync");
+
+    TempDir docs{"kjarni_cpp_sync_docs"};
+    TempDir home{"kjarni_cpp_sync_index"};
+    write_file(docs.path / "cats.txt", "Cats are small carnivorous mammals that purr and chase mice.");
+    write_file(docs.path / "rust.md", "Rust is a systems programming language focused on memory safety.");
+    write_file(docs.path / "bread.txt", "Sourdough bread is leavened with a starter of wild yeast.");
+    const std::string index = (home.path / "index").string();
+
+    auto indexer = kjarni::Indexer::create({.extensions = {"txt", "md"}});
+    if (!indexer) { ok(false, "indexer loads"); return; }
+    const std::vector<std::string> inputs{docs.path.string()};
+
+    auto first = indexer->sync(index, inputs);
+    ok(first && *first == kjarni::SyncStats{.files_added = 3, .chunks_added = 3}, "sync creates the index");
+    auto again = indexer->sync(index, inputs);
+    ok(again && *again == kjarni::SyncStats{.files_unchanged = 3}, "with nothing changed nothing is embedded");
+
+    const auto cats = docs.path / "cats.txt";
+    write_file(cats, "Cats sleep most of the day.");
+    std::filesystem::last_write_time(cats, std::filesystem::last_write_time(cats) + std::chrono::minutes(1));
+    std::filesystem::remove(docs.path / "bread.txt");
+    auto changed = indexer->sync(index, inputs);
+    ok(changed && *changed == kjarni::SyncStats{.files_updated = 1, .files_removed = 1,
+                                                .files_unchanged = 1, .chunks_added = 1},
+       "a changed file is embedded again and a deleted one removed");
+
+    auto searcher = kjarni::Searcher::create();
+    if (!searcher) { ok(false, "searcher loads"); return; }
+    auto gone = searcher->search(index, "sourdough", {.mode = kjarni::SearchMode::keyword});
+    ok(gone && gone->empty(), "the deleted file is no longer found");
+    auto cat = searcher->search(index, "cats", {.mode = kjarni::SearchMode::keyword});
+    ok(cat && cat->size() == 1 && cat->front().text == "Cats sleep most of the day.",
+       "only the changed file's new text is found");
+}
 
 void test_transcriber() {
     section("transcriber");
@@ -1021,6 +1059,7 @@ int main() {
     test_reranker();
     test_ownership();
     test_index_and_search();
+    test_index_sync();
     test_transcriber();
     test_transcription_progress();
     test_models();

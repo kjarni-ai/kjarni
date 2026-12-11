@@ -11,7 +11,6 @@ mod registry;
 use std::time::Instant;
 
 use kjarni_models::SentenceEncoder;
-use kjarni_transformers::models::get_default_cache_dir;
 use kjarni_transformers::traits::Device;
 use kjarni_transformers::utils::alloc_stats;
 

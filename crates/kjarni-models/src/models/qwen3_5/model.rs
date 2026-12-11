@@ -1,3 +1,4 @@
+use kjarni_transformers::LoadedEmbeddings;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -62,8 +63,12 @@ impl DecoderModelFactory for Qwen3_5Model {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuDecoder>>, Option<Box<dyn GpuDecoder>>)> {
         let config = Qwen3_5Config::from_weights(weights)?;
+        // The browser's CPU build has no GPU decoder to share them with.
+        #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+        let _ = embeddings;
         if device.is_gpu() {
             #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             {
@@ -78,8 +83,8 @@ impl DecoderModelFactory for Qwen3_5Model {
                     weights,
                     config,
                     rope,
-                    load_config.target_dtype,
-                    load_config.multi_token_prediction,
+                    &load_config,
+                    embeddings,
                 )?;
                 return Ok((None, Some(Box::new(decoder))));
             }
@@ -158,6 +163,65 @@ impl Qwen3_5Model {
     }
     pub fn pipeline(&self) -> &DecoderPipeline {
         &self.pipeline
+    }
+
+    /// Runs a prompt that holds images through the model on the CPU, adding
+    /// it to `cache`, and returns the logits of each of its tokens, `[tokens,
+    /// vocab]`. Each image is a run of `<|image_pad|>` tokens in `ids`, as long
+    /// as the image's rows from `vision`
+    /// ([`image_placeholder`](super::vision::image_placeholder) writes it), and
+    /// takes those rows in place of the tokens' embeddings. The tokens take
+    /// positions on the image's grid, and later tokens, this prompt's or the
+    /// ones decoded after it with the same cache, continue past them.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn forward_with_images(
+        &self,
+        vision: &super::vision::Qwen3_5Vision,
+        ids: &[u32],
+        images: &[super::vision::ImagePatches],
+        cache: &mut dyn Cache,
+    ) -> Result<Array2<f32>> {
+        use super::vision::{image_positions, place_images};
+        let ops: &dyn CpuDecoderOps = self;
+        let past = cache.get_seq_length();
+        let hybrid = cache
+            .as_any_mut()
+            .downcast_mut::<HybridCache>()
+            .ok_or_else(|| anyhow!("images run on the CPU, with the model's CPU cache"))?;
+        let merge = vision.config.spatial_merge_size;
+        let grids: Vec<[usize; 3]> = images.iter().map(|i| i.grid).collect();
+        let positions = image_positions(
+            ids,
+            vision.tokens.image,
+            &grids,
+            merge,
+            hybrid.position_of(past),
+        )?;
+        let rows = images
+            .iter()
+            .map(|image| vision.forward(image))
+            .collect::<Result<Vec<_>>>()?;
+
+        let tokens = Array2::from_shape_vec((1, ids.len()), ids.to_vec())?;
+        let embedded = ops.embed(&tokens, past)?;
+        let mut embedded = embedded.index_axis_move(ndarray::Axis(0), 0);
+        place_images(&mut embedded, ids, vision.tokens.image, &rows)?;
+        hybrid.set_positions(positions);
+
+        let hidden = embedded.insert_axis(ndarray::Axis(0));
+        let mask = ops.get_attention_mask(ids.len(), past)?;
+        let out = ops.decoder().forward_layers(
+            &hidden,
+            &mask,
+            past,
+            Some(cache),
+            0,
+            ops.decoder().num_layers(),
+        )?;
+        let out = ops.decoder().final_norm(&out)?;
+        Ok(ops
+            .project_to_logits(&out)?
+            .index_axis_move(ndarray::Axis(0), 0))
     }
 }
 
@@ -316,6 +380,7 @@ impl DecoderLanguageModel for Qwen3_5Model {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

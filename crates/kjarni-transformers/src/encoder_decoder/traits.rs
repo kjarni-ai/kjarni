@@ -222,6 +222,19 @@ pub trait GpuEncoderDecoderOps: Send + Sync {
 
 #[async_trait]
 pub trait EncoderDecoderLanguageModel: EncoderLanguageModel {
+    fn encode_input(&self, text: &str) -> Result<Vec<u32>> {
+        self.tokenizer()
+            .encode(text, true)
+            .map(|e| e.get_ids().to_vec())
+            .map_err(|e| anyhow::anyhow!(e))
+    }
+
+    fn decode_output(&self, ids: &[u32]) -> Result<String> {
+        self.tokenizer()
+            .decode(ids, true)
+            .map_err(|e| anyhow::anyhow!(e))
+    }
+
     fn get_pipeline(&self) -> &EncoderDecoderPipeline {
         unimplemented!()
     }

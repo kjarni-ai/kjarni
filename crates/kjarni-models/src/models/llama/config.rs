@@ -210,7 +210,7 @@ impl LlamaConfig {
                     .unwrap_or(n_heads as u32 / 4) as usize,
                 intermediate_size: get_u32("feed_forward_length").unwrap_or(hidden_size as u32 * 4)
                     as usize,
-                vocab_size: loader.get_u32("general.vocabulary_size").unwrap_or(128256) as usize,
+                vocab_size: kjarni_transformers::weights::gguf_vocab_size(loader, 128256),
                 max_position_embeddings: get_u32("context_length").unwrap_or(2048) as usize,
                 rms_norm_eps: get_f32("attention.layer_norm_rms_epsilon").unwrap_or(1e-5),
                 hidden_act: loader

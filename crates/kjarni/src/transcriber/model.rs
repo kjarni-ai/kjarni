@@ -4,12 +4,13 @@ use std::sync::Arc;
 use futures::Stream;
 
 use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE};
+use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
 use kjarni_models::models::qwen3_asr::{
     AsrOptions, LANGUAGES, Qwen3AsrModel, language_name, split_at_pauses,
 };
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_models::models::whisper::{
-    WHISPER_SAMPLE_RATE, WhisperProgress, WhisperTask, WhisperTranscriberConfig,
+    Cancelled, WHISPER_SAMPLE_RATE, WhisperProgress, WhisperTask, WhisperTranscriberConfig,
 };
 use kjarni_transformers::Device;
 use kjarni_transformers::audio::{AudioLoaderConfig, compute_mel_spectrogram, load_audio};
@@ -29,6 +30,16 @@ const QWEN_SEARCH_SECS: usize = 10;
 const QWEN_TIMED_PIECE_SECS: usize = 15;
 const QWEN_TIMED_SEARCH_SECS: usize = 5;
 
+/// A failure, or [`TranscriberError::Cancelled`] when the error is
+/// [`Cancelled`].
+fn failed_or_cancelled(e: anyhow::Error) -> TranscriberError {
+    if e.is::<Cancelled>() {
+        TranscriberError::Cancelled
+    } else {
+        TranscriberError::TranscriptionFailed(e)
+    }
+}
+
 /// Where Qwen3-ASR cuts `samples` into pieces.
 fn qwen_pieces(samples: &[f32], timestamps: bool) -> Vec<std::ops::Range<usize>> {
     let (piece, search) = if timestamps {
@@ -44,6 +55,8 @@ fn qwen_pieces(samples: &[f32], timestamps: bool) -> Vec<std::ops::Range<usize>>
 const KYUTAI_FEED_SECS: f32 = 0.5;
 /// A timed Kyutai segment ends at a sentence's end or after this many words.
 const KYUTAI_SEGMENT_WORDS: usize = 24;
+/// The rate the diarizer hears audio at.
+const DIARIZER_SAMPLE_RATE: u32 = 16_000;
 
 /// The model behind a transcriber.
 #[derive(Clone)]
@@ -146,13 +159,23 @@ pub(crate) fn check_settings(
     Ok(())
 }
 
-/// High-level speech-to-text, with Whisper or Qwen3-ASR.
+/// High-level speech-to-text, with Whisper, Kyutai or Qwen3-ASR.
 pub struct Transcriber {
     model: Engine,
     model_name: String,
     language: Option<String>,
     task: Task,
     timestamps: bool,
+    word_timestamps: bool,
+    /// Says who speaks, with `TranscriberBuilder::speakers`.
+    diarizer: Option<Arc<NemotronDiarizer>>,
+    /// The most speakers a transcript names, with `TranscriberBuilder::max_speakers`.
+    max_speakers: Option<usize>,
+    /// Names and terms to expect, with `TranscriberBuilder::prompt`.
+    prompt: Option<String>,
+    /// Whisper reads the prompt before every window, not the first, with
+    /// `TranscriberBuilder::carry_prompt`.
+    carry_prompt: bool,
     max_tokens_per_chunk: usize,
     device: Device,
     quiet: bool,
@@ -187,6 +210,10 @@ impl Transcriber {
         language: Option<String>,
         task: Task,
         timestamps: bool,
+        word_timestamps: bool,
+        diarizer: Option<Arc<NemotronDiarizer>>,
+        max_speakers: Option<usize>,
+        prompt: Option<String>,
         max_tokens_per_chunk: usize,
         device: Device,
         quiet: bool,
@@ -198,6 +225,11 @@ impl Transcriber {
             language,
             task,
             timestamps,
+            word_timestamps,
+            diarizer,
+            max_speakers,
+            prompt,
+            carry_prompt: false,
             max_tokens_per_chunk,
             device,
             quiet,
@@ -205,8 +237,16 @@ impl Transcriber {
         }
     }
 
+    /// This transcriber with Whisper reading the prompt before every window,
+    /// as [`TranscriberBuilder::carry_prompt`] sets it.
+    pub fn with_carry_prompt(mut self, on: bool) -> Self {
+        self.carry_prompt = on;
+        self
+    }
+
     /// The same model with other settings for one job. The weights are shared,
-    /// not reloaded, so this is cheap; the progress callback is not carried over.
+    /// not reloaded, so this is cheap; the progress callback is not carried
+    /// over. Word times and speakers are kept as built.
     pub fn with_settings(
         &self,
         language: Option<&str>,
@@ -220,12 +260,57 @@ impl Transcriber {
             model_name: self.model_name.clone(),
             language: language.map(str::to_string),
             task,
-            timestamps,
+            timestamps: timestamps || self.diarizer.is_some(),
+            word_timestamps: self.word_timestamps,
+            diarizer: self.diarizer.clone(),
+            max_speakers: self.max_speakers,
+            prompt: self.prompt.clone(),
+            carry_prompt: self.carry_prompt,
             max_tokens_per_chunk: self.max_tokens_per_chunk,
             device: self.device,
             quiet: self.quiet,
             progress_callback: None,
         })
+    }
+
+    /// This transcriber with each word timed (`true`), or with the word times
+    /// it was built with, as [`TranscriberBuilder::word_timestamps`] sets
+    /// them. Speakers always time words.
+    pub fn with_word_timestamps(mut self, on: bool) -> Self {
+        self.word_timestamps |= on;
+        self
+    }
+
+    /// This transcriber saying who speaks with `diarizer`, keeping at most
+    /// `max_speakers` of them, as [`TranscriberBuilder::speakers`] and
+    /// [`TranscriberBuilder::max_speakers`] do; `None` for no speakers. One
+    /// [`Diarizer`](super::Diarizer) can serve many transcribers.
+    pub fn with_speakers(
+        mut self,
+        diarizer: Option<&super::Diarizer>,
+        max_speakers: Option<usize>,
+    ) -> TranscriberResult<Self> {
+        validation::validate_speakers(diarizer.is_some(), max_speakers)?;
+        self.diarizer = diarizer.map(|d| d.0.clone());
+        self.max_speakers = max_speakers;
+        if self.diarizer.is_some() {
+            self.timestamps = true;
+            self.word_timestamps = true;
+        }
+        Ok(self)
+    }
+
+    /// This transcriber with `prompt` in place of the one it was built with,
+    /// as [`TranscriberBuilder::prompt`] takes it; `None` or blank for none.
+    pub fn with_prompt(mut self, prompt: Option<&str>) -> TranscriberResult<Self> {
+        let prompt = prompt.map(str::trim).filter(|p| !p.is_empty());
+        if prompt.is_some() && self.model.kind() == ModelKind::Kyutai {
+            return Err(TranscriberError::InvalidConfig(
+                "Kyutai takes no prompt; use a Whisper or Qwen3-ASR model to give one".into(),
+            ));
+        }
+        self.prompt = prompt.map(str::to_string);
+        Ok(self)
     }
 
     /// Starts transcribing audio as it arrives, such as from a microphone:
@@ -258,21 +343,32 @@ impl Transcriber {
         &self,
         path: impl AsRef<Path>,
     ) -> TranscriberResult<TranscriptionResult> {
+        self.transcribe_file_with(path, &TranscribeControl::default())
+    }
+
+    /// [`Self::transcribe_file`], reporting progress to and cancelled by
+    /// `control`.
+    pub fn transcribe_file_with(
+        &self,
+        path: impl AsRef<Path>,
+        control: &TranscribeControl,
+    ) -> TranscriberResult<TranscriptionResult> {
         let path = path.as_ref();
         validation::validate_audio_path(path)?;
 
-        self.report_progress(
+        self.report(
+            control,
             TranscriptionStage::LoadingAudio,
             0,
             0,
             Some(&path.display().to_string()),
-        );
+        )?;
 
         let audio = load_audio(path, &self.audio_loader_config())
             .map_err(TranscriberError::AudioLoadFailed)?;
 
         let duration_secs = audio.samples.len() as f32 / audio.sample_rate as f32;
-        self.transcribe_audio_inner(&audio.samples, duration_secs)
+        self.transcribe_audio_inner(&audio.samples, duration_secs, control)
     }
 
     /// Transcribes with Kyutai: the recording streamed through in one pass,
@@ -282,6 +378,7 @@ impl Transcriber {
         model: &Arc<KyutaiEngine>,
         samples: &[f32],
         duration_secs: f32,
+        control: &TranscribeControl,
     ) -> TranscriberResult<TranscriptionResult> {
         // The model does not say which language it heard: the one asked for,
         // or the only one it knows.
@@ -296,23 +393,24 @@ impl Transcriber {
         let total = samples.len().div_ceil(piece).max(1);
         let mut words = Vec::new();
         for (i, chunk) in samples.chunks(piece).enumerate() {
-            self.report_progress(
+            self.report(
+                control,
                 TranscriptionStage::Decoding,
                 i,
                 total,
                 Some(&format!("{}s of {:.0}s", i * 10, duration_secs)),
-            );
+            )?;
             words.extend(stt.push(chunk.to_vec()).map_err(failed)?);
         }
         words.extend(stt.finish(Vec::new()).map_err(failed)?);
-        self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
+        self.report(control, TranscriptionStage::Stitching, 0, 0, None)?;
         let text = words
             .iter()
             .map(|w| w.text.as_str())
             .collect::<Vec<_>>()
             .join(" ");
         let segments = if self.timestamps {
-            kyutai_segments(&words, duration_secs)
+            kyutai_segments(&words, duration_secs, self.word_timestamps)
         } else if text.is_empty() {
             Vec::new()
         } else {
@@ -320,6 +418,7 @@ impl Transcriber {
                 start: 0.0,
                 end: duration_secs,
                 text: text.clone(),
+                ..Default::default()
             }]
         };
         Ok(TranscriptionResult {
@@ -336,6 +435,17 @@ impl Transcriber {
         samples: &[f32],
         sample_rate: u32,
     ) -> TranscriberResult<TranscriptionResult> {
+        self.transcribe_audio_with(samples, sample_rate, &TranscribeControl::default())
+    }
+
+    /// [`Self::transcribe_audio`], reporting progress to and cancelled by
+    /// `control`.
+    pub fn transcribe_audio_with(
+        &self,
+        samples: &[f32],
+        sample_rate: u32,
+        control: &TranscribeControl,
+    ) -> TranscriberResult<TranscriptionResult> {
         // Light resampling guard — linear interpolation for mismatched rates
         let rate = self.model.sample_rate();
         let (samples_cow, effective_rate) = if sample_rate != rate {
@@ -346,42 +456,84 @@ impl Transcriber {
         };
 
         let duration_secs = samples_cow.len() as f32 / effective_rate as f32;
-        self.transcribe_audio_inner(&samples_cow, duration_secs)
+        self.transcribe_audio_inner(&samples_cow, duration_secs, control)
     }
 
-    /// Core transcription loop shared by file and raw-audio entry points.
+    /// Core transcription loop shared by file and raw-audio entry points:
+    /// the transcript, then who speaks in it.
     fn transcribe_audio_inner(
         &self,
         samples: &[f32],
         duration_secs: f32,
+        control: &TranscribeControl,
+    ) -> TranscriberResult<TranscriptionResult> {
+        let mut result = self.transcribe_speech(samples, duration_secs, control)?;
+        if let Some(diarizer) = &self.diarizer {
+            let rate = self.model.sample_rate();
+            let audio = if rate == DIARIZER_SAMPLE_RATE {
+                std::borrow::Cow::Borrowed(samples)
+            } else {
+                std::borrow::Cow::Owned(resample_linear(samples, rate, DIARIZER_SAMPLE_RATE))
+            };
+            let probs = diarizer
+                .speaker_probabilities_with(&audio, |done, total| {
+                    self.report(control, TranscriptionStage::Diarizing, done, total, None)
+                        .map_err(|_| Cancelled.into())
+                })
+                .map_err(failed_or_cancelled)?;
+            let probs = match self.max_speakers {
+                Some(n) => super::speakers::keep_speakers(probs, n),
+                None => probs,
+            };
+            super::speakers::label_speakers(&mut result, &probs);
+        }
+        Ok(result)
+    }
+
+    /// The transcript of `samples`, at the model's sample rate.
+    fn transcribe_speech(
+        &self,
+        samples: &[f32],
+        duration_secs: f32,
+        control: &TranscribeControl,
     ) -> TranscriberResult<TranscriptionResult> {
         let model = match &self.model {
             Engine::Whisper(m) => m.clone(),
-            Engine::Qwen3Asr(m) => return self.transcribe_qwen(m, samples, duration_secs),
-            Engine::Kyutai(m) => return self.transcribe_kyutai(m, samples, duration_secs),
+            Engine::Qwen3Asr(m) => {
+                return self.transcribe_qwen(m, samples, duration_secs, control);
+            }
+            Engine::Kyutai(m) => {
+                return self.transcribe_kyutai(m, samples, duration_secs, control);
+            }
         };
-        let config = self.build_config();
+        let config = WhisperTranscriberConfig {
+            cancel: control.cancel.clone(),
+            ..self.build_config()
+        };
         let result = model
             .transcribe_samples(samples, &config, |progress| match progress {
-                WhisperProgress::Encoding { chunk, total } => self.report_progress(
+                // A cancel is caught at the next token, as Cancelled.
+                WhisperProgress::Encoding { chunk, total } => drop(self.report(
+                    control,
                     TranscriptionStage::Encoding,
                     chunk,
                     total,
                     Some(&format!("Chunk {}/{}", chunk + 1, total)),
-                ),
+                )),
                 WhisperProgress::Decoding {
                     first,
                     count,
                     total,
-                } => self.report_progress(
+                } => drop(self.report(
+                    control,
                     TranscriptionStage::Decoding,
                     first,
                     total,
                     Some(&format!("Chunks {}-{}/{}", first + 1, first + count, total)),
-                ),
+                )),
             })
-            .map_err(TranscriberError::TranscriptionFailed)?;
-        self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
+            .map_err(failed_or_cancelled)?;
+        self.report(control, TranscriptionStage::Stitching, 0, 0, None)?;
 
         Ok(TranscriptionResult {
             text: result.text,
@@ -392,6 +544,18 @@ impl Transcriber {
                     start: s.start,
                     end: s.end,
                     text: s.text,
+                    words: s
+                        .words
+                        .into_iter()
+                        .map(|w| TranscriptionWord {
+                            text: w.text,
+                            start: w.start,
+                            end: w.end,
+                            speaker: None,
+                            probability: w.probability,
+                        })
+                        .collect(),
+                    speaker: None,
                 })
                 .collect(),
             language: result.language,
@@ -407,22 +571,25 @@ impl Transcriber {
         model: &Qwen3AsrModel,
         samples: &[f32],
         duration_secs: f32,
+        control: &TranscribeControl,
     ) -> TranscriberResult<TranscriptionResult> {
         let pieces = qwen_pieces(samples, self.timestamps);
         let options = AsrOptions {
             language: self.language.clone(),
+            context: self.prompt.clone(),
             ..Default::default()
         };
         let rate = WHISPER_SAMPLE_RATE as f32;
         let mut segments = Vec::with_capacity(pieces.len());
         let mut detected: Option<String> = None;
         for (i, piece) in pieces.iter().enumerate() {
-            self.report_progress(
+            self.report(
+                control,
                 TranscriptionStage::Decoding,
                 i,
                 pieces.len(),
                 Some(&format!("Piece {}/{}", i + 1, pieces.len())),
-            );
+            )?;
             let out = model
                 .transcribe(&samples[piece.clone()], &options)
                 .map_err(TranscriberError::TranscriptionFailed)?;
@@ -434,10 +601,11 @@ impl Transcriber {
                     start: piece.start as f32 / rate,
                     end: piece.end as f32 / rate,
                     text: out.text,
+                    ..Default::default()
                 });
             }
         }
-        self.report_progress(TranscriptionStage::Stitching, 0, 0, None);
+        self.report(control, TranscriptionStage::Stitching, 0, 0, None)?;
 
         let language = self
             .language
@@ -610,7 +778,7 @@ impl Transcriber {
         let job = tokio::task::spawn_blocking(move || {
             let chunks = WhisperModel::chunk_audio(&samples, WHISPER_SAMPLE_RATE);
 
-            for chunk in &chunks {
+            for (index, chunk) in chunks.iter().enumerate() {
                 // Mel spectrogram
                 let mel = match compute_mel_spectrogram(&chunk.samples, &mel_config) {
                     Ok(m) => m,
@@ -652,12 +820,18 @@ impl Transcriber {
                     tx_ref.blocking_send(Ok(token)).is_ok()
                 };
 
+                // The prompt goes before the first window's first pass only.
                 let decoded = model
-                    .decode_chunk(&encoder_out, &config, chunk, Some(&mut on_token))
+                    .decode_chunk(
+                        &encoder_out,
+                        &config.for_pass(index == 0),
+                        chunk,
+                        Some(&mut on_token),
+                    )
                     .and_then(|mut result| {
                         model.transcribe_rest(
                             &samples,
-                            &config,
+                            &config.for_pass(false),
                             chunk,
                             &mut result,
                             Some(&mut on_token),
@@ -685,6 +859,10 @@ impl Transcriber {
             },
             timestamps: self.timestamps,
             max_tokens_per_chunk: self.max_tokens_per_chunk,
+            word_timestamps: self.word_timestamps,
+            cancel: None,
+            prompt: self.prompt.clone(),
+            carry_prompt: self.carry_prompt,
         }
     }
 
@@ -700,6 +878,30 @@ impl Transcriber {
     }
 
     /// Report progress via callback or stderr.
+    /// Reports progress to `control`'s callback, or else as
+    /// [`Self::report_progress`] does, then stops with
+    /// [`TranscriberError::Cancelled`] if `control` was cancelled.
+    fn report(
+        &self,
+        control: &TranscribeControl,
+        stage: TranscriptionStage,
+        current: usize,
+        total: usize,
+        msg: Option<&str>,
+    ) -> TranscriberResult<()> {
+        match &control.on_progress {
+            Some(cb) => cb(
+                &TranscriptionProgress::new(stage, current, (total > 0).then_some(total)),
+                msg,
+            ),
+            None => self.report_progress(stage, current, total, msg),
+        }
+        if control.is_cancelled() {
+            return Err(TranscriberError::Cancelled);
+        }
+        Ok(())
+    }
+
     fn report_progress(
         &self,
         stage: TranscriptionStage,
@@ -733,7 +935,9 @@ impl Transcriber {
                     eprintln!("Loading audio: {}", m);
                 }
             }
-            TranscriptionStage::Encoding | TranscriptionStage::Decoding => {
+            TranscriptionStage::Encoding
+            | TranscriptionStage::Decoding
+            | TranscriptionStage::Diarizing => {
                 if total > 0 {
                     eprint!("\r  {} [{}/{}]", stage, current + 1, total);
                     if let Some(m) = msg {
@@ -774,6 +978,7 @@ pub(super) fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> 
 pub(super) fn kyutai_segments(
     words: &[KyutaiWord],
     duration_secs: f32,
+    timed_words: bool,
 ) -> Vec<TranscriptionSegment> {
     let mut groups: Vec<&[KyutaiWord]> = Vec::new();
     let mut start = 0;
@@ -788,10 +993,23 @@ pub(super) fn kyutai_segments(
         groups.push(&words[start..]);
     }
     let starts: Vec<f32> = groups.iter().map(|g| g[0].start as f32).collect();
+    // A word ends where the next begins, the last where the recording does.
+    let word_end = |i: usize| {
+        words
+            .get(i + 1)
+            .map_or(duration_secs, |w| w.start as f32)
+            .max(words[i].start as f32)
+    };
+    let mut first_word = 0;
     groups
         .iter()
         .enumerate()
-        .map(|(i, g)| TranscriptionSegment {
+        .map(|(i, g)| {
+            let offset = first_word;
+            first_word += g.len();
+            (i, g, offset)
+        })
+        .map(|(i, g, offset)| TranscriptionSegment {
             start: starts[i],
             end: starts
                 .get(i + 1)
@@ -803,6 +1021,26 @@ pub(super) fn kyutai_segments(
                 .map(|w| w.text.as_str())
                 .collect::<Vec<_>>()
                 .join(" "),
+            words: if timed_words {
+                g.iter()
+                    .enumerate()
+                    .map(|(k, w)| TranscriptionWord {
+                        // Joined to the word before by a space, as in the text.
+                        text: if k == 0 {
+                            w.text.clone()
+                        } else {
+                            format!(" {}", w.text)
+                        },
+                        start: w.start as f32,
+                        end: word_end(offset + k),
+                        speaker: None,
+                        probability: None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            speaker: None,
         })
         .collect()
 }

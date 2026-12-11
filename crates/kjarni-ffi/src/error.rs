@@ -38,9 +38,35 @@ pub enum KjarniErrorCode {
     /// unspecified state for the operation that failed; the handle itself remains
     /// valid to free. `kjarni_last_error_message` names the entry point.
     Panic = 11,
+    /// The model is not in the cache, and automatic downloads are off
+    /// (`kjarni_models_set_auto_download`); download it first.
+    ModelNotDownloaded = 12,
+    /// The model is loaded in this process, so it cannot be deleted or
+    /// replaced; free it first.
+    ModelInUse = 13,
     /// Unknown error
     Unknown = 255,
 }
+
+/// `code`, or [`KjarniErrorCode::ModelNotDownloaded`] for a load that failed
+/// because the model is missing and automatic downloads are off, which the
+/// constructors report as a load failure with that message.
+pub(crate) fn refine(code: KjarniErrorCode) -> KjarniErrorCode {
+    let not_downloaded = code == KjarniErrorCode::LoadFailed
+        && LAST_ERROR.with(|e| {
+            e.borrow()
+                .as_ref()
+                .is_some_and(|m| m.to_string_lossy().contains(NOT_DOWNLOADED))
+        });
+    if not_downloaded {
+        KjarniErrorCode::ModelNotDownloaded
+    } else {
+        code
+    }
+}
+
+/// How [`kjarni::registry::NotDownloaded`] reads.
+const NOT_DOWNLOADED: &str = "automatic downloads are off";
 
 /// Set the last error message (thread-local).
 pub fn set_last_error(msg: impl Into<String>) {
@@ -91,6 +117,8 @@ pub extern "C" fn kjarni_error_name(err: KjarniErrorCode) -> *const std::ffi::c_
         KjarniErrorCode::Timeout => b"KJARNI_ERROR_TIMEOUT\0",
         KjarniErrorCode::StreamEnded => b"KJARNI_ERROR_STREAM_ENDED\0",
         KjarniErrorCode::Panic => b"KJARNI_ERROR_PANIC\0",
+        KjarniErrorCode::ModelNotDownloaded => b"KJARNI_ERROR_MODEL_NOT_DOWNLOADED\0",
+        KjarniErrorCode::ModelInUse => b"KJARNI_ERROR_MODEL_IN_USE\0",
         KjarniErrorCode::Unknown => b"KJARNI_ERROR_UNKNOWN\0",
     };
     name.as_ptr() as *const std::ffi::c_char
@@ -134,6 +162,8 @@ mod ff_error_tests {
         assert_eq!(KjarniErrorCode::Timeout as i32, 9);
         assert_eq!(KjarniErrorCode::StreamEnded as i32, 10);
         assert_eq!(KjarniErrorCode::Panic as i32, 11);
+        assert_eq!(KjarniErrorCode::ModelNotDownloaded as i32, 12);
+        assert_eq!(KjarniErrorCode::ModelInUse as i32, 13);
         assert_eq!(KjarniErrorCode::Unknown as i32, 255);
     }
 

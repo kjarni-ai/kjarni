@@ -209,8 +209,9 @@ chat.send_with_history([("user", "My name is Anna."), ("assistant", "Hi Anna.")]
 ```
 
 Sampling settings are keyword arguments: `temperature`, `top_k`, `top_p`, `min_p`,
-`repetition_penalty`, `max_new_tokens`, `do_sample`. Return `False` from a stream
-callback to stop generating.
+`repetition_penalty`, `max_new_tokens`, `do_sample`, and `seed`, which makes
+sampled output repeat: the same seed, prompt, model and device give the same
+tokens. Return `False` from a stream callback to stop generating.
 
 ## Speech, summaries, translation and photos
 
@@ -276,7 +277,6 @@ serialise calls. The engine already parallelises across cores inside a single ca
 
 **GPU.** Pass `device="gpu"` to a constructor. It uses WebGPU (Vulkan, DirectX 12 or
 Metal), so there is no CUDA toolkit to install, and the results match the CPU's.
-`Translator` runs on the CPU only for now.
 
 **Errors.** Failures raise `kjarni.KjarniException`, which carries the engine's message
 and error code.

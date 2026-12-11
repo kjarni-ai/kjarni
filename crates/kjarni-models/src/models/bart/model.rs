@@ -46,6 +46,9 @@ pub struct BartModel {
         reason = "not referenced yet; kept until the path that needs it lands"
     )]
     generation_defaults: Option<HFGenerationDefaults>,
+    /// `generation_config.json`. transformers reads the forced BOS and EOS from
+    /// here first; current versions save the forced BOS only here.
+    generation_config: HFGenerationConfig,
 }
 
 impl BartModel {
@@ -172,13 +175,14 @@ impl EncoderDecoderModelFactory for BartModel {
         tokenizer: Tokenizer,
         config: Arc<BartConfig>,
         generation_defaults: Option<HFGenerationDefaults>,
-        _generation_config: HFGenerationConfig,
+        generation_config: HFGenerationConfig,
     ) -> Self {
         Self {
             pipeline,
             tokenizer,
             config,
             generation_defaults,
+            generation_config,
         }
     }
 }
@@ -278,14 +282,17 @@ impl LanguageModel for BartModel {
         self.config.metadata().max_seq_len
     }
     fn forced_eos_token_id(&self) -> Option<u32> {
-        if self.config.forced_eos_token_id.is_some() {
-            return self.config.forced_eos_token_id;
-        }
-        None
+        self.generation_config
+            .forced_eos_token_id
+            .or(self.config.forced_eos_token_id)
     }
     fn forced_bos_token_id(&self) -> Option<u32> {
-        if self.config.forced_bos_token_id.is_some() {
-            return self.config.forced_bos_token_id;
+        if let Some(id) = self
+            .generation_config
+            .forced_bos_token_id
+            .or(self.config.forced_bos_token_id)
+        {
+            return Some(id);
         }
 
         // HF behavior: if force_bos_token_to_be_generated is true, use bos_token_id
@@ -501,6 +508,7 @@ impl EncoderDecoderLanguageModel for BartModel {
                 }),
                 speculation: None,
                 constraint: None,
+                seed: None,
             };
         }
 
@@ -521,6 +529,7 @@ impl EncoderDecoderLanguageModel for BartModel {
                 }),
                 speculation: None,
                 constraint: None,
+                seed: None,
             };
         }
 
@@ -539,6 +548,7 @@ impl EncoderDecoderLanguageModel for BartModel {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

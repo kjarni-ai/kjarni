@@ -20,7 +20,7 @@ use ndarray::{Array2, Axis, concatenate};
 
 use super::config::{LayerKind, Qwen3_5Config};
 use super::cpu_decoder::{Mixer, Qwen3_5Layer, build_layer};
-use super::layers::offset_norm;
+use super::layers::{Positions, offset_norm};
 
 /// Where the head's tensors are in a Hugging Face checkpoint.
 const PREFIX: &str = "mtp.";
@@ -122,7 +122,7 @@ impl Qwen3_5Mtp {
             anyhow::bail!("the head's layer is an attention layer");
         };
         let (k, v) = kv.get_context_view_mut(*slot, seq)?;
-        x += &attention.forward(&normed, k, v, offset, rope)?;
+        x += &attention.forward(&normed, k, v, Positions::From(offset), rope)?;
         let normed = self.layer.post_norm.forward_3d(&x);
         x += &self.layer.mlp.forward(&normed)?;
         kv.increment_len(seq);

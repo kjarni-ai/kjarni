@@ -390,6 +390,7 @@ def cpp_header(header: str, out_path: str) -> None:
             continue
         match = re.match(r"(class|struct)\s+(\w+)\s*(?:[:{]|$)", raw)
         enum = re.match(r"enum class\s+(\w+)", raw)
+        constant = re.match(r"(?:inline\s+)?constexpr\s+[^=(]*?\b(\w+)\s*=", raw)
         func = raw.startswith(("[[nodiscard]] inline", "inline ", "[[nodiscard]] constexpr"))
         alias = re.match(r"using\s+(\w+)\s*=", raw)
         if raw.startswith("template"):
@@ -409,6 +410,10 @@ def cpp_header(header: str, out_path: str) -> None:
         if enum:
             top.append(("enum", enum.group(1), raw.strip(), doc, []))
             i, doc = block_end(i) + 1, []
+            continue
+        if constant:
+            top.append(("constant", constant.group(1), raw.strip().rstrip(";"), doc, []))
+            i, doc = i + 1, []
             continue
         if func:
             sig, _ = statement(i)

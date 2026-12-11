@@ -40,10 +40,13 @@
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
+#include <exception>
 #include <expected>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -179,6 +182,39 @@ inline std::string join(std::span<const std::string> items) {
 
 /// Null for an empty string: the C API reads null as "use the default".
 inline const char* or_null(const std::string& s) noexcept { return s.empty() ? nullptr : s.c_str(); }
+
+/// `s` as a JSON string literal.
+inline std::string json_string(std::string_view s) {
+    std::string out = "\"";
+    for (char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default:
+                if (static_cast<unsigned char>(c) < 0x20) {
+                    const char* hex = "0123456789abcdef";
+                    out += "\\u00";
+                    out += hex[(c >> 4) & 0xf];
+                    out += hex[c & 0xf];
+                } else {
+                    out += c;
+                }
+        }
+    }
+    return out + "\"";
+}
+
+inline std::string json_pairs(const std::vector<std::pair<std::string, std::string>>& pairs) {
+    std::string out = "{";
+    for (std::size_t i = 0; i < pairs.size(); ++i) {
+        if (i) out += ",";
+        out += json_string(pairs[i].first) + ":" + json_string(pairs[i].second);
+    }
+    return out + "}";
+}
 
 /// Trampoline letting any C++ callable serve as a `KjarniStreamCallbackFn`.
 template <typename F>
@@ -345,6 +381,11 @@ private:
 struct ClassifierOptions {
     std::string model = "distilbert-sentiment";
     std::string cache_dir;
+    /// Names for the model's labels, in the order of its output. With a
+    /// zero-shot model such as "minilm-zeroshot", the labels to choose from.
+    std::vector<std::string> labels;
+    /// Score each label on its own (sigmoid) instead of together (softmax).
+    bool multi_label = false;
     bool gpu = false;
     bool quiet = true;
 };
@@ -360,6 +401,12 @@ public:
         cfg.cache_dir = opts.cache_dir.empty() ? nullptr : opts.cache_dir.c_str();
         cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
         cfg.quiet = opts.quiet ? 1 : 0;
+        cfg.multi_label = opts.multi_label ? 1 : 0;
+        std::vector<const char*> labels;
+        labels.reserve(opts.labels.size());
+        for (const auto& l : opts.labels) labels.push_back(l.c_str());
+        cfg.labels = labels.empty() ? nullptr : labels.data();
+        cfg.num_labels = labels.size();
 
         KjarniClassifier* raw = nullptr;
         if (auto e = detail::check(kjarni_classifier_new(&cfg, &raw)); !e) {
@@ -525,6 +572,9 @@ struct Generation {
     std::optional<int> top_k;
     std::optional<float> top_p;
     std::optional<int> max_new_tokens;
+    /// Seeds the sampler, so the same seed, prompt, model and device give the
+    /// same tokens. Unset, or negative, draws a fresh seed for every reply.
+    std::optional<std::int64_t> seed;
 
     /// Deterministic output: same prompt, same answer.
     ///
@@ -546,6 +596,7 @@ struct Generation {
         if (top_k) cfg.top_k = *top_k;
         if (top_p) cfg.top_p = *top_p;
         if (max_new_tokens) cfg.max_new_tokens = *max_new_tokens;
+        if (seed) cfg.seed = *seed;
         return cfg;
     }
 };
@@ -722,6 +773,15 @@ public:
         return kjarni_chat_context_size(handle_.get());
     }
 
+    /// How many tokens `text` takes for this model, as a prompt is encoded for
+    /// generation: for fitting text into `context_size()`.
+    [[nodiscard]] Result<std::size_t> count_tokens(std::string_view text) const {
+        const std::string owned{text};
+        std::size_t count = 0;
+        return detail::check(kjarni_chat_count_tokens(handle_.get(), owned.c_str(), &count),
+                             [&] { return count; });
+    }
+
 private:
     explicit Chat(KjarniChat* raw) noexcept : handle_(raw) {}
 
@@ -856,6 +916,39 @@ struct SearcherOptions {
     bool quiet = true;
 };
 
+/// Which chunks a search may return, by their metadata. Every part left empty
+/// lets everything through.
+struct MetadataFilter {
+    using Pairs = std::vector<std::pair<std::string, std::string>>;
+    /// Pairs every result has.
+    Pairs must;
+    /// Groups of pairs: a result has every pair of at least one group.
+    std::vector<Pairs> should;
+    /// Pairs no result has.
+    Pairs must_not;
+    /// `*` and `**` patterns, any one of which the result's source matches.
+    std::vector<std::string> sources;
+
+    [[nodiscard]] bool empty() const noexcept {
+        return must.empty() && should.empty() && must_not.empty() && sources.empty();
+    }
+
+    /// The filter as the JSON `KjarniSearchOptions::filter_json` takes.
+    [[nodiscard]] std::string to_json() const {
+        std::string out = "{\"must\":" + detail::json_pairs(must) + ",\"should\":[";
+        for (std::size_t i = 0; i < should.size(); ++i) {
+            if (i) out += ",";
+            out += detail::json_pairs(should[i]);
+        }
+        out += "],\"must_not\":" + detail::json_pairs(must_not) + ",\"sources\":[";
+        for (std::size_t i = 0; i < sources.size(); ++i) {
+            if (i) out += ",";
+            out += detail::json_string(sources[i]);
+        }
+        return out + "]}";
+    }
+};
+
 /// Per-query overrides; anything left unset uses the searcher's defaults.
 struct SearchOptions {
     std::optional<SearchMode> mode;
@@ -867,6 +960,9 @@ struct SearchOptions {
     std::string source_pattern;
     std::string filter_key;
     std::string filter_value;
+    /// Several pairs, alternatives, exclusions and sources at once; combined
+    /// with the three fields above.
+    MetadataFilter filter;
 };
 
 /// Searches an index built by `Indexer`, by keyword, meaning or both.
@@ -916,6 +1012,8 @@ public:
         o.source_pattern = detail::or_null(options.source_pattern);
         o.filter_key = detail::or_null(options.filter_key);
         o.filter_value = detail::or_null(options.filter_value);
+        const std::string filter_json = options.filter.empty() ? std::string{} : options.filter.to_json();
+        o.filter_json = detail::or_null(filter_json);
         detail::Owning<KjarniSearchResults, kjarni_search_results_free> out;
         if (auto e = detail::check(kjarni_searcher_search_with_options(handle_.get(), path.c_str(),
                                                                         q.c_str(), &o, out.out()));
@@ -947,11 +1045,40 @@ private:
 
 // ─── Transcriber ─────────────────────────────────────────────────
 
+/// A word of a transcript and when it was spoken, in seconds from the start.
+/// How far a transcription has got.
+struct TranscriptionProgress {
+    /// What it is doing; most of the time goes to `KJARNI_TRANSCRIPTION_STAGE_DECODING`.
+    KjarniTranscriptionStage stage;
+    /// Items of this stage done, counted from 0.
+    std::size_t current;
+    /// Items in this stage; 0 when not known.
+    std::size_t total;
+};
+
+struct Word {
+    /// The word with its leading space and attached punctuation.
+    std::string text;
+    float start{};
+    float end{};
+    /// Who said it, as in `Segment::speaker`.
+    std::optional<int> speaker;
+    /// How sure the model was of the word, 0 to 1: Whisper's mean probability
+    /// of its tokens. Empty for models that give none (Kyutai).
+    std::optional<float> probability;
+};
+
 /// One timed piece of a transcript, in seconds from the start.
 struct Segment {
     float start{};
     float end{};
     std::string text;
+    /// Who said it, numbered from 0 in the order speakers are first heard,
+    /// with `TranscriberOptions::speakers`. Subtitles label a segment with a
+    /// speaker as `Speaker 1`, numbered from 1.
+    std::optional<int> speaker;
+    /// Its words, with `TranscriberOptions::word_timestamps` or `speakers`.
+    std::vector<Word> words;
 };
 
 struct Transcript {
@@ -969,7 +1096,8 @@ inline Result<std::string> format_subtitles(std::span<const Segment> segments) {
     std::vector<KjarniTranscriptionSegment> raw;
     raw.reserve(segments.size());
     for (const auto& s : segments) {
-        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str())});
+        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str()),
+                                                 s.speaker.value_or(-1)});
     }
     char* out = nullptr;
     if (auto e = check(Fn(raw.empty() ? nullptr : raw.data(), raw.size(), &out)); !e) {
@@ -983,10 +1111,11 @@ inline Result<std::string> format_transcript(const Transcript& t) {
     std::vector<KjarniTranscriptionSegment> raw;
     raw.reserve(t.segments.size());
     for (const auto& s : t.segments) {
-        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str())});
+        raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str()),
+                                                 s.speaker.value_or(-1)});
     }
     const KjarniTranscription c{const_cast<char*>(t.text.c_str()), nullptr, t.duration_secs,
-                                raw.empty() ? nullptr : raw.data(), raw.size()};
+                                raw.empty() ? nullptr : raw.data(), raw.size(), nullptr, 0};
     char* out = nullptr;
     if (auto e = check(Fn(&c, &out)); !e) {
         return std::unexpected(e.error());
@@ -1082,9 +1211,24 @@ struct TranscriberOptions {
     bool translate = false;
     bool gpu = false;
     bool quiet = true;
+    /// Times each word: segments then have `words`.
+    bool word_timestamps = false;
+    /// Says who speaks: each segment and word gets a `speaker`, and a segment
+    /// is split where its speaker changes. Loads NVIDIA's Nemotron 3
+    /// Diarization with the model (a 400 MB download on first use).
+    bool speakers = false;
+    /// With `speakers`, at most this many speakers: the voices heard longest
+    /// are kept, and the words of the others go to whoever is heard nearest
+    /// them. 0 for no limit.
+    int max_speakers = 0;
+    /// Text the model should expect, such as the names, places and terms in
+    /// the recording, spelled as they should be written. Whisper reads it as
+    /// if it were said just before the recording; Qwen3-ASR as its
+    /// context. Empty for none. Kyutai takes no prompt.
+    std::string prompt;
 };
 
-/// Speech to text with Whisper.
+/// Speech to text with Whisper, Kyutai or Qwen3-ASR.
 class Transcriber {
 public:
     using Options = TranscriberOptions;
@@ -1097,6 +1241,10 @@ public:
         cfg.translate = opts.translate ? 1 : 0;
         cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
         cfg.quiet = opts.quiet ? 1 : 0;
+        cfg.word_timestamps = opts.word_timestamps ? 1 : 0;
+        cfg.speakers = opts.speakers ? 1 : 0;
+        cfg.max_speakers = opts.max_speakers;
+        cfg.prompt = detail::or_null(opts.prompt);
 
         KjarniTranscriber* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_new(&cfg, &raw)); !e) {
@@ -1105,7 +1253,7 @@ public:
         return Transcriber{raw};
     }
 
-    /// Transcribes a wav, mp3, flac, ogg, m4a, mp4 or aac file.
+    /// Transcribes a wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba or mkv file.
     [[nodiscard]] Result<Transcript> transcribe_file(std::string_view path) const {
         const std::string p{path};
         detail::Owning<KjarniTranscription, kjarni_transcription_free> out;
@@ -1128,9 +1276,38 @@ public:
         return transcript(out.raw());
     }
 
+    /// Transcribes a file as `transcribe_file(path)` does, telling `on_progress`
+    /// how far it has got, on the calling thread. When `stop` is requested the
+    /// call returns an error with `KJARNI_ERROR_CODE_CANCELLED`: within a token
+    /// while Whisper decodes, and at the next chunk otherwise. An exception from
+    /// `on_progress` stops the transcription and is rethrown.
+    [[nodiscard]] Result<Transcript> transcribe_file(
+        std::string_view path,
+        const std::function<void(const TranscriptionProgress&)>& on_progress,
+        std::stop_token stop = {}) const {
+        const std::string p{path};
+        return controlled(on_progress, stop, [&](auto cb, void* data, KjarniCancelToken* token,
+                                                 KjarniTranscription* out) {
+            return kjarni_transcriber_transcribe_file_with(handle_.get(), p.c_str(), cb, data, token, out);
+        });
+    }
+
+    /// Transcribes samples as `transcribe(samples, sample_rate)` does, with
+    /// progress and cancellation as for the `transcribe_file` that takes them.
+    [[nodiscard]] Result<Transcript> transcribe(
+        std::span<const float> samples, std::uint32_t sample_rate,
+        const std::function<void(const TranscriptionProgress&)>& on_progress,
+        std::stop_token stop = {}) const {
+        return controlled(on_progress, stop, [&](auto cb, void* data, KjarniCancelToken* token,
+                                                 KjarniTranscription* out) {
+            return kjarni_transcriber_transcribe_pcm_with(handle_.get(), samples.data(), samples.size(),
+                                                          sample_rate, cb, data, token, out);
+        });
+    }
+
     /// Starts transcribing audio as it is recorded, such as from a microphone:
     /// push mono samples at `sample_rate` as they arrive. Needs a streaming
-    /// model, "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
+    /// Kyutai model, such as "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
     [[nodiscard]] Result<LiveTranscription> live(std::uint32_t sample_rate) const {
         KjarniLiveTranscription* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_live(handle_.get(), sample_rate, &raw)); !e) {
@@ -1142,12 +1319,61 @@ public:
 private:
     explicit Transcriber(KjarniTranscriber* raw) noexcept : handle_(raw) {}
 
+    /// One call's handler, the token it cancels, and the exception it threw.
+    struct ProgressState {
+        const std::function<void(const TranscriptionProgress&)>* handler;
+        KjarniCancelToken* token;
+        std::exception_ptr error;
+    };
+
+    static void on_progress(KjarniTranscriptionStage stage, std::uintptr_t current, std::uintptr_t total,
+                            void* user_data) noexcept {
+        auto* state = static_cast<ProgressState*>(user_data);
+        if (state->error) return;
+        // An exception cannot unwind through the C frames below: it is kept,
+        // the work cancelled, and rethrown once the call returns.
+        try {
+            (*state->handler)(TranscriptionProgress{stage, current, total});
+        } catch (...) {
+            state->error = std::current_exception();
+            kjarni_cancel_token_cancel(state->token);
+        }
+    }
+
+    template <typename Call>
+    Result<Transcript> controlled(const std::function<void(const TranscriptionProgress&)>& handler,
+                                  std::stop_token stop, Call&& call) const {
+        std::unique_ptr<KjarniCancelToken, decltype(&kjarni_cancel_token_free)> token{
+            kjarni_cancel_token_new(), &kjarni_cancel_token_free};
+        ProgressState state{&handler, token.get(), nullptr};
+        KjarniErrorCode code;
+        detail::Owning<KjarniTranscription, kjarni_transcription_free> out;
+        {
+            std::stop_callback on_stop{stop, [&] { kjarni_cancel_token_cancel(token.get()); }};
+            code = call(handler ? &Transcriber::on_progress : nullptr, &state, token.get(), out.out());
+        }
+        if (state.error) std::rethrow_exception(state.error);
+        if (auto e = detail::check(code); !e) return std::unexpected(e.error());
+        return transcript(out.raw());
+    }
+
     static Transcript transcript(const KjarniTranscription& raw) {
         Transcript t{raw.text ? raw.text : "", raw.language ? raw.language : "", raw.duration_secs, {}};
         t.segments.reserve(raw.len);
+        const auto speaker = [](std::int32_t s) {
+            return s >= 0 ? std::optional<int>{s} : std::nullopt;
+        };
         for (std::size_t i = 0; i < raw.len; ++i) {
             const auto& s = raw.segments[i];
-            t.segments.push_back({s.start, s.end, s.text ? s.text : ""});
+            t.segments.push_back({s.start, s.end, s.text ? s.text : "", speaker(s.speaker), {}});
+        }
+        for (std::size_t i = 0; i < raw.words_len; ++i) {
+            const auto& w = raw.words[i];
+            if (w.segment < t.segments.size()) {
+                t.segments[w.segment].words.push_back(
+                    {w.text ? w.text : "", w.start, w.end, speaker(w.speaker),
+                     w.probability < 0 ? std::nullopt : std::optional<float>{w.probability}});
+            }
         }
         return t;
     }
@@ -1208,7 +1434,8 @@ private:
 // ─── Translator ──────────────────────────────────────────────────
 
 struct TranslatorOptions {
-    /// Empty picks by `from` and `to`: Opus-MT for English and German, otherwise flan-t5-base.
+    /// Empty picks by `from` and `to`: Opus-MT for English and German, French, Spanish
+    /// or Chinese in either direction, otherwise flan-t5-base.
     std::string model;
     std::string cache_dir;
     /// Default languages for `translate(text)`, e.g. "en" and "de".
@@ -1364,6 +1591,170 @@ private:
     const char* v = kjarni_version();
     return v ? std::string_view{v} : std::string_view{};
 }
+
+// ─── Model cache ─────────────────────────────────────────────────
+
+/// What is in the model cache, and downloads with progress, for an app that
+/// fetches its models on first run rather than inside `create`.
+namespace models {
+
+/// The model `TranscriberOptions::speakers` loads to tell speakers apart.
+inline constexpr std::string_view speaker_model = "nemotron-diarization";
+
+/// How far a model download has got.
+struct DownloadProgress {
+    /// The file arriving.
+    std::string_view file;
+    /// Its bytes on disk, including any from an earlier, interrupted download.
+    std::uint64_t file_done;
+    /// Its size; 0 when the server does not say.
+    std::uint64_t file_total;
+    /// Bytes this download has fetched so far, across all its files.
+    std::uint64_t done;
+};
+
+/// Whether the model `name`, such as "whisper-small", is in the model cache.
+[[nodiscard]] inline Result<bool> is_downloaded(std::string_view name) {
+    const std::string n{name};
+    std::int32_t out = 0;
+    if (auto e = detail::check(kjarni_model_is_downloaded(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out != 0;
+}
+
+/// About how many bytes downloading `name` fetches.
+[[nodiscard]] inline Result<std::uint64_t> download_bytes(std::string_view name) {
+    const std::string n{name};
+    std::uint64_t out = 0;
+    if (auto e = detail::check(kjarni_model_download_bytes(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out;
+}
+
+/// The model cache folder in use: the one `set_cache_dir` set, else
+/// `KJARNI_CACHE_DIR`, else the platform's cache folder.
+[[nodiscard]] inline Result<std::string> cache_dir() {
+    char* out = nullptr;
+    if (auto e = ::kjarni::detail::check(kjarni_models_cache_dir(&out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return ::kjarni::detail::take_string(out);
+}
+
+/// Makes `dir` the model cache for this process, for models created
+/// afterwards; an empty `dir` goes back to `KJARNI_CACHE_DIR` and the default.
+[[nodiscard]] inline std::expected<void, Error> set_cache_dir(std::string_view dir) {
+    const std::string d{dir};
+    return ::kjarni::detail::check(kjarni_models_set_cache_dir(d.empty() ? nullptr : d.c_str()));
+}
+
+/// Whether creating a model downloads it when it is missing (the default).
+[[nodiscard]] inline bool auto_download() { return kjarni_models_auto_download() != 0; }
+
+/// With `false`, creating a model that is not downloaded fails at once with
+/// `KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED` rather than fetching it: download
+/// it first with `download`.
+inline void set_auto_download(bool on) { kjarni_models_set_auto_download(on ? 1 : 0); }
+
+/// The model's folder in the cache, whether or not it is there.
+[[nodiscard]] inline Result<std::string> folder(std::string_view name) {
+    const std::string n{name};
+    char* out = nullptr;
+    if (auto e = ::kjarni::detail::check(kjarni_model_folder(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return ::kjarni::detail::take_string(out);
+}
+
+/// The bytes in the model's folder, a partial download included.
+[[nodiscard]] inline Result<std::uint64_t> bytes_on_disk(std::string_view name) {
+    const std::string n{name};
+    std::uint64_t out = 0;
+    if (auto e = ::kjarni::detail::check(kjarni_model_bytes_on_disk(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out;
+}
+
+/// Whether the model's folder holds an interrupted download, which the next
+/// `download` resumes.
+[[nodiscard]] inline Result<bool> is_partial(std::string_view name) {
+    const std::string n{name};
+    std::int32_t out = 0;
+    if (auto e = ::kjarni::detail::check(kjarni_model_is_partial(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out != 0;
+}
+
+/// Deletes the model from the cache, a partial download included, and says
+/// whether there was anything to delete. Fails with
+/// `KJARNI_ERROR_CODE_MODEL_IN_USE` while it is loaded in this process.
+[[nodiscard]] inline Result<bool> remove(std::string_view name) {
+    const std::string n{name};
+    std::int32_t out = 0;
+    if (auto e = ::kjarni::detail::check(kjarni_model_delete(n.c_str(), &out)); !e) {
+        return std::unexpected(e.error());
+    }
+    return out != 0;
+}
+
+/// Copies a model into the cache from `folder`, for a machine with no
+/// connection: config.json, the tokenizer, and model.safetensors or a sharded
+/// index with every shard. Fails with `KJARNI_ERROR_CODE_INVALID_CONFIG` when
+/// files are missing and `KJARNI_ERROR_CODE_MODEL_IN_USE` while it is loaded.
+[[nodiscard]] inline std::expected<void, Error> import_folder(std::string_view name,
+                                                               std::string_view folder) {
+    const std::string n{name};
+    const std::string f{folder};
+    return ::kjarni::detail::check(kjarni_model_import(n.c_str(), f.c_str()));
+}
+
+namespace detail {
+struct DownloadState {
+    const std::function<void(const DownloadProgress&)>* handler;
+    KjarniCancelToken* token;
+    std::exception_ptr error;
+};
+
+inline void on_download(const char* file, std::uint64_t file_done, std::uint64_t file_total,
+                        std::uint64_t done, void* user_data) noexcept {
+    auto* state = static_cast<DownloadState*>(user_data);
+    if (state->error) return;
+    try {
+        (*state->handler)(DownloadProgress{file ? file : "", file_done, file_total, done});
+    } catch (...) {
+        state->error = std::current_exception();
+        kjarni_cancel_token_cancel(state->token);
+    }
+}
+}  // namespace detail
+
+/// Downloads `name` into the model cache unless it is there, resuming an
+/// interrupted or cancelled download. `on_progress` is told about every
+/// megabyte. A stop request ends it with `KJARNI_ERROR_CODE_CANCELLED` and
+/// keeps what arrived. An exception from `on_progress` stops it and is
+/// rethrown.
+[[nodiscard]] inline std::expected<void, Error> download(
+    std::string_view name, const std::function<void(const DownloadProgress&)>& on_progress = {},
+    std::stop_token stop = {}) {
+    const std::string n{name};
+    std::unique_ptr<KjarniCancelToken, decltype(&kjarni_cancel_token_free)> token{
+        kjarni_cancel_token_new(), &kjarni_cancel_token_free};
+    detail::DownloadState state{&on_progress, token.get(), nullptr};
+    KjarniErrorCode code;
+    {
+        std::stop_callback on_stop{stop, [&] { kjarni_cancel_token_cancel(token.get()); }};
+        code = kjarni_model_download(n.c_str(), on_progress ? &detail::on_download : nullptr, &state,
+                                     token.get());
+    }
+    if (state.error) std::rethrow_exception(state.error);
+    return ::kjarni::detail::check(code);
+}
+
+}  // namespace models
 
 }  // namespace kjarni
 

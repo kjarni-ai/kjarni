@@ -5,9 +5,11 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, ensure};
+use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::{
     EmbeddingConfig, LoadedEmbeddings, WgpuContext,
     decoder::prelude::*,
+    feedforward::MoeFeedForward,
     gpu::{
         ComputeKernel, GpuRoPEAttention, GpuTensor, GpuTensorPool, Kernel,
         cache::{GpuKVCache, GpuRecurrentState, kv_shader},
@@ -25,9 +27,24 @@ use ndarray::{Array1, Array2, Axis, concatenate};
 
 use super::cache::SNAPSHOT_TAIL;
 use super::config::{LayerKind, Qwen3_5Config};
+use super::cpu_decoder::{build_moe, expert_names};
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::feedforward::route;
 
 /// Snapshots of the recurrent state kept on the GPU, as on the CPU.
 const SNAPSHOTS: usize = 8;
+
+/// One expert's rows in the layer's token and weight lists, or the rows of
+/// the shared expert.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[repr(C)]
+#[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
+struct MoeInfo {
+    rows: u32,
+    width: u32,
+    offset: u32,
+    _pad: u32,
+}
 
 #[repr(C)]
 #[derive(Copy, Clone, bytemuck::Pod, bytemuck::Zeroable)]
@@ -129,6 +146,13 @@ struct Kernels {
     /// The delta rule for one token per sequence, as in decoding.
     delta_step: ComputeKernel,
     gated_norm: ComputeKernel,
+    // The browser build refuses mixture-of-experts models at load.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    moe_gather: ComputeKernel,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    moe_scatter: ComputeKernel,
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    moe_shared: ComputeKernel,
 }
 
 impl Kernels {
@@ -181,6 +205,24 @@ impl Kernels {
                 wgpu::include_wgsl!("gpu/gated_norm.wgsl"),
                 &[true, true, false],
             ),
+            moe_gather: ComputeKernel::new(
+                device,
+                "Qwen 3.5 expert rows",
+                wgpu::include_wgsl!("gpu/moe_gather.wgsl"),
+                &[true, true, false],
+            ),
+            moe_scatter: ComputeKernel::new(
+                device,
+                "Qwen 3.5 expert outputs",
+                wgpu::include_wgsl!("gpu/moe_scatter.wgsl"),
+                &[true, true, true, false],
+            ),
+            moe_shared: ComputeKernel::new(
+                device,
+                "Qwen 3.5 shared expert gate",
+                wgpu::include_wgsl!("gpu/moe_shared.wgsl"),
+                &[true, true, false],
+            ),
         }
     }
 }
@@ -218,11 +260,54 @@ enum Mixer {
     DeltaNet(DeltaNet),
 }
 
+/// A mixture of experts' shared expert, which every token goes through, and
+/// the vector whose dot with a token, through a sigmoid, scales its output.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+struct GpuSharedExpert {
+    ffn: GpuSwiGLUFFNWeights,
+    /// `[1, hidden]`.
+    gate: GpuTensor,
+}
+
+/// A mixture of experts with its experts on the GPU. The router runs there
+/// too, and its scores are read back for the CPU to pick each token's
+/// experts, the same way it does for experts in RAM.
+// The browser build refuses mixture-of-experts models at load.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+struct GpuExperts {
+    /// `[experts, hidden]`.
+    router: GpuTensor,
+    experts: Vec<GpuSwiGLUFFNWeights>,
+    shared: Option<GpuSharedExpert>,
+    top_k: usize,
+    normalize_top_k: bool,
+}
+
+/// A mixture of experts with its routed experts in RAM, run on the CPU
+/// between the GPU's layers, and its shared expert on the GPU.
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+struct CpuExperts {
+    /// The router and routed experts, with no shared expert.
+    routed: MoeFeedForward,
+    shared: Option<GpuSharedExpert>,
+}
+
+/// A layer's feed-forward. A mixture of experts' experts are most of its size
+/// and each token uses a few of them, so they may stay in RAM.
+enum Mlp {
+    Dense(GpuSwiGLUFFNWeights),
+    // The browser build refuses mixture-of-experts models at load.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    Experts(Box<GpuExperts>),
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+    CpuExperts(Box<CpuExperts>),
+}
+
 struct Layer {
     input_norm: GpuRMSNormWeights,
     mixer: Mixer,
     post_norm: GpuRMSNormWeights,
-    mlp: GpuSwiGLUFFNWeights,
+    mlp: Mlp,
 }
 
 pub struct Qwen3_5GpuDecoder {
@@ -252,6 +337,7 @@ fn build_layer(
     t: &dyn Fn(&str) -> String,
     slot: usize,
     target_dtype: Option<DType>,
+    experts_on_cpu: bool,
 ) -> Result<Layer> {
     let matrix = |name: String| -> Result<GpuTensor> {
         GpuTensor::from_model_weights(context, weights, &name, target_dtype, &name)
@@ -327,11 +413,54 @@ fn build_layer(
         input_norm: norm(t("input_layernorm.weight"))?,
         mixer,
         post_norm: norm(t("post_attention_layernorm.weight"))?,
-        mlp: GpuSwiGLUFFNWeights::new(
-            matrix(t("mlp.gate_proj.weight"))?,
-            matrix(t("mlp.up_proj.weight"))?,
-            matrix(t("mlp.down_proj.weight"))?,
-        )?,
+        mlp: match c.moe {
+            None => Mlp::Dense(GpuSwiGLUFFNWeights::new(
+                matrix(t("mlp.gate_proj.weight"))?,
+                matrix(t("mlp.up_proj.weight"))?,
+                matrix(t("mlp.down_proj.weight"))?,
+            )?),
+            Some(moe) => {
+                let shared = if moe.shared_size > 0 {
+                    let name = t("mlp.shared_expert_gate.weight");
+                    // `[1, hidden]`, or `[hidden]` from llama.cpp.
+                    let gate = if weights.tensor_shape(&name)?.len() == 2 {
+                        weights.get_array2(&name)?.row(0).to_owned()
+                    } else {
+                        vector(name)?
+                    };
+                    Some(GpuSharedExpert {
+                        ffn: GpuSwiGLUFFNWeights::new(
+                            matrix(t("mlp.shared_expert.gate_proj.weight"))?,
+                            matrix(t("mlp.shared_expert.up_proj.weight"))?,
+                            matrix(t("mlp.shared_expert.down_proj.weight"))?,
+                        )?,
+                        gate: GpuTensor::from_ndarray(context, &gate.insert_axis(Axis(0)))?,
+                    })
+                } else {
+                    None
+                };
+                if experts_on_cpu {
+                    let mut routed = build_moe(weights, c, t, target_dtype)?;
+                    routed.shared = None;
+                    Mlp::CpuExperts(Box::new(CpuExperts { routed, shared }))
+                } else {
+                    let experts = (0..moe.num_experts)
+                        .map(|e| {
+                            let [gate, up, down] = expert_names(c, t, e, moe.expert_size, weights);
+                            GpuSwiGLUFFNWeights::new(matrix(gate)?, matrix(up)?, matrix(down)?)
+                                .with_context(|| format!("expert {e} of {}", t("mlp")))
+                        })
+                        .collect::<Result<Vec<_>>>()?;
+                    Mlp::Experts(Box::new(GpuExperts {
+                        router: matrix(t("mlp.gate.weight"))?,
+                        experts,
+                        shared,
+                        top_k: moe.top_k,
+                        normalize_top_k: true,
+                    }))
+                }
+            }
+        },
     })
 }
 
@@ -354,6 +483,7 @@ impl GpuMtp {
         weights: &ModelWeights,
         c: &Qwen3_5Config,
         target_dtype: Option<DType>,
+        experts_on_cpu: bool,
     ) -> Result<Option<Self>> {
         if !weights.contains("mtp.fc.weight") {
             return Ok(None);
@@ -396,6 +526,7 @@ impl GpuMtp {
                 &|n: &str| format!("mtp.layers.0.{n}"),
                 0,
                 target_dtype,
+                experts_on_cpu,
             )?,
             norm: norm("mtp.norm.weight")?,
         }))
@@ -408,13 +539,14 @@ impl Qwen3_5GpuDecoder {
         weights: &ModelWeights,
         config: Arc<Qwen3_5Config>,
         rope: Arc<GpuRoPE>,
-        target_dtype: Option<DType>,
-        load_mtp: bool,
+        load: &ModelLoadConfig,
+        shared: &LoadedEmbeddings,
     ) -> Result<Self> {
+        let (target_dtype, load_mtp) = (load.target_dtype, load.multi_token_prediction);
         let c = &config;
         ensure!(
-            c.moe.is_none(),
-            "Qwen 3.5's mixture-of-experts models run on the CPU for now"
+            c.moe.is_none() || cfg!(not(target_arch = "wasm32")),
+            "Qwen 3.5's mixture-of-experts models need the CPU between layers, which the browser build cannot wait for"
         );
         ensure!(
             c.linear_key_head_dim <= MAX_KEY_DIM && c.conv_kernel <= MAX_CONV_KERNEL,
@@ -449,21 +581,28 @@ impl Qwen3_5GpuDecoder {
                 &|name: &str| c.layer_tensor(i, name),
                 *slot,
                 target_dtype,
+                load.experts_on_cpu(i),
             )?);
             *slot += step;
         }
         let mtp = if load_mtp {
-            GpuMtp::load(context, weights, c, target_dtype)?
+            GpuMtp::load(
+                context,
+                weights,
+                c,
+                target_dtype,
+                load.experts_on_cpu(c.num_hidden_layers),
+            )?
         } else {
             None
         };
 
-        let embeddings = LoadedEmbeddings::new(
-            Some(context),
+        // The pipeline's table, not a second copy of it.
+        let embeddings = shared.sharing_words(
             weights,
             EmbeddingConfig::new(c.tensor("embed_tokens.weight"), c.hidden_size),
-            false,
-            true,
+            load.offload_embeddings,
+            !load.offload_embeddings,
             target_dtype,
         )?;
         let heads = c.num_attention_heads;
@@ -611,8 +750,7 @@ impl Qwen3_5GpuDecoder {
             &normed,
         );
         let mlp = pool.get(vec![rows, width]);
-        self.ffn
-            .encode(encoder, &head.layer.mlp, &normed, &mlp, pool);
+        self.mlp(encoder, pool, &head.layer.mlp, &normed, &mlp)?;
         let summed = pool.get(vec![rows, width]);
         self.add.encode(encoder, &[&mixed_in, &mlp], &summed);
         let out = pool.get(vec![batch, seq, width]);
@@ -623,6 +761,167 @@ impl Qwen3_5GpuDecoder {
             &out,
         );
         Ok(out)
+    }
+
+    /// `out = mlp(normed)`, for `rows` by `hidden` tensors. For experts this
+    /// waits for the GPU, runs them on the CPU and writes the result back; the
+    /// commands after it are recorded into a fresh encoder.
+    fn mlp(
+        &self,
+        encoder: &mut kjarni_transformers::gpu::GpuEncoder,
+        pool: &mut GpuTensorPool,
+        mlp: &Mlp,
+        normed: &GpuTensor,
+        out: &GpuTensor,
+    ) -> Result<()> {
+        match mlp {
+            Mlp::Dense(weights) => {
+                self.ffn.encode(encoder, weights, normed, out, pool);
+                Ok(())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Mlp::Experts(moe) => self.gpu_experts(encoder, pool, moe, normed, out),
+            #[cfg(not(target_arch = "wasm32"))]
+            Mlp::CpuExperts(moe) => {
+                let (rows, hidden) = normed.dims2();
+                // The shared expert goes to the GPU before the read, which
+                // submits it; the CPU then does only the routed experts.
+                let shared = match &moe.shared {
+                    Some(shared) => {
+                        let s = pool.get(vec![rows, hidden]);
+                        self.shared_expert(encoder, pool, shared, normed, &s);
+                        Some(s)
+                    }
+                    None => None,
+                };
+                let values =
+                    kjarni_transformers::gpu::read_f32_now(&self.context, encoder, normed)?;
+                let x = ndarray::Array3::from_shape_vec((1, rows, hidden), values)?;
+                let y = moe.routed.forward(&x)?;
+                let y = y.as_standard_layout();
+                let y = y.as_slice().expect("standard layout");
+                match shared {
+                    Some(s) => {
+                        let routed = pool.get(vec![rows, hidden]);
+                        kjarni_transformers::gpu::write_f32(&self.context, &routed, y);
+                        self.add.encode_elementwise(encoder, &s, &routed, out);
+                    }
+                    None => kjarni_transformers::gpu::write_f32(&self.context, out, y),
+                }
+                Ok(())
+            }
+            #[cfg(target_arch = "wasm32")]
+            Mlp::Experts(_) | Mlp::CpuExperts(_) => {
+                Err(anyhow!("a mixture of experts needs a native build"))
+            }
+        }
+    }
+
+    /// The shared expert's output for every row of `normed`, scaled by the
+    /// sigmoid of its gate, into `out`.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn shared_expert(
+        &self,
+        encoder: &mut kjarni_transformers::gpu::GpuEncoder,
+        pool: &mut GpuTensorPool,
+        shared: &GpuSharedExpert,
+        normed: &GpuTensor,
+        out: &GpuTensor,
+    ) {
+        let (rows, hidden) = normed.dims2();
+        let s = pool.get(vec![rows, hidden]);
+        self.ffn.encode(encoder, &shared.ffn, normed, &s, pool);
+        let gate = self.linear(encoder, pool, normed, &shared.gate);
+        let info = MoeInfo {
+            rows: rows as u32,
+            width: hidden as u32,
+            offset: 0,
+            _pad: 0,
+        };
+        self.kernels.moe_shared.encode(
+            &self.context,
+            encoder,
+            &self.context.uniform_buffer(&info),
+            &[&s, &gate, out],
+            rows * hidden,
+            64,
+        );
+    }
+
+    /// A mixture of experts on the GPU. The router's scores come back to pick
+    /// each token's experts; every expert used then takes its tokens' rows,
+    /// runs them and adds them, weighted, into `out`, which starts as the
+    /// shared expert's output.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn gpu_experts(
+        &self,
+        encoder: &mut kjarni_transformers::gpu::GpuEncoder,
+        pool: &mut GpuTensorPool,
+        moe: &GpuExperts,
+        normed: &GpuTensor,
+        out: &GpuTensor,
+    ) -> Result<()> {
+        let (rows, hidden) = normed.dims2();
+        let count = moe.experts.len();
+        let scores = self.linear(encoder, pool, normed, &moe.router);
+        if let Some(shared) = &moe.shared {
+            self.shared_expert(encoder, pool, shared, normed, out);
+        }
+        // The read submits what is encoded so far, so a write after it lands
+        // after the commands above.
+        let scores = kjarni_transformers::gpu::read_f32_now(&self.context, encoder, &scores)?;
+        if moe.shared.is_none() {
+            kjarni_transformers::gpu::write_f32(&self.context, out, &vec![0.0; rows * hidden]);
+        }
+
+        let mut chosen: Vec<Vec<(u32, f32)>> = vec![Vec::new(); count];
+        for (token, scores) in scores.chunks(count).enumerate() {
+            for (e, weight) in route(scores, moe.top_k, moe.normalize_top_k) {
+                chosen[e].push((token as u32, weight));
+            }
+        }
+        let (mut ids, mut weights, mut spans) = (Vec::new(), Vec::new(), Vec::new());
+        for (e, tokens) in chosen.iter().enumerate().filter(|(_, t)| !t.is_empty()) {
+            spans.push((e, ids.len(), tokens.len()));
+            for &(token, weight) in tokens {
+                ids.push(token);
+                weights.push(weight);
+            }
+        }
+        let ids = GpuTensor::from_ndarray(&self.context, &Array1::from(ids))?;
+        let weights = GpuTensor::from_ndarray(&self.context, &Array1::from(weights))?;
+        // Each expert's buffers are free for the next once its outputs are
+        // added in; a prefill uses most of the experts.
+        let checkpoint = pool.checkpoint();
+        for (e, offset, n) in spans {
+            let info = self.context.uniform_buffer(&MoeInfo {
+                rows: n as u32,
+                width: hidden as u32,
+                offset: offset as u32,
+                _pad: 0,
+            });
+            let x = pool.get(vec![n, hidden]);
+            let y = pool.get(vec![n, hidden]);
+            self.kernels.moe_gather.encode(
+                &self.context,
+                encoder,
+                &info,
+                &[normed, &ids, &x],
+                n * hidden,
+                64,
+            );
+            self.ffn.encode(encoder, &moe.experts[e], &x, &y, pool);
+            self.kernels.moe_scatter.encode(
+                &self.context,
+                encoder,
+                &info,
+                &[&y, &ids, &weights, out],
+                n * hidden,
+                64,
+            );
+            pool.release_since(&checkpoint, &[out]);
+        }
+        Ok(())
     }
 
     fn linear(
@@ -666,7 +965,7 @@ impl Qwen3_5GpuDecoder {
             position_offset + seq <= capacity,
             "KV cache holds {capacity} tokens, {position_offset} + {seq} do not fit"
         );
-        let (cos, sin) = self.rope.tables();
+        let (cos, sin) = self.rope.tables(position_offset + seq);
         let rope_stride = cos.shape()[1] as u32;
 
         let q = pool.get(vec![batch, heads, seq, d]);
@@ -992,7 +1291,7 @@ impl GpuDecoder for Qwen3_5GpuDecoder {
                 &normed,
             );
             let mlp = pool.get(vec![rows, hidden]);
-            self.ffn.encode(encoder, &layer.mlp, &normed, &mlp, pool);
+            self.mlp(encoder, pool, &layer.mlp, &normed, &mlp)?;
             current = mixed_in;
             pool.release_since(&checkpoint, &[&current, &mlp]);
             pending = Some(mlp);

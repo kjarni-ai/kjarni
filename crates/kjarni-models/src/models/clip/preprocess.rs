@@ -167,7 +167,7 @@ impl PreprocessorConfig {
 /// by up to 2.8 while the image still looked perfectly normal.
 ///
 /// Separable, like PIL: horizontal pass, then vertical.
-fn resize_bicubic(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<f32> {
+pub(crate) fn resize_bicubic(src: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<f32> {
     if sw == dw && sh == dh {
         return src.iter().map(|&v| v as f32).collect();
     }

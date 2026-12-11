@@ -99,20 +99,19 @@ impl Embeddings {
     ) -> Result<Self> {
         // An f32 table stays in the mapped file when f32 is what is wanted.
         #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
-        let mapped = if matches!(target_dtype, None | Some(DType::F32)) {
-            weights.get_mapped_f32(word_embedding_name)
-        } else {
-            None
+        let word_embeddings = match matches!(target_dtype, None | Some(DType::F32))
+            .then(|| weights.get_mapped_f32(word_embedding_name))
+            .flatten()
+        {
+            Some(table) => {
+                log::info!("Mapping f32 word embeddings from the weight file");
+                EmbeddingData::MappedF32(Arc::new(table))
+            }
+            None => Self::load_word_embeddings(weights, word_embedding_name, target_dtype)?,
         };
         #[cfg(not(all(not(target_arch = "wasm32"), target_endian = "little")))]
-        let mapped: Option<()> = None;
-
-        let word_embeddings = if let Some(table) = mapped {
-            log::info!("Mapping f32 word embeddings from the weight file");
-            EmbeddingData::MappedF32(Arc::new(table))
-        } else {
-            Self::load_word_embeddings(weights, word_embedding_name, target_dtype)?
-        };
+        let word_embeddings =
+            Self::load_word_embeddings(weights, word_embedding_name, target_dtype)?;
 
         let position_embeddings = if let Some(name) = pos_embedding_name {
             if weights.contains(name) {

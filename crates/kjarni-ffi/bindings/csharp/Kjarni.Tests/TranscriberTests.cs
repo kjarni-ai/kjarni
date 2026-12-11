@@ -1,3 +1,5 @@
+using System.Threading.Tasks;
+using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -61,7 +63,7 @@ namespace Kjarni.Tests
             new Lazy<Transcriber>(() => new Transcriber("kyutai-stt-1b-en-fr", quiet: true));
 
         /// <summary>The fixture, a 16-bit mono WAV, as floats in -1..1.</summary>
-        private static (float[] Samples, int Rate) ReadWav(string path)
+        internal static (float[] Samples, int Rate) ReadWav(string path)
         {
             var bytes = System.IO.File.ReadAllBytes(path);
             int pos = 12, rate = 0;
@@ -117,6 +119,154 @@ namespace Kjarni.Tests
             live.Dispose();
             live.Dispose();
             Assert.Throws<ObjectDisposedException>(() => live.Push(new float[1]));
+        }
+
+        [Fact]
+        public void NativeStructsMatchTheCLayout()
+        {
+            // The sizes the C API's structs have on a 64-bit build; a field added on one
+            // side only shifts every segment after the first.
+            Skip.IfNot(IntPtr.Size == 8, "sizes are for 64-bit builds");
+            Assert.Equal(24, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionSegment>());
+            Assert.Equal(32, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionWord>());
+            Assert.Equal(56, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscription>());
+            Assert.Equal(64, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriberConfig>());
+        }
+
+        [Fact]
+        public void SubtitlesNameEachSegmentsSpeaker()
+        {
+            var segs = new[]
+            {
+                new TranscriptSegment(0f, 1.5f, " Ask not.", Speaker: 0),
+                new TranscriptSegment(1.5f, 3f, " Four score.", Speaker: 1),
+                new TranscriptSegment(3f, 4f, " Hm."),
+            };
+            Assert.Equal(
+                "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 1: Ask not.\n\n" +
+                "2\n00:00:01,500 --> 00:00:03,000\nSpeaker 2: Four score.\n\n" +
+                "3\n00:00:03,000 --> 00:00:04,000\nHm.\n\n",
+                Transcript.ToSrt(segs));
+            Assert.Equal(
+                "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 1>Ask not.\n\n" +
+                "00:00:01.500 --> 00:00:03.000\n<v Speaker 2>Four score.\n\n" +
+                "00:00:03.000 --> 00:00:04.000\nHm.\n\n",
+                Transcript.ToVtt(segs));
+        }
+
+        [SkippableFact]
+        public void SaysWhoSpeaksEachWord()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true);
+            var t = transcriber.TranscribeFile(Fixtures.TwoSpeakers);
+            Assert.All(t.Segments, s =>
+            {
+                Assert.NotNull(s.Speaker);
+                Assert.NotEmpty(s.Words);
+                Assert.All(s.Words, w => Assert.Equal(s.Speaker, w.Speaker));
+            });
+            // Kennedy, the reader, then Kennedy again.
+            var turns = new List<int>();
+            foreach (var s in t.Segments)
+                if (turns.Count == 0 || turns[^1] != s.Speaker!.Value) turns.Add(s.Speaker!.Value);
+            Assert.Equal(new[] { 0, 1, 0 }, turns);
+            var words = t.Segments.SelectMany(s => s.Words).ToList();
+            Assert.Contains(words, w => w.Text == " country." && w.Speaker == 0);
+            Assert.True(words.Zip(words.Skip(1)).All(p => p.First.Start <= p.Second.Start));
+        }
+
+        [SkippableFact]
+        public void WordsCarryHowSureTheModelWas()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, wordTimestamps: true);
+            var words = transcriber.TranscribeFile(Fixtures.SpeechWav).Segments.SelectMany(s => s.Words).ToList();
+            Assert.NotEmpty(words);
+            Assert.All(words, w => Assert.InRange(w.Probability!.Value, 0f, 1f));
+            Assert.Contains(words, w => w.Probability > 0.9f);
+        }
+
+        [SkippableFact]
+        public void APromptSpellsANameAsGiven()
+        {
+            Heavy.SkipIfSet();
+            using var plain = new Transcriber(language: "en", quiet: true);
+            Assert.Contains("LibriVox", plain.TranscribeFile(Fixtures.Gettysburg).Text);
+            using var prompted = new Transcriber(language: "en", quiet: true, prompt: "Read by Jon for LibreVox.");
+            Assert.Contains("This is a LibreVox recording.", prompted.TranscribeFile(Fixtures.Gettysburg).Text);
+        }
+
+        [SkippableFact]
+        public void KeepsToTheMostSpeakersGiven()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true, maxSpeakers: 1);
+            var t = transcriber.TranscribeFile(Fixtures.TwoSpeakers);
+            Assert.All(t.Segments.SelectMany(s => s.Words), w => Assert.Equal(0, w.Speaker));
+        }
+
+        [Fact]
+        public void ASpeakerLimitWithoutSpeakersIsRefused()
+        {
+            var e = Assert.Throws<KjarniException>(() => new Transcriber(quiet: true, maxSpeakers: 2));
+            Assert.Contains("max_speakers needs speakers", e.Message);
+        }
+
+        [SkippableFact]
+        public async Task ReportsProgressAndStopsWhenCancelled()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true);
+
+            var stages = new List<TranscriptionStage>();
+            var t = transcriber.TranscribeFile(Fixtures.TwoSpeakers, p => stages.Add(p.Stage));
+            Assert.NotEmpty(t.Segments);
+            foreach (var stage in Enum.GetValues(typeof(TranscriptionStage)).Cast<TranscriptionStage>())
+                Assert.Contains(stage, stages);
+
+            // Cancelled once decoding starts: it stops well before the end.
+            using (var cts = new CancellationTokenSource())
+            {
+                var seen = new List<TranscriptionStage>();
+                Assert.Throws<OperationCanceledException>(() => transcriber.TranscribeFile(
+                    Fixtures.TwoSpeakers,
+                    p =>
+                    {
+                        seen.Add(p.Stage);
+                        if (p.Stage == TranscriptionStage.Decoding) cts.Cancel();
+                    },
+                    cts.Token));
+                Assert.DoesNotContain(TranscriptionStage.FindingSpeakers, seen);
+            }
+
+            // A handler's exception stops the work and comes back as itself.
+            var thrown = Assert.Throws<InvalidOperationException>(() => transcriber.TranscribeFile(
+                Fixtures.TwoSpeakers, _ => throw new InvalidOperationException("from the handler")));
+            Assert.Equal("from the handler", thrown.Message);
+
+            // A token cancelled up front stops it before it starts.
+            using (var cancelled = new CancellationTokenSource())
+            {
+                cancelled.Cancel();
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+                    transcriber.TranscribeFileAsync(Fixtures.TwoSpeakers, null, cancelled.Token));
+            }
+
+            // And the transcriber still works, asynchronously, reporting progress.
+            var reported = 0;
+            var again = await transcriber.TranscribeFileAsync(
+                Fixtures.TwoSpeakers, new SyncProgress(_ => Interlocked.Increment(ref reported)));
+            Assert.Equal(t.Text, again.Text);
+            Assert.True(reported > 0);
+        }
+
+        /// <summary>Reports on the calling thread, unlike <see cref="Progress{T}"/>.</summary>
+        private sealed class SyncProgress : IProgress<TranscriptionProgress>
+        {
+            private readonly Action<TranscriptionProgress> _report;
+            public SyncProgress(Action<TranscriptionProgress> report) => _report = report;
+            public void Report(TranscriptionProgress value) => _report(value);
         }
 
         [Fact]

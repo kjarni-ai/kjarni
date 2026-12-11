@@ -21,6 +21,11 @@ pub struct TranscriberBuilder {
     language: Option<String>,
     task: Task,
     timestamps: bool,
+    word_timestamps: bool,
+    speakers: bool,
+    max_speakers: Option<usize>,
+    prompt: Option<String>,
+    carry_prompt: bool,
     max_tokens_per_chunk: usize,
     quiet: bool,
     max_streams: usize,
@@ -39,6 +44,11 @@ impl TranscriberBuilder {
             language: None,
             task: Task::Transcribe,
             timestamps: false,
+            word_timestamps: false,
+            speakers: false,
+            max_speakers: None,
+            prompt: None,
+            carry_prompt: false,
             max_tokens_per_chunk: 448,
             quiet: false,
             max_streams: 1,
@@ -46,9 +56,12 @@ impl TranscriberBuilder {
         }
     }
 
-    /// Load a Whisper or Qwen3-ASR model from a local folder instead of the registry,
-    /// such as one downloaded from the Hugging Face Hub: its `config.json`,
-    /// safetensors weights and tokenizer files.
+    /// Load a Whisper, Kyutai or Qwen3-ASR model from a local folder instead of
+    /// the registry (ignoring the model name passed to [`Self::new`]). The
+    /// folder's own config decides the model family: `config-moshi-server.toml`
+    /// (in the folder or `model/`) or `config.json` with `"model_type": "stt"`
+    /// loads Kyutai, `"whisper"` loads Whisper, and `"qwen3_asr"` loads
+    /// Qwen3-ASR.
     pub fn model_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.model_path = Some(path.into());
         self
@@ -93,6 +106,61 @@ impl TranscriberBuilder {
     /// Enable or disable timestamp segments.
     pub fn timestamps(mut self, enabled: bool) -> Self {
         self.timestamps = enabled;
+        self
+    }
+
+    /// Time each word: segments then carry their words, each with a start
+    /// and an end. Whisper times its words from the attention of its decoder,
+    /// as OpenAI's own transcribe does, and gives each a probability. Kyutai
+    /// hears each word's start, and a word ends where the next begins.
+    /// Qwen3-ASR does not time its words.
+    pub fn word_timestamps(mut self, enabled: bool) -> Self {
+        self.word_timestamps = enabled;
+        self
+    }
+
+    /// Say who speaks: NVIDIA's Nemotron 3 Diarization, up to 8 voices, is
+    /// loaded with the transcriber, and each word and segment gets a speaker
+    /// number, 0 for the first voice heard. Turns on
+    /// [`timestamps`](Self::timestamps) and
+    /// [`word_timestamps`](Self::word_timestamps), and a segment is split
+    /// where its speaker changes. Where words have no times, as with
+    /// Qwen3-ASR, a whole segment gets the speaker heard most during it.
+    pub fn speakers(mut self, enabled: bool) -> Self {
+        self.speakers = enabled;
+        self
+    }
+
+    /// At most `n` speakers, for a recording known to have that few: the
+    /// diarizer can hear one voice as two, and the `n` voices heard longest
+    /// are kept. The words of the others go to whoever is heard nearest to
+    /// them in time. Needs [`speakers`](Self::speakers); the diarizer tells
+    /// apart 8 voices at most, so `n` above 8 changes nothing.
+    pub fn max_speakers(mut self, n: usize) -> Self {
+        self.max_speakers = Some(n);
+        self
+    }
+
+    /// Text the model should expect, such as the names, places and terms in a
+    /// recording, spelled as they should be written. Whisper reads it as if it
+    /// were said just before the recording, as transformers does, and its last
+    /// 223 tokens are kept; text Whisper writes follows on from it. Qwen3-ASR
+    /// reads it as its context. A prompt in the style of the transcript, such
+    /// as "Dr. Okafor went over the Kubernetes rollout.", works better than a
+    /// bare list. Kyutai takes no prompt.
+    ///
+    /// Whisper can skip speech that does not fit a prompt.
+    pub fn prompt(mut self, text: &str) -> Self {
+        self.prompt = Some(text.to_string()).filter(|t| !t.trim().is_empty());
+        self
+    }
+
+    /// Whisper reads the prompt before every 30-second window rather than
+    /// the first, as OpenAI's `initial_prompt` with `carry_initial_prompt`.
+    /// Its terms then reach every window, but a window the prompt does not
+    /// fit can lose a sentence or more.
+    pub fn carry_prompt(mut self, on: bool) -> Self {
+        self.carry_prompt = on;
         self
     }
 
@@ -151,7 +219,7 @@ impl TranscriberBuilder {
                     .or_else(|| resolve_model_type(&self.model_id))
                     .ok_or_else(|| {
                         TranscriberError::InvalidConfig(format!(
-                            "Unknown model: '{}'. Try 'whisper-small', 'whisper-large-v3' or 'qwen3-asr-0.6b'.",
+                            "Unknown model: '{}'. Try 'whisper-small', 'whisper-large-v3-turbo', 'whisper-large-v3' or 'qwen3-asr-0.6b'.",
                             self.model_id
                         ))
                     })?,
@@ -174,6 +242,12 @@ impl TranscriberBuilder {
 
         validation::validate_config(self.language.as_deref(), self.max_tokens_per_chunk)?;
         super::model::check_settings(kind, self.language.as_deref(), self.task)?;
+        validation::validate_speakers(self.speakers, self.max_speakers)?;
+        if self.prompt.is_some() && kind == ModelKind::Kyutai {
+            return Err(TranscriberError::InvalidConfig(
+                "Kyutai takes no prompt; use a Whisper or Qwen3-ASR model to give one".into(),
+            ));
+        }
 
         let context = if self.device == Device::Wgpu {
             if let Some(ctx) = self.context {
@@ -247,18 +321,29 @@ impl TranscriberBuilder {
         };
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
         model.check(self.language.as_deref(), self.task)?;
+        let diarizer = if self.speakers {
+            Some(super::speakers::Diarizer::load(self.quiet).await?.0)
+        } else {
+            None
+        };
 
+        let carry_prompt = self.carry_prompt;
         Ok(Transcriber::new(
             model,
             model_name,
             self.language,
             self.task,
-            self.timestamps,
+            self.timestamps || self.speakers,
+            self.word_timestamps || self.speakers,
+            diarizer,
+            self.max_speakers,
+            self.prompt,
             self.max_tokens_per_chunk,
             self.device,
             self.quiet,
             self.progress_callback,
-        ))
+        )
+        .with_carry_prompt(carry_prompt))
     }
 }
 
@@ -297,11 +382,44 @@ fn resolve_model_type(id: &str) -> Option<ModelType> {
         "whisper-large-v3" | "whisper_large_v3" | "large-v3" | "large" => {
             Some(ModelType::WhisperLargeV3)
         }
+        "whisper-large-v3-turbo" | "whisper_large_v3_turbo" | "large-v3-turbo" | "turbo" => {
+            Some(ModelType::WhisperLargeV3Turbo)
+        }
         other => ModelType::from_cli_name(other).filter(|m| {
             matches!(
                 m.architecture(),
                 ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt
             )
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whisper_names_and_their_short_forms_resolve() {
+        for (names, model) in [
+            (&["whisper-small", "small"][..], ModelType::WhisperSmall),
+            (
+                &["whisper-large-v3", "large-v3", "large"][..],
+                ModelType::WhisperLargeV3,
+            ),
+            (
+                &[
+                    "whisper-large-v3-turbo",
+                    "large-v3-turbo",
+                    "turbo",
+                    "Whisper-Large-V3-Turbo",
+                ][..],
+                ModelType::WhisperLargeV3Turbo,
+            ),
+        ] {
+            for name in names {
+                assert_eq!(resolve_model_type(name), Some(model), "{name}");
+            }
+        }
+        assert_eq!(resolve_model_type("minilm-l6-v2"), None);
     }
 }

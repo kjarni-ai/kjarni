@@ -128,6 +128,7 @@ var (
 	_chatStreamSym           uintptr
 	_chatModelNameSym        uintptr
 	_chatContextSizeSym      uintptr
+	_chatCountTokensSym      uintptr
 	_chatConversationNewSym  uintptr
 	_chatConversationFree    func(handle uintptr)
 	_chatConversationSendSym   uintptr
@@ -168,6 +169,25 @@ var (
 	_transcriptionSRTSym uintptr
 	_transcriptionVTTSym uintptr
 	_indexRemoveSym      uintptr
+	// Progress and cancellation for a transcription.
+	_transcriberTranscribeFileWithSym uintptr
+	_transcriberTranscribePCMWithSym  uintptr
+	_cancelTokenNewSym                uintptr
+	_cancelTokenCancelSym             uintptr
+	_cancelTokenFreeSym               uintptr
+	// The model cache.
+	_modelIsDownloadedSym  uintptr
+	_modelDownloadBytesSym uintptr
+	_modelDownloadSym      uintptr
+	_modelsCacheDirSym     uintptr
+	_modelsSetCacheDirSym  uintptr
+	_modelsSetAutoDlSym    uintptr
+	_modelsAutoDlSym       uintptr
+	_modelFolderSym        uintptr
+	_modelBytesOnDiskSym   uintptr
+	_modelIsPartialSym     uintptr
+	_modelDeleteSym        uintptr
+	_modelImportSym        uintptr
 
 	// Summarizer
 	_summarizerNewSym       uintptr
@@ -337,6 +357,8 @@ func initFFI() error {
 	if err != nil {
 		return err
 	}
+	// Optional, so a library built before it still loads.
+	_chatCountTokensSym, _ = symbol(handle, "kjarni_chat_count_tokens")
 	_chatConversationNewSym, err = symbol(handle, "kjarni_chat_conversation_new")
 	if err != nil {
 		return err
@@ -407,6 +429,23 @@ func initFFI() error {
 	_transcriptionSRTSym, _ = symbol(handle, "kjarni_transcription_srt")
 	_transcriptionVTTSym, _ = symbol(handle, "kjarni_transcription_vtt")
 	_indexRemoveSym, _ = symbol(handle, "kjarni_index_remove")
+	_transcriberTranscribeFileWithSym, _ = symbol(handle, "kjarni_transcriber_transcribe_file_with")
+	_transcriberTranscribePCMWithSym, _ = symbol(handle, "kjarni_transcriber_transcribe_pcm_with")
+	_cancelTokenNewSym, _ = symbol(handle, "kjarni_cancel_token_new")
+	_cancelTokenCancelSym, _ = symbol(handle, "kjarni_cancel_token_cancel")
+	_cancelTokenFreeSym, _ = symbol(handle, "kjarni_cancel_token_free")
+	_modelIsDownloadedSym, _ = symbol(handle, "kjarni_model_is_downloaded")
+	_modelDownloadBytesSym, _ = symbol(handle, "kjarni_model_download_bytes")
+	_modelDownloadSym, _ = symbol(handle, "kjarni_model_download")
+	_modelsCacheDirSym, _ = symbol(handle, "kjarni_models_cache_dir")
+	_modelsSetCacheDirSym, _ = symbol(handle, "kjarni_models_set_cache_dir")
+	_modelsSetAutoDlSym, _ = symbol(handle, "kjarni_models_set_auto_download")
+	_modelsAutoDlSym, _ = symbol(handle, "kjarni_models_auto_download")
+	_modelFolderSym, _ = symbol(handle, "kjarni_model_folder")
+	_modelBytesOnDiskSym, _ = symbol(handle, "kjarni_model_bytes_on_disk")
+	_modelIsPartialSym, _ = symbol(handle, "kjarni_model_is_partial")
+	_modelDeleteSym, _ = symbol(handle, "kjarni_model_delete")
+	_modelImportSym, _ = symbol(handle, "kjarni_model_import")
 
 	// Summarizer
 	if _summarizerNewSym, err = symbol(handle, "kjarni_summarizer_new"); err != nil {

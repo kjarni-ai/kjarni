@@ -19,6 +19,7 @@ mod kyutai_engine;
 mod live;
 mod model;
 mod presets;
+mod speakers;
 mod subtitle;
 mod types;
 mod validation;
@@ -33,8 +34,10 @@ pub use kjarni_transformers::audio::AUDIO_EXTENSIONS;
 pub use live::{LiveTranscription, LiveWord};
 pub use model::Transcriber;
 pub use presets::TranscriberPreset;
+pub use speakers::Diarizer;
 pub use subtitle::{DEFAULT_MAX_LINE_CHARS, DEFAULT_MAX_LINES, segments_to_srt, segments_to_vtt};
 pub use types::{
-    Task, TranscribedToken, TranscriberError, TranscriberResult, TranscriptionProgress,
-    TranscriptionProgressCallback, TranscriptionResult, TranscriptionSegment, TranscriptionStage,
+    Task, TranscribeControl, TranscribedToken, TranscriberError, TranscriberResult,
+    TranscriptionProgress, TranscriptionProgressCallback, TranscriptionResult,
+    TranscriptionSegment, TranscriptionStage, TranscriptionWord,
 };

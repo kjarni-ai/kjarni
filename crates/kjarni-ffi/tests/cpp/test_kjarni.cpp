@@ -26,6 +26,7 @@
 #include <limits>
 #include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -430,6 +431,27 @@ void test_index_and_search() {
         ok(all_md, "a source pattern keeps only matching files");
     }
 
+    kjarni::SearchOptions either;
+    either.filter.sources = {"cats.txt", "tea.txt"};
+    auto pets_or_tea = searcher->search(index, "programming", either);
+    ok(pets_or_tea.has_value() && !pets_or_tea->empty(), "a filter with several sources is accepted");
+    if (pets_or_tea) {
+        bool none_md = true;
+        for (const auto& h : *pets_or_tea) none_md = none_md && !contains(h.metadata_json, "rust.md");
+        ok(none_md, "a filter keeps only the sources it lists");
+    }
+    kjarni::SearchOptions excluded;
+    excluded.filter.must = {{"chunk_index", "99"}};
+    auto nothing = searcher->search(index, "cats", excluded);
+    ok(nothing.has_value() && nothing->empty(), "a must pair no chunk has leaves nothing");
+
+    kjarni::MetadataFilter quoting;
+    quoting.must = {{"say \"hi\"", "a\\b\n"}};
+    quoting.sources = {"*.md"};
+    ok(quoting.to_json() ==
+           R"({"must":{"say \"hi\"":"a\\b\n"},"should":[],"must_not":{},"sources":["*.md"]})",
+       "the filter's JSON escapes quotes, backslashes and newlines");
+
     auto missing = searcher->search((docs.path / "nope").string(), "x");
     ok(!missing.has_value(), "searching a missing index fails");
 
@@ -480,6 +502,132 @@ void test_transcriber() {
     auto refused = t->live(16000);
     ok(!refused && refused.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
        "Whisper cannot run live");
+
+    // Whisper's words say how sure it was of each.
+    auto timed = kjarni::Transcriber::create({.language = "en", .word_timestamps = true});
+    if (timed) {
+        auto w = timed->transcribe_file(wav.string());
+        bool sure = w && !w->segments.empty();
+        if (w) {
+            for (const auto& s : w->segments)
+                for (const auto& word : s.words)
+                    sure = sure && word.probability && *word.probability >= 0.f && *word.probability <= 1.f;
+        }
+        ok(sure, "each word has a probability");
+    }
+
+    auto prompted = kjarni::Transcriber::create({.language = "en", .prompt = "Ask not."});
+    ok(prompted.has_value(), "a prompt is accepted");
+    auto limited = kjarni::Transcriber::create({.max_speakers = 2});
+    ok(!limited && limited.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a speaker limit without speakers is refused");
+}
+
+void test_models() {
+    section("model cache");
+    ok(!kjarni::models::is_downloaded("no-such-model").has_value(), "an unknown model is an error");
+    auto bytes = kjarni::models::download_bytes(kjarni::models::speaker_model);
+    ok(bytes && *bytes == 397'000'000, "the registry gives a model's size");
+    auto have = kjarni::models::is_downloaded("whisper-small");
+    if (have && *have) {
+        int reports = 0;
+        auto r = kjarni::models::download("whisper-small", [&](const kjarni::models::DownloadProgress&) { ++reports; });
+        ok(r.has_value() && reports == 0, "a downloaded model is not fetched again");
+    }
+}
+
+/// Points the process at a temporary cache, so main runs it last.
+void test_model_cache() {
+    section("managing the model cache");
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "kjarni-cpp-model-cache";
+    fs::remove_all(root);
+    const auto cache = root / "cache";
+    const auto source = root / "source";
+    fs::create_directories(cache);
+    fs::create_directories(source);
+    const std::string name = "minilm-l6-v2";
+
+    ok(kjarni::models::set_cache_dir(cache.string()).has_value(), "the cache folder can be set");
+    auto dir = kjarni::models::cache_dir();
+    ok(dir && *dir == cache.string(), "the cache folder in use is the one set");
+    auto folder = kjarni::models::folder(name);
+    ok(folder && folder->starts_with(cache.string()), "a model's folder is in the cache");
+
+    fs::create_directories(*folder);
+    std::ofstream(fs::path(*folder) / "model.safetensors.part", std::ios::binary) << std::string(10, '\0');
+    auto partial = kjarni::models::is_partial(name);
+    auto bytes = kjarni::models::bytes_on_disk(name);
+    ok(partial && *partial && bytes && *bytes == 10, "a partial download is seen and counted");
+    auto removed = kjarni::models::remove(name);
+    ok(removed && *removed && !fs::exists(*folder), "a model's folder can be deleted");
+
+    kjarni::models::set_auto_download(false);
+    auto e = kjarni::Embedder::create({.model = name, .quiet = true});
+    kjarni::models::set_auto_download(true);
+    ok(!e && e.error().code() == KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED,
+       "with downloads off a missing model fails at once");
+
+    std::ofstream(source / "config.json") << "{}";
+    auto refused = kjarni::models::import_folder(name, source.string());
+    ok(!refused && refused.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a folder without weights is not imported");
+    const std::string header = R"({"w":{"dtype":"F32","shape":[1],"data_offsets":[0,4]}})";
+    {
+        std::ofstream w(source / "model.safetensors", std::ios::binary);
+        const std::uint64_t n = header.size();
+        const float one = 1.0f;
+        w.write(reinterpret_cast<const char*>(&n), sizeof n);
+        w << header;
+        w.write(reinterpret_cast<const char*>(&one), sizeof one);
+    }
+    std::ofstream(source / "tokenizer.json") << "{}";
+    ok(kjarni::models::import_folder(name, source.string()).has_value(), "a whole folder is imported");
+    auto have = kjarni::models::is_downloaded(name);
+    ok(have && *have, "an imported model is downloaded");
+    removed = kjarni::models::remove(name);
+    ok(removed && *removed, "an imported model can be deleted");
+
+    ok(kjarni::models::set_cache_dir("").has_value(), "the cache folder can be reset");
+    dir = kjarni::models::cache_dir();
+    ok(dir && *dir != cache.string(), "the default cache is back");
+    fs::remove_all(root);
+}
+
+void test_transcription_progress() {
+    section("transcription progress");
+
+    auto t = kjarni::Transcriber::create({.language = "en"});
+    if (!t) { ok(false, "whisper loads"); return; }
+    const auto wav = (repo_root() / "crates/kjarni/tests/fixtures/speech.wav").string();
+
+    std::vector<KjarniTranscriptionStage> seen;
+    auto r = t->transcribe_file(wav, [&](const kjarni::TranscriptionProgress& p) { seen.push_back(p.stage); });
+    ok(r.has_value(), "a file is transcribed with a progress handler");
+    ok(std::ranges::find(seen, KJARNI_TRANSCRIPTION_STAGE_DECODING) != seen.end(), "decoding is reported");
+    ok(!seen.empty() && seen.back() == KJARNI_TRANSCRIPTION_STAGE_STITCHING, "stitching comes last");
+
+    std::stop_source source;
+    auto stopped = t->transcribe_file(
+        wav,
+        [&](const kjarni::TranscriptionProgress& p) {
+            if (p.stage == KJARNI_TRANSCRIPTION_STAGE_DECODING) source.request_stop();
+        },
+        source.get_token());
+    ok(!stopped && stopped.error().code() == KJARNI_ERROR_CODE_CANCELLED, "a stop request cancels it");
+
+    bool rethrown = false;
+    try {
+        (void)t->transcribe_file(wav, [](const kjarni::TranscriptionProgress&) {
+            throw std::runtime_error("from the handler");
+        });
+    } catch (const std::runtime_error& e) {
+        rethrown = std::string_view{e.what()} == "from the handler";
+    }
+    ok(rethrown, "the handler's exception is rethrown");
+
+    auto again = t->transcribe_file(wav);
+    ok(again && r && again->text == r->text, "it transcribes again afterwards");
 }
 
 /// The fixture, a 16-bit mono WAV, as floats in -1..1, and its rate.
@@ -576,6 +724,16 @@ void test_subtitles() {
            "00:00:00.000 --> 00:00:01.500\nHello there.\n\n"
            "00:01:01.250 --> 01:02:05.004\nGeneral Kenobi.\n\n",
        "short VTT has header and dot separator");
+
+    kjarni::Segment asked{0.0f, 1.5f, " Ask not."};
+    asked.speaker = 1;
+    auto voiced_srt = kjarni::to_srt(std::vector<kjarni::Segment>{asked});
+    ok(voiced_srt && *voiced_srt == "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 2: Ask not.\n\n",
+       "an SRT cue names its segment's speaker, from 1");
+    auto voiced_vtt = kjarni::to_vtt(std::vector<kjarni::Segment>{asked});
+    ok(voiced_vtt && *voiced_vtt ==
+           "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 2>Ask not.\n\n",
+       "a VTT cue puts its speaker in a voice tag");
 
     const std::vector<kjarni::Segment> wrap_seg{
         {0.0f, 4.0f, "This is a moderately long subtitle line that should wrap onto two lines."},
@@ -763,6 +921,10 @@ void test_quantized_chat() {
     auto reply = chat->send("What is the capital of France? Answer in one word.", kjarni::Generation::greedy(16));
     ok(reply.has_value(), "a quantized model replies");
     if (reply) ok(contains(*reply, "paris"), "and the reply is right");
+
+    // transformers' tokenizer gives 5 ids for this text.
+    auto tokens = chat->count_tokens("The capital of Iceland is");
+    ok(tokens.has_value() && *tokens == 5, "tokens are counted as the tokenizer counts them");
 }
 
 // ─── Version ─────────────────────────────────────────────────────
@@ -800,6 +962,15 @@ void test_conversation() {
     ok(convo->size() == 2, "a stopped reply joins the history");
 }
 
+void test_generation_seed() {
+    section("generation seed");
+    ok(kjarni_generation_config_default().seed == -1, "the C default draws a fresh seed");
+    kjarni::Generation g;
+    ok(g.to_c().seed == -1, "no seed set keeps -1");
+    g.seed = 1234;
+    ok(g.to_c().seed == 1234, "a seed reaches the C config");
+}
+
 void test_version() {
     section("version");
     ok(!kjarni::version().empty(), "version is reported");
@@ -807,16 +978,37 @@ void test_version() {
 
 }  // namespace
 
+// With a zero-shot model, the labels are the ones to choose from. Scores are
+// transformers 4.57's zero-shot pipeline with cross-encoder/nli-MiniLM2-L6-H768.
+void test_zero_shot_labels() {
+    section("zero-shot labels");
+
+    auto classifier = kjarni::Classifier::create(
+        {.model = "minilm-zeroshot", .labels = {"sizing", "shipping", "price", "quality"}});
+    ok(classifier.has_value(), "zero-shot classifier loads with four labels");
+    if (!classifier) return;
+
+    auto labels = classifier->classify("Arrived two weeks late and the box was crushed.");
+    ok(labels.has_value() && labels->size() == 4, "every given label is scored");
+    if (!labels || labels->size() != 4) return;
+    ok(labels->front().name == "shipping", "a late parcel is about shipping");
+    ok_near(labels->front().score, 0.496644f, 1e-4f, "shipping scores as in transformers");
+    ok((*labels)[3].name == "sizing", "sizing comes last");
+}
+
 int main() {
     test_errors();
     test_embedder();
     test_embedder_batch();
     test_similarity();
     test_classifier();
+    test_zero_shot_labels();
     test_reranker();
     test_ownership();
     test_index_and_search();
     test_transcriber();
+    test_transcription_progress();
+    test_models();
     test_live_transcription();
     test_subtitles();
     test_summarizer();
@@ -824,7 +1016,9 @@ int main() {
     test_image_index();
     test_quantized_chat();
     test_conversation();
+    test_generation_seed();
     test_version();
+    test_model_cache();
 
     std::fprintf(stderr, "\n%d checks, %d failed\n", checks, failures);
     return failures == 0 ? 0 : 1;

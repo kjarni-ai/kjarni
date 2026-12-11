@@ -40,6 +40,16 @@ namespace Kjarni
         /// </summary>
         Panic = 11,
 
+        /// <summary>
+        /// The model is not in the cache, and automatic downloads are off
+        /// (<see cref="Models.AutoDownload"/>); download it first.
+        /// </summary>
+        ModelNotDownloaded = 12,
+
+        /// <summary>The model is loaded in this process, so it cannot be deleted or
+        /// replaced; dispose of it first.</summary>
+        ModelInUse = 13,
+
         /// <summary>An error the engine did not classify.</summary>
         Unknown = 255,
     }
@@ -393,6 +403,7 @@ namespace Kjarni
             public IntPtr SourcePattern;
             public IntPtr FilterKey;
             public IntPtr FilterValue;
+            public IntPtr FilterJson;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -421,6 +432,59 @@ namespace Kjarni
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern IntPtr kjarni_version();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_is_downloaded(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out int downloaded);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_download_bytes(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out ulong bytes);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void KjarniDownloadProgressCallback(
+            IntPtr file, ulong fileDone, ulong fileTotal, ulong done, IntPtr userData);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_download(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            KjarniDownloadProgressCallback? progress,
+            IntPtr userData,
+            IntPtr cancelToken);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_models_cache_dir(out IntPtr dir);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_models_set_cache_dir(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string? dir);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_models_set_auto_download(int on);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int kjarni_models_auto_download();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_folder(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out IntPtr folder);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_bytes_on_disk(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out ulong bytes);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_is_partial(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out int partial);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_delete(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name, out int deleted);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_model_import(
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string name,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string folder);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_float_array_free(KjarniFloatArray arr);
@@ -719,6 +783,7 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public float RepetitionPenalty;
             public int MaxNewTokens;
             public int DoSample;
+            public long Seed;
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
@@ -876,6 +941,12 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern UIntPtr kjarni_chat_context_size(IntPtr handle);
 
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_chat_count_tokens(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string text,
+            out UIntPtr count);
+
         [StructLayout(LayoutKind.Sequential)]
         public struct KjarniTranscriberConfig
         {
@@ -885,6 +956,10 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public int Translate;
             public int Quiet;
             public IntPtr ModelPath;
+            public int WordTimestamps;
+            public int Speakers;
+            public IntPtr Prompt;
+            public int MaxSpeakers;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -893,6 +968,18 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public float Start;
             public float End;
             public IntPtr Text;
+            public int Speaker;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniTranscriptionWord
+        {
+            public float Start;
+            public float End;
+            public IntPtr Text;
+            public int Speaker;
+            public float Probability;
+            public UIntPtr Segment;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -903,6 +990,8 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             public float DurationSecs;
             public IntPtr Segments;
             public UIntPtr Len;
+            public IntPtr Words;
+            public UIntPtr WordsLen;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -973,6 +1062,30 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
             float[] samples,
             UIntPtr len,
             uint sampleRate,
+            out KjarniTranscription result);
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        public delegate void KjarniTranscriptionProgressCallback(
+            TranscriptionStage stage, UIntPtr current, UIntPtr total, IntPtr userData);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_transcriber_transcribe_file_with(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            KjarniTranscriptionProgressCallback? progress,
+            IntPtr userData,
+            IntPtr cancelToken,
+            out KjarniTranscription result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_transcriber_transcribe_pcm_with(
+            IntPtr handle,
+            float[] samples,
+            UIntPtr len,
+            uint sampleRate,
+            KjarniTranscriptionProgressCallback? progress,
+            IntPtr userData,
+            IntPtr cancelToken,
             out KjarniTranscription result);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]

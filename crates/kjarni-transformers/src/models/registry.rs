@@ -65,6 +65,10 @@ pub enum ModelArchitecture {
     /// transformer that writes text a fixed delay behind.
     KyutaiStt,
 
+    /// Nemotron 3 Diarization (Streaming Sortformer): who speaks when, for up
+    /// to eight speakers.
+    NemotronDiarization,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -94,6 +98,7 @@ impl ModelArchitecture {
             Self::Whisper => "Whisper (ASR)",
             Self::Qwen3Asr => "Qwen3-ASR",
             Self::KyutaiStt => "Kyutai STT (streaming)",
+            Self::NemotronDiarization => "Nemotron Diarization",
         }
     }
 
@@ -106,7 +111,9 @@ impl ModelArchitecture {
             }
 
             // Encoders (Embeddings/Classifiers)
-            Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip => "encoder",
+            Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip | Self::NemotronDiarization => {
+                "encoder"
+            }
 
             // Seq2Seq
             Self::T5
@@ -161,6 +168,9 @@ pub enum ModelTask {
     /// Speech-to-text transcription.
     SpeechToText,
 
+    /// Who speaks when in a recording.
+    SpeakerDiarization,
+
     /// General text-to-text transformation.
     TextToText,
 
@@ -207,17 +217,26 @@ pub enum ModelType {
     Mistral7B_v0_3_Instruct,
     Llama3_1_8B_Instruct,
     DeepSeek_R1_Distill_Llama_8B,
+    ByT5G2p,
     FlanT5Base,
     FlanT5Large,
     DistilBartCnn,
     BartLargeCnn,
     OpusMtEnDe,
     OpusMtDeEn,
+    OpusMtFrEn,
+    OpusMtEnFr,
+    OpusMtEsEn,
+    OpusMtEnEs,
+    OpusMtZhEn,
+    OpusMtEnZh,
     WhisperSmall,
     WhisperLargeV3,
+    WhisperLargeV3Turbo,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
     KyutaiStt1bEnFr,
+    NemotronDiarization,
     DistilGpt2,
     Gpt2,
 
@@ -358,17 +377,26 @@ impl ModelType {
             Self::DeepSeek_R1_Distill_Llama_8B => "deepseek-r1-8b",
 
             // Seq2Seq
+            Self::ByT5G2p => "byt5-g2p",
             Self::FlanT5Base => "flan-t5-base",
             Self::FlanT5Large => "flan-t5-large",
             Self::DistilBartCnn => "distilbart-cnn",
             Self::BartLargeCnn => "bart-large-cnn",
             Self::OpusMtEnDe => "opus-mt-en-de",
             Self::OpusMtDeEn => "opus-mt-de-en",
+            Self::OpusMtFrEn => "opus-mt-fr-en",
+            Self::OpusMtEnFr => "opus-mt-en-fr",
+            Self::OpusMtEsEn => "opus-mt-es-en",
+            Self::OpusMtEnEs => "opus-mt-en-es",
+            Self::OpusMtZhEn => "opus-mt-zh-en",
+            Self::OpusMtEnZh => "opus-mt-en-zh",
             Self::WhisperSmall => "whisper-small",
             Self::WhisperLargeV3 => "whisper-large-v3",
+            Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
+            Self::NemotronDiarization => "nemotron-diarization",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -379,6 +407,21 @@ impl ModelType {
         }
     }
 
+    /// Every group [`Self::display_group`] returns, in the order model lists
+    /// show them.
+    pub const DISPLAY_GROUPS: &'static [&'static str] = &[
+        "LLM (Decoder)",
+        "Generation (Decoder)",
+        "Seq2Seq",
+        "Speaker Diarization",
+        "Embedding",
+        "Image Embedding",
+        "Re-Ranker",
+        "Classifier",
+        "Named Entities",
+    ];
+
+    /// The group a model is listed under: one of [`Self::DISPLAY_GROUPS`].
     pub fn display_group(&self) -> &'static str {
         match self.info().task {
             // Generation
@@ -390,6 +433,9 @@ impl ModelType {
             | ModelTask::Translation
             | ModelTask::TextToText
             | ModelTask::SpeechToText => "Seq2Seq",
+
+            // Audio in, speaker labels out
+            ModelTask::SpeakerDiarization => "Speaker Diarization",
 
             // Vector embedding
             ModelTask::Embedding => "Embedding",
@@ -425,11 +471,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -442,11 +488,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::ReRanking,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/ms-marco-MiniLM-L6-v2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/ms-marco-MiniLM-L6-v2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/cross-encoder/ms-marco-MiniLM-L-6-v2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/ms-marco-MiniLM-L6-v2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -459,11 +505,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Mpnet,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/all-mpnet-base-v2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/all-mpnet-base-v2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/sentence-transformers/all-mpnet-base-v2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/all-mpnet-base-v2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -476,11 +522,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/distilbert-base-cased-distilled-squad/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilbert-base-cased-distilled-squad/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/distilbert-base-cased-distilled-squad/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilbert-base-cased-distilled-squad/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/distilbert-base-cased-distilled-squad/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilbert-base-cased-distilled-squad/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -493,11 +539,11 @@ impl ModelType {
                 architecture: ModelArchitecture::NomicBert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/nomic-embed-text-v1.5/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/nomic-embed-text-v1.5/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/nomic-embed-text-v1.5/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -528,11 +574,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Embedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/multilingual-e5-small/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/multilingual-e5-small/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/intfloat/multilingual-e5-small/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/multilingual-e5-small/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -544,11 +590,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::SentimentAnalysis,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/onnx/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/distilbert/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilbert-base-uncased-finetuned-sst-2-english/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -592,11 +638,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Classification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/SamLowe/roberta-base-go_emotions/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/roberta-base-go_emotions/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/SamLowe/roberta-base-go_emotions/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/roberta-base-go_emotions/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/SamLowe/roberta-base-go_emotions/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/roberta-base-go_emotions/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -608,11 +654,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::Classification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/olafuraron/emotion-english-distilroberta-base-safetensors/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/emotion-english-distilroberta-base/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -624,11 +670,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::ZeroShotClassification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/nli-MiniLM2-L6-H768/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/nli-MiniLM2-L6-H768/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/cross-encoder/nli-MiniLM2-L6-H768/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/nli-MiniLM2-L6-H768/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -640,11 +686,11 @@ impl ModelType {
                 architecture: ModelArchitecture::Bert,
                 task: ModelTask::TokenClassification,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/dslim/distilbert-NER/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilbert-NER/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/dslim/distilbert-NER/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilbert-NER/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/dslim/distilbert-NER/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilbert-NER/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -708,13 +754,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-0.8B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-0.8B/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -726,13 +772,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-2B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-2B/resolve/main/Qwen3.5-2B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -744,13 +790,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/Qwen3.5-4B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -762,13 +808,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-9B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-9B/resolve/main/Qwen3.5-9B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -780,13 +826,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-27B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-27B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-27B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-27B-GGUF/resolve/main/Qwen3.5-27B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-27B/resolve/main/Qwen3.5-27B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -798,13 +844,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Qwen3_5,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/Qwen/Qwen3.5-35B-A3B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/Qwen3.5-35B-A3B-GGUF/resolve/main/Qwen3.5-35B-A3B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Qwen3.5-35B-A3B/resolve/main/Qwen3.5-35B-A3B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -822,7 +868,7 @@ impl ModelType {
                     ),
                     config_url: "https://huggingface.co/kjarni-ai/Llama-3.2-1B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Llama-3.2-1B-Instruct/resolve/main/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -840,7 +886,7 @@ impl ModelType {
                     ),
                     config_url: "https://huggingface.co/kjarni-ai/Llama-3.2-3B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Llama-3.2-3B-Instruct/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -852,13 +898,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Phi3,
                 task: ModelTask::Reasoning,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/microsoft/Phi-3.5-mini-instruct/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/microsoft/Phi-3.5-mini-instruct/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/microsoft/Phi-3.5-mini-instruct/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Phi-3.5-mini-instruct-GGUF/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Phi-3.5-mini-instruct/resolve/main/Phi-3.5-mini-instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -870,13 +916,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Mistral,
                 task: ModelTask::Chat,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Mistral-7B-Instruct-v0.3-GGUF/resolve/main/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Mistral-7B-Instruct-v0.3/resolve/main/Mistral-7B-Instruct-v0.3-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -894,7 +940,7 @@ impl ModelType {
                     ),
                     config_url: "https://huggingface.co/kjarni-ai/Llama-3.1-8B-Instruct/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/bartowski/Meta-Llama-3.1-8B-Instruct-GGUF/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/Llama-3.1-8B-Instruct/resolve/main/Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -906,13 +952,13 @@ impl ModelType {
                 architecture: ModelArchitecture::Llama,
                 task: ModelTask::Reasoning,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/model.safetensors.index.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/model.safetensors.index.json",
                     tokenizer_url: Some(
-                        "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/config.json",
                     gguf_url: Some(
-                        "https://huggingface.co/unsloth/DeepSeek-R1-Distill-Llama-8B-GGUF/resolve/main/DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf",
+                        "https://huggingface.co/kjarni-ai/DeepSeek-R1-Distill-Llama-8B/resolve/main/DeepSeek-R1-Distill-Llama-8B-Q4_K_M.gguf",
                     ),
                     preprocessor_url: None,
                 },
@@ -920,15 +966,31 @@ impl ModelType {
                 size_mb: 16000,
                 params_millions: 8030,
             },
+            Self::ByT5G2p => ModelInfo {
+                architecture: ModelArchitecture::T5,
+                task: ModelTask::Seq2Seq,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_small_100/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_small_100/resolve/main/tokenizer_config.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_small_100/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "CharsiuG2P multilingual grapheme-to-phoneme model.",
+                size_mb: 1200,
+                params_millions: 300,
+            },
             Self::FlanT5Base => ModelInfo {
                 architecture: ModelArchitecture::T5,
                 task: ModelTask::Seq2Seq,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/google/flan-t5-base/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/flan-t5-base/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/google/flan-t5-base/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/flan-t5-base/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/google/flan-t5-base/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/flan-t5-base/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -940,11 +1002,11 @@ impl ModelType {
                 architecture: ModelArchitecture::T5,
                 task: ModelTask::Seq2Seq,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/google/flan-t5-large/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/flan-t5-large/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/google/flan-t5-large/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/flan-t5-large/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/google/flan-t5-large/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/flan-t5-large/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -987,15 +1049,117 @@ impl ModelType {
                 params_millions: 74,
             },
 
+            Self::OpusMtFrEn => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-fr-en/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-fr-en/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-fr-en/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT French to English translation.",
+                size_mb: 300,
+                params_millions: 75,
+            },
+
+            Self::OpusMtEnFr => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-en-fr/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-en-fr/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-en-fr/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT English to French translation.",
+                size_mb: 300,
+                params_millions: 75,
+            },
+
+            Self::OpusMtEsEn => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-es-en/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-es-en/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-es-en/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT Spanish to English translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
+            Self::OpusMtEnEs => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-en-es/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-en-es/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-en-es/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT English to Spanish translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
+            Self::OpusMtZhEn => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-zh-en/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-zh-en/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-zh-en/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT Chinese to English translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
+            Self::OpusMtEnZh => ModelInfo {
+                architecture: ModelArchitecture::Marian,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/opus-mt-en-zh/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/opus-mt-en-zh/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/opus-mt-en-zh/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Opus-MT English to Chinese translation.",
+                size_mb: 312,
+                params_millions: 78,
+            },
+
             Self::BartLargeCnn => ModelInfo {
                 architecture: ModelArchitecture::Bart,
                 task: ModelTask::Seq2Seq,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/facebook/bart-large-cnn/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/bart-large-cnn/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/facebook/bart-large-cnn/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/bart-large-cnn/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/facebook/bart-large-cnn/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/bart-large-cnn/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1025,16 +1189,16 @@ impl ModelType {
                 architecture: ModelArchitecture::Whisper,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/openai/whisper-small/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/whisper-small/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/openai/whisper-small/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/whisper-small/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/openai/whisper-small/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/whisper-small/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
                 description: "OpenAI Whisper small for speech-to-text transcription.",
-                size_mb: 1500,
+                size_mb: 967,
                 params_millions: 244,
             },
 
@@ -1042,17 +1206,34 @@ impl ModelType {
                 architecture: ModelArchitecture::Whisper,
                 task: ModelTask::SpeechToText,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/openai/whisper-large-v3/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/whisper-large-v3/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/openai/whisper-large-v3/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/whisper-large-v3/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/openai/whisper-large-v3/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/whisper-large-v3/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
                 description: "OpenAI Whisper large v3 for high-accuracy speech-to-text transcription.",
-                size_mb: 7700,
+                size_mb: 3087,
                 params_millions: 1550,
+            },
+
+            Self::WhisperLargeV3Turbo => ModelInfo {
+                architecture: ModelArchitecture::Whisper,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/whisper-large-v3-turbo/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/whisper-large-v3-turbo/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/whisper-large-v3-turbo/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "OpenAI Whisper large v3 turbo: large v3's encoder with a 4-layer decoder, for near large-v3 accuracy several times faster.",
+                size_mb: 1618,
+                params_millions: 809,
             },
 
             Self::Qwen3Asr0_6B => ModelInfo {
@@ -1105,15 +1286,30 @@ impl ModelType {
                 params_millions: 1000,
             },
 
+            Self::NemotronDiarization => ModelInfo {
+                architecture: ModelArchitecture::NemotronDiarization,
+                task: ModelTask::SpeakerDiarization,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/Nemotron-3-Diarization/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/Nemotron-3-Diarization/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "NVIDIA Nemotron 3 Diarization: who speaks when, for up to eight speakers, from one 100M-parameter model.",
+                size_mb: 397,
+                params_millions: 100,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/distilgpt2/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/distilgpt2/resolve/main/model.safetensors",
                     tokenizer_url: Some(
-                        "https://huggingface.co/distilgpt2/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/distilgpt2/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/distilgpt2/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/distilgpt2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1126,9 +1322,11 @@ impl ModelType {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/gpt2/resolve/main/model.safetensors",
-                    tokenizer_url: Some("https://huggingface.co/gpt2/resolve/main/tokenizer.json"),
-                    config_url: "https://huggingface.co/gpt2/resolve/main/config.json",
+                    weights_url: "https://huggingface.co/kjarni-ai/gpt2/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/gpt2/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/gpt2/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: None,
                 },
@@ -1150,16 +1348,16 @@ impl ModelType {
                 architecture: ModelArchitecture::Clip,
                 task: ModelTask::ImageEmbedding,
                 paths: ModelPaths {
-                    weights_url: "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/model.safetensors",
+                    weights_url: "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/model.safetensors",
                     // Present because CLIP has a text tower too: the whole point is
                     // that a caption and a photo land in the same 512-d space.
                     tokenizer_url: Some(
-                        "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/tokenizer.json",
+                        "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/tokenizer.json",
                     ),
-                    config_url: "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/config.json",
+                    config_url: "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/config.json",
                     gguf_url: None,
                     preprocessor_url: Some(
-                        "https://huggingface.co/laion/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/preprocessor_config.json",
+                        "https://huggingface.co/kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K/resolve/main/preprocessor_config.json",
                     ),
                 },
                 description: "CLIP ViT-B/32: images and text in one embedding space. Search photos by description.",
@@ -1253,10 +1451,20 @@ impl ModelType {
             | "kjarni-ai/distilbart-cnn-12-6"
             | "distilbart-cnn-12-6" => Some(Self::DistilBartCnn),
             "bart-large-cnn" | "facebook/bart-large-cnn" => Some(Self::BartLargeCnn),
+            "byt5-g2p" | "kjarni-ai/g2p_multilingual_byt5_small_100" => Some(Self::ByT5G2p),
             "opus-mt-en-de" | "helsinki-nlp/opus-mt-en-de" => Some(Self::OpusMtEnDe),
             "opus-mt-de-en" | "helsinki-nlp/opus-mt-de-en" => Some(Self::OpusMtDeEn),
+            "opus-mt-fr-en" | "helsinki-nlp/opus-mt-fr-en" => Some(Self::OpusMtFrEn),
+            "opus-mt-en-fr" | "helsinki-nlp/opus-mt-en-fr" => Some(Self::OpusMtEnFr),
+            "opus-mt-es-en" | "helsinki-nlp/opus-mt-es-en" => Some(Self::OpusMtEsEn),
+            "opus-mt-en-es" | "helsinki-nlp/opus-mt-en-es" => Some(Self::OpusMtEnEs),
+            "opus-mt-zh-en" | "helsinki-nlp/opus-mt-zh-en" => Some(Self::OpusMtZhEn),
+            "opus-mt-en-zh" | "helsinki-nlp/opus-mt-en-zh" => Some(Self::OpusMtEnZh),
             "whisper-small" | "openai/whisper-small" => Some(Self::WhisperSmall),
             "whisper-large-v3" | "openai/whisper-large-v3" => Some(Self::WhisperLargeV3),
+            "whisper-large-v3-turbo" | "openai/whisper-large-v3-turbo" => {
+                Some(Self::WhisperLargeV3Turbo)
+            }
             "qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b-hf" => {
                 Some(Self::Qwen3Asr0_6B)
             }
@@ -1267,6 +1475,9 @@ impl ModelType {
             | "kyutai-stt-1b-en_fr"
             | "kyutai/stt-1b-en_fr"
             | "stt-1b-en_fr" => Some(Self::KyutaiStt1bEnFr),
+            "nemotron-diarization" | "nemotron-3-diarization" | "nvidia/nemotron-3-diarization" => {
+                Some(Self::NemotronDiarization)
+            }
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -1316,17 +1527,81 @@ impl ModelType {
             Self::Qwen2_5_1_5B_Instruct => "Qwen_Qwen2.5-1.5B-Instruct".to_string(),
             Self::Qwen3Asr0_6B => "Qwen_Qwen3-ASR-0.6B-hf".to_string(),
             Self::Qwen3Asr1_7B => "Qwen_Qwen3-ASR-1.7B-hf".to_string(),
+            Self::MiniLML6V2 => "sentence-transformers_all-MiniLM-L6-v2".to_string(),
+            Self::MiniLML6V2CrossEncoder => "cross-encoder_ms-marco-MiniLM-L-6-v2".to_string(),
+            Self::MpnetBaseV2 => "sentence-transformers_all-mpnet-base-v2".to_string(),
+            Self::DistilBertBaseCased => {
+                "distilbert-base-cased-distilled-squad_resolve".to_string()
+            }
+            Self::NomicEmbedText => "nomic-ai_nomic-embed-text-v1.5".to_string(),
+            Self::MultilingualE5Small => "intfloat_multilingual-e5-small".to_string(),
+            Self::DistilBertSST2 => {
+                "distilbert_distilbert-base-uncased-finetuned-sst-2-english".to_string()
+            }
+            Self::RobertaGoEmotions => "SamLowe_roberta-base-go_emotions".to_string(),
+            Self::MiniLMZeroShot => "cross-encoder_nli-MiniLM2-L6-H768".to_string(),
+            Self::DistilBertNer => "dslim_distilbert-NER".to_string(),
+            Self::Qwen3_5_0_8B => "Qwen_Qwen3.5-0.8B".to_string(),
+            Self::Qwen3_5_2B => "Qwen_Qwen3.5-2B".to_string(),
+            Self::Qwen3_5_4B => "Qwen_Qwen3.5-4B".to_string(),
+            Self::Qwen3_5_9B => "Qwen_Qwen3.5-9B".to_string(),
+            Self::Qwen3_5_27B => "Qwen_Qwen3.5-27B".to_string(),
+            Self::Qwen3_5_35B_A3B => "Qwen_Qwen3.5-35B-A3B".to_string(),
+            Self::Phi3_5_Mini_Instruct => "microsoft_Phi-3.5-mini-instruct".to_string(),
+            Self::Mistral7B_v0_3_Instruct => "mistralai_Mistral-7B-Instruct-v0.3".to_string(),
+            Self::DeepSeek_R1_Distill_Llama_8B => {
+                "deepseek-ai_DeepSeek-R1-Distill-Llama-8B".to_string()
+            }
+            Self::FlanT5Base => "google_flan-t5-base".to_string(),
+            Self::FlanT5Large => "google_flan-t5-large".to_string(),
+            Self::BartLargeCnn => "facebook_bart-large-cnn".to_string(),
+            Self::WhisperSmall => "openai_whisper-small".to_string(),
+            Self::WhisperLargeV3 => "openai_whisper-large-v3".to_string(),
+            Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
+            Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
+            Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
+            Self::Gpt2 => "gpt2_resolve".to_string(),
+            Self::ClipVitBase32 => "laion_CLIP-ViT-B-32-laion2B-s34B-b79K".to_string(),
+            Self::DistilRobertaEmotion => {
+                "olafuraron_emotion-english-distilroberta-base-safetensors".to_string()
+            }
             _ => self.repo_id().replace('/', "_"),
         }
     }
 
     /// Check if this model is downloaded in the given cache directory
     pub fn is_downloaded(&self, base_dir: &Path) -> bool {
-        let model_dir = self.cache_dir(base_dir);
+        self.has_files(&self.cache_dir(base_dir))
+    }
+
+    /// Whether `model_dir` holds what this model loads from: its config, its
+    /// tokenizer if it has one, and its weights, every shard a sharded
+    /// checkpoint's index lists included.
+    pub fn has_files(&self, model_dir: &Path) -> bool {
+        let model_dir = model_dir.to_path_buf();
+        let index = model_dir.join("model.safetensors.index.json");
+        if index.exists() {
+            let shards = std::fs::read_to_string(&index)
+                .ok()
+                .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+                .and_then(|v| {
+                    v.get("weight_map")?.as_object().map(|m| {
+                        m.values()
+                            .filter_map(|f| f.as_str().map(str::to_string))
+                            .collect::<std::collections::BTreeSet<_>>()
+                    })
+                });
+            match shards {
+                Some(shards) if shards.iter().all(|f| model_dir.join(f).exists()) => {}
+                _ => return false,
+            }
+        }
 
         // Check for essential files
         let config_exists = model_dir.join("config.json").exists();
-        let tokenizer_exists = model_dir.join("tokenizer.json").exists();
+        // A model without a vocabulary, such as a diarizer, has no tokenizer.
+        let tokenizer_exists = self.info().paths.tokenizer_url.is_none()
+            || crate::tokenizer::has_tokenizer(&model_dir);
 
         // Weights can be either single file or sharded
         let weights_exist = model_dir.join("model.safetensors").exists()
@@ -1380,11 +1655,20 @@ pub async fn download_model_files(
     format: WeightsFormat,
     quiet: bool,
 ) -> Result<PathBuf> {
-    tokio::fs::create_dir_all(model_dir).await?;
+    // With downloads off a missing file fails in `download_file`; an absent
+    // model leaves no empty folder behind.
+    if downloads_allowed() {
+        tokio::fs::create_dir_all(model_dir).await?;
+    }
 
     // A vision encoder has no vocabulary, so this is absent rather than empty.
     if let Some(url) = paths.tokenizer_url {
-        download_file(model_dir, "tokenizer.json", url, quiet).await?;
+        let name = if url.ends_with("/tokenizer_config.json") {
+            "tokenizer_config.json"
+        } else {
+            "tokenizer.json"
+        };
+        download_file(model_dir, name, url, quiet).await?;
     }
     download_file(model_dir, "config.json", paths.config_url, quiet).await?;
     download_sentence_bert_config(model_dir, paths.config_url).await;
@@ -1559,11 +1843,146 @@ impl std::error::Error for PermanentIfClientError {}
 /// the server actually has, making a transient hiccup permanent.
 #[cfg(not(target_arch = "wasm32"))]
 fn is_permanent(e: &anyhow::Error) -> bool {
-    e.downcast_ref::<PermanentIfClientError>().is_some_and(|p| {
-        p.status.is_client_error()
-            && p.status != reqwest::StatusCode::TOO_MANY_REQUESTS
-            && p.status != reqwest::StatusCode::REQUEST_TIMEOUT
-    })
+    e.is::<DownloadCancelled>()
+        || e.downcast_ref::<PermanentIfClientError>().is_some_and(|p| {
+            p.status.is_client_error()
+                && p.status != reqwest::StatusCode::TOO_MANY_REQUESTS
+                && p.status != reqwest::StatusCode::REQUEST_TIMEOUT
+        })
+}
+
+/// How far the downloads inside [`watch_downloads`] have got.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Copy)]
+pub struct DownloadProgress<'a> {
+    /// The file arriving.
+    pub file: &'a str,
+    /// Its bytes on disk, including any from an earlier, interrupted attempt.
+    pub file_done: u64,
+    /// Its size, when the server says.
+    pub file_total: Option<u64>,
+    /// Bytes fetched by every download in the watch so far, not counting
+    /// files that were already on disk.
+    pub done: u64,
+}
+
+/// The error a download returns once its watch's cancel flag is set. What
+/// arrived stays on disk, and the next download resumes from it.
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DownloadCancelled;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::fmt::Display for DownloadCancelled {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the download was cancelled")
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl std::error::Error for DownloadCancelled {}
+
+/// Watches the downloads made inside [`watch_downloads`].
+#[cfg(not(target_arch = "wasm32"))]
+pub struct DownloadWatch {
+    on_progress: Box<dyn Fn(DownloadProgress<'_>) + Send + Sync>,
+    cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    done: std::sync::atomic::AtomicU64,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl DownloadWatch {
+    /// Tells `on_progress` as bytes arrive, about every megabyte and at the
+    /// end of each file, and stops every download once `cancel` is set.
+    pub fn new(
+        on_progress: impl Fn(DownloadProgress<'_>) + Send + Sync + 'static,
+        cancel: Option<std::sync::Arc<std::sync::atomic::AtomicBool>>,
+    ) -> Self {
+        Self {
+            on_progress: Box::new(on_progress),
+            cancel,
+            done: std::sync::atomic::AtomicU64::new(0),
+        }
+    }
+
+    fn cancelled(&self) -> bool {
+        self.cancel
+            .as_ref()
+            .is_some_and(|c| c.load(std::sync::atomic::Ordering::Relaxed))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+tokio::task_local! {
+    static WATCH: std::sync::Arc<DownloadWatch>;
+    static ASKED: ();
+}
+
+/// Whether loading a model may download what it lacks; see
+/// [`set_auto_download`].
+#[cfg(not(target_arch = "wasm32"))]
+static AUTO_DOWNLOAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Whether loading a model downloads what it lacks (the default), or fails at
+/// once with [`NotDownloaded`]. Off, files arrive only inside
+/// [`allow_downloads`], as an explicit download runs: for an app that downloads
+/// up front with progress and should never fetch gigabytes inside a
+/// constructor.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_auto_download(on: bool) {
+    AUTO_DOWNLOAD.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// See [`set_auto_download`].
+#[cfg(not(target_arch = "wasm32"))]
+pub fn auto_download() -> bool {
+    AUTO_DOWNLOAD.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Runs `work` with downloads allowed even when [`auto_download`] is off: an
+/// explicit download.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn allow_downloads<F: std::future::Future>(work: F) -> F::Output {
+    ASKED.scope((), work).await
+}
+
+/// Whether a download may start here: automatic downloads are on, or this is
+/// inside [`allow_downloads`].
+#[cfg(not(target_arch = "wasm32"))]
+fn downloads_allowed() -> bool {
+    auto_download() || ASKED.try_with(|_| ()).is_ok()
+}
+
+/// A file a model needs is missing and automatic downloads are off.
+#[derive(Debug)]
+pub struct NotDownloaded(pub String);
+
+impl std::fmt::Display for NotDownloaded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "{} is not downloaded, and automatic downloads are off; download the model first",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for NotDownloaded {}
+
+/// Runs `work` with every download it makes on this task reported to, and
+/// stopped by, `watch`.
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn watch_downloads<F: std::future::Future>(
+    watch: std::sync::Arc<DownloadWatch>,
+    work: F,
+) -> F::Output {
+    WATCH.scope(watch, work).await
+}
+
+/// The watch the current task's downloads report to, if any.
+#[cfg(not(target_arch = "wasm32"))]
+fn current_watch() -> Option<std::sync::Arc<DownloadWatch>> {
+    WATCH.try_with(|w| w.clone()).ok()
 }
 
 /// Downloads `url` to `model_dir/filename` unless that file exists, resuming
@@ -1606,6 +2025,12 @@ async fn download_file_with(
     let local_path = model_dir.join(filename);
     if local_path.exists() {
         return Ok(());
+    }
+    if !downloads_allowed() {
+        return Err(NotDownloaded(local_path.display().to_string()).into());
+    }
+    if current_watch().is_some_and(|w| w.cancelled()) {
+        return Err(DownloadCancelled.into());
     }
 
     // Downloaded to a .part file and renamed once complete. `local_path.exists()`
@@ -1744,6 +2169,19 @@ async fn download_to_part(
     let mut stream = response.bytes_stream();
     let mut downloaded = have;
     let mut last_report = have;
+    let watch = current_watch();
+    let mut last_watched = have;
+    let tell = |watch: &DownloadWatch, downloaded: u64| {
+        (watch.on_progress)(DownloadProgress {
+            file: filename,
+            file_done: downloaded,
+            file_total: total,
+            done: watch.done.load(std::sync::atomic::Ordering::Relaxed),
+        })
+    };
+    if let Some(watch) = &watch {
+        tell(watch, downloaded);
+    }
 
     // Streamed rather than collected: a 7B model ships ~5GB shards, and
     // buffering a whole shard in memory before writing it needed as much free
@@ -1752,6 +2190,19 @@ async fn download_to_part(
         let chunk = chunk?;
         file.write_all(&chunk).await?;
         downloaded += chunk.len() as u64;
+        if let Some(watch) = &watch {
+            watch
+                .done
+                .fetch_add(chunk.len() as u64, std::sync::atomic::Ordering::Relaxed);
+            if watch.cancelled() {
+                file.flush().await?;
+                return Err(DownloadCancelled.into());
+            }
+            if downloaded - last_watched >= 1 << 20 {
+                last_watched = downloaded;
+                tell(watch, downloaded);
+            }
+        }
 
         // Without this the process looks hung for minutes at a time.
         if !quiet && downloaded - last_report >= 64 * 1024 * 1024 {
@@ -1770,6 +2221,9 @@ async fn download_to_part(
     }
 
     file.flush().await?;
+    if let Some(watch) = &watch {
+        tell(watch, downloaded);
+    }
 
     // The .part file is left in place on purpose: the next attempt resumes from
     // it rather than re-fetching the whole shard.
@@ -1827,10 +2281,26 @@ pub async fn download_sharded_weights(
     Ok(())
 }
 
-/// Returns the default cache directory for Kjarni models.
+/// The cache folder [`set_cache_dir`] chose, if any.
+#[cfg(not(target_arch = "wasm32"))]
+static CACHE_DIR: std::sync::RwLock<Option<PathBuf>> = std::sync::RwLock::new(None);
+
+/// Makes `dir` the model cache for this process, ahead of `KJARNI_CACHE_DIR`
+/// and the platform default; `None` goes back to them. For a host, such as
+/// .NET on Linux, whose environment variables do not reach native code.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_cache_dir(dir: Option<PathBuf>) {
+    *CACHE_DIR.write().unwrap_or_else(|e| e.into_inner()) = dir;
+}
+
+/// Returns the default cache directory for Kjarni models: the folder
+/// [`set_cache_dir`] chose, else `KJARNI_CACHE_DIR`, else the platform's cache
+/// folder.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_default_cache_dir() -> PathBuf {
-    if let Ok(dir) = std::env::var("KJARNI_CACHE_DIR") {
+    if let Some(dir) = CACHE_DIR.read().unwrap_or_else(|e| e.into_inner()).clone() {
+        dir
+    } else if let Ok(dir) = std::env::var("KJARNI_CACHE_DIR") {
         PathBuf::from(dir)
     } else {
         dirs::cache_dir()
@@ -1904,14 +2374,14 @@ mod tests {
     #[cfg(not(target_arch = "wasm32"))]
     #[test]
     fn hub_addresses_go_to_the_endpoint() {
-        let url = "https://huggingface.co/Qwen/Qwen3.5-4B/resolve/main/config.json";
+        let url = "https://huggingface.co/kjarni-ai/Qwen3.5-4B/resolve/main/config.json";
         assert_eq!(
             on_endpoint(url, Some("https://hf-mirror.com")),
-            "https://hf-mirror.com/Qwen/Qwen3.5-4B/resolve/main/config.json"
+            "https://hf-mirror.com/kjarni-ai/Qwen3.5-4B/resolve/main/config.json"
         );
         assert_eq!(
             on_endpoint(url, Some(" http://127.0.0.1:8080/ ")),
-            "http://127.0.0.1:8080/Qwen/Qwen3.5-4B/resolve/main/config.json"
+            "http://127.0.0.1:8080/kjarni-ai/Qwen3.5-4B/resolve/main/config.json"
         );
         assert_eq!(
             on_endpoint(
@@ -2107,17 +2577,26 @@ mod tests {
             ("mistral-7b-instruct", "mistralai_Mistral-7B-Instruct-v0.3"),
             ("llama3.1-8b-instruct", "meta-llama_Llama-3.1-8B-Instruct"),
             ("deepseek-r1-8b", "deepseek-ai_DeepSeek-R1-Distill-Llama-8B"),
+            ("byt5-g2p", "kjarni-ai_g2p_multilingual_byT5_small_100"),
             ("flan-t5-base", "google_flan-t5-base"),
             ("flan-t5-large", "google_flan-t5-large"),
             ("distilbart-cnn", "olafuraron_distilbart-cnn-12-6"),
             ("bart-large-cnn", "facebook_bart-large-cnn"),
             ("opus-mt-en-de", "kjarni-ai_opus-mt-en-de"),
             ("opus-mt-de-en", "kjarni-ai_opus-mt-de-en"),
+            ("opus-mt-fr-en", "kjarni-ai_opus-mt-fr-en"),
+            ("opus-mt-en-fr", "kjarni-ai_opus-mt-en-fr"),
+            ("opus-mt-es-en", "kjarni-ai_opus-mt-es-en"),
+            ("opus-mt-en-es", "kjarni-ai_opus-mt-en-es"),
+            ("opus-mt-zh-en", "kjarni-ai_opus-mt-zh-en"),
+            ("opus-mt-en-zh", "kjarni-ai_opus-mt-en-zh"),
             ("whisper-small", "openai_whisper-small"),
             ("whisper-large-v3", "openai_whisper-large-v3"),
+            ("whisper-large-v3-turbo", "openai_whisper-large-v3-turbo"),
             ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
+            ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),
@@ -2148,8 +2627,8 @@ mod tests {
         }
     }
 
-    /// Text models need a vocabulary; a vision tower does not, which is why
-    /// `tokenizer_url` became optional. Anything that is not an image model
+    /// Text models need a vocabulary; a vision tower or a speaker diarizer
+    /// does not, which is why `tokenizer_url` became optional. Any other model
     /// dropping its tokenizer would fail much later, at load.
     #[test]
     fn only_image_models_may_omit_a_tokenizer() {
@@ -2159,10 +2638,12 @@ mod tests {
             if info.paths.tokenizer_url.is_none()
                 && info.architecture != ModelArchitecture::KyutaiStt
             {
-                assert_eq!(
-                    info.task,
-                    ModelTask::ImageEmbedding,
-                    "{} has no tokenizer but is not an image model",
+                assert!(
+                    matches!(
+                        info.task,
+                        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization
+                    ),
+                    "{} has no tokenizer but reads text",
                     m.cli_name()
                 );
             }
@@ -2456,6 +2937,122 @@ mod tests {
 
             let (hits, _) = fetch("408 Request Timeout", &FAST).await;
             assert_eq!(hits, FAST.attempts as usize, "408 must keep retrying");
+        }
+
+        /// Serves `size` bytes of 7s to every request, ignoring any Range.
+        async fn body_server(size: usize) -> (u16, Arc<AtomicUsize>) {
+            let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+            let port = listener.local_addr().expect("addr").port();
+            let hits = Arc::new(AtomicUsize::new(0));
+            let counter = hits.clone();
+            tokio::spawn(async move {
+                loop {
+                    let Ok((mut sock, _)) = listener.accept().await else {
+                        return;
+                    };
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    read_request_head(&mut sock).await;
+                    let head = format!(
+                        "HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n"
+                    );
+                    let _ = sock.write_all(head.as_bytes()).await;
+                    for _ in 0..size / 4096 {
+                        if sock.write_all(&[7u8; 4096]).await.is_err() {
+                            break;
+                        }
+                    }
+                    let _ = sock.shutdown().await;
+                }
+            });
+            (port, hits)
+        }
+
+        /// A watched download reports its bytes as they arrive and ends with
+        /// the whole file counted.
+        #[tokio::test]
+        async fn a_watched_download_reports_its_bytes() {
+            const SIZE: usize = 3 << 20;
+            let (port, _) = body_server(SIZE).await;
+            let dir = tempfile::tempdir().unwrap();
+            let seen = Arc::new(std::sync::Mutex::new(Vec::new()));
+            let watch = Arc::new(DownloadWatch::new(
+                {
+                    let seen = seen.clone();
+                    move |p: DownloadProgress<'_>| {
+                        seen.lock().unwrap().push((
+                            p.file.to_string(),
+                            p.file_done,
+                            p.file_total,
+                            p.done,
+                        ))
+                    }
+                },
+                None,
+            ));
+            let url = format!("http://127.0.0.1:{port}/model.safetensors");
+            watch_downloads(
+                watch,
+                download_file_with(dir.path(), "w.bin", &url, true, &FAST),
+            )
+            .await
+            .unwrap();
+            let seen = seen.lock().unwrap();
+            assert!(seen.len() >= 3, "{} reports", seen.len());
+            assert!(
+                seen.iter()
+                    .all(|(f, _, total, _)| f == "w.bin" && *total == Some(SIZE as u64))
+            );
+            assert!(
+                seen.windows(2)
+                    .all(|w| w[0].1 <= w[1].1 && w[0].3 <= w[1].3)
+            );
+            let last = seen.last().unwrap();
+            assert_eq!((last.1, last.3), (SIZE as u64, SIZE as u64));
+            assert_eq!(
+                std::fs::metadata(dir.path().join("w.bin")).unwrap().len(),
+                SIZE as u64
+            );
+        }
+
+        /// A cancel stops the download without a retry, and leaves what
+        /// arrived to resume from rather than a file taken for finished.
+        #[tokio::test]
+        async fn a_cancelled_download_stops_and_keeps_its_part() {
+            let (port, hits) = body_server(8 << 20).await;
+            let dir = tempfile::tempdir().unwrap();
+            let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let watch = Arc::new(DownloadWatch::new(
+                {
+                    let cancel = cancel.clone();
+                    move |p: DownloadProgress<'_>| {
+                        if p.done >= 1 << 20 {
+                            cancel.store(true, Ordering::Relaxed);
+                        }
+                    }
+                },
+                Some(cancel.clone()),
+            ));
+            let url = format!("http://127.0.0.1:{port}/w.bin");
+            let err = watch_downloads(
+                watch.clone(),
+                download_file_with(dir.path(), "w.bin", &url, true, &FAST),
+            )
+            .await
+            .unwrap_err();
+            assert!(err.is::<DownloadCancelled>(), "{err}");
+            assert_eq!(hits.load(Ordering::SeqCst), 1, "a cancel is not retried");
+            assert!(!dir.path().join("w.bin").exists());
+            assert!(dir.path().join("w.bin.part").exists());
+
+            // The next file in the same watch does not start.
+            let err = watch_downloads(
+                watch,
+                download_file_with(dir.path(), "x.bin", &url, true, &FAST),
+            )
+            .await
+            .unwrap_err();
+            assert!(err.is::<DownloadCancelled>());
+            assert_eq!(hits.load(Ordering::SeqCst), 1);
         }
 
         /// An already-present file short-circuits before any socket is opened,

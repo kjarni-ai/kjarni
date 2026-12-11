@@ -30,6 +30,70 @@ pub struct Cli {
     pub verbose: u8,
 }
 
+/// What stays in RAM and runs on the CPU when the rest of a model is on the
+/// GPU. The names follow llama.cpp's.
+#[derive(clap::Args, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Placement {
+    /// With --gpu, keep a mixture of experts' routed experts in RAM and run
+    /// them on the CPU, with attention, the shared expert and the KV cache on
+    /// the GPU. The experts are most of such a model, so it fits a far
+    /// smaller card
+    #[arg(long)]
+    pub cpu_moe: bool,
+
+    /// With --gpu, keep the routed experts of the first N layers in RAM and
+    /// the rest on the GPU: for a mixture of experts that almost fits. The
+    /// lower N, the more runs on the GPU
+    #[arg(long, value_name = "N", conflicts_with = "cpu_moe")]
+    pub n_cpu_moe: Option<usize>,
+
+    /// With --gpu, keep the token embedding table in RAM, about 1 GB for
+    /// Qwen 3.5, and look each token up on the CPU. Costs almost no speed.
+    /// Qwen 3.5 models for now
+    #[arg(long)]
+    pub cpu_embeddings: bool,
+}
+
+impl Placement {
+    /// Adds these choices to a load config.
+    pub fn load(
+        self,
+        config: kjarni::common::LoadConfigBuilder,
+    ) -> kjarni::common::LoadConfigBuilder {
+        config
+            .cpu_moe(self.cpu_moe)
+            .n_cpu_moe(self.n_cpu_moe.unwrap_or(0))
+            .offload_embeddings(self.cpu_embeddings)
+    }
+
+    /// Refuses a choice `model` cannot follow.
+    pub fn check(self, model: kjarni::ModelType) -> anyhow::Result<()> {
+        if self.cpu_embeddings && model.architecture() != kjarni::ModelArchitecture::Qwen3_5 {
+            anyhow::bail!(
+                "--cpu-embeddings works with Qwen 3.5 models only for now, and {} is not one",
+                model.cli_name()
+            );
+        }
+        Ok(())
+    }
+
+    /// The flags that ask for these choices again, for a command line.
+    pub fn args(self) -> Vec<String> {
+        let mut args: Vec<String> = [
+            (self.cpu_moe, "--cpu-moe"),
+            (self.cpu_embeddings, "--cpu-embeddings"),
+        ]
+        .into_iter()
+        .filter(|&(on, _)| on)
+        .map(|(_, flag)| flag.to_string())
+        .collect();
+        if let Some(n) = self.n_cpu_moe {
+            args.extend(["--n-cpu-moe".to_string(), n.to_string()]);
+        }
+        args
+    }
+}
+
 #[derive(Subcommand, Debug, PartialEq)]
 pub enum Commands {
     /// Manage models (list, download, info)
@@ -85,9 +149,17 @@ pub enum Commands {
         #[arg(long)]
         greedy: bool,
 
+        /// Seed the sampler, so the same seed, prompt, model and device give
+        /// the same output
+        #[arg(long)]
+        seed: Option<u64>,
+
         /// Use GPU
         #[arg(long)]
         gpu: bool,
+
+        #[command(flatten)]
+        placement: Placement,
 
         /// Disable streaming output
         #[arg(long)]
@@ -189,8 +261,9 @@ pub enum Commands {
         #[arg(short, long)]
         input: Option<String>,
 
-        /// Model to use. By default opus-mt-en-de or opus-mt-de-en for those two
-        /// directions, and flan-t5-base, which is much less reliable, for the rest
+        /// Model to use. By default the Opus-MT model for the pair (English and
+        /// German, French, Spanish or Chinese, in either direction), and
+        /// flan-t5-base, which is much less reliable, for the rest
         #[arg(short, long)]
         model: Option<String>,
 
@@ -371,6 +444,9 @@ pub enum Commands {
         #[arg(long)]
         gpu: bool,
 
+        #[command(flatten)]
+        placement: Placement,
+
         /// How many /v1/audio/live streams a streaming speech model on the GPU
         /// takes at once, stepped together. Each takes about 200 MB of GPU
         /// memory. On the CPU there is no limit
@@ -384,10 +460,10 @@ pub enum Commands {
 
     /// Transcribe audio to text
     Transcribe {
-        /// Path to audio file (wav, mp3, flac, ogg, m4a, mp4, aac)
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
         file: String,
 
-        /// Model to use (whisper-small, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b)
+        /// Model to use (whisper-small, whisper-large-v3-turbo, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b)
         #[arg(short, long, default_value = "whisper-small")]
         model: String,
 
@@ -407,6 +483,31 @@ pub enum Commands {
         /// transcript rather than streaming it.
         #[arg(short, long)]
         timestamps: bool,
+
+        /// Say who speaks: each turn is labelled Speaker 1, Speaker 2 and so
+        /// on, by NVIDIA's Nemotron 3 Diarization (up to 8 voices, a 400 MB
+        /// download on first use). Waits for the whole transcript.
+        #[arg(long)]
+        speakers: bool,
+
+        /// At most this many speakers, for a recording known to have that
+        /// few: the voices heard longest are kept, and the words of the others
+        /// go to whoever is heard nearest them. Turns on --speakers.
+        #[arg(long, value_name = "N")]
+        max_speakers: Option<usize>,
+
+        /// Names, places and terms to expect, spelled as they should be
+        /// written, such as "Dr. Okafor went over the Kubernetes rollout."
+        /// Whisper reads it as if it were said before the recording; Qwen3-ASR
+        /// as its context. Whisper can skip speech that doesn't fit it.
+        #[arg(long, value_name = "TEXT")]
+        prompt: Option<String>,
+
+        /// Whisper reads the prompt before every 30-second window rather than
+        /// the first. Its terms reach every window, but a window it doesn't
+        /// fit can lose a sentence or more.
+        #[arg(long, requires = "prompt")]
+        carry_prompt: bool,
 
         /// Output format: text, srt, vtt
         #[arg(short, long, default_value = "text")]
@@ -607,6 +708,9 @@ pub enum Commands {
         #[arg(long)]
         gpu: bool,
 
+        #[command(flatten)]
+        placement: Placement,
+
         /// Folder the tools work in. Default: the current folder
         #[arg(short = 'C', long)]
         dir: Option<String>,
@@ -687,6 +791,9 @@ pub enum Commands {
         /// Run on the GPU
         #[arg(long)]
         gpu: bool,
+
+        #[command(flatten)]
+        placement: Placement,
 
         /// Suppress progress output
         #[arg(short, long)]
@@ -823,6 +930,9 @@ pub enum DaemonCommands {
         #[arg(long)]
         gpu: bool,
 
+        #[command(flatten)]
+        placement: Placement,
+
         /// Load full-precision safetensors instead of the Q4_K_M GGUF
         #[arg(long)]
         full_precision: bool,
@@ -895,6 +1005,9 @@ pub enum DaemonCommands {
         /// Run the model on the GPU
         #[arg(long, conflicts_with = "cpu")]
         gpu: bool,
+
+        #[command(flatten)]
+        placement: Placement,
 
         /// Run the model on the CPU, even when a GPU is free
         #[arg(long)]
@@ -1033,6 +1146,10 @@ pub enum ImageCommands {
         #[arg(short, long, default_value = "images.json")]
         output: String,
 
+        /// Embed the images on the GPU
+        #[arg(long)]
+        gpu: bool,
+
         /// Suppress progress output
         #[arg(short, long)]
         quiet: bool,
@@ -1088,6 +1205,17 @@ pub enum IndexCommands {
         #[arg(short, long, default_value = "minilm-l6-v2")]
         model: String,
 
+        /// Transcribe recordings too (audio, and the sound of video files) and
+        /// index their transcripts, each passage with the time it is spoken.
+        /// Hours of audio take minutes.
+        #[arg(long)]
+        audio: bool,
+
+        /// The speech-to-text model for --audio, such as qwen3-asr-0.6b for its
+        /// 30 languages; implies --audio [default: whisper-small]
+        #[arg(long, value_name = "MODEL")]
+        transcription_model: Option<String>,
+
         /// Run on the GPU
         #[arg(long)]
         gpu: bool,
@@ -1117,6 +1245,17 @@ pub enum IndexCommands {
         /// Encoder model. Defaults to the model the index was built with.
         #[arg(short, long)]
         model: Option<String>,
+
+        /// Transcribe recordings too (audio, and the sound of video files) and
+        /// index their transcripts, each passage with the time it is spoken.
+        /// Hours of audio take minutes.
+        #[arg(long)]
+        audio: bool,
+
+        /// The speech-to-text model for --audio, such as qwen3-asr-0.6b for its
+        /// 30 languages; implies --audio [default: whisper-small]
+        #[arg(long, value_name = "MODEL")]
+        transcription_model: Option<String>,
 
         /// Run on the GPU
         #[arg(long)]
@@ -1540,6 +1679,19 @@ mod tests {
                 assert_eq!(input[0], "text one");
                 assert_eq!(input[1], "text two");
                 assert_eq!(input[2], "text three");
+            }
+            _ => panic!("Expected Classify command"),
+        }
+    }
+
+    #[test]
+    fn test_classify_with_dash_stdin() {
+        let cli = parse_args(&["classify", "-q", "-"]).unwrap();
+
+        match cli.command {
+            Commands::Classify { input, quiet, .. } => {
+                assert_eq!(input, vec!["-".to_string()]);
+                assert!(quiet);
             }
             _ => panic!("Expected Classify command"),
         }

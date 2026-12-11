@@ -8,7 +8,12 @@ use serde::Deserialize;
 #[derive(Debug, Clone, Deserialize)]
 pub struct Gpt2Config {
     pub vocab_size: usize,
-    pub n_ctx: usize,   // max sequence length
+    /// The longest sequence, from the learned position table. transformers
+    /// writes it as `n_positions`; older configs also carry `n_ctx`.
+    #[serde(default)]
+    pub n_positions: Option<usize>,
+    #[serde(default)]
+    pub n_ctx: Option<usize>,
     pub n_embd: usize,  // hidden size
     pub n_layer: usize, // number of layers
     pub n_head: usize,  // number of attention heads
@@ -19,6 +24,11 @@ pub struct Gpt2Config {
 
     #[serde(default = "default_model_type")]
     pub model_type: String,
+
+    /// The weights name their tensors `transformer.wte.weight` and so on, as
+    /// `GPT2LMHeadModel.save_pretrained` writes them, rather than `wte.weight`.
+    #[serde(skip)]
+    pub transformer_prefix: bool,
 }
 
 fn default_model_type() -> String {
@@ -32,6 +42,12 @@ impl Gpt2Config {
 
     fn is_distil(&self) -> bool {
         self.model_type == "distilgpt2"
+    }
+
+    /// The longest sequence the position table covers.
+    pub fn max_positions(&self) -> usize {
+        // 1024 is transformers' default when the config names neither.
+        self.n_positions.or(self.n_ctx).unwrap_or(1024)
     }
 
     pub fn set_model_type(&mut self, model_type: String) {
@@ -54,7 +70,7 @@ impl ModelConfig for Gpt2Config {
             num_kv_heads: self.n_head, // GPT-2 does not use GQA
             head_dim: self.n_embd / self.n_head,
             vocab_size: self.vocab_size,
-            max_seq_len: self.n_ctx,
+            max_seq_len: self.max_positions(),
             norm_eps: self.layer_norm_epsilon,
             activation: self
                 .activation_function
@@ -78,13 +94,9 @@ impl ModelConfig for Gpt2Config {
     }
 
     fn layout(&self) -> ModelLayout {
-        // Handle the "transformer." prefix used by DistilGPT2
-        let p = if self.is_distil() { "transformer." } else { "" };
-        let lp = if self.is_distil() {
-            "transformer.h.{}"
-        } else {
-            "h.{}"
-        };
+        let prefixed = self.transformer_prefix || self.is_distil();
+        let p = if prefixed { "transformer." } else { "" };
+        let lp = if prefixed { "transformer.h.{}" } else { "h.{}" };
 
         let decoder_layer = DecoderLayerLayout {
             self_attn: AttentionLayout {

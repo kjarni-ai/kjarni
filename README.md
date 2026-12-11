@@ -279,7 +279,7 @@ A request picks its model by Kjarni name, and each model loads on its first requ
 
 ## For AI agents (MCP)
 
-`kjarni mcp` serves Kjarni's capabilities to any MCP client (Claude Code, Cursor, Claude Desktop, VS Code) as tools that run on your machine: `search_folder` (semantic and hybrid search over a folder of documents, PDFs or code, indexed on first use and kept up to date, with the page for a PDF), `list_indexes` and `forget_folder` (see and delete those indexes), `search_images` (find photos in a folder by describing them, with CLIP), `transcribe` (a timed transcript, or SRT or WebVTT subtitles), `write_subtitles` (saves an `.srt` or `.vtt` next to the audio), `summarize` (a long text, text file or PDF, split into parts when it is longer than the model reads), `classify`, `rerank` and `similarity`.
+`kjarni mcp` serves Kjarni's capabilities to any MCP client (Claude Code, Cursor, Claude Desktop, VS Code) as tools that run on your machine: `search_folder` (semantic and hybrid search over a folder of documents, PDFs, code or recordings, indexed on first use and kept up to date, with the page for a PDF and the time for a recording, which is transcribed when first indexed), `list_indexes` and `forget_folder` (see and delete those indexes), `search_images` (find photos in a folder by describing them, with CLIP), `transcribe` (a timed transcript, or SRT or WebVTT subtitles), `write_subtitles` (saves an `.srt` or `.vtt` next to the audio), `summarize` (a long text, text file or PDF, split into parts when it is longer than the model reads), `classify`, `rerank` and `similarity`.
 
 ```bash
 claude mcp add kjarni -- kjarni mcp          # Claude Code
@@ -500,6 +500,7 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Emotion (28-class) | `roberta-emotions` | `SamLowe/roberta-base-go_emotions` | 125 MB |
 | Speech-to-text | `whisper-small` | `openai/whisper-small` | 244 MB |
 | Speech-to-text | `whisper-large-v3` | `openai/whisper-large-v3` | 3.1 GB |
+| Speech-to-text | `whisper-large-v3-turbo` | `openai/whisper-large-v3-turbo` | 1.6 GB |
 | Speech-to-text (30 languages) | `qwen3-asr-0.6b` | `Qwen/Qwen3-ASR-0.6B-hf` | 1.6 GB |
 | Speech-to-text (30 languages) | `qwen3-asr-1.7b` | `Qwen/Qwen3-ASR-1.7B-hf` | 4.1 GB |
 | Speech-to-text (English, French), streaming; live from the microphone with `kjarni listen` | `kyutai-stt-1b-en-fr` | `kyutai/stt-1b-en_fr` | 2.4 GB |
@@ -507,10 +508,17 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Summarization | `bart-large-cnn` | `facebook/bart-large-cnn` | 406 MB |
 | Translation (English to German) | `opus-mt-en-de` | `Helsinki-NLP/opus-mt-en-de` \* | 285 MB |
 | Translation (German to English) | `opus-mt-de-en` | `Helsinki-NLP/opus-mt-de-en` \* | 285 MB |
+| Translation (English to French) | `opus-mt-en-fr` | `Helsinki-NLP/opus-mt-en-fr` \* | 286 MB |
+| Translation (French to English) | `opus-mt-fr-en` | `Helsinki-NLP/opus-mt-fr-en` \* | 286 MB |
+| Translation (English to Spanish) | `opus-mt-en-es` | `Helsinki-NLP/opus-mt-en-es` \* | 298 MB |
+| Translation (Spanish to English) | `opus-mt-es-en` | `Helsinki-NLP/opus-mt-es-en` \* | 298 MB |
+| Translation (English to Chinese) | `opus-mt-en-zh` | `Helsinki-NLP/opus-mt-en-zh` \* | 298 MB |
+| Translation (Chinese to English) | `opus-mt-zh-en` | `Helsinki-NLP/opus-mt-zh-en` \* | 298 MB |
 | Zero-shot (labels you choose) | `minilm-zeroshot` | `cross-encoder/nli-MiniLM2-L6-H768` | 328 MB |
 | Named entities | `distilbert-ner` | `dslim/distilbert-NER` | 66 MB |
 | Instruction / seq2seq | `flan-t5-base` | `google/flan-t5-base` | 250 MB |
 | Instruction / seq2seq | `flan-t5-large` | `google/flan-t5-large` | 780 MB |
+| Grapheme-to-phoneme | `byt5-g2p` | `kjarni-ai/g2p_multilingual_byT5_small_100` | 1.2 GB |
 
 \* Downloaded from a safetensors conversion mirrored under [`olafuraron`](https://huggingface.co/olafuraron) or [`kjarni-ai`](https://huggingface.co/kjarni-ai); the upstream model and its license are unchanged.
 
@@ -536,7 +544,7 @@ Yes. Models are downloaded once and cached on disk; after that, nothing touches 
 
 ### Is a GPU required?
 
-No. Every capability runs on CPU with hand-tuned SIMD kernels (AVX2/FMA on x86, NEON on ARM). GPU acceleration is optional and uses WebGPU — Vulkan on Linux, DX12 or Vulkan on Windows, Metal on macOS. CUDA is not required and not used. On the GPU, embeddings, classification, reranking and chat give the same results as on the CPU; speech to text gives the same transcript on the test clips. It is faster for batches, generation and transcription, not for one short text. Translation runs on the CPU only for now.
+No. Every capability runs on CPU with hand-tuned SIMD kernels (AVX2/FMA on x86, NEON on ARM). GPU acceleration is optional and uses WebGPU — Vulkan on Linux, DX12 or Vulkan on Windows, Metal on macOS. CUDA is not required and not used. On the GPU, embeddings, classification, reranking, chat, translation and summarisation give the same results as on the CPU; speech to text gives the same transcript on the test clips. It is faster for batches, generation and transcription, not for one short text.
 
 ### How does it compare to ONNX Runtime?
 

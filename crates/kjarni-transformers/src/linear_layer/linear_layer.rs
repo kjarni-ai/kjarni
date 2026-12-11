@@ -279,6 +279,11 @@ impl LinearLayer {
                     // 1.3x to 1.6x. One threshold could not express that.
                     if m == 1 {
                         ops::matmul::matmul_2d_f32_batched_noalloc(input, &w.view(), bias, output);
+                    } else if m < Self::FAER_THRESHOLD
+                        && w.len() >= ops::matmul::F32_BLOCKED_MIN_WEIGHTS
+                        && ops::matmul::f32_blocked_available()
+                    {
+                        ops::matmul::matmul_2d_f32_blocked_noalloc(input, &w.view(), bias, output);
                     } else if m < Self::FAER_THRESHOLD {
                         // Column-parallel bands worked in 4x3 register tiles.
                         //
@@ -405,10 +410,11 @@ impl LinearLayer {
                 }
             },
             // Prompt-sized inputs: dequantize tiles once and multiply them, rather
-            // than re-reading every weight for every row. See DEQUANT_GEMM_MIN_ROWS.
+            // than re-reading every weight for every row. See DEQUANT_GEMM_MIN_ROWS and
+            // BF16_GEMM_MIN_ROWS.
             // Native only: wasm32 keeps the per-row kernels (matmul_wasm).
             #[cfg(not(target_arch = "wasm32"))]
-            LinearData::BF16(w) if input.nrows() >= ops::matmul::DEQUANT_GEMM_MIN_ROWS => {
+            LinearData::BF16(w) if input.nrows() >= ops::matmul::BF16_GEMM_MIN_ROWS => {
                 let k = w.ncols();
                 let ws = w.as_slice().expect("contiguous BF16 weight");
                 ops::matmul::matmul_2d_dequant_tiled(
@@ -457,6 +463,12 @@ impl LinearLayer {
                     w.shape[0],
                     self.bias_slice(),
                 )
+            }
+            // From a chat turn's few new tokens to a long prompt: blocks of
+            // input rows and weights that stay in cache.
+            #[cfg(not(target_arch = "wasm32"))]
+            LinearData::BF16(w) if input.nrows() > 1 => {
+                ops::matmul::matmul_2d_bf16_blocked(input, &w.view(), self.bias_slice())
             }
             LinearData::BF16(w) => {
                 let mut result = ops::matmul::matmul_2d_cpu_bf16(input, &w.view());

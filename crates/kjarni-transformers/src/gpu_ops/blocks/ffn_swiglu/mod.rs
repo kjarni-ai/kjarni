@@ -52,6 +52,9 @@ pub struct GpuSwiGLUFFN {
     /// Fallback for weight dtypes the fused kernels do not read. See `encode`.
     elementwise_bind_group_layout: wgpu::BindGroupLayout,
     elementwise_pipeline: wgpu::ComputePipeline,
+    /// `gelu_new(gate) * up` in place of SiLU, for T5's GeGLU; see
+    /// [`Self::geglu`]. Always the unfused route.
+    geglu_pipeline: Option<wgpu::ComputePipeline>,
     linear_layer: GpuLinearLayer,
     /// Decode's gate and up projections on int8 activations, when the context
     /// allows it.
@@ -60,6 +63,30 @@ pub struct GpuSwiGLUFFN {
 }
 
 impl GpuSwiGLUFFN {
+    /// The gated feed-forward with GELU (tanh form) on the gate rather than
+    /// SiLU: T5 v1.1's `gated-gelu`.
+    pub fn geglu(context: &Arc<WgpuContext>) -> Result<Self> {
+        let mut ffn = Self::new(context)?;
+        let device = &context.device;
+        let shader = device.create_shader_module(wgpu::include_wgsl!("./geglu.wgsl"));
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("GeGLU Elementwise Layout"),
+            bind_group_layouts: &[Some(&ffn.elementwise_bind_group_layout)],
+            immediate_size: 0,
+        });
+        ffn.geglu_pipeline = Some(device.create_compute_pipeline(
+            &wgpu::ComputePipelineDescriptor {
+                label: Some("GeGLU Elementwise"),
+                layout: Some(&layout),
+                module: &shader,
+                entry_point: Some("main"),
+                compilation_options: Default::default(),
+                cache: None,
+            },
+        ));
+        Ok(ffn)
+    }
+
     pub fn new(context: &Arc<WgpuContext>) -> Result<Self> {
         let device = &context.device;
 
@@ -349,6 +376,7 @@ impl GpuSwiGLUFFN {
             fused_bmm_q4k: make_pipeline(&layout_q4k, "fused_bmm_q4k"),
             elementwise_bind_group_layout,
             elementwise_pipeline,
+            geglu_pipeline: None,
             linear_layer: GpuLinearLayer::new(context),
             q8: Q8Gemv::new(context),
             context: context.clone(),
@@ -384,10 +412,11 @@ impl GpuSwiGLUFFN {
         // faster than the fused batched kernels at prefill sizes.
         let dt = weights.gate_proj.dtype();
         let fused_reads = matches!(dt, DType::BF16 | DType::F32 | DType::Q4_K);
-        let fused = fused_reads && rows == 1;
+        let fused = fused_reads && rows == 1 && self.geglu_pipeline.is_none();
         // Decode on Q4_K or Q8_0 weights: both projections and the activation in
         // one int8 kernel, when the context allows int8 activations.
         let int8_fused = rows == 1
+            && self.geglu_pipeline.is_none()
             && self.context.int8_activations
             && self
                 .q8
@@ -416,7 +445,8 @@ impl GpuSwiGLUFFN {
         self.linear_layer
             .encode(encoder, &intermediate, &weights.down_proj, output);
     }
-    /// `silu(gate) * up`, elementwise. The unfused half of `encode`.
+    /// `silu(gate) * up` (or GeGLU's `gelu_new(gate) * up`), elementwise. The
+    /// unfused half of `encode`.
     fn encode_swiglu_elementwise(
         &self,
         encoder: &mut crate::gpu::GpuEncoder,
@@ -452,7 +482,11 @@ impl GpuSwiGLUFFN {
             encoder,
             "SwiGLU elementwise",
             |pass: &mut wgpu::ComputePass<'_>| {
-                pass.set_pipeline(&self.elementwise_pipeline);
+                pass.set_pipeline(
+                    self.geglu_pipeline
+                        .as_ref()
+                        .unwrap_or(&self.elementwise_pipeline),
+                );
                 pass.set_bind_group(0, &bind_group, &[]);
                 crate::gpu_ops::utils::dispatch_1d(pass, (elements as u32).div_ceil(256));
             }

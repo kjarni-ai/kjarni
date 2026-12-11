@@ -121,6 +121,7 @@ namespace Kjarni
         /// <param name="sourcePattern">Filter by source file pattern (glob)</param>
         /// <param name="filterKey">Metadata key to filter on</param>
         /// <param name="filterValue">Required value for filterKey</param>
+        /// <param name="filter">Several pairs, alternatives, exclusions and sources at once; combined with the three above</param>
         /// <returns>List of SearchResult objects</returns>
         public List<SearchResult> Search(
             string indexPath,
@@ -131,7 +132,8 @@ namespace Kjarni
             float? threshold = null,
             string? sourcePattern = null,
             string? filterKey = null,
-            string? filterValue = null)
+            string? filterValue = null,
+            SearchFilter? filter = null)
         {
             var options = Native.kjarni_search_options_default();
 
@@ -155,6 +157,7 @@ namespace Kjarni
             GCHandle? sourceHandle = null;
             GCHandle? keyHandle = null;
             GCHandle? valueHandle = null;
+            GCHandle? filterHandle = null;
 
             try
             {
@@ -179,6 +182,13 @@ namespace Kjarni
                     options.FilterValue = valueHandle.Value.AddrOfPinnedObject();
                 }
 
+                if (filter != null && !filter.IsEmpty)
+                {
+                    var bytes = System.Text.Encoding.UTF8.GetBytes(filter.ToJson() + "\0");
+                    filterHandle = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+                    options.FilterJson = filterHandle.Value.AddrOfPinnedObject();
+                }
+
                 var err = Native.kjarni_searcher_search_with_options(
                     _handle,
                     indexPath,
@@ -194,6 +204,7 @@ namespace Kjarni
                 sourceHandle?.Free();
                 keyHandle?.Free();
                 valueHandle?.Free();
+                filterHandle?.Free();
             }
         }
 

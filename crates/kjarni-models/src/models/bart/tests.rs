@@ -50,6 +50,7 @@ mod bart_tests_config {
             strategy: DecodingStrategy::Greedy,
             speculation: None,
             constraint: None,
+            seed: None,
         };
 
         let generator = EncoderDecoderGenerator::new(Box::new(model))?;
@@ -105,6 +106,7 @@ mod bart_tests_config {
             strategy: DecodingStrategy::Greedy,
             speculation: None,
             constraint: None,
+            seed: None,
         };
 
         let generator = EncoderDecoderGenerator::new(Box::new(model))?;

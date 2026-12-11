@@ -12,7 +12,7 @@ use kjarni::generator::Generator;
 use kjarni::ner::EntityRecognizer;
 use kjarni::reranker::{Reranker, RerankerBuilder};
 use kjarni::summarizer::Summarizer;
-use kjarni::transcriber::Transcriber;
+use kjarni::transcriber::{Diarizer, Transcriber};
 use kjarni::translator::Translator;
 use kjarni::{ModelTask, ModelType};
 use tokio::sync::{OnceCell, Semaphore};
@@ -138,6 +138,9 @@ impl<T> Pool<T> {
     }
 }
 
+/// The speaker model's registry name.
+pub const SPEAKER_MODEL: &str = "nemotron-diarization";
+
 pub struct Models {
     pub defaults: Defaults,
     /// The chat model a request naming none gets; starts as `defaults.chat`.
@@ -145,11 +148,15 @@ pub struct Models {
     device: KjarniDevice,
     prefix_cache: bool,
     live_streams: usize,
+    /// What stays in RAM when a chat model runs on the GPU.
+    placement: kjarni_cli::Placement,
     decoders: Pool<LoadedDecoder>,
     embedders: Pool<Embedder>,
     classifiers: Pool<Classifier>,
     rerankers: Pool<Reranker>,
     transcribers: Pool<Transcriber>,
+    /// The speaker model, one for every transcriber.
+    diarizers: Pool<Diarizer>,
     translators: Pool<Translator>,
     summarizers: Pool<Summarizer>,
     recognizers: Pool<EntityRecognizer>,
@@ -204,11 +211,13 @@ impl Models {
             },
             prefix_cache,
             live_streams: 1,
+            placement: kjarni_cli::Placement::default(),
             decoders: Pool::new(),
             embedders: Pool::new(),
             classifiers: Pool::new(),
             rerankers: Pool::new(),
             transcribers: Pool::new(),
+            diarizers: Pool::new(),
             translators: Pool::new(),
             summarizers: Pool::new(),
             recognizers: Pool::new(),
@@ -225,6 +234,7 @@ impl Models {
         names.extend(self.classifiers.loaded());
         names.extend(self.rerankers.loaded());
         names.extend(self.transcribers.loaded());
+        names.extend(self.diarizers.loaded());
         names.extend(self.translators.loaded());
         names.extend(self.summarizers.loaded());
         names.extend(self.recognizers.loaded());
@@ -260,17 +270,24 @@ impl Models {
     pub async fn decoder(&self, name: &str) -> Result<Arc<LoadedDecoder>, ApiError> {
         let device = self.device;
         let prefix_cache = self.prefix_cache;
+        let placement = self.placement;
         self.decoders
             .get(name, || async move {
                 let mut chat = Chat::builder(name).device(device).quiet();
                 if prefix_cache {
                     chat = chat.prefix_cache(true);
                 }
+                if placement != kjarni_cli::Placement::default() {
+                    chat = chat.with_load_config(|c| placement.load(c));
+                }
                 let decoder = match compute(chat.build()).await {
                     Ok(chat) => Decoder::Chat(Box::new(chat)),
                     // Not a chat model; it can still complete text.
                     Err(chat_error) => {
-                        let generator = Generator::builder(name).device(device).quiet();
+                        let mut generator = Generator::builder(name).device(device).quiet();
+                        if placement != kjarni_cli::Placement::default() {
+                            generator = generator.with_load_config(|c| placement.load(c));
+                        }
                         match compute(generator.build()).await {
                             Ok(generator) => Decoder::Raw(Box::new(generator)),
                             Err(_) => return Err(chat_error.to_string()),
@@ -325,6 +342,11 @@ impl Models {
         self
     }
 
+    pub fn with_placement(mut self, placement: kjarni_cli::Placement) -> Self {
+        self.placement = placement;
+        self
+    }
+
     pub async fn transcriber(&self, name: &str) -> Result<Arc<Transcriber>, ApiError> {
         let gpu = self.gpu();
         let streams = self.live_streams;
@@ -333,6 +355,17 @@ impl Models {
                 let builder = Transcriber::builder(name).quiet().max_streams(streams);
                 let builder = if gpu { builder.gpu() } else { builder.cpu() };
                 compute(builder.build()).await.map_err(|e| e.to_string())
+            })
+            .await
+    }
+
+    /// The speaker model, loaded on the first request that asks for speakers.
+    pub async fn diarizer(&self) -> Result<Arc<Diarizer>, ApiError> {
+        self.diarizers
+            .get(SPEAKER_MODEL, || async move {
+                compute(Diarizer::load(true))
+                    .await
+                    .map_err(|e| e.to_string())
             })
             .await
     }
@@ -382,8 +415,9 @@ pub fn endpoint_for(task: ModelTask) -> &'static str {
         ModelTask::Summarization => "summarize",
         ModelTask::Translation => "translate",
         ModelTask::SpeechToText => "audio",
-        // Image search runs through `kjarni image`, not this server.
-        ModelTask::ImageEmbedding => "none",
+        // Image search runs through `kjarni image`, and speaker labels come
+        // with a transcription rather than from an endpoint of their own.
+        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization => "none",
         ModelTask::Seq2Seq | ModelTask::TextToText => "summarize",
     }
 }

@@ -279,6 +279,52 @@ impl LoadedEmbeddings {
         })
     }
 
+    /// A table for `config` on this one's word embeddings rather than a
+    /// second copy of them, on the CPU if `load_cpu` and the GPU if
+    /// `load_gpu`; this table must have them there. Position and type
+    /// embeddings are `config`'s own.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    pub fn sharing_words(
+        &self,
+        weights: &ModelWeights,
+        config: EmbeddingConfig,
+        load_cpu: bool,
+        load_gpu: bool,
+        target_dtype: Option<DType>,
+    ) -> Result<Self> {
+        let cpu = self.cpu.as_ref().map(|e| e.word_embeddings.clone());
+        let gpu = self.gpu_weights.as_ref().map(|w| w.word_embeddings.clone());
+        anyhow::ensure!(
+            !load_cpu || cpu.is_some(),
+            "the shared word embeddings are not in RAM"
+        );
+        anyhow::ensure!(
+            !load_gpu || gpu.is_some(),
+            "the shared word embeddings are not on the GPU"
+        );
+        Self::with_shared_words(
+            self.context.as_ref(),
+            weights,
+            config,
+            cpu.filter(|_| load_cpu),
+            gpu.filter(|_| load_gpu),
+            load_cpu,
+            load_gpu,
+            target_dtype,
+        )
+    }
+
+    /// [`Self::sharing_words`] for the CPU-only build.
+    #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+    pub fn sharing_words(&self, weights: &ModelWeights, config: EmbeddingConfig) -> Result<Self> {
+        let cpu = self
+            .cpu
+            .as_ref()
+            .map(|e| e.word_embeddings.clone())
+            .ok_or_else(|| anyhow!("the shared word embeddings are not in RAM"))?;
+        Self::with_shared_words(weights, config, cpu)
+    }
+
     /// [`Self::new`] with the word embeddings already loaded, shared with
     /// another table, such as an encoder's and a decoder's. CPU only.
     #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
@@ -448,9 +494,28 @@ impl LoadedEmbeddings {
                         self.config.scale_embeddings,
                         pool,
                     );
-                } else {
-                    return Err(anyhow!("tokens on GPU but embeddings are CPU-only"));
                 }
+                // The table is in RAM: read the ids back and look them up
+                // there. Decoding keeps its next token on the GPU; one id is
+                // four bytes, read while the GPU is otherwise idle.
+                #[cfg(not(target_arch = "wasm32"))]
+                if let Some(cpu_layer) = &self.cpu {
+                    anyhow::ensure!(
+                        token_type_ids.is_none(),
+                        "token types with CPU embeddings and GPU tokens"
+                    );
+                    let values = crate::gpu::read_u32_now(ctx, encoder, ids)?;
+                    let shape = (ids.shape()[0], ids.shape()[1]);
+                    let ids = Array2::from_shape_vec(shape, values)?;
+                    let hidden = cpu_layer.forward(
+                        &ids,
+                        None,
+                        position_offset + self.config.position_offset,
+                        self.config.scale_embeddings,
+                    );
+                    return GpuTensor::from_ndarray(ctx, &hidden);
+                }
+                return Err(anyhow!("tokens on GPU but embeddings are CPU-only"));
             }
             _ => unreachable!(),
         }

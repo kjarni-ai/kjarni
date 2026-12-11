@@ -28,6 +28,7 @@ pub async fn run(
     min_p: Option<f32>,
     repetition_penalty: f32,
     greedy: bool,
+    seed: Option<u64>,
     gpu: bool,
     no_stream: bool,
     quiet: bool,
@@ -35,6 +36,7 @@ pub async fn run(
     draft: Option<&str>,
     draft_tokens: usize,
     prompt_lookup: Option<usize>,
+    placement: kjarni_cli::Placement,
 ) -> Result<()> {
     // Resolve prompt
     let prompt_text = resolve_input(prompt)?;
@@ -42,7 +44,7 @@ pub async fn run(
     // Resolve model
     let device = if gpu { Device::Wgpu } else { Device::Cpu };
     if gpu && let Some(mt) = ModelType::from_cli_name(model) {
-        super::util::check_gpu_capacity(mt, gguf)?;
+        super::util::check_gpu_capacity(mt, gguf, placement)?;
     }
 
     let model_type = ModelType::from_cli_name(model)
@@ -82,9 +84,10 @@ pub async fn run(
     // resolves to the 6GB bf16 copy and decode streams four times the weights a
     // Q4_K_M file would.
     let mtp = draft == Some(MTP_DRAFT);
-    let load_cfg = (gguf || mtp).then(|| {
-        let mut config = LoadConfigBuilder::new()
-            .prefer_gguf(gguf)
+    let placed = placement != kjarni_cli::Placement::default();
+    let load_cfg = (gguf || mtp || placed).then(|| {
+        let mut config = placement
+            .load(LoadConfigBuilder::new().prefer_gguf(gguf))
             .build()
             .into_inner();
         config.multi_token_prediction = mtp;
@@ -183,7 +186,7 @@ pub async fn run(
     };
 
     // Configure generation
-    let config = build_generation_config(
+    let mut config = build_generation_config(
         max_tokens,
         temperature,
         top_k,
@@ -193,6 +196,7 @@ pub async fn run(
         greedy,
         speculation,
     );
+    config.seed = seed;
 
     if !quiet {
         eprintln!();
@@ -365,6 +369,7 @@ mod tests {
             ModelArchitecture::Whisper,
             ModelArchitecture::Qwen3Asr,
             ModelArchitecture::KyutaiStt,
+            ModelArchitecture::NemotronDiarization,
             ModelArchitecture::Clip,
         ];
 
@@ -385,6 +390,7 @@ mod tests {
                 | ModelArchitecture::Whisper
                 | ModelArchitecture::Qwen3Asr
                 | ModelArchitecture::KyutaiStt
+                | ModelArchitecture::NemotronDiarization
                 | ModelArchitecture::Clip => false,
             };
 

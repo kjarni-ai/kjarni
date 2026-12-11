@@ -1,12 +1,15 @@
 """High-level Transcriber API."""
 
 import os
-from typing import List, NamedTuple, Optional, Sequence, Union
+from enum import IntEnum
+from typing import Callable, List, NamedTuple, Optional, Sequence, Union
 from ctypes import (
-    c_void_p, c_char_p, c_int, c_int32, c_float, c_size_t, c_uint32, byref, POINTER, Structure,
+    CFUNCTYPE, c_void_p, c_char_p, c_int, c_int32, c_float, c_size_t, c_uint32, byref, POINTER,
+    Structure,
 )
 
 from ._ffi import _lib, check_error, encode_or_none, take_string, KjarniDevice
+from .indexer import CancelToken
 
 
 class KjarniTranscriberConfig(Structure):
@@ -17,6 +20,10 @@ class KjarniTranscriberConfig(Structure):
         ("translate", c_int32),
         ("quiet", c_int32),
         ("model_path", c_char_p),
+        ("word_timestamps", c_int32),
+        ("speakers", c_int32),
+        ("prompt", c_char_p),
+        ("max_speakers", c_int32),
     ]
 
 
@@ -25,6 +32,18 @@ class KjarniTranscriptionSegment(Structure):
         ("start", c_float),
         ("end", c_float),
         ("text", c_char_p),
+        ("speaker", c_int32),
+    ]
+
+
+class KjarniTranscriptionWord(Structure):
+    _fields_ = [
+        ("start", c_float),
+        ("end", c_float),
+        ("text", c_char_p),
+        ("speaker", c_int32),
+        ("probability", c_float),
+        ("segment", c_size_t),
     ]
 
 
@@ -35,6 +54,8 @@ class KjarniTranscription(Structure):
         ("duration_secs", c_float),
         ("segments", POINTER(KjarniTranscriptionSegment)),
         ("len", c_size_t),
+        ("words", POINTER(KjarniTranscriptionWord)),
+        ("words_len", c_size_t),
     ]
 
 
@@ -49,6 +70,16 @@ _lib.kjarni_transcriber_transcribe_file.argtypes = [c_void_p, c_char_p, POINTER(
 _lib.kjarni_transcriber_transcribe_pcm.restype = c_int
 _lib.kjarni_transcriber_transcribe_pcm.argtypes = [
     c_void_p, POINTER(c_float), c_size_t, c_uint32, POINTER(KjarniTranscription)
+]
+_PROGRESS_FN = CFUNCTYPE(None, c_int, c_size_t, c_size_t, c_void_p)
+_lib.kjarni_transcriber_transcribe_file_with.restype = c_int
+_lib.kjarni_transcriber_transcribe_file_with.argtypes = [
+    c_void_p, c_char_p, _PROGRESS_FN, c_void_p, c_void_p, POINTER(KjarniTranscription)
+]
+_lib.kjarni_transcriber_transcribe_pcm_with.restype = c_int
+_lib.kjarni_transcriber_transcribe_pcm_with.argtypes = [
+    c_void_p, POINTER(c_float), c_size_t, c_uint32, _PROGRESS_FN, c_void_p, c_void_p,
+    POINTER(KjarniTranscription),
 ]
 _lib.kjarni_transcription_free.restype = None
 _lib.kjarni_transcription_free.argtypes = [KjarniTranscription]
@@ -92,10 +123,46 @@ _lib.kjarni_transcription_vtt.restype = c_int
 _lib.kjarni_transcription_vtt.argtypes = [POINTER(KjarniTranscription), POINTER(c_void_p)]
 
 
+class TranscriptionStage(IntEnum):
+    """What a transcription is doing."""
+    #: Reading and resampling the file.
+    LOADING_AUDIO = 0
+    #: Encoding 30-second window ``current`` of ``total``.
+    ENCODING = 1
+    #: Decoding from window ``current``, of ``total``; most of the time goes here.
+    DECODING = 2
+    #: Joining the windows' text.
+    STITCHING = 3
+    #: Finding who speaks, chunk ``current`` of ``total``, with ``speakers=True``.
+    FINDING_SPEAKERS = 4
+
+
+class TranscriptionProgress(NamedTuple):
+    """How far a transcription has got."""
+    stage: TranscriptionStage
+    #: Items of this stage done, counted from 0.
+    current: int
+    #: Items in this stage; 0 when not known.
+    total: int
+
+
 class LiveWord(NamedTuple):
     """A word heard live, and when it was spoken, in seconds from the session's start."""
     text: str
     start: float
+
+
+class Word(NamedTuple):
+    """A word of a transcript and when it was spoken, in seconds from the start."""
+    #: The word with its leading space and attached punctuation.
+    text: str
+    start: float
+    end: float
+    #: Who said it, as in :attr:`Segment.speaker`.
+    speaker: Optional[int] = None
+    #: How sure the model was of the word, 0 to 1: Whisper's mean probability
+    #: of its tokens. None for models that give none (Kyutai).
+    probability: Optional[float] = None
 
 
 class Segment(NamedTuple):
@@ -103,6 +170,12 @@ class Segment(NamedTuple):
     start: float
     end: float
     text: str
+    #: Who said it, numbered from 0 in the order speakers are first heard, with
+    #: ``speakers=True``; otherwise None. Subtitles label a segment with a
+    #: speaker as ``Speaker 1``, numbered from 1.
+    speaker: Optional[int] = None
+    #: Its words, with ``word_timestamps=True`` or ``speakers=True``.
+    words: Sequence[Word] = ()
 
 
 class Transcript(NamedTuple):
@@ -156,6 +229,7 @@ def _c_segments(segments: Sequence[Segment]):
         c_segments[i].start = seg.start
         c_segments[i].end = seg.end
         c_segments[i].text = text_bytes
+        c_segments[i].speaker = -1 if seg.speaker is None else seg.speaker
     return c_segments, encoded
 
 
@@ -191,7 +265,7 @@ def _decode(b: Optional[bytes]) -> str:
 
 
 class Transcriber:
-    """Speech to text with Whisper.
+    """Speech to text with Whisper, Kyutai or Qwen3-ASR.
 
     Example:
         >>> transcriber = Transcriber(language="en")
@@ -206,22 +280,51 @@ class Transcriber:
         device: str = "cpu",
         quiet: bool = False,
         model_path: Optional[Union[str, os.PathLike]] = None,
+        word_timestamps: bool = False,
+        speakers: bool = False,
+        prompt: Optional[str] = None,
+        max_speakers: int = 0,
     ):
-        """Load a Whisper model, downloading it on first use.
+        """Load a speech-to-text model (Whisper, Kyutai or Qwen3-ASR), downloading it on first use.
 
         Args:
-            model: e.g. "whisper-small" (the default) or "whisper-large-v3"
+            model: e.g. "whisper-small" (the default), "whisper-large-v3-turbo",
+                "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b"
             language: ISO code such as "en" or "is"; None detects it from the audio
             translate: Translate the speech into English instead of transcribing it
             device: "cpu" or "gpu"
             quiet: Suppress progress output
-            model_path: A local folder holding a Whisper model in the Hugging Face
-                layout, used instead of `model`
+            model_path: A local folder holding a Whisper, Kyutai or Qwen3-ASR
+                model, used instead of `model` (which is ignored when set). The
+                folder's own config decides the model family:
+                `config-moshi-server.toml` (in the folder or `model/`) or
+                `config.json` with `"model_type": "stt"` loads Kyutai,
+                `"whisper"` loads Whisper, and `"qwen3_asr"` loads Qwen3-ASR.
+                For example, a local Icelandic Kyutai fine-tune loads with
+                `Transcriber(model_path="/path/to/kyutai-icelandic")` and works
+                with `live()`.
+            word_timestamps: Time each word: segments then have `words`.
+            speakers: Say who speaks: each segment and word gets a `speaker`,
+                and a segment is split where its speaker changes. Loads NVIDIA's
+                Nemotron 3 Diarization with the model (a 400 MB download on first
+                use), and times words as `word_timestamps` does.
+            prompt: Text the model should expect, such as the names, places and
+                terms in the recording, spelled as they should be written. Whisper
+                reads it as if it were said just before the recording; a
+                sentence in the style of the transcript works better than a bare
+                list. Qwen3-ASR reads it as its context. Kyutai takes no prompt.
+            max_speakers: With `speakers`, at most this many speakers: the voices
+                heard longest are kept, and the words of the others go to whoever
+                is heard nearest them. 0 for no limit.
         """
         config = _lib.kjarni_transcriber_config_default()
         config.device = KjarniDevice.GPU if device == "gpu" else KjarniDevice.CPU
         config.translate = 1 if translate else 0
         config.quiet = 1 if quiet else 0
+        config.word_timestamps = 1 if word_timestamps else 0
+        config.speakers = 1 if speakers else 0
+        config.max_speakers = max_speakers
+        config.prompt = encode_or_none(prompt)
         if model:
             config.model_name = model.encode("utf-8")
         config.language = encode_or_none(language)
@@ -236,24 +339,78 @@ class Transcriber:
             _lib.kjarni_transcriber_free(self._handle)
             self._handle = None
 
-    def transcribe_file(self, path: str) -> Transcript:
-        """Transcribe a wav, mp3, flac, ogg, m4a, mp4 or aac file."""
-        raw = KjarniTranscription()
-        check_error(_lib.kjarni_transcriber_transcribe_file(self._handle, str(path).encode("utf-8"), byref(raw)))
-        return self._take(raw)
+    def transcribe_file(
+        self,
+        path: str,
+        *,
+        on_progress: Optional[Callable[[TranscriptionProgress], None]] = None,
+        cancel: Optional[CancelToken] = None,
+    ) -> Transcript:
+        """Transcribe a wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba or mkv file.
 
-    def transcribe(self, samples: Sequence[float], sample_rate: int) -> Transcript:
+        Args:
+            on_progress: Told how far the transcription has got, on the calling
+                thread. An exception from it stops the transcription, through
+                ``cancel`` when given, and is raised.
+            cancel: Cancelling it, from another thread, stops the transcription
+                with a ``KjarniException``: within a token while Whisper
+                decodes, and at the next chunk otherwise.
+        """
+        path_bytes = str(path).encode("utf-8")
+        return self._controlled(
+            on_progress, cancel,
+            lambda cb, token, raw: _lib.kjarni_transcriber_transcribe_file_with(
+                self._handle, path_bytes, cb, None, token, raw))
+
+    def transcribe(
+        self,
+        samples: Sequence[float],
+        sample_rate: int,
+        *,
+        on_progress: Optional[Callable[[TranscriptionProgress], None]] = None,
+        cancel: Optional[CancelToken] = None,
+    ) -> Transcript:
         """Transcribe mono samples in -1..1 at any sample rate.
 
         Accepts a list or any buffer of float32, such as a NumPy array, which is
-        passed without copying.
+        passed without copying. ``on_progress`` and ``cancel`` are as for
+        :meth:`transcribe_file`.
         """
         if sample_rate <= 0:
             raise ValueError("sample_rate must be positive")
         buf = _float_buffer(samples)
+        return self._controlled(
+            on_progress, cancel,
+            lambda cb, token, raw: _lib.kjarni_transcriber_transcribe_pcm_with(
+                self._handle, buf, len(buf), sample_rate, cb, None, token, raw))
+
+    def _controlled(self, on_progress, cancel, call) -> Transcript:
+        """Runs ``call(callback, token, raw)`` with ``on_progress`` as the
+        callback, kept alive for the call, and a token that ``cancel`` or an
+        exception from ``on_progress`` cancels."""
+        errors = []
+        # An exception cannot cross into native code: it is kept, the work
+        # cancelled through a token of our own, and raised afterwards.
+        own = CancelToken() if on_progress is not None and cancel is None else None
+        token = cancel or own
+
+        def report(stage, current, total, _user_data):
+            if errors:
+                return
+            try:
+                on_progress(TranscriptionProgress(TranscriptionStage(stage), current, total))
+            except BaseException as e:  # noqa: BLE001, raised after the call
+                errors.append(e)
+                if token is not None:
+                    token.cancel()
+
+        callback = _PROGRESS_FN(report) if on_progress is not None else _PROGRESS_FN()
         raw = KjarniTranscription()
-        check_error(_lib.kjarni_transcriber_transcribe_pcm(
-            self._handle, buf, len(buf), sample_rate, byref(raw)))
+        code = call(callback, token._handle if token is not None else None, byref(raw))
+        if errors:
+            _lib.kjarni_transcription_free(raw)
+            raise errors[0]
+        check_error(code)
         return self._take(raw)
 
     def live(self, sample_rate: int) -> "LiveTranscription":
@@ -261,7 +418,8 @@ class Transcriber:
 
         Push mono samples at `sample_rate` as they arrive and get back the words
         they complete, about half a second behind the speech. Needs a streaming
-        model, "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR raise.
+        Kyutai model, such as "kyutai-stt-1b-en-fr" or a local Kyutai folder via
+        `model_path`; Whisper and Qwen3-ASR raise.
 
         Example:
             >>> transcriber = Transcriber("kyutai-stt-1b-en-fr")
@@ -279,9 +437,18 @@ class Transcriber:
     @staticmethod
     def _take(raw: KjarniTranscription) -> Transcript:
         try:
+            speaker = lambda s: s if s >= 0 else None
+            words: List[List[Word]] = [[] for _ in range(raw.len)]
+            for i in range(raw.words_len):
+                w = raw.words[i]
+                if w.segment < raw.len:
+                    words[w.segment].append(Word(
+                        _decode(w.text), w.start, w.end, speaker(w.speaker),
+                        None if w.probability < 0 else w.probability,
+                    ))
             segments = [
-                Segment(s.start, s.end, _decode(s.text))
-                for s in (raw.segments[i] for i in range(raw.len))
+                Segment(s.start, s.end, _decode(s.text), speaker(s.speaker), words[i])
+                for i, s in ((i, raw.segments[i]) for i in range(raw.len))
             ]
             return Transcript(_decode(raw.text), _decode(raw.language), raw.duration_secs, segments)
         finally:

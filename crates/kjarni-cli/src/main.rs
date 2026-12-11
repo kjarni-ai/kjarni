@@ -58,6 +58,7 @@ async fn main() -> Result<()> {
             min_p,
             repetition_penalty,
             greedy,
+            seed,
             gpu,
             no_stream,
             quiet,
@@ -65,6 +66,7 @@ async fn main() -> Result<()> {
             draft,
             draft_tokens,
             prompt_lookup,
+            placement,
         } => {
             commands::generate::run(
                 prompt.as_deref(),
@@ -77,6 +79,7 @@ async fn main() -> Result<()> {
                 min_p,
                 repetition_penalty,
                 greedy,
+                seed,
                 gpu,
                 no_stream,
                 quiet,
@@ -84,6 +87,7 @@ async fn main() -> Result<()> {
                 draft.as_deref(),
                 draft_tokens,
                 prompt_lookup,
+                placement,
             )
             .await
         }
@@ -196,6 +200,7 @@ async fn main() -> Result<()> {
             cors,
             prefix_cache,
             gpu,
+            placement,
             live_streams,
             quiet,
         } => {
@@ -242,6 +247,7 @@ async fn main() -> Result<()> {
                 api_key,
                 cors,
                 gpu,
+                placement,
                 prefix_cache,
                 live_streams,
                 quiet,
@@ -255,6 +261,10 @@ async fn main() -> Result<()> {
             language,
             translate,
             timestamps,
+            speakers,
+            max_speakers,
+            prompt,
+            carry_prompt,
             format,
             max_tokens,
             no_stream,
@@ -268,6 +278,10 @@ async fn main() -> Result<()> {
                 language.as_deref(),
                 translate,
                 timestamps,
+                speakers,
+                max_speakers,
+                prompt.as_deref(),
+                carry_prompt,
                 &format,
                 max_tokens,
                 no_stream,
@@ -393,6 +407,7 @@ async fn main() -> Result<()> {
             context,
             think,
             quiet,
+            placement,
         } => {
             commands::agent::run(commands::agent::AgentArgs {
                 context,
@@ -412,6 +427,7 @@ async fn main() -> Result<()> {
                 think,
                 quiet,
                 list_sessions: sessions,
+                placement,
             })
             .await
         }
@@ -429,6 +445,7 @@ async fn main() -> Result<()> {
             draft_tokens,
             think,
             context,
+            placement,
         } => {
             commands::chat::run(
                 &model,
@@ -443,6 +460,7 @@ async fn main() -> Result<()> {
                 draft_tokens,
                 think,
                 context,
+                placement,
             )
             .await
         }
@@ -454,8 +472,9 @@ async fn main() -> Result<()> {
             kjarni_cli::ImageCommands::Index {
                 inputs,
                 output,
+                gpu,
                 quiet,
-            } => commands::image::index(&inputs, &output, quiet).await,
+            } => commands::image::index(&inputs, &output, gpu, quiet).await,
             kjarni_cli::ImageCommands::Search {
                 index_path,
                 query,

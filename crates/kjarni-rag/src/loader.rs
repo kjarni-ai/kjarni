@@ -70,6 +70,13 @@ pub const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png"];
 /// the sentence encoder, image chunks through CLIP.
 pub const KIND_KEY: &str = "kind";
 pub const KIND_IMAGE: &str = "image";
+/// [`KIND_KEY`]'s value for a passage of a recording's transcript.
+pub const KIND_TRANSCRIPT: &str = "transcript";
+
+/// Metadata keys holding when a transcript passage's speech starts and ends,
+/// in seconds from the start of the recording.
+pub const START_KEY: &str = "start";
+pub const END_KEY: &str = "end";
 
 /// Metadata key holding a chunk's file as an absolute path. `source` keeps the path as
 /// the caller typed it, which is what they recognise but differs between runs, so this

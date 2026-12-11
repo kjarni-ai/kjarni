@@ -12,6 +12,8 @@ pub mod gpt2;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kyutai_stt;
 pub mod mistral;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod nemotron_diarization;
 pub mod phi;
 pub mod qwen;
 pub mod qwen3_5;

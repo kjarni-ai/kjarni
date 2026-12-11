@@ -37,6 +37,19 @@ impl GpuDecoderSelfAttention {
         }
     }
 
+    /// With the head size and score scale of `meta`; see
+    /// [`super::ops::attention_shape`].
+    pub fn from_meta(context: &Arc<WgpuContext>, meta: &crate::traits::ModelMetadata) -> Self {
+        let (head_dim, scale) = super::ops::attention_shape(meta);
+        let num_heads = meta.num_attention_heads as u32;
+        Self {
+            // Decoder self-attention has equal Q and KV heads (no GQA for BART/GPT-2)
+            ops: AttentionOps::with_shape(context, num_heads, num_heads, head_dim, scale),
+            concatenate: GpuConcatenate::new(context),
+            slice: GpuSlice::new(context),
+        }
+    }
+
     /// Returns the underlying attention operations for advanced usage.
     pub fn ops(&self) -> &AttentionOps {
         &self.ops
@@ -53,8 +66,32 @@ impl GpuDecoderSelfAttention {
         cache_len: usize,
         pool: &mut GpuTensorPool,
     ) -> Result<DecoderSelfAttentionOutput> {
-        let (_, _, _hidden_size) = hidden_states.dims3();
+        self.forward_biased(
+            encoder,
+            hidden_states,
+            weights,
+            attention_mask,
+            cached_kv,
+            cache_len,
+            None,
+            pool,
+        )
+    }
 
+    /// [`Self::forward`] with `position_bias` added to the scores, as
+    /// [`AttentionOps::attention`] takes it: `[heads * new tokens, keys]`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn forward_biased(
+        &self,
+        encoder: &mut crate::gpu::GpuEncoder,
+        hidden_states: &GpuTensor,
+        weights: &GpuAttentionWeights,
+        attention_mask: &GpuTensor,
+        cached_kv: Option<(&GpuTensor, &GpuTensor)>,
+        cache_len: usize,
+        position_bias: Option<&GpuTensor>,
+        pool: &mut GpuTensorPool,
+    ) -> Result<DecoderSelfAttentionOutput> {
         // Project Q, K, V from input
         let q_proj = self.ops.project(
             encoder,
@@ -113,7 +150,7 @@ impl GpuDecoderSelfAttention {
             Some(attention_mask),
             true,      // is_causal = true for decoder
             cache_len, // position_offset for causal mask
-            None,
+            position_bias,
             pool,
         );
 

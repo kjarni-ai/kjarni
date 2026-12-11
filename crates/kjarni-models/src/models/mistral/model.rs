@@ -1,3 +1,4 @@
+use kjarni_transformers::LoadedEmbeddings;
 // Filesystem paths are a native-only concern: the wasm builds load from bytes.
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -69,6 +70,7 @@ impl DecoderModelFactory for MistralModel {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuDecoder>>, Option<Box<dyn GpuDecoder>>)> {
         let mut cpu = None;
         let mut gpu = None;
@@ -91,6 +93,7 @@ impl DecoderModelFactory for MistralModel {
                     layout.clone(),
                     rope.gpu.clone(),
                     load_config,
+                    embeddings,
                 )?) as Box<dyn GpuDecoder>);
             }
             #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
@@ -302,6 +305,7 @@ impl DecoderLanguageModel for MistralModel {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
     }
 }

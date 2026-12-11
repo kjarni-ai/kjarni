@@ -739,9 +739,9 @@ impl WasmTranscriber {
     }
 }
 
-/// Decodes a WAV, MP3, FLAC or OGG Vorbis file, named by `format`, to the
-/// 16 kHz mono samples `WasmTranscriber` takes, as the native library reads
-/// a file.
+/// Decodes a WAV, MP3, FLAC, Ogg (Vorbis or Opus), AAC, WebM or Matroska
+/// file, named by `format`, to the 16 kHz mono samples `WasmTranscriber`
+/// takes, as the native library reads a file.
 #[wasm_bindgen]
 pub fn decode_audio_file(bytes: &[u8], format: &str) -> Result<Vec<f32>, JsValue> {
     decode_audio(bytes, format).map_err(|e| JsValue::from_str(&e.to_string()))
@@ -1320,9 +1320,9 @@ impl WasmModel {
     pub async fn from_type(model_type: WasmModelType) -> Result<WasmModel, JsValue> {
         let (weights_url, config_url, tokenizer_url) = match model_type {
             WasmModelType::MiniLML6V2 => (
-                "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/model.safetensors",
-                "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/config.json",
-                "https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
+                "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/model.safetensors",
+                "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/config.json",
+                "https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/main/tokenizer.json",
             ),
         };
 

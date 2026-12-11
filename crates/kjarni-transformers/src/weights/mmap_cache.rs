@@ -117,6 +117,9 @@ pub struct MappedF32Table {
     rows: usize,
     cols: usize,
     full: OnceLock<Arc<ndarray::Array2<f32>>>,
+    /// Counts the weights' folder as in use (see `folder_in_use`) while the
+    /// table maps its file.
+    _open: Option<Arc<super::model_weights::OpenFolder>>,
 }
 
 #[cfg(target_endian = "little")]
@@ -137,7 +140,14 @@ impl MappedF32Table {
             rows,
             cols,
             full: OnceLock::new(),
+            _open: None,
         })
+    }
+
+    /// The table, holding `open` for as long as it lives.
+    pub(crate) fn holding(mut self, open: Option<Arc<super::model_weights::OpenFolder>>) -> Self {
+        self._open = open;
+        self
     }
 
     pub fn shape(&self) -> [usize; 2] {

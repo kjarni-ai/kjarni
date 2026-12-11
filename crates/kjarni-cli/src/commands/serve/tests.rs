@@ -184,6 +184,24 @@ mod sampling {
         assert_eq!(o.top_p, Some(0.5));
     }
 
+    /// OpenAI's `seed` reaches the sampler from both endpoints.
+    #[test]
+    fn the_seed_reaches_the_overrides() {
+        let body = r#"{"messages": [], "temperature": 1.0, "seed": 1234}"#;
+        let request: super::super::generation::ChatRequest = serde_json::from_str(body).unwrap();
+        assert_eq!(request.sampling.overrides().unwrap().seed, Some(1234));
+
+        let body = r#"{"prompt": "Hi", "seed": 18446744073709551615}"#;
+        let request: super::super::generation::CompletionRequest =
+            serde_json::from_str(body).unwrap();
+        assert_eq!(request.sampling.overrides().unwrap().seed, Some(u64::MAX));
+
+        let body = r#"{"prompt": "Hi"}"#;
+        let request: super::super::generation::CompletionRequest =
+            serde_json::from_str(body).unwrap();
+        assert_eq!(request.sampling.overrides().unwrap().seed, None);
+    }
+
     #[test]
     fn a_sampling_value_that_is_not_a_number_is_refused() {
         let body = r#"{"messages": [], "temperature": "hot"}"#;
@@ -545,6 +563,12 @@ mod audio_files {
         assert_eq!(audio_format(Some("voice.M4A"), b"").unwrap(), "m4a");
         assert_eq!(audio_format(None, b"\0\0\0\x20ftypM4A ").unwrap(), "m4a");
         assert_eq!(audio_format(None, b"\0\0\0\x18ftypmp42").unwrap(), "m4a");
+        assert_eq!(audio_format(Some("call.webm"), b"").unwrap(), "webm");
+        assert_eq!(audio_format(Some("note.OPUS"), b"").unwrap(), "opus");
+        assert_eq!(
+            audio_format(None, b"\x1A\x45\xDF\xA3\x01\0\0\0").unwrap(),
+            "webm"
+        );
         assert_eq!(
             audio_format(None, &[0xFF, 0xF1, 0x50, 0x80]).unwrap(),
             "aac"
@@ -553,9 +577,14 @@ mod audio_files {
 
     #[test]
     fn unsupported_formats_are_named_in_the_error() {
-        let e = audio_format(Some("voice.opus"), b"\x1aE\xdf\xa3").unwrap_err();
-        assert!(e.message.contains("'opus'"), "{}", e.message);
+        let e = audio_format(Some("voice.wma"), b"\0\0\0\0").unwrap_err();
+        assert!(e.message.contains("'wma'"), "{}", e.message);
         assert!(e.message.contains("m4a"), "{}", e.message);
+        assert!(
+            e.message.contains("opus") && e.message.contains("webm"),
+            "{}",
+            e.message
+        );
     }
 
     #[test]
@@ -574,11 +603,13 @@ mod audio_files {
                     start: 0.0,
                     end: 1.5,
                     text: " Hello there.".into(),
+                    ..Default::default()
                 },
                 TranscriptionSegment {
                     start: 61.25,
                     end: 3725.004,
                     text: " General Kenobi.".into(),
+                    ..Default::default()
                 },
             ],
             language: "en".into(),
@@ -613,6 +644,7 @@ mod audio_files {
                     start: 0.0,
                     end: 1.0,
                     text: "   ".into(),
+                    ..Default::default()
                 },
                 TranscriptionSegment {
                     start: 10.0,
@@ -621,6 +653,7 @@ mod audio_files {
                            hotel india juliet kilo lima mike november \
                            oscar papa quebec."
                         .into(),
+                    ..Default::default()
                 },
             ],
             language: "en".into(),
@@ -651,6 +684,7 @@ mod audio_files {
             &result(),
             Format::VerboseJson,
             kjarni::transcriber::Task::Transcribe,
+            false,
         );
         assert_eq!(response.status(), StatusCode::OK);
         let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
@@ -663,6 +697,49 @@ mod audio_files {
         assert_eq!(segs.len(), 2);
         assert_eq!(segs[0]["id"], 0);
         assert_eq!(segs[1]["id"], 1);
+        assert!(segs[0].get("speaker").is_none());
+        assert!(body.get("words").is_none());
+    }
+
+    /// Asked for words, `verbose_json` lists them as OpenAI does (`word`,
+    /// `start`, `end`), with the speaker and probability where there are.
+    #[tokio::test]
+    async fn verbose_json_gives_words_and_speakers() {
+        use kjarni::transcriber::TranscriptionWord;
+        let mut result = result();
+        result.segments[0].speaker = Some(1);
+        result.segments[0].words = vec![
+            TranscriptionWord {
+                text: " Hello".into(),
+                start: 0.0,
+                end: 0.5,
+                speaker: Some(1),
+                probability: Some(0.75),
+            },
+            TranscriptionWord {
+                text: " there.".into(),
+                start: 0.5,
+                end: 1.5,
+                ..Default::default()
+            },
+        ];
+        let response = super::super::audio::render(
+            &result,
+            Format::VerboseJson,
+            kjarni::transcriber::Task::Transcribe,
+            true,
+        );
+        let bytes = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+        let body: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(body["segments"][0]["speaker"], 1);
+        assert!(body["segments"][1].get("speaker").is_none());
+        assert_eq!(
+            body["words"],
+            json!([
+                { "word": " Hello", "start": 0.0, "end": 0.5, "speaker": 1, "probability": 0.75 },
+                { "word": " there.", "start": 0.5, "end": 1.5 },
+            ])
+        );
     }
 }
 
@@ -1612,6 +1689,135 @@ mod with_models {
         assert_eq!(status, StatusCode::OK);
         let srt = String::from_utf8(srt).unwrap();
         assert!(srt.starts_with("1\n00:00:"), "{srt}");
+    }
+
+    /// A multipart upload of `file` from the repository's fixtures, with
+    /// `fields`.
+    fn upload(file: &str, fields: &[(&str, &str)]) -> Request<Body> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kjarni/tests/fixtures")
+            .join(file);
+        let boundary = "kjarniboundary";
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            body.extend(
+                format!("--{boundary}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n")
+                    .as_bytes(),
+            );
+        }
+        body.extend(
+            format!(
+                "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{file}\"\r\n\r\n"
+            )
+            .as_bytes(),
+        );
+        body.extend(std::fs::read(&path).unwrap());
+        body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
+        Request::post("/v1/audio/transcriptions")
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={boundary}"),
+            )
+            .body(Body::from(body))
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn bad_speaker_and_granularity_fields_are_refused() {
+        for (field, value) in [
+            ("speakers", "yes"),
+            ("max_speakers", "0"),
+            ("max_speakers", "two"),
+            ("timestamp_granularities[]", "sentence"),
+        ] {
+            let (status, body) = send(app(), upload("speech.wav", &[(field, value)])).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{field}={value}");
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            let param = body["error"]["param"].as_str().unwrap();
+            assert!(field.starts_with(param), "{field}: {body}");
+        }
+    }
+
+    /// Kennedy, a LibriVox reader, then Kennedy again, through the server: the
+    /// same speakers and words as the library gives, in OpenAI's shape.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads whisper-small and nemotron-diarization"]
+    async fn speakers_and_word_times_match_the_library() {
+        let fields = [
+            ("model", "whisper-small"),
+            ("language", "en"),
+            ("response_format", "verbose_json"),
+            ("speakers", "true"),
+            ("timestamp_granularities[]", "word"),
+            ("timestamp_granularities[]", "segment"),
+        ];
+        let (status, body) = send(app(), upload("two_speakers.flac", &fields)).await;
+        assert_eq!(status, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kjarni/tests/fixtures/two_speakers.flac");
+        let want = kjarni::transcriber::Transcriber::builder("whisper-small")
+            .language("en")
+            .speakers(true)
+            .quiet()
+            .build()
+            .await
+            .unwrap()
+            .transcribe_file(&path)
+            .unwrap();
+        let segments = body["segments"].as_array().unwrap();
+        assert_eq!(segments.len(), want.segments.len());
+        for (got, want) in segments.iter().zip(&want.segments) {
+            assert_eq!(got["text"], want.text);
+            assert_eq!(got["speaker"], json!(want.speaker.unwrap()));
+        }
+        let words = body["words"].as_array().unwrap();
+        let want: Vec<_> = want.segments.iter().flat_map(|s| &s.words).collect();
+        assert_eq!(words.len(), want.len());
+        for (got, want) in words.iter().zip(want) {
+            assert_eq!(got["word"], want.text);
+            assert_eq!(got["start"], json!(want.start));
+            assert_eq!(got["speaker"], json!(want.speaker.unwrap()));
+            assert_eq!(got["probability"], json!(want.probability.unwrap()));
+        }
+
+        // A limit of one speaker gives every word to speaker 0.
+        let fields = [
+            ("model", "whisper-small"),
+            ("language", "en"),
+            ("response_format", "verbose_json"),
+            ("max_speakers", "1"),
+            ("timestamp_granularities[]", "word"),
+        ];
+        let (status, body) = send(app(), upload("two_speakers.flac", &fields)).await;
+        assert_eq!(status, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert!(
+            body["words"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|w| w["speaker"] == 0),
+            "{body}"
+        );
+
+        // WebVTT names each cue's speaker in a voice span.
+        let (status, vtt) = send(
+            app(),
+            upload(
+                "two_speakers.flac",
+                &[
+                    ("model", "whisper-small"),
+                    ("response_format", "vtt"),
+                    ("speakers", "true"),
+                ],
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let vtt = String::from_utf8(vtt).unwrap();
+        assert!(vtt.contains("<v Speaker 2>"), "{vtt}");
     }
 }
 

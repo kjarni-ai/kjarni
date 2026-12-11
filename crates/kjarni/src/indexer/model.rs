@@ -2,10 +2,12 @@ use crate::embedder::Embedder;
 use crate::indexer::{
     IndexInfo, IndexStats, IndexerBuilder, IndexerError, IndexerResult, SyncStats,
 };
+use crate::transcriber::{AUDIO_EXTENSIONS, Transcriber, TranscriptionSegment};
 use anyhow::Result;
 use kjarni_rag::{
-    DocumentLoader, IndexBuild, IndexConfig, IndexReader, IndexWriter, LoaderConfig, Progress,
-    ProgressCallback, ProgressStage, SOURCE_PATH_KEY, SplitterConfig, is_index_dir, source_path,
+    Chunk, ChunkMetadata, DocumentLoader, END_KEY, IndexBuild, IndexConfig, IndexReader,
+    IndexWriter, KIND_KEY, KIND_TRANSCRIPT, LoaderConfig, Progress, ProgressCallback,
+    ProgressStage, SOURCE_PATH_KEY, START_KEY, SplitterConfig, is_index_dir, source_path,
 };
 use kjarni_transformers::Device;
 use std::collections::{HashMap, HashSet};
@@ -26,6 +28,109 @@ pub struct Indexer {
     quiet: bool,
     progress_callback: Option<ProgressCallback>,
     cancel_token: Option<watch::Receiver<bool>>,
+    /// Transcribes recordings, with [`IndexerBuilder::audio`].
+    recordings: Option<Recordings>,
+}
+
+/// The size a recording may reach before it is skipped, whatever the limit for
+/// text files: an hour of compressed audio is tens of megabytes, a video
+/// gigabytes, and only the speech is read.
+pub const MAX_RECORDING_BYTES: usize = 4 * 1024 * 1024 * 1024;
+
+/// What transcribes recordings, its model loaded on the first one.
+struct Recordings {
+    model: String,
+    device: Device,
+    quiet: bool,
+    transcriber: tokio::sync::OnceCell<Transcriber>,
+}
+
+impl Recordings {
+    async fn transcriber(&self) -> Result<&Transcriber> {
+        self.transcriber
+            .get_or_try_init(|| async {
+                let mut builder = Transcriber::builder(&self.model).timestamps(true);
+                if self.device == Device::Wgpu {
+                    builder = builder.gpu();
+                }
+                if self.quiet {
+                    builder = builder.quiet();
+                }
+                Ok(builder.build().await?)
+            })
+            .await
+    }
+}
+
+/// Whether `path` is a recording, by its extension.
+fn is_recording(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| AUDIO_EXTENSIONS.contains(&e.to_lowercase().as_str()))
+}
+
+/// The most speech a transcript passage spans, so the time a search shows is
+/// near where its words are said.
+pub const MAX_PASSAGE_SECS: f32 = 30.0;
+
+/// A recording's transcript as passages of whole segments, up to `chunk_size`
+/// characters and [`MAX_PASSAGE_SECS`] each, with when their speech starts and
+/// ends. A recording with no
+/// speech is one passage holding its file name, so it is still found by name and
+/// not transcribed again until it changes.
+pub(crate) fn transcript_chunks(
+    path: &Path,
+    segments: &[TranscriptionSegment],
+    chunk_size: usize,
+    duration: f32,
+) -> Vec<Chunk> {
+    let mut passages: Vec<(String, f32, f32)> = Vec::new();
+    for segment in segments {
+        let text = segment.text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        match passages.last_mut() {
+            Some((passage, start, end))
+                if passage.len() + 1 + text.len() <= chunk_size
+                    && segment.end - *start <= MAX_PASSAGE_SECS =>
+            {
+                passage.push(' ');
+                passage.push_str(text);
+                *end = segment.end;
+            }
+            _ => passages.push((text.to_string(), segment.start, segment.end)),
+        }
+    }
+    if passages.is_empty() {
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().replace(['_', '-', '.'], " "))
+            .unwrap_or_default();
+        passages.push((name, 0.0, duration));
+    }
+
+    let total = passages.len();
+    let file = source_path(path);
+    passages
+        .into_iter()
+        .enumerate()
+        .map(|(i, (text, start, end))| {
+            let metadata = ChunkMetadata {
+                source: Some(path.display().to_string()),
+                chunk_index: Some(i),
+                total_chunks: Some(total),
+                custom: HashMap::from([
+                    (KIND_KEY.to_string(), KIND_TRANSCRIPT.to_string()),
+                    (SOURCE_PATH_KEY.to_string(), file.clone()),
+                    (START_KEY.to_string(), format!("{start:.2}")),
+                    (END_KEY.to_string(), format!("{end:.2}")),
+                ]),
+                ..Default::default()
+            };
+            Chunk::new(text).with_metadata(metadata)
+        })
+        .collect()
 }
 
 fn unix_time() -> u64 {
@@ -147,6 +252,12 @@ impl Indexer {
             quiet: builder.quiet,
             progress_callback: builder.progress_callback,
             cancel_token: builder.cancel_token,
+            recordings: builder.transcription_model.map(|model| Recordings {
+                model,
+                device: builder.device,
+                quiet: builder.quiet,
+                transcriber: tokio::sync::OnceCell::new(),
+            }),
         })
     }
 
@@ -364,7 +475,7 @@ impl Indexer {
                 Some(&file_path.to_string_lossy()),
             );
 
-            match loader.load_file(file_path) {
+            match self.load_file(&loader, file_path).await {
                 Ok(chunks) => {
                     files_processed += 1;
                     let stamp = file_stamp(file_path);
@@ -537,7 +648,7 @@ impl Indexer {
                 Some(&file_path.to_string_lossy()),
             );
 
-            match loader.load_file(file_path) {
+            match self.load_file(&loader, file_path).await {
                 Ok(chunks) => {
                     replaced.insert(source_path(file_path));
                     let stamp = file_stamp(file_path);
@@ -648,7 +759,7 @@ impl Indexer {
                     continue;
                 }
                 if let Some(max_size) = self.loader_config.max_file_size
-                    && let max_size = kjarni_rag::size_limit(&candidate, max_size)
+                    && let max_size = self.size_limit(&candidate, max_size)
                     && let Ok(metadata) = candidate.metadata()
                     && metadata.len() as usize > max_size
                 {
@@ -669,6 +780,36 @@ impl Indexer {
         Ok(files)
     }
 
+    /// A file's chunks: a recording's transcript when recordings are indexed,
+    /// otherwise what the loader reads.
+    async fn load_file(&self, loader: &DocumentLoader, path: &Path) -> Result<Vec<Chunk>> {
+        if let Some(recordings) = &self.recordings
+            && is_recording(path)
+        {
+            if !self.quiet {
+                eprintln!("Transcribing {}", path.display());
+            }
+            let transcriber = recordings.transcriber().await?;
+            let transcript = transcriber.transcribe_file(path)?;
+            return Ok(transcript_chunks(
+                path,
+                &transcript.segments,
+                self.chunk_size,
+                transcript.duration_secs,
+            ));
+        }
+        loader.load_file(path)
+    }
+
+    /// The largest size `path` may have when text files may have `text_limit` bytes.
+    fn size_limit(&self, path: &Path, text_limit: usize) -> usize {
+        if self.recordings.is_some() && is_recording(path) {
+            text_limit.max(MAX_RECORDING_BYTES)
+        } else {
+            kjarni_rag::size_limit(path, text_limit)
+        }
+    }
+
     fn is_supported_file(&self, path: &Path) -> bool {
         let ext = path
             .extension()
@@ -679,6 +820,7 @@ impl Indexer {
             Some(ext) => {
                 if self.loader_config.extensions.is_empty() {
                     kjarni_rag::is_readable(&ext)
+                        || (self.recordings.is_some() && AUDIO_EXTENSIONS.contains(&ext.as_str()))
                 } else {
                     self.loader_config.extensions.iter().any(|e| e == &ext)
                 }
@@ -810,6 +952,113 @@ fn indexed_stamps(index_path: &str) -> IndexerResult<HashMap<String, Option<Stri
         }
     }
     Ok(stamps)
+}
+
+#[cfg(test)]
+mod transcript_tests {
+    use super::*;
+
+    fn segment(start: f32, end: f32, text: &str) -> TranscriptionSegment {
+        TranscriptionSegment {
+            start,
+            end,
+            text: text.to_string(),
+            words: Vec::new(),
+            speaker: None,
+        }
+    }
+
+    fn meta(chunk: &Chunk, key: &str) -> String {
+        chunk.metadata.custom.get(key).cloned().unwrap_or_default()
+    }
+
+    /// Whole segments fill a passage up to the chunk size, and each passage
+    /// runs from its first segment's start to its last one's end.
+    #[test]
+    fn segments_become_timed_passages() {
+        let segments = [
+            segment(0.0, 4.5, " Four score and seven years ago"),
+            segment(4.5, 9.0, " our fathers brought forth"),
+            segment(9.0, 9.5, "  "),
+            segment(9.5, 14.25, " a new nation, conceived in liberty"),
+        ];
+        let chunks = transcript_chunks(Path::new("/talks/gettysburg.mp3"), &segments, 60, 14.3);
+        let texts: Vec<_> = chunks.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(
+            texts,
+            [
+                "Four score and seven years ago our fathers brought forth",
+                "a new nation, conceived in liberty"
+            ]
+        );
+        let times: Vec<_> = chunks
+            .iter()
+            .map(|c| (meta(c, START_KEY), meta(c, END_KEY)))
+            .collect();
+        assert_eq!(
+            times,
+            [
+                ("0.00".to_string(), "9.00".to_string()),
+                ("9.50".to_string(), "14.25".to_string())
+            ]
+        );
+        for (i, chunk) in chunks.iter().enumerate() {
+            assert_eq!(meta(chunk, KIND_KEY), KIND_TRANSCRIPT);
+            assert_eq!(
+                meta(chunk, SOURCE_PATH_KEY),
+                source_path(Path::new("/talks/gettysburg.mp3"))
+            );
+            assert_eq!(chunk.metadata.chunk_index, Some(i));
+            assert_eq!(chunk.metadata.total_chunks, Some(2));
+        }
+    }
+
+    /// A passage ends before it would span more than 30 seconds of speech,
+    /// however few characters it holds.
+    #[test]
+    fn a_passage_spans_at_most_thirty_seconds() {
+        let segments: Vec<_> = (0..8)
+            .map(|i| segment(i as f32 * 10.0, i as f32 * 10.0 + 9.0, "Mm."))
+            .collect();
+        let chunks = transcript_chunks(Path::new("long.mp3"), &segments, 512, 80.0);
+        let starts: Vec<_> = chunks.iter().map(|c| meta(c, START_KEY)).collect();
+        assert_eq!(starts, ["0.00", "30.00", "60.00"]);
+        assert_eq!(meta(&chunks[0], END_KEY), "29.00");
+        assert_eq!(chunks[0].text, "Mm. Mm. Mm.");
+    }
+
+    /// A segment longer than the chunk size is a passage of its own, not split.
+    #[test]
+    fn a_long_segment_is_one_passage() {
+        let long = "word ".repeat(40);
+        let segments = [segment(0.0, 1.0, "short"), segment(1.0, 20.0, &long)];
+        let chunks = transcript_chunks(Path::new("a.wav"), &segments, 50, 20.0);
+        assert_eq!(chunks.len(), 2);
+        assert_eq!(chunks[1].text, long.trim());
+    }
+
+    /// A recording with no speech is one passage named after the file, so it
+    /// keeps its place in the index and is not transcribed again unchanged.
+    #[test]
+    fn a_silent_recording_is_found_by_its_name() {
+        let chunks = transcript_chunks(Path::new("/r/team_standup-2026.m4a"), &[], 512, 61.5);
+        assert_eq!(chunks.len(), 1);
+        assert_eq!(chunks[0].text, "team standup 2026");
+        assert_eq!(meta(&chunks[0], START_KEY), "0.00");
+        assert_eq!(meta(&chunks[0], END_KEY), "61.50");
+    }
+
+    #[test]
+    fn recordings_are_known_by_extension() {
+        for name in [
+            "a.mp3", "b.WAV", "c.m4a", "d.mp4", "e.mkv", "f.webm", "g.mov", "h.flac",
+        ] {
+            assert!(is_recording(Path::new(name)), "{name}");
+        }
+        for name in ["a.md", "b.pdf", "c", "d.mp3.txt"] {
+            assert!(!is_recording(Path::new(name)), "{name}");
+        }
+    }
 }
 
 #[cfg(test)]

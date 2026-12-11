@@ -183,7 +183,9 @@ impl ClassifierBuilder {
 
     /// Set custom labels for the model.
     ///
-    /// Labels must be in the same order as the model's output indices.
+    /// Labels must be in the same order as the model's output indices. With a
+    /// zero-shot model such as `minilm-zeroshot`, they are instead the labels
+    /// to choose from, any number of them, and `classify` picks among them.
     pub fn labels<S: Into<String>>(mut self, labels: Vec<S>) -> Self {
         self.label_config = Some(LabelConfig::new(
             labels.into_iter().map(|s| s.into()).collect(),

@@ -245,7 +245,7 @@ using var embedder = new Embedder("minilm-l6-v2", device: "gpu");
 
 GPU inference uses WebGPU: Vulkan on Linux, DX12 or Vulkan on Windows, Metal on macOS. It uses
 whichever adapter the platform already provides, so there is no toolkit to install, and the
-results match the CPU's. `Translator` runs on the CPU only for now.
+results match the CPU's.
 
 ## Configuration
 

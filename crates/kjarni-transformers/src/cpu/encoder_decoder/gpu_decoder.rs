@@ -7,20 +7,15 @@ use crate::{
     WgpuContext,
     cache::Cache,
     encoder_decoder::{
-        config::Seq2SeqDecoderConfig,
+        config::{PositionEncodingType, Seq2SeqDecoderConfig},
         traits::{GpuCrossAttentionKVCache, GpuCrossDecoder, GpuCrossDecoderOutput},
     },
     gpu::{
         GpuTensor, GpuTensorPool,
         cache::GpuBeamKVCache,
-        normalization::{
-            GpuLayerNorm, GpuLayerNormWeights, GpuNormalization, GpuNormalizationWeights,
-        },
+        normalization::{GpuNormalization, GpuNormalizationWeights},
     },
-    gpu_ops::blocks::{
-        GpuFeedForward, GpuFeedForwardStd, GpuFeedForwardWeights, GpuFeedForwardWeightsStd,
-        attention::GpuAttentionWeights, layers::GpuCrossDecoderLayer,
-    },
+    gpu_ops::blocks::{attention::GpuAttentionWeights, layers::GpuCrossDecoderLayer},
     models::base::ModelLoadConfig,
     tensor::DType,
     traits::{ModelConfig, ModelLayout, ModelMetadata},
@@ -40,6 +35,9 @@ pub struct Seq2SeqGPUDecoder {
     final_ln_weights: Option<GpuNormalizationWeights>,
 
     pre_norm: bool,
+
+    /// T5's relative position bias, added to every layer's self-attention.
+    relative_bias: Option<crate::cpu::relative_position_bias::T5RelativePositionBias>,
 
     pub meta: ModelMetadata,
     pub layout: ModelLayout,
@@ -99,6 +97,22 @@ impl Seq2SeqGPUDecoder {
             (None, None)
         };
 
+        let relative_bias = match decoder_config.position_encoding {
+            PositionEncodingType::RelativeBias {
+                num_buckets,
+                max_distance,
+            } => Some(
+                crate::cpu::relative_position_bias::T5RelativePositionBias::new(
+                    weights,
+                    "decoder",
+                    false,
+                    num_buckets,
+                    max_distance,
+                )?,
+            ),
+            _ => None,
+        };
+
         log::debug!(
             "Seq2SeqGpuDecoder built: {} layers, embed_norm={}, final_norm={}",
             layers.len(),
@@ -114,6 +128,7 @@ impl Seq2SeqGPUDecoder {
             final_layer_norm,
             final_ln_weights,
             pre_norm: decoder_config.pre_norm,
+            relative_bias,
             meta,
             layout,
         })
@@ -126,52 +141,19 @@ impl Seq2SeqGPUDecoder {
         meta: &ModelMetadata,
         target_dt: Option<DType>,
     ) -> Result<(Option<GpuNormalization>, Option<GpuNormalizationWeights>)> {
-        if let (Some(w_key), Some(b_key)) = (
-            &decoder_layout.embedding_norm_weight,
-            &decoder_layout.embedding_norm_bias,
-        ) {
-            log::debug!("Loading decoder embedding LayerNorm: {} / {}", w_key, b_key);
-            let norm = GpuNormalization::LayerNorm(GpuLayerNorm::new(context, meta.norm_eps));
-            let weights_gpu = GpuNormalizationWeights::LayerNorm(GpuLayerNormWeights::new(
-                GpuTensor::from_model_weights(
-                    context,
-                    weights,
-                    w_key,
-                    target_dt,
-                    "dec_embed_ln_w",
-                )?,
-                GpuTensor::from_model_weights(
-                    context,
-                    weights,
-                    b_key,
-                    target_dt,
-                    "dec_embed_ln_b",
-                )?,
-            )?);
-            Ok((Some(norm), Some(weights_gpu)))
-        } else if let Some(w_key) = &decoder_layout.embedding_norm_weight {
-            log::debug!("Loading decoder embedding RMSNorm: {}", w_key);
-            let norm = GpuNormalization::LayerNorm(GpuLayerNorm::new(context, meta.norm_eps));
-            let weights_gpu = GpuNormalizationWeights::LayerNorm(GpuLayerNormWeights::new(
-                GpuTensor::from_model_weights(
-                    context,
-                    weights,
-                    w_key,
-                    target_dt,
-                    "dec_embed_ln_w",
-                )?,
-                GpuTensor::zeros(
-                    context,
-                    vec![meta.hidden_size],
-                    target_dt.unwrap_or(DType::F32),
-                    "dec_embed_ln_b_zero",
-                )?,
-            )?);
-            Ok((Some(norm), Some(weights_gpu)))
-        } else {
+        let Some(w_key) = &decoder_layout.embedding_norm_weight else {
             log::warn!("normalize_embeddings=true but no decoder embedding norm weights in layout");
-            Ok((None, None))
-        }
+            return Ok((None, None));
+        };
+        let (norm, weights) = super::gpu_parts::norm(
+            context,
+            weights,
+            meta,
+            w_key,
+            decoder_layout.embedding_norm_bias.as_deref(),
+            target_dt,
+        )?;
+        Ok((Some(norm), Some(weights)))
     }
 
     fn build_final_norm(
@@ -181,50 +163,19 @@ impl Seq2SeqGPUDecoder {
         meta: &ModelMetadata,
         target_dt: Option<DType>,
     ) -> Result<(Option<GpuNormalization>, Option<GpuNormalizationWeights>)> {
-        if let Some(w_key) = &decoder_layout.final_norm_weight {
-            let b_key = decoder_layout.final_norm_bias.as_deref();
-            log::debug!("Loading decoder final LayerNorm: {} / {:?}", w_key, b_key);
-
-            let norm = GpuNormalization::LayerNorm(GpuLayerNorm::new(context, meta.norm_eps));
-            let weights_gpu = if let Some(b) = b_key {
-                GpuNormalizationWeights::LayerNorm(GpuLayerNormWeights::new(
-                    GpuTensor::from_model_weights(
-                        context,
-                        weights,
-                        w_key,
-                        target_dt,
-                        "dec_final_ln_w",
-                    )?,
-                    GpuTensor::from_model_weights(
-                        context,
-                        weights,
-                        b,
-                        target_dt,
-                        "dec_final_ln_b",
-                    )?,
-                )?)
-            } else {
-                GpuNormalizationWeights::LayerNorm(GpuLayerNormWeights::new(
-                    GpuTensor::from_model_weights(
-                        context,
-                        weights,
-                        w_key,
-                        target_dt,
-                        "dec_final_ln_w",
-                    )?,
-                    GpuTensor::zeros(
-                        context,
-                        vec![meta.hidden_size],
-                        target_dt.unwrap_or(DType::F32),
-                        "dec_final_ln_b_zero",
-                    )?,
-                )?)
-            };
-            Ok((Some(norm), Some(weights_gpu)))
-        } else {
+        let Some(w_key) = &decoder_layout.final_norm_weight else {
             log::warn!("final_layer_norm=true but no decoder final norm weights in layout");
-            Ok((None, None))
-        }
+            return Ok((None, None));
+        };
+        let (norm, weights) = super::gpu_parts::norm(
+            context,
+            weights,
+            meta,
+            w_key,
+            decoder_layout.final_norm_bias.as_deref(),
+            target_dt,
+        )?;
+        Ok((Some(norm), Some(weights)))
     }
 
     fn build_layers(
@@ -257,31 +208,19 @@ impl Seq2SeqGPUDecoder {
                 meta.hidden_size,
             )?;
 
-            let self_attn_norm =
-                GpuNormalization::LayerNorm(GpuLayerNorm::new(context, meta.norm_eps));
-
-            let self_attn_ln_weights =
-                GpuNormalizationWeights::LayerNorm(GpuLayerNormWeights::new(
-                    GpuTensor::from_model_weights(
-                        context,
-                        weights,
-                        &layer_layout.self_attn.norm_weight.replace("{}", &i_str),
-                        target_dt,
-                        "sa_ln_w",
-                    )?,
-                    GpuTensor::from_model_weights(
-                        context,
-                        weights,
-                        &layer_layout
-                            .self_attn
-                            .norm_bias
-                            .as_ref()
-                            .ok_or_else(|| anyhow!("Layer {} missing self_attn norm_bias", i))?
-                            .replace("{}", &i_str),
-                        target_dt,
-                        "sa_ln_b",
-                    )?,
-                )?);
+            let (self_attn_norm, self_attn_ln_weights) = super::gpu_parts::norm(
+                context,
+                weights,
+                meta,
+                &layer_layout.self_attn.norm_weight.replace("{}", &i_str),
+                layer_layout
+                    .self_attn
+                    .norm_bias
+                    .as_ref()
+                    .map(|b| b.replace("{}", &i_str))
+                    .as_deref(),
+                target_dt,
+            )?;
 
             let cross_layout = layer_layout
                 .cross_attn
@@ -297,66 +236,41 @@ impl Seq2SeqGPUDecoder {
                 meta.hidden_size,
             )?;
 
-            let cross_attn_norm =
-                GpuNormalization::LayerNorm(GpuLayerNorm::new(context, meta.norm_eps));
+            let (cross_attn_norm, cross_attn_ln_weights) = super::gpu_parts::norm(
+                context,
+                weights,
+                meta,
+                &cross_layout.norm_weight.replace("{}", &i_str),
+                cross_layout
+                    .norm_bias
+                    .as_ref()
+                    .map(|b| b.replace("{}", &i_str))
+                    .as_deref(),
+                target_dt,
+            )?;
 
-            let cross_attn_ln_weights =
-                GpuNormalizationWeights::LayerNorm(GpuLayerNormWeights::new(
-                    GpuTensor::from_model_weights(
-                        context,
-                        weights,
-                        &cross_layout.norm_weight.replace("{}", &i_str),
-                        target_dt,
-                        "ca_ln_w",
-                    )?,
-                    GpuTensor::from_model_weights(
-                        context,
-                        weights,
-                        &cross_layout
-                            .norm_bias
-                            .as_ref()
-                            .ok_or_else(|| anyhow!("Layer {} missing cross_attn norm_bias", i))?
-                            .replace("{}", &i_str),
-                        target_dt,
-                        "ca_ln_b",
-                    )?,
-                )?);
+            let (feedforward, ff_weights) = super::gpu_parts::feed_forward(
+                context,
+                weights,
+                meta,
+                &layer_layout.ffn,
+                i,
+                target_dt,
+            )?;
 
-            let feedforward =
-                GpuFeedForward::Standard(GpuFeedForwardStd::new(context, meta.activation)?);
-
-            let ff_weights =
-                GpuFeedForwardWeights::Standard(GpuFeedForwardWeightsStd::from_layout(
-                    context,
-                    weights,
-                    &layer_layout.ffn,
-                    i,
-                    target_dt,
-                )?);
-
-            let ffn_norm = GpuNormalization::LayerNorm(GpuLayerNorm::new(context, meta.norm_eps));
-
-            let ffn_ln_weights = GpuNormalizationWeights::LayerNorm(GpuLayerNormWeights::new(
-                GpuTensor::from_model_weights(
-                    context,
-                    weights,
-                    &layer_layout.ffn.norm_weight.replace("{}", &i_str),
-                    target_dt,
-                    "ffn_ln_w",
-                )?,
-                GpuTensor::from_model_weights(
-                    context,
-                    weights,
-                    &layer_layout
-                        .ffn
-                        .norm_bias
-                        .as_ref()
-                        .ok_or_else(|| anyhow!("Layer {} missing ffn norm_bias", i))?
-                        .replace("{}", &i_str),
-                    target_dt,
-                    "ffn_ln_b",
-                )?,
-            )?);
+            let (ffn_norm, ffn_ln_weights) = super::gpu_parts::norm(
+                context,
+                weights,
+                meta,
+                &layer_layout.ffn.norm_weight.replace("{}", &i_str),
+                layer_layout
+                    .ffn
+                    .norm_bias
+                    .as_ref()
+                    .map(|b| b.replace("{}", &i_str))
+                    .as_deref(),
+                target_dt,
+            )?;
 
             layers.push(GpuCrossDecoderLayer::new(
                 context,
@@ -409,6 +323,24 @@ impl Seq2SeqGPUDecoder {
         let mut current_hidden = hidden_states.clone();
         let mut new_self_attn_kvs = Vec::with_capacity(end_layer - start_layer);
 
+        let past = cache
+            .as_ref()
+            .map(|c| c.get_seq_length())
+            .unwrap_or(position_offset);
+        let position_bias = match &self.relative_bias {
+            Some(bias) => {
+                let queries = hidden_states.shape()[1];
+                Some(super::gpu_parts::relative_bias(
+                    &self.context,
+                    bias,
+                    queries,
+                    past + queries,
+                    past,
+                )?)
+            }
+            None => None,
+        };
+
         for i in start_layer..end_layer {
             let layer = &self.layers[i];
 
@@ -425,10 +357,7 @@ impl Seq2SeqGPUDecoder {
 
             // Get self-attention cache for this layer
             let cached_kv = cache.as_ref().and_then(|c| c.get_layer_tensors(i));
-            let cache_len = cache
-                .as_ref()
-                .map(|c| c.get_seq_length())
-                .unwrap_or(position_offset);
+            let cache_len = past;
 
             let forward = if self.pre_norm {
                 GpuCrossDecoderLayer::forward_prenorm
@@ -444,6 +373,7 @@ impl Seq2SeqGPUDecoder {
                 None, // the encoder is never padded: BART's batch of one, Whisper's fixed 30 s
                 cached_kv,
                 cache_len,
+                position_bias.as_ref(),
                 pool,
             )?;
 

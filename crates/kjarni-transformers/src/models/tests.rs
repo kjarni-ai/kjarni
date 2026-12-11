@@ -160,6 +160,18 @@ fn test_architecture_grouping() {
 }
 
 #[test]
+fn every_model_is_in_a_listed_group() {
+    for model in ModelType::all() {
+        assert!(
+            ModelType::DISPLAY_GROUPS.contains(&model.display_group()),
+            "{} is in '{}', which DISPLAY_GROUPS does not list",
+            model.cli_name(),
+            model.display_group()
+        );
+    }
+}
+
+#[test]
 fn test_display_group() {
     assert_eq!(
         ModelType::Llama3_2_1B_Instruct.display_group(),
@@ -180,8 +192,67 @@ fn test_repo_id_extraction() {
     assert_eq!(model.repo_id(), "kjarni-ai/Llama-3.2-1B-Instruct");
 
     let bert = ModelType::MiniLML6V2;
-    // URL: https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2/resolve/...
-    assert_eq!(bert.repo_id(), "sentence-transformers/all-MiniLM-L6-v2");
+    // URL: https://huggingface.co/kjarni-ai/all-MiniLM-L6-v2/resolve/...
+    assert_eq!(bert.repo_id(), "kjarni-ai/all-MiniLM-L6-v2");
+}
+
+/// Every registry download comes from the kjarni-ai organization, so a model
+/// keeps downloading when its original repository is renamed, gated or deleted.
+#[test]
+fn registry_downloads_come_from_kjarni_ai() {
+    for model in ModelType::all() {
+        let p = model.info().paths;
+        let urls = [
+            Some(p.weights_url),
+            p.tokenizer_url,
+            Some(p.config_url),
+            p.gguf_url,
+            p.preprocessor_url,
+        ];
+        for url in urls.into_iter().flatten() {
+            assert!(
+                url.starts_with("https://huggingface.co/kjarni-ai/"),
+                "{model:?} downloads {url}"
+            );
+        }
+    }
+}
+
+/// A model's cache folder outlives a move of its download location, so a
+/// model downloaded before the move is not downloaded again.
+#[test]
+fn moved_models_keep_their_cache_folders() {
+    for (model, folder) in [
+        (ModelType::WhisperSmall, "openai_whisper-small"),
+        (
+            ModelType::MiniLML6V2,
+            "sentence-transformers_all-MiniLM-L6-v2",
+        ),
+        (
+            ModelType::MiniLML6V2CrossEncoder,
+            "cross-encoder_ms-marco-MiniLM-L-6-v2",
+        ),
+        (ModelType::Gpt2, "gpt2_resolve"),
+        (
+            ModelType::DistilBertBaseCased,
+            "distilbert-base-cased-distilled-squad_resolve",
+        ),
+        (ModelType::Qwen3_5_27B, "Qwen_Qwen3.5-27B"),
+        (
+            ModelType::Mistral7B_v0_3_Instruct,
+            "mistralai_Mistral-7B-Instruct-v0.3",
+        ),
+        (
+            ModelType::ClipVitBase32,
+            "laion_CLIP-ViT-B-32-laion2B-s34B-b79K",
+        ),
+        (
+            ModelType::NemotronDiarization,
+            "nvidia_Nemotron-3-Diarization",
+        ),
+    ] {
+        assert_eq!(model.cache_folder(), folder, "{model:?}");
+    }
 }
 
 #[test]
@@ -342,4 +413,34 @@ fn test_architecture_categories() {
 fn test_architecture_display_names() {
     assert_eq!(ModelArchitecture::Llama.display_name(), "Llama (Standard)");
     assert_eq!(ModelArchitecture::Mistral.display_name(), "Mistral (SWA)");
+}
+
+/// A model without a vocabulary is downloaded once its config and weights
+/// are; one with a vocabulary also needs its tokenizer.
+#[test]
+fn a_model_without_a_tokenizer_counts_as_downloaded() {
+    let base = tempfile::tempdir().unwrap();
+    for model in [ModelType::NemotronDiarization, ModelType::WhisperSmall] {
+        let dir = model.cache_dir(base.path());
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("config.json"), b"{}").unwrap();
+        std::fs::write(dir.join("model.safetensors"), b"").unwrap();
+    }
+    assert!(ModelType::NemotronDiarization.is_downloaded(base.path()));
+    assert!(!ModelType::WhisperSmall.is_downloaded(base.path()));
+}
+
+/// A first-run progress bar fills against `size_mb`, so for the speech
+/// models it is the size of their weights on Hugging Face, in decimal
+/// megabytes.
+#[test]
+fn speech_models_give_their_download_size() {
+    for (model, mb) in [
+        (ModelType::WhisperSmall, 967),
+        (ModelType::WhisperLargeV3, 3087),
+        (ModelType::WhisperLargeV3Turbo, 1618),
+        (ModelType::NemotronDiarization, 397),
+    ] {
+        assert_eq!(model.info().size_mb, mb, "{model:?}");
+    }
 }

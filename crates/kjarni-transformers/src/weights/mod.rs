@@ -28,11 +28,11 @@ pub use gguf_conversion::{cast_or_copy, raw_to_typed_gguf};
 #[cfg(not(target_arch = "wasm32"))]
 pub use gguf_loader::{GgufHfMapper, GgufLoader};
 
-#[cfg(not(target_arch = "wasm32"))]
-pub use mmap_cache::{clear_mmap_cache, mmap_cache_stats};
 #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
 pub use mmap_cache::MappedF32Table;
-pub use model_weights::{AttentionLayout, ModelWeights, raw_to_typed};
+#[cfg(not(target_arch = "wasm32"))]
+pub use mmap_cache::{clear_mmap_cache, mmap_cache_stats};
+pub use model_weights::{AttentionLayout, ModelWeights, folder_in_use, raw_to_typed};
 #[cfg(not(target_arch = "wasm32"))]
 pub use pytorch_loader::PyTorchLoader;
 pub use safetensors_loader::SafeTensorsLoader;
@@ -56,6 +56,17 @@ pub fn parse_row_range(name: &str) -> Option<(&str, usize, usize)> {
         return None;
     }
     Some((&name[..open], start, end))
+}
+
+/// The vocabulary size of a GGUF file: the rows of its token embedding table,
+/// or `fallback` when the table is missing. llama.cpp's converter writes no
+/// vocabulary-size key, so the table is where the size is.
+pub fn gguf_vocab_size(loader: &dyn WeightLoader, fallback: usize) -> usize {
+    loader
+        .get_raw("model.embed_tokens.weight")
+        .ok()
+        .and_then(|t| t.shape.first().copied())
+        .unwrap_or(fallback)
 }
 
 /// Trait for loading model weights from various file formats
@@ -819,5 +830,53 @@ mod row_range_tests {
     fn a_trailing_bracket_elsewhere_does_not_confuse_it() {
         // The suffix must be at the end; a bracket mid-name is part of the name.
         assert_eq!(parse_row_range("layers[0].weight"), None);
+    }
+}
+
+#[cfg(test)]
+mod vocab_size_tests {
+    use super::*;
+    use crate::tensor::DType;
+    use std::borrow::Cow;
+
+    /// A GGUF-like loader holding only an embedding table of the given shape.
+    struct Embedding(Option<Vec<usize>>);
+
+    impl WeightLoader for Embedding {
+        fn get_raw(&self, name: &str) -> Result<TensorView<'_>> {
+            match (&self.0, name) {
+                (Some(shape), "model.embed_tokens.weight") => Ok(TensorView {
+                    name: name.to_string(),
+                    bytes: Cow::Borrowed(&[]),
+                    shape: shape.clone(),
+                    dtype: DType::F32,
+                }),
+                _ => anyhow::bail!("tensor '{name}' not found"),
+            }
+        }
+        fn contains(&self, name: &str) -> bool {
+            self.0.is_some() && name == "model.embed_tokens.weight"
+        }
+        fn has_metadata(&self) -> bool {
+            true
+        }
+        fn as_any(&self) -> &dyn Any {
+            self
+        }
+    }
+
+    /// Mistral 7B v0.3 has 32768 tokens; the size came out as the 32000
+    /// fallback, and its GGUF failed on the first forward pass.
+    #[test]
+    fn the_vocabulary_size_is_the_embedding_tables_rows() {
+        assert_eq!(
+            gguf_vocab_size(&Embedding(Some(vec![32768, 4096])), 32000),
+            32768
+        );
+        assert_eq!(
+            gguf_vocab_size(&Embedding(Some(vec![32064, 3072])), 151936),
+            32064
+        );
+        assert_eq!(gguf_vocab_size(&Embedding(None), 32000), 32000);
     }
 }

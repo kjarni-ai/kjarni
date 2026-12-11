@@ -11,3 +11,6 @@ rustflags = ['--cfg', 'getrandom_backend="wasm_js"']
 # it, so any job that sets RUSTFLAGS for a Windows build must repeat it.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

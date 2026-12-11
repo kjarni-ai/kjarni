@@ -7,5 +7,5 @@ pub use loader::{
 };
 pub use mel::{
     AudioConvFrontend, AudioPipeline, MelConfig, compute_mel_spectrogram,
-    create_mel_filterbank_librosa, whisper_log_mel_unpadded,
+    create_mel_filterbank_librosa, nemo_log_mel, whisper_log_mel_unpadded,
 };

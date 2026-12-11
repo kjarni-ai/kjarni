@@ -2,9 +2,11 @@ import array
 import unittest
 import wave
 
-from _support import PHOTOS, SPEECH_WAV, TempDir, heavy
+from _support import GETTYSBURG, PHOTOS, SPEECH_WAV, TWO_SPEAKERS, TempDir, heavy
 from kjarni import (
+    CancelToken,
     ImageIndex,
+    TranscriptionStage,
     KjarniException,
     LiveWord,
     Segment,
@@ -132,6 +134,87 @@ class SubtitleFormattingTest(unittest.TestCase):
             )
         timed = Transcript("ignored", "en", 9.0, [Segment(0.0, 1.0, "One.")])
         self.assertEqual(timed.to_srt(), "1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n")
+
+    def test_native_struct_sizes(self):
+        import ctypes
+        from kjarni import transcriber as t
+        if ctypes.sizeof(ctypes.c_void_p) != 8:
+            self.skipTest("sizes are for 64-bit builds")
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionSegment), 24)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionWord), 32)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscription), 56)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriberConfig), 64)
+
+    def test_cues_name_their_speaker(self):
+        segs = [Segment(0.0, 1.5, " Ask not.", speaker=1), Segment(1.5, 2.0, " Hm.")]
+        self.assertEqual(
+            segments_to_srt(segs),
+            "1\n00:00:00,000 --> 00:00:01,500\nSpeaker 2: Ask not.\n\n"
+            "2\n00:00:01,500 --> 00:00:02,000\nHm.\n\n",
+        )
+        self.assertEqual(
+            Transcript("", "en", 2.0, segs).to_vtt(),
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 2>Ask not.\n\n"
+            "00:00:01.500 --> 00:00:02.000\nHm.\n\n",
+        )
+
+
+@heavy
+class SpeakerTest(unittest.TestCase):
+    def test_says_who_speaks_each_word(self):
+        transcriber = Transcriber(language="en", quiet=True, speakers=True)
+        t = transcriber.transcribe_file(TWO_SPEAKERS)
+        turns = []
+        for s in t.segments:
+            self.assertIsNotNone(s.speaker)
+            self.assertTrue(s.words)
+            self.assertTrue(all(w.speaker == s.speaker for w in s.words))
+            if not turns or turns[-1] != s.speaker:
+                turns.append(s.speaker)
+        # Kennedy, the reader, then Kennedy again.
+        self.assertEqual(turns, [0, 1, 0])
+
+    def test_keeps_to_the_most_speakers_given(self):
+        transcriber = Transcriber(language="en", quiet=True, speakers=True, max_speakers=1)
+        t = transcriber.transcribe_file(TWO_SPEAKERS)
+        words = [w for s in t.segments for w in s.words]
+        self.assertTrue(words)
+        self.assertTrue(all(w.speaker == 0 for w in words))
+        # Whisper's words say how sure it was of each.
+        self.assertTrue(all(0.0 <= w.probability <= 1.0 for w in words))
+
+    def test_a_prompt_reaches_the_model(self):
+        transcriber = Transcriber(language="en", quiet=True, prompt="Read by Jon for LibreVox.")
+        t = transcriber.transcribe_file(GETTYSBURG)
+        self.assertIn("This is a LibreVox recording.", t.text)
+
+    def test_reports_progress_and_stops_when_cancelled(self):
+        transcriber = Transcriber(language="en", quiet=True, speakers=True)
+        stages = []
+        t = transcriber.transcribe_file(TWO_SPEAKERS, on_progress=lambda p: stages.append(p.stage))
+        self.assertTrue(t.segments)
+        self.assertEqual(set(stages), set(TranscriptionStage))
+
+        token = CancelToken()
+        seen = []
+
+        def stop_at_decoding(p):
+            seen.append(p.stage)
+            if p.stage == TranscriptionStage.DECODING:
+                token.cancel()
+
+        with self.assertRaises(KjarniException):
+            transcriber.transcribe_file(TWO_SPEAKERS, on_progress=stop_at_decoding, cancel=token)
+        self.assertNotIn(TranscriptionStage.FINDING_SPEAKERS, seen)
+
+        def fail(_):
+            raise RuntimeError("from the handler")
+
+        with self.assertRaisesRegex(RuntimeError, "from the handler"):
+            transcriber.transcribe_file(TWO_SPEAKERS, on_progress=fail)
+        self.assertEqual(transcriber.transcribe_file(TWO_SPEAKERS).text, t.text)
+        words = [w for s in t.segments for w in s.words]
+        self.assertIn((" country.", 0), [(w.text, w.speaker) for w in words])
 
 
 @heavy

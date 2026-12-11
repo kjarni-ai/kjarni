@@ -1,0 +1,53 @@
+{
+ "model": "qwen3-asr-1.7b",
+ "kind": "qwen3-asr",
+ "source": {
+  "repo": "kjarni-ai/Qwen3-ASR-1.7B",
+  "commit": "5dbe89cbc75ce6387ad9b0e22b555ed97e9b4831",
+  "weights_sha256": "2db53c7d81bd9b8cbc6a074e89be2c968a0d373fb4ee68bb1b1e14f7042dfee1"
+ },
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.25.1"
+ },
+ "clips": {
+  "kennedy": {
+   "file": "speech.wav",
+   "start": 0,
+   "end": 11
+  },
+  "two-speakers-29s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 29
+  },
+  "two-speakers-30s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 30
+  }
+ },
+ "transcripts": {
+  "kennedy": {
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+    "reached": null
+   },
+   "language": "English"
+  },
+  "two-speakers-29s": {
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you; ask what you can do for your country. 1863. Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal.",
+    "reached": null
+   },
+   "language": "English"
+  },
+  "two-speakers-30s": {
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you; ask what you can do for your country. 1863. Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal.",
+    "reached": null
+   },
+   "language": "English"
+  }
+ }
+}

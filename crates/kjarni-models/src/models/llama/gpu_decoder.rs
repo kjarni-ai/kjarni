@@ -49,6 +49,7 @@ impl LlamaGpuDecoder {
         layout: ModelLayout,
         gpu_rope: Option<Arc<GpuRoPE>>,
         load_config: ModelLoadConfig,
+        shared: &LoadedEmbeddings,
     ) -> Result<Self> {
         let decoder_layout = layout
             .decoder
@@ -56,8 +57,8 @@ impl LlamaGpuDecoder {
             .expect("Llama layout must have a decoder section");
 
         let target_dtype = load_config.target_dtype;
-        let embeddings = LoadedEmbeddings::new(
-            Some(context),
+        // The pipeline's table, not a second copy of it.
+        let embeddings = shared.sharing_words(
             weights,
             EmbeddingConfig::new(&layout.token_embedding, meta.hidden_size),
             false,

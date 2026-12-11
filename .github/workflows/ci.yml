@@ -7,6 +7,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   RUSTUP_TOOLCHAIN: "1.91.1"
@@ -79,7 +82,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
 
       # One key per job, deliberately. These three jobs download different model
-      # sets (15 here, 9 for csharp-test, 7 for cpp-test) and run concurrently.
+      # sets and run concurrently.
       # `actions/cache` keys are immutable and a job only saves when it missed, so
       # a single shared key is won permanently by whichever job saves first --
       # usually cpp-test, which downloads the least. Every later run would then
@@ -90,7 +93,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/kjarni
-          key: kjarni-models-test-v5
+          key: kjarni-models-test-v7
 
       # Built under the same profile as the tests below so the two share
       # artifacts instead of compiling the dependency graph twice.
@@ -111,6 +114,8 @@ jobs:
           $CLI model download minilm-l6-v2-cross-encoder
           $CLI model download distilbert-base
           $CLI model download flan-t5-base
+          $CLI model download byt5-g2p
+          $CLI model download nemotron-diarization
           $CLI model download opus-mt-en-de
           $CLI model download distilbart-cnn
           $CLI model download qwen2.5-0.5b-instruct
@@ -166,6 +171,43 @@ jobs:
         env:
           KJARNI_KJQ_DIR: /tmp/kjq
         run: cargo test --workspace --profile ci --features kjarni-models/image-io
+
+  # ─── GPU kernels on lavapipe ────────────────────────────────────
+  #
+  # The runners have no GPU. lavapipe, Mesa's Vulkan driver on the CPU, runs the
+  # same WGSL kernels, so the tiny random models that check each architecture
+  # against transformers check the GPU path too. Real models stay with
+  # test-everything.sh: they exceed lavapipe's buffer limits and take hours.
+  #
+  # Every tiny GPU test has `tiny` in its name and is `#[ignore = "GPU
+  # required"]`. The count check fails the job if a rename drops one from the
+  # filter, rather than running fewer tests in silence.
+  gpu-lavapipe:
+    name: GPU (lavapipe)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.91.1"
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install lavapipe
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mesa-vulkan-drivers vulkan-tools
+
+      - name: Show the adapter
+        run: vulkaninfo --summary
+
+      - name: Count the tiny GPU tests
+        run: |
+          n=$(cargo test --profile ci -p kjarni-models -- --ignored --list tiny | grep -c ': test$')
+          echo "$n tiny GPU tests"
+          test "$n" -ge 19
+
+      - name: Tiny models on the GPU
+        run: cargo test --profile ci -p kjarni-models -- --ignored --test-threads=1 tiny
 
   # ─── C# binding tests (the shipped NuGet surface) ───────────────
   csharp-test:
@@ -383,6 +425,9 @@ jobs:
         with:
           go-version-file: crates/kjarni-ffi/bindings/go/go.mod
       - uses: dtolnay/rust-toolchain@stable
+      - name: Test the reference generator
+        working-directory: scripts
+        run: python3 -m unittest test_reference_native -v
       - run: ./scripts/gen-reference.sh target/reference
       - run: tar -czf kjarni-reference.tar.gz -C target/reference .
       - uses: actions/upload-artifact@v7
@@ -845,6 +890,111 @@ jobs:
           name: kjarni-x86_64-windows
           path: dist/
 
+  # ─── Windows aarch64 ────────────────────────────────────────────
+  # Snapdragon laptops run x64 code only under emulation, several times slower
+  # for these kernels. This builds natively on an ARM runner, and runs the NEON
+  # kernels' tests and the smoke test there.
+  build-windows-arm:
+    name: Build (Windows aarch64)
+    runs-on: windows-11-arm
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.91.1"
+          targets: aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-aarch64
+
+      - name: Test the CPU kernels on ARM
+        run: cargo test --profile ci --package kjarni-transformers --lib
+
+      - name: Build CLI
+        run: cargo build --release --package kjarni-cli --target aarch64-pc-windows-msvc
+
+      - name: Build FFI
+        run: cargo build --release --package kjarni-ffi --target aarch64-pc-windows-msvc
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Cache smoke-test models
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/kjarni-models
+          key: kjarni-models-smoke-windows-arm-v1
+      - name: Smoke test
+        env:
+          KJARNI_CACHE_DIR: ${{ runner.temp }}/kjarni-models
+        run: python scripts/smoke_test.py target/aarch64-pc-windows-msvc/release/kjarni.exe
+
+      - name: Prepare artifacts
+        shell: bash
+        run: |
+          mkdir -p dist
+          cp target/aarch64-pc-windows-msvc/release/kjarni.exe dist/
+          cp target/aarch64-pc-windows-msvc/release/kjarni_ffi.dll dist/
+          cp target/aarch64-pc-windows-msvc/release/kjarni_ffi.dll.lib dist/kjarni_ffi.lib
+          cp crates/kjarni-ffi/include/kjarni.h dist/
+          cp crates/kjarni-ffi/include/kjarni.hpp dist/
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: kjarni-aarch64-windows
+          path: dist/
+
+  # ─── Transcription on Windows, through the C# binding ───────────
+  # The other C# runs skip the tests that load a model. Here the DLL each
+  # Windows build ships transcribes the fixtures through the binding a .NET
+  # app uses: Whisper, word times and probabilities, speakers, progress and
+  # cancel, and model downloads.
+  windows-transcribe:
+    name: Transcribe (Windows ${{ matrix.arch }}, C#)
+    needs: [build-windows, build-windows-arm]
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, os: windows-latest }
+          - { arch: aarch64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: kjarni-${{ matrix.arch }}-windows
+          path: dist/
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - name: Cache speech models
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/kjarni-models
+          key: kjarni-models-transcribe-windows-v1
+      - name: Download the speech models
+        env:
+          KJARNI_CACHE_DIR: ${{ runner.temp }}/kjarni-models
+        run: |
+          dist/kjarni.exe model download whisper-small
+          dist/kjarni.exe model download nemotron-diarization
+      - name: Run the C# transcriber tests
+        shell: bash
+        env:
+          KJARNI_CACHE_DIR: ${{ runner.temp }}/kjarni-models
+        run: |
+          cd crates/kjarni-ffi/bindings/csharp
+          dotnet build Kjarni.Tests --configuration Release
+          cp "$GITHUB_WORKSPACE/dist/kjarni_ffi.dll" Kjarni.Tests/bin/Release/net8.0/
+          dotnet test Kjarni.Tests --configuration Release --no-build \
+            --filter "FullyQualifiedName~TranscriberTests|FullyQualifiedName~ModelsTests" \
+            --logger "console;verbosity=normal"
+
   # ─── WASM ──────────────────────────────────────────────────────
   build-wasm:
     name: Build (WASM)
@@ -899,6 +1049,8 @@ jobs:
         build-linux-arm,
         build-macos,
         build-windows,
+        build-windows-arm,
+        windows-transcribe,
         build-wasm,
         reference,
       ]
@@ -926,7 +1078,9 @@ jobs:
           # change), the binaries quietly go back to importing VCRUNTIME140.dll
           # and fail to load on a clean Windows install. Catch it here.
           for f in artifacts/kjarni-x86_64-windows/kjarni_ffi.dll \
-                   artifacts/kjarni-x86_64-windows/kjarni.exe; do
+                   artifacts/kjarni-x86_64-windows/kjarni.exe \
+                   artifacts/kjarni-aarch64-windows/kjarni_ffi.dll \
+                   artifacts/kjarni-aarch64-windows/kjarni.exe; do
             if objdump -p "$f" | grep -i 'DLL Name: vcruntime'; then
               echo "::error::$f imports the Visual C++ runtime"
               exit 1
@@ -952,6 +1106,7 @@ jobs:
           # Windows ships as .zip — sync-nuget.yml and sync-go.yml both unzip
           # this asset. Producing a .tar.gz here silently breaks both syncs.
           (cd kjarni-x86_64-windows && zip -qr ../kjarni-x86_64-windows.zip .)
+          (cd kjarni-aarch64-windows && zip -qr ../kjarni-aarch64-windows.zip .)
           tar -czf kjarni-wasm.tar.gz \
             -C kjarni-wasm .
           sha256sum kjarni-*.tar.gz kjarni-*.zip > SHA256SUMS
@@ -972,6 +1127,7 @@ jobs:
             artifacts/kjarni-aarch64-linux/libkjarni_ffi.so
             artifacts/kjarni-aarch64-macos/libkjarni_ffi.dylib
             artifacts/kjarni-x86_64-windows/kjarni_ffi.dll
+            artifacts/kjarni-aarch64-windows/kjarni_ffi.dll
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v3
@@ -985,6 +1141,7 @@ jobs:
             artifacts/kjarni-aarch64-linux.tar.gz
             artifacts/kjarni-aarch64-macos.tar.gz
             artifacts/kjarni-x86_64-windows.zip
+            artifacts/kjarni-aarch64-windows.zip
             artifacts/kjarni-wasm.tar.gz
             artifacts/kjarni-reference/kjarni-reference.tar.gz
             artifacts/SHA256SUMS
@@ -1118,12 +1275,13 @@ jobs:
           CSHARP_DIR=crates/kjarni-ffi/bindings/csharp/Kjarni
           # Tracked as a symlink to ../runtimes; replace it with real directories.
           rm -rf "$CSHARP_DIR/runtimes"
-          mkdir -p "$CSHARP_DIR"/runtimes/{linux-x64,linux-arm64,osx-arm64,win-x64}/native
+          mkdir -p "$CSHARP_DIR"/runtimes/{linux-x64,linux-arm64,osx-arm64,win-x64,win-arm64}/native
 
           cp artifacts/kjarni-x86_64-linux/libkjarni_ffi.so    "$CSHARP_DIR/runtimes/linux-x64/native/"
           cp artifacts/kjarni-aarch64-linux/libkjarni_ffi.so   "$CSHARP_DIR/runtimes/linux-arm64/native/"
           cp artifacts/kjarni-aarch64-macos/libkjarni_ffi.dylib "$CSHARP_DIR/runtimes/osx-arm64/native/"
           cp artifacts/kjarni-x86_64-windows/kjarni_ffi.dll    "$CSHARP_DIR/runtimes/win-x64/native/"
+          cp artifacts/kjarni-aarch64-windows/kjarni_ffi.dll   "$CSHARP_DIR/runtimes/win-arm64/native/"
 
       - name: Set version from tag
         run: |
@@ -1144,11 +1302,11 @@ jobs:
         run: |
           PKG=$(ls crates/kjarni-ffi/bindings/csharp/Kjarni/nupkg/*.nupkg)
           unzip -l "$PKG"
-          for rid in linux-x64 linux-arm64 osx-arm64 win-x64; do
+          for rid in linux-x64 linux-arm64 osx-arm64 win-x64 win-arm64; do
             unzip -l "$PKG" | grep -q "runtimes/$rid/native/" \
               || { echo "::error::missing native library for $rid"; exit 1; }
           done
-          echo "All four native libraries present."
+          echo "All five native libraries present."
 
       # Kjarni is pushed first: Kjarni.Extensions.AI depends on it, and NuGet
       # rejects a package whose dependency is not yet indexed. The package holds
@@ -1297,6 +1455,9 @@ jobs:
           - artifact: kjarni-x86_64-windows
             libname: kjarni_ffi.dll
             plat: win_amd64
+          - artifact: kjarni-aarch64-windows
+            libname: kjarni_ffi.dll
+            plat: win_arm64
     steps:
       - uses: actions/checkout@v7
 

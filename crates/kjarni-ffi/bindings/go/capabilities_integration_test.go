@@ -3,6 +3,7 @@
 package kjarni
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"os"
@@ -226,8 +227,150 @@ func TestIndexAndSearch(t *testing.T) {
 		}
 	}
 
+	either, err := s.SearchWithOptions(index, "programming", Hybrid,
+		SearchOptions{Filter: &SearchFilter{Sources: []string{"cats.txt", "tea.txt"}}})
+	if err != nil || len(either) == 0 {
+		t.Fatalf("search with a filter = %v, %v", either, err)
+	}
+	for _, h := range either {
+		if src, _ := h.Metadata["source"].(string); strings.HasSuffix(src, "rust.md") {
+			t.Errorf("a filter on cats.txt and tea.txt let through %v", h.Metadata)
+		}
+	}
+	none, err := s.SearchWithOptions(index, "cats", Hybrid,
+		SearchOptions{Filter: &SearchFilter{Must: map[string]string{"chunk_index": "99"}}})
+	if err != nil || len(none) != 0 {
+		t.Errorf("a must pair no chunk has = %v, %v", none, err)
+	}
+
 	if _, err := s.Search(filepath.Join(docs, "nope"), "x", Hybrid); err == nil {
 		t.Error("searching a missing index succeeded")
+	}
+}
+
+func TestTranscriberSpeakers(t *testing.T) {
+	skipHeavy(t)
+	audio := repoFixture(t, "crates/kjarni/tests/fixtures/two_speakers.flac")
+
+	tr, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithSpeakers(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+	got, err := tr.TranscribeFile(audio)
+	if err != nil {
+		t.Fatalf("TranscribeFile: %v", err)
+	}
+	var turns []int
+	country := false
+	for _, s := range got.Segments {
+		if s.Speaker == nil || len(s.Words) == 0 {
+			t.Fatalf("segment without a speaker or words: %+v", s)
+		}
+		for _, w := range s.Words {
+			if w.Speaker == nil || *w.Speaker != *s.Speaker {
+				t.Errorf("word %q is not its segment's speaker's", w.Text)
+			}
+			country = country || (w.Text == " country." && *w.Speaker == 0)
+		}
+		if len(turns) == 0 || turns[len(turns)-1] != *s.Speaker {
+			turns = append(turns, *s.Speaker)
+		}
+	}
+	// Kennedy, the reader, then Kennedy again.
+	if len(turns) != 3 || turns[0] != 0 || turns[1] != 1 || turns[2] != 0 {
+		t.Errorf("turns = %v, want [0 1 0]", turns)
+	}
+	if !country {
+		t.Error(`" country." is not Kennedy's`)
+	}
+}
+
+func TestTranscriberMaxSpeakersAndPrompt(t *testing.T) {
+	skipHeavy(t)
+	speakers := repoFixture(t, "crates/kjarni/tests/fixtures/two_speakers.flac")
+	tr, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithSpeakers(true), WithMaxSpeakers(1))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+	got, err := tr.TranscribeFile(speakers)
+	if err != nil {
+		t.Fatalf("TranscribeFile: %v", err)
+	}
+	for _, s := range got.Segments {
+		for _, w := range s.Words {
+			if w.Speaker == nil || *w.Speaker != 0 {
+				t.Errorf("word %q is not speaker 0's", w.Text)
+			}
+			if w.Probability == nil || *w.Probability < 0 || *w.Probability > 1 {
+				t.Errorf("word %q has probability %v", w.Text, w.Probability)
+			}
+		}
+	}
+
+	gettysburg := repoFixture(t, "crates/kjarni/tests/fixtures/gettysburg_40s.mp3")
+	prompted, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithPrompt("Read by Jon for LibreVox."))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer prompted.Close()
+	text, err := prompted.TranscribeFile(gettysburg)
+	if err != nil {
+		t.Fatalf("TranscribeFile: %v", err)
+	}
+	if !strings.Contains(text.Text, "This is a LibreVox recording.") {
+		t.Errorf("the prompt did not reach the model: %q", text.Text)
+	}
+}
+
+func TestTranscriberProgressAndCancel(t *testing.T) {
+	skipHeavy(t)
+	audio := repoFixture(t, "crates/kjarni/tests/fixtures/two_speakers.flac")
+	tr, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithSpeakers(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+
+	seen := map[TranscriptionStage]bool{}
+	full, err := tr.TranscribeFileContext(context.Background(), audio, func(p TranscriptionProgress) { seen[p.Stage] = true })
+	if err != nil {
+		t.Fatalf("TranscribeFileContext: %v", err)
+	}
+	for s := StageLoadingAudio; s <= StageFindingSpeakers; s++ {
+		if !seen[s] {
+			t.Errorf("stage %d not reported: %v", s, seen)
+		}
+	}
+
+	// Cancelled once decoding starts: it stops before finding speakers.
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	speakers := false
+	_, err = tr.TranscribeFileContext(ctx, audio, func(p TranscriptionProgress) {
+		if p.Stage == StageDecoding {
+			cancel()
+		}
+		speakers = speakers || p.Stage == StageFindingSpeakers
+	})
+	if !errors.Is(err, context.Canceled) || speakers {
+		t.Errorf("cancelled transcription: err %v, found speakers %v", err, speakers)
+	}
+
+	// A panic in the handler stops the work and comes back as itself.
+	func() {
+		defer func() {
+			if v := recover(); v != "from the handler" {
+				t.Errorf("recovered %v", v)
+			}
+		}()
+		_, _ = tr.TranscribeFileContext(context.Background(), audio, func(TranscriptionProgress) { panic("from the handler") })
+	}()
+
+	again, err := tr.TranscribeFileContext(context.Background(), audio, nil)
+	if err != nil || again.Text != full.Text {
+		t.Errorf("after a cancel: %v, %q", err, again.Text)
 	}
 }
 
@@ -471,6 +614,10 @@ func TestChat(t *testing.T) {
 		t.Fatalf("NewChat: %v", err)
 	}
 	defer c.Close()
+	// transformers' tokenizer gives 5 ids for this text.
+	if n, err := c.CountTokens("The capital of Iceland is"); err != nil || n != 5 {
+		t.Errorf("CountTokens = %d, %v; want 5", n, err)
+	}
 	greedy := GreedyGenerationConfig()
 	greedy.MaxNewTokens = 24
 

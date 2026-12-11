@@ -161,3 +161,41 @@ fn an_index_with_the_wrong_dimension_is_rejected() {
     );
     let _ = std::fs::remove_file(&file);
 }
+
+/// Indexing a folder on the GPU gives every photo the vector the CPU gives
+/// it, including the ones that share a GPU batch. A file that cannot be read
+/// is reported and does not shift the others' vectors.
+#[test]
+#[ignore = "GPU required"]
+fn indexing_on_the_gpu_matches_the_cpu() {
+    let (Some(dir), Some(model)) = (photos(), model_dir()) else {
+        eprintln!("skipping: set KJARNI_CLIP_PHOTOS and download clip-vit-base-32");
+        return;
+    };
+    let scratch = tempfile::tempdir().unwrap();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        std::fs::copy(&path, scratch.path().join(path.file_name().unwrap())).unwrap();
+    }
+    std::fs::write(scratch.path().join("0-broken.png"), b"not a png").unwrap();
+
+    let mut cpu = ImageIndex::load(&model).expect("load CLIP");
+    let cpu_report = cpu.add_directory(scratch.path()).expect("scan on the CPU");
+    let context = pollster::block_on(kjarni_transformers::WgpuContext::new()).expect("GPU");
+    let mut gpu = ImageIndex::load_on_gpu(&model, context).expect("load CLIP on the GPU");
+    let gpu_report = gpu.add_directory(scratch.path()).expect("scan on the GPU");
+
+    assert_eq!(gpu_report.added, cpu_report.added);
+    assert_eq!(gpu_report.failures.len(), 1, "{:?}", gpu_report.failures);
+    assert!(cpu_report.added >= 4);
+    for (c, g) in cpu.entries().iter().zip(gpu.entries()) {
+        assert_eq!(c.path, g.path);
+        let worst = c
+            .embedding
+            .iter()
+            .zip(&g.embedding)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0f32, f32::max);
+        assert!(worst < 1e-5, "{}: differs by {worst}", c.path.display());
+    }
+}

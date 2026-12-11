@@ -144,6 +144,68 @@ fn mel_with_frames(audio: &[f32], config: &MelConfig, n_frames: usize) -> Result
     Ok(log_mel)
 }
 
+/// NeMo's log-mel front end at 16 kHz, as transformers'
+/// `NemotronAsrStreamingFeatureExtractor` computes it offline: pre-emphasis,
+/// a 400-sample symmetric Hann window centred in a 512-point transform over
+/// zero-padded audio, a power spectrum, a Slaney mel bank and the natural log
+/// of each value plus 2^-24. No normalization.
+///
+/// Returns `[frames, n_mels]` and the number of valid frames. There is one
+/// frame per hop plus one: the last frame reaches past the audio and is all
+/// zeros, as the extractor masks it.
+pub fn nemo_log_mel(audio: &[f32], n_mels: usize) -> Result<(Array2<f32>, usize)> {
+    const N_FFT: usize = 512;
+    const WIN: usize = 400;
+    const HOP: usize = 160;
+    const PREEMPHASIS: f32 = 0.97;
+    const LOG_GUARD: f32 = 1.0 / 16_777_216.0; // 2^-24
+
+    let half = N_FFT / 2;
+    let mut padded = vec![0f32; audio.len() + N_FFT];
+    for (i, &x) in audio.iter().enumerate() {
+        padded[half + i] = if i == 0 {
+            x
+        } else {
+            x - PREEMPHASIS * audio[i - 1]
+        };
+    }
+
+    let n_frames = 1 + audio.len() / HOP;
+    let valid = audio.len() / HOP;
+
+    // The symmetric window, zero-padded to the transform length on both sides.
+    let offset = (N_FFT - WIN) / 2;
+    let mut window = vec![0f32; N_FFT];
+    for i in 0..WIN {
+        let phase = 2.0 * std::f64::consts::PI * i as f64 / (WIN - 1) as f64;
+        window[offset + i] = (0.5 - 0.5 * phase.cos()) as f32;
+    }
+
+    let mut frames = Array2::<f32>::zeros((valid, N_FFT));
+    for (f, mut row) in frames.outer_iter_mut().enumerate() {
+        let start = f * HOP;
+        for ((out, &sample), &w) in row
+            .iter_mut()
+            .zip(&padded[start..start + N_FFT])
+            .zip(&window)
+        {
+            *out = sample * w;
+        }
+    }
+    let (cos, sin) = dft_tables(N_FFT);
+    let re = frames.dot(&cos);
+    let im = frames.dot(&sin);
+    let power = &re * &re + &im * &im;
+
+    let filters = create_mel_filterbank_librosa(16_000, N_FFT, n_mels, 0.0, 8_000.0)?;
+    let mel = power.dot(&filters.t());
+
+    let mut out = Array2::<f32>::zeros((n_frames, n_mels));
+    out.slice_mut(s![..valid, ..])
+        .assign(&mel.mapv(|x| (x + LOG_GUARD).ln()));
+    Ok((out, valid))
+}
+
 /// Whisper's specific log mel normalization
 fn whisper_log_mel(mel_spec: &Array2<f32>) -> Array2<f32> {
     // Log10 scale
@@ -2237,5 +2299,35 @@ mod unpadded_tests {
         }
         let sum: f64 = mel.iter().map(|&x| x as f64).sum();
         assert!((sum + 4759.2537).abs() < 0.05, "sum {sum}");
+    }
+
+    /// transformers' `NemotronAsrStreamingFeatureExtractor` (the
+    /// nvidia/Nemotron-3-Diarization processor) on the same signal: 1.03 s
+    /// gives 104 frames, of which the last is masked to zero.
+    #[test]
+    fn nemo_log_mel_matches_nemotron_features() {
+        let audio: Vec<f32> = (0..16_480)
+            .map(|i| {
+                let t = i as f64 / 16_000.0;
+                (0.5 * (2.0 * std::f64::consts::PI * 440.0 * t).sin() * (-t).exp()
+                    + 0.2 * (2.0 * std::f64::consts::PI * 1200.0 * t).sin()) as f32
+            })
+            .collect();
+        let (mel, valid) = nemo_log_mel(&audio, 128).unwrap();
+        assert_eq!(mel.dim(), (104, 128));
+        assert_eq!(valid, 103);
+        for ((r, c), want) in [
+            ((0, 0), -7.997_292),
+            ((50, 5), -16.128_696),
+            ((10, 20), -2.222_206_6),
+            ((102, 64), -10.703_963),
+            ((77, 127), -16.635_532),
+            ((103, 3), 0.0),
+        ] {
+            let got = mel[[r, c]];
+            assert!((got - want).abs() < 2e-3, "[{r}, {c}] = {got}, not {want}");
+        }
+        let sum: f64 = mel.iter().map(|&x| x as f64).sum();
+        assert!((sum + 178_418.213).abs() < 1.0, "sum {sum}");
     }
 }

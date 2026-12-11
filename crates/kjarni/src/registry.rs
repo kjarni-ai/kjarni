@@ -1,6 +1,11 @@
 //! Model registry and management
 
 use anyhow::{Result, anyhow};
+use kjarni_transformers::models::watch_downloads;
+pub use kjarni_transformers::models::{
+    DownloadCancelled, DownloadProgress, DownloadWatch, NotDownloaded, auto_download,
+    set_auto_download, set_cache_dir,
+};
 use kjarni_transformers::models::{
     ModelArchitecture, ModelType, download_model_files, format_params, format_size,
     get_default_cache_dir, registry::WeightsFormat,
@@ -104,7 +109,13 @@ pub async fn download_model(name: &str, prefer_gguf: bool, quiet: bool) -> Resul
     );
     announce(&mut std::io::stderr(), quiet, &banner)?;
 
-    download_model_files(&model_dir, &info.paths, format, quiet).await?;
+    kjarni_transformers::models::allow_downloads(download_model_files(
+        &model_dir,
+        &info.paths,
+        format,
+        quiet,
+    ))
+    .await?;
 
     announce(&mut std::io::stderr(), quiet, "\n✓ Download complete!\n")?;
 
@@ -160,6 +171,24 @@ pub fn is_model_downloaded(name: &str) -> Result<bool> {
     Ok(model_type.is_downloaded(&cache_dir))
 }
 
+/// About how many bytes a model's download is, from the registry.
+pub fn model_download_bytes(name: &str) -> Result<u64> {
+    let model_type =
+        ModelType::from_cli_name(name).ok_or_else(|| anyhow!("Unknown model: '{}'", name))?;
+    Ok(model_type.info().size_mb as u64 * 1_000_000)
+}
+
+/// [`download_model`], reporting to and stopped by `watch`. A cancelled
+/// download fails with [`DownloadCancelled`]; what arrived stays, and the next
+/// download resumes from it.
+pub async fn download_model_watched(
+    name: &str,
+    prefer_gguf: bool,
+    watch: std::sync::Arc<DownloadWatch>,
+) -> Result<()> {
+    watch_downloads(watch, download_model(name, prefer_gguf, true)).await
+}
+
 /// Get the cache directory for all models
 pub fn cache_dir() -> PathBuf {
     get_default_cache_dir()
@@ -172,6 +201,111 @@ pub fn model_path(name: &str) -> Result<PathBuf> {
 
     let cache_dir = get_default_cache_dir();
     Ok(model_type.cache_dir(&cache_dir))
+}
+
+fn model_type(name: &str) -> Result<ModelType> {
+    ModelType::from_cli_name(name).ok_or_else(|| anyhow!("Unknown model: '{}'", name))
+}
+
+/// The bytes in the model's folder, a partial download included; 0 when it
+/// has none.
+pub fn model_bytes_on_disk(name: &str) -> Result<u64> {
+    fn walk(dir: &Path) -> u64 {
+        std::fs::read_dir(dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| match e.file_type() {
+                Ok(t) if t.is_dir() => walk(&e.path()),
+                Ok(_) => e.metadata().map_or(0, |m| m.len()),
+                Err(_) => 0,
+            })
+            .sum()
+    }
+    Ok(walk(&model_path(name)?))
+}
+
+/// Whether the model's folder holds an interrupted download: files, but not
+/// all that the model loads from. The next download resumes it.
+pub fn is_model_partial(name: &str) -> Result<bool> {
+    let dir = model_path(name)?;
+    let has_any = std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some());
+    Ok(has_any && !model_type(name)?.has_files(&dir))
+}
+
+/// Whether the model is loaded in this process.
+pub fn is_model_in_use(name: &str) -> Result<bool> {
+    Ok(kjarni_transformers::weights::folder_in_use(&model_path(
+        name,
+    )?))
+}
+
+/// Deletes the model's folder, a partial download included. Returns whether
+/// there was one. Refuses while the model is loaded in this process.
+pub fn delete_model(name: &str) -> Result<bool> {
+    let dir = model_path(name)?;
+    if is_model_in_use(name)? {
+        anyhow::bail!("{name} is loaded in this process; free it before deleting it");
+    }
+    if !dir.exists() {
+        return Ok(false);
+    }
+    std::fs::remove_dir_all(&dir)?;
+    Ok(true)
+}
+
+/// Whether `folder` holds everything the model loads from, as a download
+/// leaves it; what [`import_model`] needs.
+pub fn folder_holds_model(name: &str, folder: &Path) -> Result<bool> {
+    Ok(model_type(name)?.has_files(folder))
+}
+
+/// Copies a model from `folder`, such as one copied from another machine's
+/// cache, into the cache, for a machine with no connection. `folder` must hold
+/// everything the model loads from, as a download would leave it; the files
+/// are copied beside the cache and moved into place once all have arrived,
+/// replacing what was there. Refuses while the model is loaded.
+pub fn import_model(name: &str, folder: &Path) -> Result<()> {
+    let model = model_type(name)?;
+    if !model.has_files(folder) {
+        anyhow::bail!(
+            "{} does not hold {name}: it needs config.json, the tokenizer and the weights \
+             (model.safetensors, or model.safetensors.index.json and every shard it lists)",
+            folder.display()
+        );
+    }
+    if is_model_in_use(name)? {
+        anyhow::bail!("{name} is loaded in this process; free it before replacing it");
+    }
+    let dir = model_path(name)?;
+    let parent = dir.parent().ok_or_else(|| anyhow!("no cache folder"))?;
+    std::fs::create_dir_all(parent)?;
+    let staging = parent.join(format!(".{}.import", model.cache_folder()));
+    if staging.exists() {
+        std::fs::remove_dir_all(&staging)?;
+    }
+    fn copy(from: &Path, to: &Path) -> std::io::Result<()> {
+        std::fs::create_dir_all(to)?;
+        for entry in std::fs::read_dir(from)? {
+            let entry = entry?;
+            let target = to.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                copy(&entry.path(), &target)?;
+            } else {
+                std::fs::copy(entry.path(), target)?;
+            }
+        }
+        Ok(())
+    }
+    if let Err(e) = copy(folder, &staging) {
+        let _ = std::fs::remove_dir_all(&staging);
+        return Err(e.into());
+    }
+    if dir.exists() {
+        std::fs::remove_dir_all(&dir)?;
+    }
+    std::fs::rename(&staging, &dir)?;
+    Ok(())
 }
 
 /// Validate a model name without loading it
@@ -227,7 +361,7 @@ mod tests {
             banner,
             "! GGUF requested but not available for this model. Downloading SafeTensors.\n\
              Downloading minilm-l6-v2...\n  \
-             Repository: sentence-transformers/all-MiniLM-L6-v2\n  \
+             Repository: kjarni-ai/all-MiniLM-L6-v2\n  \
              Format:     SafeTensors (Standard)\n  \
              Size:       ~90 MB\n  \
              Destination: /cache/minilm\n\n"
@@ -706,20 +840,7 @@ mod tests {
     #[test]
     fn test_model_groups_cover_all_models() {
         let all_models = list_models();
-        // Must list every value `display_group()` can return. This is the third
-        // place that list is written out by hand, and the second time adding a
-        // model broke one of them, so any new group needs updating here, in
-        // `kjarni-cli/src/commands/model.rs`, and in `display_group()` itself.
-        let groups = [
-            "LLM (Decoder)",
-            "Seq2Seq",
-            "Embedding",
-            "Image Embedding",
-            "Re-Ranker",
-            "Classifier",
-            "Generation (Decoder)",
-            "Named Entities",
-        ];
+        let groups = ModelType::DISPLAY_GROUPS;
 
         for model in &all_models {
             let group = model.model_type.display_group();

@@ -23,6 +23,7 @@ Example:
     ... )
 """
 
+import json
 from typing import Optional, List, Dict, Any
 from ctypes import c_void_p, c_char_p, c_size_t, c_int32, c_float, c_bool, byref, create_string_buffer
 from dataclasses import dataclass
@@ -137,6 +138,7 @@ class Searcher:
         source_pattern: Optional[str] = None,
         filter_key: Optional[str] = None,
         filter_value: Optional[str] = None,
+        filter: Optional[dict] = None,
     ) -> List[SearchResult]:
         """Search an index.
         
@@ -151,6 +153,11 @@ class Searcher:
             source_pattern: Filter by source file pattern (glob syntax, e.g. "*.md")
             filter_key: Metadata key to filter on
             filter_value: Required value for filter_key
+            filter: Several conditions at once, as a dict with any of "must"
+                (pairs every result has), "should" (a list of such dicts, any
+                one of which is enough), "must_not" (pairs no result has) and
+                "sources" (glob patterns, any one of which matches). Combined
+                with the three arguments above. An unknown key raises.
             
         Returns:
             List of SearchResult objects, sorted by relevance (highest first)
@@ -177,6 +184,14 @@ class Searcher:
             ...     "API reference",
             ...     source_pattern="*.md",
             ... )
+            >>>
+            >>> # Several conditions
+            >>> results = searcher.search(
+            ...     "my_index",
+            ...     "quarterly results",
+            ...     filter={"must": {"lang": "en"}, "must_not": {"draft": "true"},
+            ...             "sources": ["reports/**/*.md", "*.txt"]},
+            ... )
         """
         options = _lib.kjarni_search_options_default()
         
@@ -194,6 +209,8 @@ class Searcher:
             options.filter_key = filter_key.encode("utf-8")
         if filter_value:
             options.filter_value = filter_value.encode("utf-8")
+        if filter:
+            options.filter_json = json.dumps(filter).encode("utf-8")
 
         results = KjarniSearchResults()
         err = _lib.kjarni_searcher_search_with_options(

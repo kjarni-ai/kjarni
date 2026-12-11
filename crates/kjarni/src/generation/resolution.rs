@@ -49,6 +49,10 @@ pub fn resolve_generation_config(
         config.constraint = Some(c.clone());
     }
 
+    if let Some(v) = runtime.seed.or(user.seed) {
+        config.seed = Some(v);
+    }
+
     if let Some(v) = runtime.repetition_penalty {
         config.repetition_penalty = v;
     } else if let Some(v) = user.repetition_penalty {
@@ -114,7 +118,40 @@ mod tests {
             }),
             speculation: None,
             constraint: None,
+            seed: None,
         }
+    }
+
+    #[test]
+    fn the_seed_reaches_the_config_and_the_call_wins() {
+        let defaults = make_default_config();
+        let none = GenerationOverrides::default();
+        assert_eq!(
+            resolve_generation_config(defaults.clone(), &none, &none)
+                .inner
+                .seed,
+            None
+        );
+        let user = GenerationOverrides {
+            seed: Some(1),
+            ..Default::default()
+        };
+        let runtime = GenerationOverrides {
+            seed: Some(2),
+            ..Default::default()
+        };
+        assert_eq!(
+            resolve_generation_config(defaults.clone(), &user, &none)
+                .inner
+                .seed,
+            Some(1)
+        );
+        assert_eq!(
+            resolve_generation_config(defaults, &user, &runtime)
+                .inner
+                .seed,
+            Some(2)
+        );
     }
 
     #[test]

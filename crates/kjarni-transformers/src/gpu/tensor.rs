@@ -83,9 +83,37 @@ impl GpuTensor {
         target_dt: Option<DType>,
         label: &str,
     ) -> Result<Self> {
-        use ndarray::s;
+        // A stacked `[experts, rows, cols]` tensor counts `experts * rows`
+        // rows, which the loader takes without reading the rest.
+        let full = if weights.tensor_shape(base_name)?.len() > 2 {
+            let part = weights.get_typed_tensor(&format!("{base_name}[{start}:{end}]"))?;
+            return Self::from_model_weight_rows_of(
+                ctx,
+                base_name,
+                part,
+                0,
+                end - start,
+                target_dt,
+                label,
+            );
+        } else {
+            weights.get_typed_tensor(base_name)?
+        };
+        Self::from_model_weight_rows_of(ctx, base_name, full, start, end, target_dt, label)
+    }
 
-        let full = weights.get_typed_tensor(base_name)?;
+    /// Uploads rows `start..end` of `full`, the 2-D tensor `base_name`.
+    #[allow(clippy::too_many_arguments)]
+    fn from_model_weight_rows_of(
+        ctx: &Arc<WgpuContext>,
+        base_name: &str,
+        full: CpuTensor,
+        start: usize,
+        end: usize,
+        target_dt: Option<DType>,
+        label: &str,
+    ) -> Result<Self> {
+        use ndarray::s;
         let rows = full.shape().first().copied().unwrap_or(0);
         anyhow::ensure!(
             end <= rows && start < end,
@@ -143,7 +171,14 @@ impl GpuTensor {
         // where other decoders ship them separately. The CPU factory understands the
         // same syntax; without it here the GPU path fails with "tensor not found" on a
         // name the CPU path loads happily.
-        if let Some((base, start, end)) = crate::weights::parse_row_range(name) {
+        // A quantized tensor's rows are whole blocks, so its row range takes the
+        // packed paths below, as one expert of a llama.cpp mixture of experts
+        // does: the loader borrows just those rows.
+        if let Some((base, start, end)) = crate::weights::parse_row_range(name)
+            && !weights
+                .tensor_dtype(name)
+                .is_ok_and(|dt| dt.is_quantized() && target_dt.is_none_or(|t| t == dt))
+        {
             return Self::from_model_weight_rows(ctx, weights, base, start, end, target_dt, label);
         }
 
@@ -742,6 +777,7 @@ impl GpuTensor {
         });
 
         crate::gpu_ops::context::drain(device);
+        self.context.check_out_of_memory()?;
 
         rx.receive()
             .await

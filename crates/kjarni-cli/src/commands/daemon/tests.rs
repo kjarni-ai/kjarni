@@ -1188,6 +1188,10 @@ fn install_carries_allowed_hosts_into_the_startup_entry() {
     let options = super::InstallOptions {
         model: None,
         gpu: false,
+        placement: kjarni_cli::Placement {
+            cpu_moe: true,
+            ..Default::default()
+        },
         cpu: false,
         full_precision: false,
         port: 7710,
@@ -1207,6 +1211,16 @@ fn install_carries_allowed_hosts_into_the_startup_entry() {
     let at = args.iter().position(|a| a == "--allow-host").unwrap();
     assert_eq!(args[at + 1], "box.tail1234.ts.net");
     assert!(args.contains(&"--gpu".to_string()));
+    // What stays in RAM goes with --gpu, and only with it.
+    assert!(args.contains(&"--cpu-moe".to_string()));
+    assert!(!args.contains(&"--cpu-embeddings".to_string()));
+    let on_cpu = super::run_arguments(
+        &options,
+        false,
+        std::path::Path::new("/home/ada/kjarni"),
+        std::path::Path::new("/tmp/daemon.log"),
+    );
+    assert!(!on_cpu.contains(&"--cpu-moe".to_string()));
     // The daemon loads the saved model, so a change in the web UI lasts.
     assert!(!args.contains(&"--model".to_string()));
 }
@@ -1810,6 +1824,11 @@ fn max_tokens_and_context_reach_every_chat_model_the_daemon_loads() {
         model: None,
         model_path: None,
         gpu: true,
+        placement: kjarni_cli::Placement {
+            cpu_moe: true,
+            cpu_embeddings: true,
+            n_cpu_moe: None,
+        },
         full_precision: false,
         think: false,
         port: 7710,
@@ -1828,6 +1847,7 @@ fn max_tokens_and_context_reach_every_chat_model_the_daemon_loads() {
     assert_eq!(chat.max_tokens, 12_000);
     assert_eq!(chat.context, Some(8_000));
     assert!(chat.gpu && !chat.full_precision);
+    assert!(chat.placement.cpu_moe && chat.placement.cpu_embeddings);
 
     let context = |args: &[&str]| {
         let mut all = vec!["kjarni", "daemon", "run"];

@@ -1,0 +1,62 @@
+{
+ "model": "whisper-large-v3-turbo",
+ "kind": "whisper",
+ "source": {
+  "repo": "kjarni-ai/whisper-large-v3-turbo",
+  "commit": "a47bdb872093358fbfbfed13526da9dcefed143a",
+  "weights_sha256": "542566a422ae4f3fd23f1ba11add198fca01bbf82e66e6a2857b3f608b1eb9d1"
+ },
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.25.1"
+ },
+ "clips": {
+  "kennedy": {
+   "file": "speech.wav",
+   "start": 0,
+   "end": 11
+  },
+  "two-speakers-29s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 29
+  },
+  "two-speakers-30s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 30
+  }
+ },
+ "transcripts": {
+  "kennedy": {
+   "en": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+    "reached": 10.4
+   },
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+    "reached": 10.4
+   }
+  },
+  "two-speakers-29s": {
+   "en": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty and dedicated to the proposition that all men are created equal.",
+    "reached": 29.0
+   },
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty and dedicated to the proposition that all men are created equal.",
+    "reached": 29.0
+   }
+  },
+  "two-speakers-30s": {
+   "en": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty and dedicated to the proposition that all men are created equally. and",
+    "reached": 31.1
+   },
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country. 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty and dedicated to the proposition that all men are created equally. and",
+    "reached": 31.1
+   }
+  }
+ }
+}

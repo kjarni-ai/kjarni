@@ -38,6 +38,7 @@ pub struct AgentArgs {
     pub context: Option<usize>,
     pub quiet: bool,
     pub list_sessions: bool,
+    pub placement: kjarni_cli::Placement,
     pub think: bool,
 }
 
@@ -93,7 +94,7 @@ pub async fn run(args: AgentArgs) -> Result<()> {
         if args.model_path.is_none()
             && let Some(mt) = kjarni::ModelType::from_cli_name(&args.model)
         {
-            crate::commands::util::check_gpu_capacity(mt, !args.full_precision)?;
+            crate::commands::util::check_gpu_capacity(mt, !args.full_precision, args.placement)?;
         }
         if let Some(free) = crate::commands::util::free_vram_bytes() {
             builder = builder.free_memory(free);
@@ -105,9 +106,8 @@ pub async fn run(args: AgentArgs) -> Result<()> {
     if let Some(path) = &args.model_path {
         builder = builder.model_path(path);
     }
-    if !args.full_precision {
-        builder = builder.with_load_config(|c| c.prefer_gguf(true));
-    }
+    let placement = args.placement;
+    builder = builder.with_load_config(|c| placement.load(c.prefer_gguf(!args.full_precision)));
     let chat = builder
         .build()
         .await

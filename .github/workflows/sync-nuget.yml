@@ -68,6 +68,11 @@ jobs:
           unzip -o release-assets/kjarni-x86_64-windows.zip -d /tmp/windows-x64
           cp /tmp/windows-x64/kjarni_ffi.dll $CSHARP_DIR/runtimes/win-x64/native/
 
+          # Windows aarch64
+          mkdir -p /tmp/windows-arm64 $CSHARP_DIR/runtimes/win-arm64/native
+          unzip -o release-assets/kjarni-aarch64-windows.zip -d /tmp/windows-arm64
+          cp /tmp/windows-arm64/kjarni_ffi.dll $CSHARP_DIR/runtimes/win-arm64/native/
+
       - name: Set version from tag
         run: |
           VERSION="${{ inputs.tag }}"

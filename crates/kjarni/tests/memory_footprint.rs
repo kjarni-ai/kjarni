@@ -68,11 +68,13 @@ fn write_table_model(dir: &Path) -> u64 {
     let header = format!(
         r#"{{"emb.weight":{{"dtype":"F32","shape":[{TABLE_ROWS},{TABLE_COLS}],"data_offsets":[0,{bytes}]}}}}"#
     );
-    std::fs::write(dir.join("config.json"), r#"{ "hidden_size": 1024, "vocab_size": 120000 }"#)
-        .unwrap();
-    let mut f = std::io::BufWriter::new(
-        std::fs::File::create(dir.join("model.safetensors")).unwrap(),
-    );
+    std::fs::write(
+        dir.join("config.json"),
+        r#"{ "hidden_size": 1024, "vocab_size": 120000 }"#,
+    )
+    .unwrap();
+    let mut f =
+        std::io::BufWriter::new(std::fs::File::create(dir.join("model.safetensors")).unwrap());
     f.write_all(&(header.len() as u64).to_le_bytes()).unwrap();
     f.write_all(header.as_bytes()).unwrap();
     let row: Vec<u8> = (0..TABLE_COLS)
@@ -124,61 +126,70 @@ fn f32_embedding_table_is_not_copied() {
     drop(emb);
 }
 
-#[tokio::test]
-async fn models_hold_one_copy_of_their_weights() {
+#[test]
+fn models_hold_one_copy_of_their_weights() {
+    // A plain test holding the lock around its own runtime: the lock is not
+    // held across an await in the test harness's runtime.
     let _turn = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
-    let cache = kjarni_transformers::models::get_default_cache_dir();
-    let whisper_dir = cache.join("openai_whisper-small");
-    let bart_dir = cache.join("olafuraron_distilbart-cnn-12-6");
-    let (Some(whisper_file), Some(bart_file)) = (file_bytes(&whisper_dir), file_bytes(&bart_dir))
-    else {
-        eprintln!("skipping: needs whisper-small and distilbart-cnn downloaded");
-        return;
-    };
-
-    let before = rss_bytes();
-    let peak_before = peak_bytes();
-    let transcriber = kjarni::transcriber::Transcriber::builder("whisper-small")
-        .quiet()
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
         .build()
-        .await
-        .expect("load whisper-small");
-    let whisper = rss_bytes() - before;
-    let ratio = whisper as f64 / whisper_file as f64;
-    eprintln!(
-        "whisper-small: {:.0} MB for a {:.0} MB file ({ratio:.2}x)",
-        whisper as f64 / 1e6,
-        whisper_file as f64 / 1e6
-    );
-    assert!(
-        ratio < MAX_RATIO,
-        "whisper-small holds {ratio:.2}x its weight file"
-    );
-    // Only meaningful for the first model: the peak is a high-water mark.
-    let peak = (peak_bytes() - peak_before.max(before)) as f64 / whisper_file as f64;
-    eprintln!("whisper-small peak while loading: {peak:.2}x its file");
-    assert!(
-        peak < MAX_PEAK_RATIO,
-        "whisper-small peaked at {peak:.2}x its weight file"
-    );
-    drop(transcriber);
+        .unwrap()
+        .block_on(async {
+            let cache = kjarni_transformers::models::get_default_cache_dir();
+            let whisper_dir = cache.join("openai_whisper-small");
+            let bart_dir = cache.join("olafuraron_distilbart-cnn-12-6");
+            let (Some(whisper_file), Some(bart_file)) =
+                (file_bytes(&whisper_dir), file_bytes(&bart_dir))
+            else {
+                eprintln!("skipping: needs whisper-small and distilbart-cnn downloaded");
+                return;
+            };
 
-    let before = rss_bytes();
-    let summarizer = kjarni::Summarizer::builder("distilbart-cnn")
-        .quiet()
-        .build()
-        .await
-        .expect("load distilbart-cnn");
-    let bart = rss_bytes().saturating_sub(before);
-    let ratio = bart as f64 / bart_file as f64;
-    eprintln!(
-        "distilbart-cnn: {:.0} MB for a {:.0} MB file ({ratio:.2}x)",
-        bart as f64 / 1e6,
-        bart_file as f64 / 1e6
-    );
-    assert!(
-        ratio < MAX_RATIO,
-        "distilbart-cnn holds {ratio:.2}x its weight file"
-    );
-    drop(summarizer);
+            let before = rss_bytes();
+            let peak_before = peak_bytes();
+            let transcriber = kjarni::transcriber::Transcriber::builder("whisper-small")
+                .quiet()
+                .build()
+                .await
+                .expect("load whisper-small");
+            let whisper = rss_bytes() - before;
+            let ratio = whisper as f64 / whisper_file as f64;
+            eprintln!(
+                "whisper-small: {:.0} MB for a {:.0} MB file ({ratio:.2}x)",
+                whisper as f64 / 1e6,
+                whisper_file as f64 / 1e6
+            );
+            assert!(
+                ratio < MAX_RATIO,
+                "whisper-small holds {ratio:.2}x its weight file"
+            );
+            // Only meaningful for the first model: the peak is a high-water mark.
+            let peak = (peak_bytes() - peak_before.max(before)) as f64 / whisper_file as f64;
+            eprintln!("whisper-small peak while loading: {peak:.2}x its file");
+            assert!(
+                peak < MAX_PEAK_RATIO,
+                "whisper-small peaked at {peak:.2}x its weight file"
+            );
+            drop(transcriber);
+
+            let before = rss_bytes();
+            let summarizer = kjarni::Summarizer::builder("distilbart-cnn")
+                .quiet()
+                .build()
+                .await
+                .expect("load distilbart-cnn");
+            let bart = rss_bytes().saturating_sub(before);
+            let ratio = bart as f64 / bart_file as f64;
+            eprintln!(
+                "distilbart-cnn: {:.0} MB for a {:.0} MB file ({ratio:.2}x)",
+                bart as f64 / 1e6,
+                bart_file as f64 / 1e6
+            );
+            assert!(
+                ratio < MAX_RATIO,
+                "distilbart-cnn holds {ratio:.2}x its weight file"
+            );
+            drop(summarizer);
+        });
 }

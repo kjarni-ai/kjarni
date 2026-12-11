@@ -93,6 +93,30 @@ impl Directions {
         match model_type {
             ModelType::OpusMtEnDe => fixed("en", "de"),
             ModelType::OpusMtDeEn => fixed("de", "en"),
+            ModelType::OpusMtEnFr => fixed("en", "fr"),
+            ModelType::OpusMtFrEn => fixed("fr", "en"),
+            ModelType::OpusMtEnEs => fixed("en", "es"),
+            ModelType::OpusMtEsEn => fixed("es", "en"),
+            ModelType::OpusMtZhEn => fixed("zh", "en"),
+            // One model for every Chinese language and script, picked by a
+            // `>>code<<` token. Chinese is Mandarin in simplified characters;
+            // the others are asked for by their code.
+            ModelType::OpusMtEnZh => Self::Fixed {
+                from: vec![ModelLanguage::new("en")],
+                to: [
+                    ("cmn_Hans", Some("Chinese")),
+                    ("cmn_Hant", None),
+                    ("yue_Hans", None),
+                    ("yue_Hant", None),
+                ]
+                .into_iter()
+                .map(|(code, name)| ModelLanguage {
+                    code: code.to_string(),
+                    name,
+                })
+                .collect(),
+                target_token: true,
+            },
             _ => Self::Prompt,
         }
     }

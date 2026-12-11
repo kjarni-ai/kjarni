@@ -58,6 +58,11 @@ pub struct HybridCache {
     rewind_points: usize,
     /// The states after positions of the last pass, oldest first.
     trail: Vec<Snapshot>,
+    /// How far the rotary position of the token at index `n` is from `n`: an
+    /// image's tokens span fewer positions than there are of them.
+    rope_delta: isize,
+    /// The positions of the next pass's tokens, when they are not in order.
+    positions: Option<Vec<[usize; 3]>>,
     /// Set when asked to rewind to a point no snapshot holds. The next forward
     /// pass refuses to run rather than read a state from the wrong position.
     broken: Option<usize>,
@@ -87,6 +92,8 @@ impl HybridCache {
             snapshots: Vec::new(),
             rewind_points: 0,
             trail: Vec::new(),
+            rope_delta: 0,
+            positions: None,
             broken: None,
         }
     }
@@ -132,6 +139,26 @@ impl HybridCache {
 
     /// Remembers the current state so a later prompt sharing everything up to
     /// here can start from it.
+    /// Gives the next forward pass's tokens these time, height and width
+    /// positions instead of the next ones in order. Text after them continues
+    /// from one past the largest.
+    pub fn set_positions(&mut self, positions: Vec<[usize; 3]>) {
+        self.positions = Some(positions);
+    }
+
+    pub(super) fn take_positions(&mut self) -> Option<Vec<[usize; 3]>> {
+        self.positions.take()
+    }
+
+    /// The rotary position of the token at index `index`.
+    pub fn position_of(&self, index: usize) -> usize {
+        (index as isize + self.rope_delta) as usize
+    }
+
+    pub(super) fn set_rope_delta(&mut self, delta: isize) {
+        self.rope_delta = delta;
+    }
+
     pub fn snapshot(&mut self) {
         let len = self.kv.get_seq_length();
         self.keep_snapshot(len, self.linear.clone());
@@ -223,6 +250,8 @@ impl Cache for HybridCache {
         self.snapshots.clear();
         self.trail.clear();
         self.broken = None;
+        self.rope_delta = 0;
+        self.positions = None;
     }
     fn increment_len(&mut self, new_tokens_len: usize) {
         self.kv.increment_len(new_tokens_len);

@@ -67,6 +67,9 @@ pub fn audio_format(file_name: Option<&str>, bytes: &[u8]) -> Result<&'static st
         Some("flac")
     } else if bytes.starts_with(b"OggS") {
         Some("ogg")
+    } else if bytes.starts_with(&[0x1A, 0x45, 0xDF, 0xA3]) {
+        // EBML: WebM and Matroska, as browsers' MediaRecorder writes them.
+        Some("webm")
     } else if bytes.len() > 8 && &bytes[4..8] == b"ftyp" {
         Some("m4a")
     } else if bytes.len() > 1 && bytes[0] == 0xFF && bytes[1] & 0xF6 == 0xF0 {
@@ -99,7 +102,56 @@ pub fn vtt(result: &TranscriptionResult) -> String {
     result.to_vtt()
 }
 
-pub fn render(result: &TranscriptionResult, format: Format, task: Task) -> Response {
+/// A form field that is `true` or `false`.
+fn flag(name: &'static str, value: &str) -> Result<bool, ApiError> {
+    match value.trim() {
+        "true" | "1" => Ok(true),
+        "false" | "0" | "" => Ok(false),
+        other => Err(ApiError::invalid(
+            name,
+            format!("{name} must be true or false, not '{other}'"),
+        )),
+    }
+}
+
+/// Whether `timestamp_granularities` asks for words: one granularity per
+/// field, as OpenAI's clients send them, or several separated by commas.
+fn wants_words(value: &str) -> Result<bool, ApiError> {
+    let mut words = false;
+    for granularity in value.split(',').map(str::trim) {
+        match granularity {
+            "word" => words = true,
+            "segment" | "" => {}
+            other => {
+                return Err(ApiError::invalid(
+                    "timestamp_granularities",
+                    format!("timestamp_granularities takes word and segment, not '{other}'"),
+                ));
+            }
+        }
+    }
+    Ok(words)
+}
+
+/// A form field that is a whole number above zero.
+fn count(name: &'static str, value: &str) -> Result<usize, ApiError> {
+    value
+        .trim()
+        .parse::<usize>()
+        .ok()
+        .filter(|n| *n > 0)
+        .ok_or_else(|| {
+            ApiError::invalid(
+                name,
+                format!("{name} must be a whole number above zero, not '{value}'"),
+            )
+        })
+}
+
+/// The transcript in `format`. `verbose_json` gives each segment's speaker
+/// when speakers were asked for, and `words` (with each word's speaker and
+/// probability where there is one) when `words` is set.
+pub fn render(result: &TranscriptionResult, format: Format, task: Task, words: bool) -> Response {
     let text = |body: String| {
         ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
     };
@@ -113,16 +165,41 @@ pub fn render(result: &TranscriptionResult, format: Format, task: Task) -> Respo
                 .segments
                 .iter()
                 .enumerate()
-                .map(|(id, s)| json!({ "id": id, "start": s.start, "end": s.end, "text": s.text }))
+                .map(|(id, s)| {
+                    let mut segment =
+                        json!({ "id": id, "start": s.start, "end": s.end, "text": s.text });
+                    if let Some(speaker) = s.speaker {
+                        segment["speaker"] = json!(speaker);
+                    }
+                    segment
+                })
                 .collect();
-            Json(json!({
+            let mut body = json!({
                 "task": task.to_string(),
                 "language": result.language,
                 "duration": result.duration_secs,
                 "text": result.text.trim(),
                 "segments": segments,
-            }))
-            .into_response()
+            });
+            if words {
+                let words: Vec<_> = result
+                    .segments
+                    .iter()
+                    .flat_map(|s| &s.words)
+                    .map(|w| {
+                        let mut word = json!({ "word": w.text, "start": w.start, "end": w.end });
+                        if let Some(speaker) = w.speaker {
+                            word["speaker"] = json!(speaker);
+                        }
+                        if let Some(p) = w.probability {
+                            word["probability"] = json!(p);
+                        }
+                        word
+                    })
+                    .collect();
+                body["words"] = json!(words);
+            }
+            Json(body).into_response()
         }
     }
 }
@@ -149,7 +226,8 @@ async fn run(
     let bad_form =
         |e: axum::extract::multipart::MultipartError| ApiError::bad_request(e.body_text());
     let mut file: Option<(Option<String>, Vec<u8>)> = None;
-    let (mut model, mut language, mut format) = (None, None, Format::Json);
+    let (mut model, mut language, mut prompt, mut format) = (None, None, None, Format::Json);
+    let (mut speakers, mut max_speakers, mut words) = (false, None, false);
     while let Some(field) = form.next_field().await.map_err(bad_form)? {
         match field.name().unwrap_or_default() {
             "file" => {
@@ -158,11 +236,21 @@ async fn run(
             }
             "model" => model = Some(field.text().await.map_err(bad_form)?),
             "language" => language = Some(field.text().await.map_err(bad_form)?),
+            "prompt" => prompt = Some(field.text().await.map_err(bad_form)?),
             "response_format" => {
                 format = Format::parse(field.text().await.map_err(bad_form)?.trim())?
             }
-            // prompt, temperature and timestamp_granularities: accepted and
-            // not used. Whisper here decodes greedily without a prompt.
+            "speakers" => speakers = flag("speakers", &field.text().await.map_err(bad_form)?)?,
+            "max_speakers" => {
+                max_speakers = Some(count(
+                    "max_speakers",
+                    &field.text().await.map_err(bad_form)?,
+                )?)
+            }
+            "timestamp_granularities[]" | "timestamp_granularities" => {
+                words |= wants_words(&field.text().await.map_err(bad_form)?)?
+            }
+            // temperature: accepted and not used. Whisper here decodes greedily.
             _ => {}
         }
     }
@@ -174,13 +262,24 @@ async fn run(
     };
     let extension = audio_format(file_name.as_deref(), &bytes)?;
 
+    // A speaker limit asks for speakers, as `kjarni transcribe --max-speakers` does.
+    let speakers = speakers || max_speakers.is_some();
     let model = resolve(model.as_deref(), &app.models.defaults.transcribe)?;
     let transcriber = app.models.transcriber(&model).await?;
+    let diarizer = match speakers {
+        true => Some(app.models.diarizer().await?),
+        false => None,
+    };
     // Translation is always into English; a language names the speech.
     let language = language.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let job = transcriber
         .with_settings(language, task, format.needs_timestamps())
-        .map_err(|e| ApiError::invalid("language", e.to_string()))?;
+        .map_err(|e| ApiError::invalid("language", e.to_string()))?
+        .with_prompt(prompt.as_deref())
+        .map_err(|e| ApiError::invalid("prompt", e.to_string()))?
+        .with_word_timestamps(words)
+        .with_speakers(diarizer.as_deref(), max_speakers)
+        .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?;
 
     let result = tokio::task::spawn_blocking(move || {
         let mut temp = tempfile::Builder::new()
@@ -194,5 +293,60 @@ async fn run(
     .await
     .map_err(ApiError::internal)??;
 
-    Ok(render(&result, format, task))
+    Ok(render(&result, format, task, words))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_flag_is_true_or_false() {
+        for (value, want) in [
+            ("true", true),
+            ("1", true),
+            (" true\n", true),
+            ("false", false),
+            ("0", false),
+            ("", false),
+        ] {
+            assert_eq!(flag("speakers", value).unwrap(), want, "{value:?}");
+        }
+        for value in ["yes", "True", "2", "on"] {
+            assert!(flag("speakers", value).is_err(), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn a_count_is_a_whole_number_above_zero() {
+        assert_eq!(count("max_speakers", "1").unwrap(), 1);
+        assert_eq!(count("max_speakers", " 8 ").unwrap(), 8);
+        for value in ["0", "-1", "two", "1.5", ""] {
+            assert!(count("max_speakers", value).is_err(), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn word_granularity_asks_for_words() {
+        assert!(wants_words("word").unwrap());
+        assert!(wants_words("segment,word").unwrap());
+        assert!(wants_words(" word , segment ").unwrap());
+        assert!(!wants_words("segment").unwrap());
+        assert!(!wants_words("").unwrap());
+        assert!(wants_words("words").is_err());
+        assert!(wants_words("word,sentence").is_err());
+    }
+
+    #[test]
+    fn a_refusal_names_the_field() {
+        assert_eq!(flag("speakers", "yes").unwrap_err().param, Some("speakers"));
+        assert_eq!(
+            count("max_speakers", "0").unwrap_err().param,
+            Some("max_speakers")
+        );
+        assert_eq!(
+            wants_words("line").unwrap_err().param,
+            Some("timestamp_granularities")
+        );
+    }
 }

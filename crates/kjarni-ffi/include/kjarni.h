@@ -66,6 +66,16 @@ typedef enum KjarniErrorCode {
    */
   KJARNI_ERROR_CODE_PANIC = 11,
   /**
+   * The model is not in the cache, and automatic downloads are off
+   * (`kjarni_models_set_auto_download`); download it first.
+   */
+  KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED = 12,
+  /**
+   * The model is loaded in this process, so it cannot be deleted or
+   * replaced; free it first.
+   */
+  KJARNI_ERROR_CODE_MODEL_IN_USE = 13,
+  /**
    * Unknown error
    */
   KJARNI_ERROR_CODE_UNKNOWN = 255,
@@ -125,6 +135,32 @@ typedef enum KjarniSearchMode {
   KJARNI_SEARCH_MODE_SEMANTIC = 1,
   KJARNI_SEARCH_MODE_HYBRID = 2,
 } KjarniSearchMode;
+
+/**
+ * Where a transcription is, as its progress callback is told.
+ */
+typedef enum KjarniTranscriptionStage {
+  /**
+   * Reading and resampling the file.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_LOADING_AUDIO = 0,
+  /**
+   * Encoding 30-second window `current` of `total`.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_ENCODING = 1,
+  /**
+   * Decoding from window `current`, of `total`; most of the time goes here.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_DECODING = 2,
+  /**
+   * Joining the windows' text.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_STITCHING = 3,
+  /**
+   * Finding who speaks: chunk `current` of `total`.
+   */
+  KJARNI_TRANSCRIPTION_STAGE_DIARIZING = 4,
+} KjarniTranscriptionStage;
 
 /**
  * Cancellation token
@@ -300,6 +336,11 @@ typedef struct KjarniGenerationConfig {
    * Sampling mode. -1 = default, 0 = greedy, 1 = sample.
    */
   int32_t do_sample;
+  /**
+   * Seeds the sampler, so the same seed, prompt, model and device give the
+   * same tokens. -1 (any negative value) = a fresh seed each generation.
+   */
+  int64_t seed;
 } KjarniGenerationConfig;
 
 /**
@@ -577,6 +618,19 @@ typedef struct KjarniLiveWords {
 } KjarniLiveWords;
 
 /**
+ * Receives how far a model download has got: the file arriving, its bytes on
+ * disk, its size (0 when not known), the bytes fetched by this call so far
+ * across all its files, and the caller's `user_data`. Called on the calling
+ * thread, about every megabyte and at the end of each file. `file` is valid
+ * only during the call.
+ */
+typedef void (*KjarniDownloadProgressFn)(const char *file,
+                                         uint64_t file_done,
+                                         uint64_t file_total,
+                                         uint64_t done,
+                                         void *user_data);
+
+/**
  * One entity found in a text.
  */
 typedef struct KjarniEntity {
@@ -681,6 +735,16 @@ typedef struct KjarniSearchOptions {
   const char *source_pattern;
   const char *filter_key;
   const char *filter_value;
+  /**
+   * A metadata filter as JSON: an object with any of `must` (pairs every
+   * result has), `should` (a list of such objects, any one of which is
+   * enough), `must_not` (pairs no result has) and `sources` (glob patterns,
+   * any one of which the source matches). Values are strings, numbers or
+   * booleans. `filter_key`/`filter_value` add one more `must` pair, and
+   * `source_pattern` one more pattern. Invalid JSON or an unknown key is
+   * `InvalidConfig`. Null for none.
+   */
+  const char *filter_json;
 } KjarniSearchOptions;
 
 typedef struct KjarniSearcherConfig {
@@ -728,7 +792,7 @@ typedef struct KjarniSummarizerConfig {
 typedef struct KjarniTranscriberConfig {
   enum KjarniDevice device;
   /**
-   * Model name, e.g. "whisper-small" (the default) or "whisper-large-v3".
+   * Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b".
    */
   const char *model_name;
   /**
@@ -745,10 +809,37 @@ typedef struct KjarniTranscriberConfig {
    */
   int32_t quiet;
   /**
-   * Folder holding a Whisper model in the Hugging Face layout, used instead of
-   * `model_name`. Null uses the registry.
+   * Folder holding a Whisper, Kyutai or Qwen3-ASR model, used instead of
+   * `model_name` (which is ignored when set). The folder's own config decides
+   * the model family: `config-moshi-server.toml` (in the folder or `model/`)
+   * or `config.json` with `"model_type": "stt"` loads Kyutai, `"whisper"`
+   * loads Whisper, and `"qwen3_asr"` loads Qwen3-ASR. Null uses the registry.
    */
   const char *model_path;
+  /**
+   * Non-zero times each word: a transcript then has `words`.
+   */
+  int32_t word_timestamps;
+  /**
+   * Non-zero says who speaks: each segment and word gets a speaker, and a
+   * segment is split where its speaker changes. Loads NVIDIA's Nemotron 3
+   * Diarization with the model (a 400 MB download on first use), and times
+   * words as `word_timestamps` does.
+   */
+  int32_t speakers;
+  /**
+   * Text the model should expect, such as the names and terms in the
+   * recording spelled as they should be written. Whisper reads it as if it
+   * were said before the recording; Qwen3-ASR as its context.
+   * Null for none. Kyutai takes no prompt.
+   */
+  const char *prompt;
+  /**
+   * With `speakers`, at most this many speakers: the voices heard longest
+   * are kept, and the words of others go to whoever is heard nearest them.
+   * 0 for no limit.
+   */
+  int32_t max_speakers;
 } KjarniTranscriberConfig;
 
 /**
@@ -765,7 +856,46 @@ typedef struct KjarniTranscriptionSegment {
    */
   float end;
   char *text;
+  /**
+   * Who speaks, numbered from 0 in the order they are first heard, with
+   * `speakers` on; otherwise -1.
+   */
+  int32_t speaker;
 } KjarniTranscriptionSegment;
+
+/**
+ * One timed word of a transcript. `text` is owned by the enclosing
+ * [`KjarniTranscription`].
+ */
+typedef struct KjarniTranscriptionWord {
+  /**
+   * Start, in seconds from the beginning of the audio.
+   */
+  float start;
+  /**
+   * End, in seconds from the beginning of the audio.
+   */
+  float end;
+  /**
+   * The word with its leading space and attached punctuation, as in the
+   * segment's text.
+   */
+  char *text;
+  /**
+   * Who says it, as in [`KjarniTranscriptionSegment::speaker`]; -1 without
+   * `speakers`.
+   */
+  int32_t speaker;
+  /**
+   * How sure the model was of the word, 0 to 1; -1 where the model gives
+   * none (Kyutai).
+   */
+  float probability;
+  /**
+   * The index in `segments` of the segment the word is in.
+   */
+  uintptr_t segment;
+} KjarniTranscriptionWord;
 
 /**
  * A transcript. Free with [`kjarni_transcription_free`].
@@ -783,7 +913,23 @@ typedef struct KjarniTranscription {
   float duration_secs;
   struct KjarniTranscriptionSegment *segments;
   uintptr_t len;
+  /**
+   * Every segment's words, in order, with `word_timestamps` or `speakers`;
+   * otherwise null. Null too where the model did not time its words.
+   */
+  struct KjarniTranscriptionWord *words;
+  uintptr_t words_len;
 } KjarniTranscription;
+
+/**
+ * Receives how far a transcription has got: its `stage`, a
+ * `KjarniTranscriptionStage`; the items of that stage done, counted from 0;
+ * the items in it, 0 when not known; and the caller's `user_data`.
+ */
+typedef void (*KjarniTranscriptionProgressFn)(enum KjarniTranscriptionStage stage,
+                                              uintptr_t current,
+                                              uintptr_t total,
+                                              void *user_data);
 
 /**
  * Configuration for a Translator.
@@ -793,7 +939,8 @@ typedef struct KjarniTranslatorConfig {
   const char *cache_dir;
   /**
    * Model name. Null picks by the `from` and `to` below: Opus-MT for English and
-   * German, otherwise "flan-t5-base", which often returns the input unchanged.
+   * German, French, Spanish or Chinese in either direction, otherwise
+   * "flan-t5-base", which often returns the input unchanged.
    */
   const char *model_name;
   /**
@@ -1100,6 +1247,21 @@ uintptr_t kjarni_chat_model_name(const struct KjarniChat *chat, char *buf, uintp
  * Get the context window size.
  */
 uintptr_t kjarni_chat_context_size(const struct KjarniChat *chat);
+
+/**
+ * How many tokens `text` takes for this model, as a prompt is encoded for
+ * generation (with the model's start token, where it has one): for fitting
+ * text into [`kjarni_chat_context_size`], such as a long transcript cut into
+ * parts that fit.
+ *
+ * # Safety
+ * - `chat` must be a valid handle from `kjarni_chat_new`
+ * - `text` must be a valid UTF-8 C string
+ * - `out` must be a valid pointer
+ */
+enum KjarniErrorCode kjarni_chat_count_tokens(const struct KjarniChat *chat,
+                                              const char *text,
+                                              uintptr_t *out);
 
 /**
  * # Safety
@@ -1703,6 +1865,142 @@ enum KjarniErrorCode kjarni_live_finish(struct KjarniLiveTranscription *live,
 void kjarni_live_free(struct KjarniLiveTranscription *live);
 
 /**
+ * Whether the model `name`, such as "whisper-small", is in the model cache.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `out` must be a valid, writable pointer; it receives 1 or 0.
+ */
+enum KjarniErrorCode kjarni_model_is_downloaded(const char *name, int32_t *out);
+
+/**
+ * About how many bytes downloading the model `name` fetches, from the
+ * registry: a total for a progress bar.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_model_download_bytes(const char *name, uint64_t *out);
+
+/**
+ * Downloads the model `name` into the model cache, unless it is there,
+ * resuming any download that was interrupted or cancelled. Returns
+ * `KJARNI_ERROR_CANCELLED` once `cancel_token` is cancelled, from any
+ * thread; what arrived stays for the next call to resume from.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `progress`, if not null, must be safe to call with `user_data` for the
+ *   length of the call.
+ * - `cancel_token` must be null, or a live handle from
+ *   `kjarni_cancel_token_new` that is not freed during the call.
+ */
+enum KjarniErrorCode kjarni_model_download(const char *name,
+                                           KjarniDownloadProgressFn progress,
+                                           void *user_data,
+                                           const struct KjarniCancelToken *cancel_token);
+
+/**
+ * The model cache folder in use: the one `kjarni_models_set_cache_dir` set,
+ * else `KJARNI_CACHE_DIR`, else the platform's cache folder.
+ *
+ * # Safety
+ *
+ * `out` must be a valid, writable pointer; it receives a string the caller
+ * frees with `kjarni_string_free`.
+ */
+enum KjarniErrorCode kjarni_models_cache_dir(char **out);
+
+/**
+ * Makes `dir` the model cache for this process, ahead of `KJARNI_CACHE_DIR`;
+ * null goes back to `KJARNI_CACHE_DIR` and the platform's cache folder. For a
+ * host whose environment variables do not reach native code, such as .NET on
+ * Linux and macOS. Affects models created afterwards.
+ *
+ * # Safety
+ *
+ * `dir` must be null or a nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_models_set_cache_dir(const char *dir);
+
+/**
+ * Whether creating a model downloads it when it is missing (1, the default),
+ * or fails at once with `KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED` (0), for an
+ * app that downloads up front with `kjarni_model_download` and its progress.
+ * `kjarni_model_download` downloads either way.
+ */
+void kjarni_models_set_auto_download(int32_t on);
+
+/**
+ * See `kjarni_models_set_auto_download`: 1 or 0.
+ */
+int32_t kjarni_models_auto_download(void);
+
+/**
+ * The model's folder in the cache, whether or not it is there.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `out` must be a valid, writable pointer; it receives a string the caller
+ *   frees with `kjarni_string_free`.
+ */
+enum KjarniErrorCode kjarni_model_folder(const char *name, char **out);
+
+/**
+ * The bytes in the model's folder, a partial download included; 0 when it
+ * has none.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_model_bytes_on_disk(const char *name, uint64_t *out);
+
+/**
+ * Whether the model's folder holds an interrupted download, which the next
+ * `kjarni_model_download` resumes: 1 or 0.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_model_is_partial(const char *name, int32_t *out);
+
+/**
+ * Deletes the model's folder from the cache, a partial download included.
+ * `deleted`, if not null, receives 1 if there was one and 0 if not. Fails
+ * with `KJARNI_ERROR_CODE_MODEL_IN_USE` while the model is loaded in this
+ * process.
+ *
+ * # Safety
+ *
+ * - `name` must be a nul-terminated string.
+ * - `deleted` must be null or a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_model_delete(const char *name, int32_t *deleted);
+
+/**
+ * Copies the model from `folder` into the cache, for a machine with no
+ * connection: `folder` holds what a download leaves (config.json, the
+ * tokenizer, and model.safetensors or a sharded index with every shard).
+ * Replaces what the cache had. Fails with `KJARNI_ERROR_CODE_INVALID_CONFIG`
+ * when files are missing, and `KJARNI_ERROR_CODE_MODEL_IN_USE` while the
+ * model is loaded in this process.
+ *
+ * # Safety
+ *
+ * `name` and `folder` must be nul-terminated strings.
+ */
+enum KjarniErrorCode kjarni_model_import(const char *name, const char *folder);
+
+/**
  * Free the entities `kjarni_ner_recognize` returned.
  *
  * # Safety
@@ -2106,6 +2404,9 @@ enum KjarniErrorCode kjarni_transcription_vtt(const struct KjarniTranscription *
 /**
  * Format transcription segments as SubRip (`.srt`) subtitle text.
  *
+ * A segment whose `speaker` is 0 or more has its cues labelled `Speaker 1: `,
+ * numbered from 1.
+ *
  * Long segments are wrapped on word boundaries at 42 characters per line and at
  * most 2 lines per cue, with timestamps distributed proportionally.
  *
@@ -2123,6 +2424,9 @@ enum KjarniErrorCode kjarni_transcription_to_srt(const struct KjarniTranscriptio
 
 /**
  * Format transcription segments as WebVTT (`.vtt`) subtitle text.
+ *
+ * A segment whose `speaker` is 0 or more has its cues labelled `<v Speaker 1>`,
+ * numbered from 1.
  *
  * Always begins with the `WEBVTT` header. Long segments are wrapped on word
  * boundaries at 42 characters per line and at most 2 lines per cue, with
@@ -2163,7 +2467,7 @@ enum KjarniErrorCode kjarni_transcriber_new(const struct KjarniTranscriberConfig
 void kjarni_transcriber_free(struct KjarniTranscriber *transcriber);
 
 /**
- * Transcribe an audio file (wav, mp3, flac, ogg, m4a, mp4, m4b, mov or aac).
+ * Transcribe an audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, m4b, mov, aac, webm, weba, mkv or mka).
  *
  * # Safety
  *
@@ -2174,6 +2478,30 @@ void kjarni_transcriber_free(struct KjarniTranscriber *transcriber);
 enum KjarniErrorCode kjarni_transcriber_transcribe_file(const struct KjarniTranscriber *transcriber,
                                                         const char *path,
                                                         struct KjarniTranscription *out);
+
+/**
+ * [`kjarni_transcriber_transcribe_file`], reporting progress to `progress`
+ * and stopped by `cancel_token`.
+ *
+ * `progress` is called on the calling thread, with `user_data`, as the work
+ * advances; it may be null. Once `cancel_token` is cancelled, from any
+ * thread, the call returns `KJARNI_ERROR_CANCELLED`: within a token while
+ * Whisper decodes, and at the next chunk otherwise. It may be null.
+ *
+ * # Safety
+ *
+ * - As for `kjarni_transcriber_transcribe_file`.
+ * - `progress`, if not null, must be safe to call with `user_data` for the
+ *   length of the call.
+ * - `cancel_token` must be null, or a live handle from
+ *   `kjarni_cancel_token_new` that is not freed during the call.
+ */
+enum KjarniErrorCode kjarni_transcriber_transcribe_file_with(const struct KjarniTranscriber *transcriber,
+                                                             const char *path,
+                                                             KjarniTranscriptionProgressFn progress,
+                                                             void *user_data,
+                                                             const struct KjarniCancelToken *cancel_token,
+                                                             struct KjarniTranscription *out);
 
 /**
  * Transcribe raw mono PCM samples in -1..1 at any sample rate; they are
@@ -2191,6 +2519,25 @@ enum KjarniErrorCode kjarni_transcriber_transcribe_pcm(const struct KjarniTransc
                                                        uintptr_t len,
                                                        uint32_t sample_rate,
                                                        struct KjarniTranscription *out);
+
+/**
+ * [`kjarni_transcriber_transcribe_pcm`], reporting progress and stopped as
+ * [`kjarni_transcriber_transcribe_file_with`] is.
+ *
+ * # Safety
+ *
+ * - As for `kjarni_transcriber_transcribe_pcm`.
+ * - `progress`, `user_data` and `cancel_token` as for
+ *   `kjarni_transcriber_transcribe_file_with`.
+ */
+enum KjarniErrorCode kjarni_transcriber_transcribe_pcm_with(const struct KjarniTranscriber *transcriber,
+                                                            const float *samples,
+                                                            uintptr_t len,
+                                                            uint32_t sample_rate,
+                                                            KjarniTranscriptionProgressFn progress,
+                                                            void *user_data,
+                                                            const struct KjarniCancelToken *cancel_token,
+                                                            struct KjarniTranscription *out);
 
 /**
  * Get default translator configuration.

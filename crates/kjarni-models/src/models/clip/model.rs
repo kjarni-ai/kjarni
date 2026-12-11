@@ -16,14 +16,32 @@ use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::traits::{CpuTransformerCore, ModelConfig};
 use kjarni_transformers::weights::ModelWeights;
 use ndarray::{Array1, Array2, Array3, s};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc;
+
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::WgpuContext;
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::gpu::encoder::GpuTransformerEncoder;
 
 use super::config::ClipConfig;
 use super::preprocess::PreprocessorConfig;
 
+/// Where the transformer blocks run. The patch projection before them and the
+/// pooling and projection after them are small and stay on the CPU.
+enum Blocks {
+    Cpu(CpuTransformerEncoder),
+    #[cfg(not(target_arch = "wasm32"))]
+    Gpu {
+        encoder: GpuTransformerEncoder,
+        context: Arc<WgpuContext>,
+    },
+}
+
 pub struct ClipVisionModel {
     config: ClipConfig,
     preprocessor: PreprocessorConfig,
-    encoder: CpuTransformerEncoder,
+    blocks: Blocks,
 
     /// `[hidden, patch_dim]`. The checkpoint stores this as a `[hidden, 3, p, p]`
     /// conv kernel; with stride equal to patch size the patches never overlap, so
@@ -50,6 +68,23 @@ impl ClipVisionModel {
     /// Loads from a directory holding `config.json`, `preprocessor_config.json`
     /// and `model.safetensors`, as `kjarni model download` leaves it.
     pub fn from_dir(dir: &Path) -> Result<Self> {
+        Self::load(dir, |config, preprocessor, weights| {
+            Self::from_weights(config, preprocessor, weights)
+        })
+    }
+
+    /// [`Self::from_dir`], with the transformer blocks on the GPU of `context`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_dir_on_gpu(dir: &Path, context: Arc<WgpuContext>) -> Result<Self> {
+        Self::load(dir, |config, preprocessor, weights| {
+            Self::from_weights_on_gpu(config, preprocessor, weights, context)
+        })
+    }
+
+    fn load(
+        dir: &Path,
+        build: impl FnOnce(ClipConfig, PreprocessorConfig, &ModelWeights) -> Result<Self>,
+    ) -> Result<Self> {
         let config = ClipConfig::from_json(
             &std::fs::read_to_string(dir.join("config.json"))
                 .with_context(|| format!("reading config.json in {}", dir.display()))?,
@@ -60,7 +95,7 @@ impl ClipVisionModel {
             })?,
         )?;
         let weights = ModelWeights::new(dir)?;
-        Self::from_weights(config, preprocessor, &weights)
+        build(config, preprocessor, &weights)
     }
 
     pub fn from_weights(
@@ -68,13 +103,44 @@ impl ClipVisionModel {
         preprocessor: PreprocessorConfig,
         weights: &ModelWeights,
     ) -> Result<Self> {
-        let meta = config.metadata();
-        let layout = config.layout();
+        let blocks = Blocks::Cpu(CpuTransformerEncoder::new(
+            weights,
+            config.metadata(),
+            config.layout(),
+            ModelLoadConfig::default(),
+        )?);
+        Self::with_blocks(config, preprocessor, weights, blocks)
+    }
+
+    /// [`Self::from_weights`], with the transformer blocks on the GPU of
+    /// `context`.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_weights_on_gpu(
+        config: ClipConfig,
+        preprocessor: PreprocessorConfig,
+        weights: &ModelWeights,
+        context: Arc<WgpuContext>,
+    ) -> Result<Self> {
+        let encoder = GpuTransformerEncoder::new(
+            weights,
+            context.clone(),
+            config.metadata(),
+            config.layout(),
+            ModelLoadConfig::default(),
+            None,
+        )?;
+        let blocks = Blocks::Gpu { encoder, context };
+        Self::with_blocks(config, preprocessor, weights, blocks)
+    }
+
+    fn with_blocks(
+        config: ClipConfig,
+        preprocessor: PreprocessorConfig,
+        weights: &ModelWeights,
+        blocks: Blocks,
+    ) -> Result<Self> {
         let hidden = config.vision_config.hidden_size;
         let patch_dim = config.patch_dim();
-
-        let encoder =
-            CpuTransformerEncoder::new(weights, meta, layout, ModelLoadConfig::default())?;
 
         // [hidden, channels, p, p] -> [hidden, channels*p*p]. Row-major already
         // groups each output filter's weights contiguously, so this is a view
@@ -123,7 +189,7 @@ impl ClipVisionModel {
         Ok(Self {
             config,
             preprocessor,
-            encoder,
+            blocks,
             patch_projection,
             class_embedding,
             position_embedding,
@@ -229,13 +295,9 @@ impl ClipVisionModel {
                 .assign(&self.embed_pixels(image)?.slice(s![0, .., ..]));
         }
 
-        // `pre_layrnorm` runs on the assembled sequence before the blocks.
-        let normalized = self.encoder.embed_norm(&embedded)?;
         // Every image has the same number of patches, so nothing is padded.
         let mask = Array2::<f32>::ones((n, positions));
-        let states =
-            self.encoder
-                .forward_layers(&normalized, &mask, 0, self.encoder.num_layers())?;
+        let states = self.blocks(&embedded, &mask)?;
 
         // Pool the class token, then norm it. CLIP norms after pooling, not
         // before: doing it the other way round changes the result.
@@ -254,6 +316,40 @@ impl ClipVisionModel {
         Ok(projected)
     }
 
+    /// `pre_layrnorm`, then every transformer block, on wherever they run.
+    fn blocks(&self, embedded: &Array3<f32>, mask: &Array2<f32>) -> Result<Array3<f32>> {
+        match &self.blocks {
+            Blocks::Cpu(encoder) => {
+                let normalized = encoder.embed_norm(embedded)?;
+                encoder.forward_layers(&normalized, mask, 0, encoder.num_layers())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Blocks::Gpu { encoder, context } => {
+                use kjarni_transformers::cpu::encoder::traits::GpuEncoder;
+                use kjarni_transformers::gpu::{GpuFrameContext, GpuTensor};
+                pollster::block_on(tokio::task::unconstrained(async {
+                    let pool = context.get_inference_pool();
+                    let guard = pool.lock().await;
+                    let mut frame = GpuFrameContext::new(context, guard);
+                    let (cmd, pool) = frame.resources();
+                    let input = GpuTensor::from_ndarray(context, embedded)?;
+                    let mask = GpuTensor::from_ndarray(context, mask)?;
+                    let normalized = encoder.embed_norm(cmd, pool, &input)?;
+                    let states = encoder.forward_layers(
+                        cmd,
+                        pool,
+                        &normalized,
+                        &mask,
+                        0,
+                        encoder.num_layers(),
+                    )?;
+                    frame.finish();
+                    states.to_ndarray_3d::<f32>().await
+                }))
+            }
+        }
+    }
+
     /// Raw RGB bytes to an image vector, preprocessing included.
     pub fn embed_rgb8(&self, pixels: &[u8], width: usize, height: usize) -> Result<Array1<f32>> {
         let tensor = self.preprocessor.preprocess_rgb8(pixels, width, height)?;
@@ -270,7 +366,21 @@ impl ClipVisionModel {
     /// An image file on disk to an image vector.
     #[cfg(feature = "image-io")]
     pub fn embed_image_file(&self, path: &Path) -> Result<Array1<f32>> {
+        self.embed_image_tensor(&self.image_file_pixels(path)?)
+    }
+
+    /// An image file on disk, decoded and preprocessed into the tensor
+    /// [`Self::embed_image_tensors`] takes.
+    #[cfg(feature = "image-io")]
+    pub fn image_file_pixels(&self, path: &Path) -> Result<Array3<f32>> {
         let img = super::image_io::decode_file(path)?;
-        self.embed_rgb8(&img.pixels, img.width, img.height)
+        self.preprocessor
+            .preprocess_rgb8(&img.pixels, img.width, img.height)
+    }
+
+    /// Whether the transformer blocks run on the GPU, which wants images in
+    /// batches rather than one per thread.
+    pub fn is_on_gpu(&self) -> bool {
+        !matches!(self.blocks, Blocks::Cpu(_))
     }
 }

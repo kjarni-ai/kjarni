@@ -68,12 +68,32 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 /// against a reference that used none of our code.
 #[test]
 fn vision_tower_matches_huggingface_on_reference_pixels() {
+    matches_huggingface_on_reference_pixels(false);
+}
+
+/// The same with the transformer blocks on the GPU.
+#[test]
+#[ignore = "GPU required"]
+fn vision_tower_on_the_gpu_matches_huggingface_on_reference_pixels() {
+    matches_huggingface_on_reference_pixels(true);
+}
+
+fn load(dir: &std::path::Path, gpu: bool) -> ClipVisionModel {
+    if gpu {
+        let context = pollster::block_on(kjarni_transformers::WgpuContext::new()).expect("GPU");
+        ClipVisionModel::from_dir_on_gpu(dir, context).expect("load CLIP vision tower")
+    } else {
+        ClipVisionModel::from_dir(dir).expect("load CLIP vision tower")
+    }
+}
+
+fn matches_huggingface_on_reference_pixels(gpu: bool) {
     let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
         eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
         return;
     };
 
-    let model = ClipVisionModel::from_dir(&dir).expect("load CLIP vision tower");
+    let model = load(&dir, gpu);
     let cfg = model.config();
     let edge = cfg.vision_config.image_size;
 
@@ -112,12 +132,23 @@ fn vision_tower_matches_huggingface_on_reference_pixels() {
 /// off-by-one in either direction shows.
 #[test]
 fn a_batch_embeds_each_image_as_it_would_alone() {
+    a_batch_is_each_image_alone(false);
+}
+
+/// The same with the transformer blocks on the GPU.
+#[test]
+#[ignore = "GPU required"]
+fn on_the_gpu_a_batch_embeds_each_image_as_it_would_alone() {
+    a_batch_is_each_image_alone(true);
+}
+
+fn a_batch_is_each_image_alone(gpu: bool) {
     let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
         eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
         return;
     };
 
-    let model = ClipVisionModel::from_dir(&dir).expect("load CLIP vision tower");
+    let model = load(&dir, gpu);
     let edge = model.config().vision_config.image_size;
     let reference = Array3::from_shape_vec((3, edge, edge), read_f32(&fx.join("pixel_values.f32")))
         .expect("shape pixel_values");

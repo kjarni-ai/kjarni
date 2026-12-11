@@ -32,7 +32,42 @@ cargo test -- --test-threads=1       # anything that loads a model
 ```
 
 Tests marked `#[ignore]` need models in the local cache or reference files; the
-script runs them with `--include-ignored`.
+script runs them with `--include-ignored`. [#333](https://github.com/kjarni-ai/kjarni/issues/333)
+lists which reference checks each architecture has.
+
+**Tiny models.** Most architectures also have a tiny random checkpoint (two
+layers, about 1 MB) with the script that wrote it and transformers' outputs in
+`expected.json`: decoders in `crates/kjarni-models/src/models/<arch>/testdata/`,
+encoders (`make.py`) and BART, Marian and T5 (`seq2seq.py`) in
+`crates/kjarni-models/tests/tiny/`; #333 lists those still missing. They need no downloads, so they
+run in every `cargo test`. To add one, build the model from a config with
+seeded random weights, record greedy tokens as the argmax of a full forward
+pass (not `generate()`), check it on the CPU in a normal test and on the GPU in
+one marked `#[ignore = "GPU required"]` with `tiny` in its name. CI runs those
+on lavapipe, Mesa's Vulkan driver on the CPU, and fails if fewer run than
+before; raise the count in `ci.yml` when you add one. To run them that way:
+
+```bash
+VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json \
+    cargo test -p kjarni-models -- --ignored tiny
+```
+
+**Registry models.** Every encoder and seq2seq model in the registry has a
+PyTorch reference in `crates/kjarni/tests/parity/`, written by `make.py` there,
+and `registry_parity.rs` checks it on the CPU and the GPU (run by
+`./test-everything.sh`). Adding such a model to the registry means adding it
+to `MODELS` in `make.py` and running it; a test that runs in CI fails until
+then. Speech models are the same with `speech.py` and
+`registry_speech_parity.rs`.
+
+**Tolerances.** Float weights match the reference within 1e-4 on tiny models; a
+real model's test states its tolerance next to the assertion. Greedy tokens
+match exactly, except at a near-tie, where a test states the margin it allows
+and checks the reference's own margin was under it.
+
+**Tests that cannot run** here, for want of a checkpoint or a GPU, print a line
+starting `skipping:` and pass; `./test-everything.sh` lists them in its summary.
+Tests assert on what is computed, never on how long it took.
 
 ## What a pull request needs
 
@@ -50,6 +85,12 @@ script runs them with `--include-ignored`.
 - **Comments say what the code does,** not its history; history goes in the commit
   message.
 - **A line in `CHANGELOG.md`** for anything a user would notice.
+- **No breaking changes to the C API, the Go binding or the .NET packages.** Programs built against
+  the last release must keep working: add functions, enum values and struct
+  fields at the end rather than changing what is there.
+  `python3 scripts/check_api_compat.py` compares with the latest release, and CI
+  runs it. A deliberate break needs the `breaking` label on the PR and an entry
+  starting with `**Breaking` under Unreleased in the changelog.
 
 ## Benchmarks
 

@@ -511,6 +511,11 @@ impl ModelConfig for MpnetConfig {
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct DistilBertConfig {
+    /// The checkpoint names its tensors without the `distilbert.` prefix, as a
+    /// bare `DistilBertModel` saved by transformers or sentence-transformers does.
+    #[serde(skip)]
+    pub unprefixed: bool,
+
     pub activation: String,
     pub dim: usize,
     pub hidden_dim: usize,
@@ -608,6 +613,7 @@ impl DistilBertConfig {
                 sinusoidal_pos_embds: Some(false),
                 tie_weights_: None,
                 problem_type: None,
+                unprefixed: false,
             }))
         } else {
             let json_str = config_json.context("Config JSON required for DistilBERT")?;
@@ -685,35 +691,34 @@ impl ModelConfig for DistilBertConfig {
     }
 
     fn layout(&self) -> ModelLayout {
+        let p = if self.unprefixed { "" } else { "distilbert." };
         let encoder_layer = EncoderLayerLayout {
             self_attn: AttentionLayout {
-                q_weight: "distilbert.transformer.layer.{}.attention.q_lin.weight".to_string(),
-                q_bias: Some("distilbert.transformer.layer.{}.attention.q_lin.bias".to_string()),
-                k_weight: "distilbert.transformer.layer.{}.attention.k_lin.weight".to_string(),
-                k_bias: Some("distilbert.transformer.layer.{}.attention.k_lin.bias".to_string()),
-                v_weight: "distilbert.transformer.layer.{}.attention.v_lin.weight".to_string(),
-                v_bias: Some("distilbert.transformer.layer.{}.attention.v_lin.bias".to_string()),
-                o_weight: "distilbert.transformer.layer.{}.attention.out_lin.weight".to_string(),
-                o_bias: Some("distilbert.transformer.layer.{}.attention.out_lin.bias".to_string()),
-                norm_weight: "distilbert.transformer.layer.{}.sa_layer_norm.weight".to_string(),
-                norm_bias: Some("distilbert.transformer.layer.{}.sa_layer_norm.bias".to_string()),
+                q_weight: format!("{p}transformer.layer.{{}}.attention.q_lin.weight"),
+                q_bias: Some(format!("{p}transformer.layer.{{}}.attention.q_lin.bias")),
+                k_weight: format!("{p}transformer.layer.{{}}.attention.k_lin.weight"),
+                k_bias: Some(format!("{p}transformer.layer.{{}}.attention.k_lin.bias")),
+                v_weight: format!("{p}transformer.layer.{{}}.attention.v_lin.weight"),
+                v_bias: Some(format!("{p}transformer.layer.{{}}.attention.v_lin.bias")),
+                o_weight: format!("{p}transformer.layer.{{}}.attention.out_lin.weight"),
+                o_bias: Some(format!("{p}transformer.layer.{{}}.attention.out_lin.bias")),
+                norm_weight: format!("{p}transformer.layer.{{}}.sa_layer_norm.weight"),
+                norm_bias: Some(format!("{p}transformer.layer.{{}}.sa_layer_norm.bias")),
             },
             ffn: FeedForwardLayout {
-                up_weight: "distilbert.transformer.layer.{}.ffn.lin1.weight".to_string(),
-                up_bias: Some("distilbert.transformer.layer.{}.ffn.lin1.bias".to_string()),
-                down_weight: "distilbert.transformer.layer.{}.ffn.lin2.weight".to_string(),
-                down_bias: Some("distilbert.transformer.layer.{}.ffn.lin2.bias".to_string()),
+                up_weight: format!("{p}transformer.layer.{{}}.ffn.lin1.weight"),
+                up_bias: Some(format!("{p}transformer.layer.{{}}.ffn.lin1.bias")),
+                down_weight: format!("{p}transformer.layer.{{}}.ffn.lin2.weight"),
+                down_bias: Some(format!("{p}transformer.layer.{{}}.ffn.lin2.bias")),
                 gate_weight: None,
                 gate_bias: None,
-                norm_weight: "distilbert.transformer.layer.{}.output_layer_norm.weight".to_string(),
-                norm_bias: Some(
-                    "distilbert.transformer.layer.{}.output_layer_norm.bias".to_string(),
-                ),
+                norm_weight: format!("{p}transformer.layer.{{}}.output_layer_norm.weight"),
+                norm_bias: Some(format!("{p}transformer.layer.{{}}.output_layer_norm.bias")),
             },
         };
 
         ModelLayout {
-            token_embedding: "distilbert.embeddings.word_embeddings.weight".to_string(),
+            token_embedding: format!("{p}embeddings.word_embeddings.weight"),
             // For sequence classification, classifier.weight is the "head"
             lm_head: if self.is_sequence_classifier() {
                 "classifier.weight".to_string()
@@ -721,12 +726,10 @@ impl ModelConfig for DistilBertConfig {
                 "qa_outputs.weight".to_string() // QA fallback
             },
             encoder: Some(EncoderLayout {
-                position_embedding: Some(
-                    "distilbert.embeddings.position_embeddings.weight".to_string(),
-                ),
+                position_embedding: Some(format!("{p}embeddings.position_embeddings.weight")),
                 token_type_embedding: None, // DistilBERT doesn't use token type embeddings
-                embedding_norm_weight: Some("distilbert.embeddings.LayerNorm.weight".to_string()),
-                embedding_norm_bias: Some("distilbert.embeddings.LayerNorm.bias".to_string()),
+                embedding_norm_weight: Some(format!("{p}embeddings.LayerNorm.weight")),
+                embedding_norm_bias: Some(format!("{p}embeddings.LayerNorm.bias")),
                 final_norm_weight: None, // No final norm in DistilBERT
                 final_norm_bias: None,
                 layer: encoder_layer,

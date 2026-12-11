@@ -33,6 +33,25 @@ pub fn offset_norm(weight: Array1<f32>, eps: f32) -> RMSNorm {
     RMSNorm::new(weight + 1.0, eps)
 }
 
+/// Where each token of a pass sits for the rotary embedding.
+#[derive(Debug, Clone, Copy)]
+pub enum Positions<'a> {
+    /// Text: token `i` at `start + i` on every axis.
+    From(usize),
+    /// Each token's time, height and width position, as M-RoPE gives an
+    /// image's tokens.
+    Each(&'a [[usize; 3]]),
+}
+
+impl Positions<'_> {
+    fn at(&self, token: usize) -> [usize; 3] {
+        match self {
+            Positions::From(start) => [start + token; 3],
+            Positions::Each(all) => all[token],
+        }
+    }
+}
+
 /// Attention with per-head RMSNorm on q and k, rotary embedding on the leading
 /// `rotary_dim` dimensions of each head, and, when `gated`, a sigmoid gate on
 /// the output that `q_proj` computes alongside the query.
@@ -48,21 +67,44 @@ pub struct GatedAttention {
     pub head_dim: usize,
     pub rotary_dim: usize,
     pub gated: bool,
+    /// See [`Qwen3_5Config::mrope_section`](super::config::Qwen3_5Config::mrope_section).
+    pub mrope_section: [usize; 3],
 }
 
 impl GatedAttention {
     /// Rotates the first `rotary_dim` values of each `head_dim` row of `x`, a
     /// `[tokens * heads, head_dim]` matrix whose rows run head-fastest.
-    fn rotate(&self, x: &mut Array2<f32>, heads: usize, offset: usize, rope: &RoPE) {
+    ///
+    /// Frequency `i` takes the token's height position when `i % 3 == 1` and
+    /// `i < 3 * section[1]`, its width position when `i % 3 == 2` and
+    /// `i < 3 * section[2]`, and its time position otherwise: transformers'
+    /// interleaved M-RoPE.
+    fn rotate(&self, x: &mut Array2<f32>, heads: usize, positions: Positions, rope: &RoPE) {
         let half = self.rotary_dim / 2;
+        let section = self.mrope_section;
+        let axis = |i: usize| match i % 3 {
+            1 if i < 3 * section[1] => 1,
+            2 if i < 3 * section[2] => 2,
+            _ => 0,
+        };
         for (row_idx, mut row) in x.axis_iter_mut(Axis(0)).enumerate() {
-            let pos = offset + row_idx / heads;
-            let cos = rope.cos_cache.row(pos);
-            let sin = rope.sin_cache.row(pos);
-            for i in 0..half {
-                let (x0, x1) = (row[i], row[i + half]);
-                row[i] = x0 * cos[i] - x1 * sin[i];
-                row[i + half] = x0 * sin[i] + x1 * cos[i];
+            let pos = positions.at(row_idx / heads);
+            if pos[0] == pos[1] && pos[1] == pos[2] {
+                let cos = rope.cos_cache.row(pos[0]);
+                let sin = rope.sin_cache.row(pos[0]);
+                for i in 0..half {
+                    let (x0, x1) = (row[i], row[i + half]);
+                    row[i] = x0 * cos[i] - x1 * sin[i];
+                    row[i + half] = x0 * sin[i] + x1 * cos[i];
+                }
+            } else {
+                for i in 0..half {
+                    let p = pos[axis(i)];
+                    let (cos, sin) = (rope.cos_cache[[p, i]], rope.sin_cache[[p, i]]);
+                    let (x0, x1) = (row[i], row[i + half]);
+                    row[i] = x0 * cos - x1 * sin;
+                    row[i + half] = x0 * sin + x1 * cos;
+                }
             }
         }
     }
@@ -72,7 +114,7 @@ impl GatedAttention {
         hidden: &Array3<f32>,
         mut k_cache: ArrayViewMut3<f32>,
         mut v_cache: ArrayViewMut3<f32>,
-        offset: usize,
+        positions: Positions,
         rope: &RoPE,
     ) -> Result<Array3<f32>> {
         let (batch, seq, width) = hidden.dim();
@@ -105,8 +147,8 @@ impl GatedAttention {
         let mut k = self.k_norm.forward_2d(&k);
         let v = self.v_proj.matmul(&x);
 
-        self.rotate(&mut q, h, offset, rope);
-        self.rotate(&mut k, kvh, offset, rope);
+        self.rotate(&mut q, h, positions, rope);
+        self.rotate(&mut k, kvh, positions, rope);
 
         let total = k_cache.shape()[1];
         let start = total - seq;

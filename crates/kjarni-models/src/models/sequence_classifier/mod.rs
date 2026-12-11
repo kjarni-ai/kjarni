@@ -7,6 +7,7 @@
 
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
+use kjarni_transformers::LoadedEmbeddings;
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::gpu::{GpuFrameContext, GpuTensor, GpuTensorPool};
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
@@ -46,7 +47,7 @@ pub mod configs;
 #[cfg(test)]
 mod tests;
 
-use crate::models::sequence_classifier::configs::RobertaConfig;
+use crate::models::sequence_classifier::configs::{RobertaConfig, unprefixed};
 use crate::{BertConfig, DistilBertConfig};
 
 /// A generic sequence classifier for encoder-only models.
@@ -72,11 +73,13 @@ impl EncoderModelFactory for SequenceClassifier {
     fn load_config(weights: &ModelWeights) -> Result<Arc<dyn ModelConfig>> {
         // Auto-detect config type
         if weights.is_distilbert() {
-            Ok(Arc::new(DistilBertConfig::from_json(
-                weights.config_json(),
-            )?))
+            let mut config = DistilBertConfig::from_json(weights.config_json())?;
+            config.unprefixed = unprefixed(weights, "distilbert.");
+            Ok(Arc::new(config))
         } else if weights.is_roberta() || weights.is_distilroberta() || is_roberta_like(weights) {
-            Ok(Arc::new(RobertaConfig::from_json(weights.config_json())?))
+            let mut config = RobertaConfig::from_json(weights.config_json())?;
+            config.unprefixed = unprefixed(weights, "roberta.");
+            Ok(Arc::new(config))
         } else {
             // Default to BERT
             Ok(Arc::new(BertConfig::from_json(weights.config_json())?))
@@ -96,6 +99,7 @@ impl EncoderModelFactory for SequenceClassifier {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuEncoder>>, Option<Box<dyn GpuEncoder>>)> {
         let mut cpu = None;
         let mut gpu = None;
@@ -118,6 +122,7 @@ impl EncoderModelFactory for SequenceClassifier {
                     meta.clone(),
                     layout.clone(),
                     load_config,
+                    Some(embeddings),
                 )?) as Box<dyn GpuEncoder>);
             }
             // No GPU backend exists on wasm, and no context can be built,

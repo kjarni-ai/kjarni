@@ -80,6 +80,16 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
+        ModelArchitecture::NemotronDiarization => {
+            return Err(ChatError::IncompatibleModel {
+                model: cli_name.to_string(),
+                reason: format!(
+                    "Model architecture '{}' tells speakers apart in audio and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            });
+        }
+
         ModelArchitecture::Whisper | ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
@@ -119,6 +129,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
 
         // These shouldn't happen given the architecture check above, but be explicit
         ModelTask::Embedding
+        | ModelTask::SpeakerDiarization
         | ModelTask::ImageEmbedding
         | ModelTask::ReRanking
         | ModelTask::Classification

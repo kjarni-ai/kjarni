@@ -53,6 +53,10 @@ pub struct ScanReport {
     pub unsupported: std::collections::BTreeMap<String, usize>,
 }
 
+/// Images per GPU pass when indexing a directory: enough rows to fill the
+/// matmuls, few enough that 32 decoded photos stay small in memory.
+const GPU_BATCH: usize = 32;
+
 pub struct ImageIndex {
     vision: ClipVisionModel,
     text: ClipTextModel,
@@ -65,6 +69,24 @@ pub struct ImageIndex {
 impl ImageIndex {
     /// Loads both towers and the tokenizer from a model directory.
     pub fn load(model_dir: &Path) -> Result<Self> {
+        Self::load_with(model_dir, ClipVisionModel::from_dir(model_dir)?)
+    }
+
+    /// [`Self::load`], with the image tower's transformer blocks on the GPU of
+    /// `context`. Indexing is where the time goes; a query is a few words and
+    /// its text tower stays on the CPU.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load_on_gpu(
+        model_dir: &Path,
+        context: std::sync::Arc<kjarni_transformers::WgpuContext>,
+    ) -> Result<Self> {
+        Self::load_with(
+            model_dir,
+            ClipVisionModel::from_dir_on_gpu(model_dir, context)?,
+        )
+    }
+
+    fn load_with(model_dir: &Path, vision: ClipVisionModel) -> Result<Self> {
         let config = ClipConfig::from_json(
             &std::fs::read_to_string(model_dir.join("config.json"))
                 .with_context(|| format!("reading config.json in {}", model_dir.display()))?,
@@ -72,7 +94,7 @@ impl ImageIndex {
         let weights = kjarni_transformers::weights::ModelWeights::new(model_dir)?;
 
         Ok(Self {
-            vision: ClipVisionModel::from_dir(model_dir)?,
+            vision,
             text: ClipTextModel::from_weights(&config, &weights)?,
             tokenizer: ClipTokenizer::from_json_str(
                 &std::fs::read_to_string(model_dir.join("tokenizer.json"))
@@ -136,17 +158,21 @@ impl ImageIndex {
         //
         // Insertion stays serial and in path order, so a rescan produces the same
         // index whatever order the threads finished in.
-        let embedded: Vec<(PathBuf, Result<Vec<f32>>)> = paths
-            .into_par_iter()
-            .map(|path| {
-                let vector = self
-                    .vision
-                    .embed_image_file(&path)
-                    .with_context(|| format!("embedding {}", path.display()))
-                    .map(|v| v.to_vec());
-                (path, vector)
-            })
-            .collect();
+        let embedded: Vec<(PathBuf, Result<Vec<f32>>)> = if self.vision.is_on_gpu() {
+            self.embed_files_in_batches(paths)
+        } else {
+            paths
+                .into_par_iter()
+                .map(|path| {
+                    let vector = self
+                        .vision
+                        .embed_image_file(&path)
+                        .with_context(|| format!("embedding {}", path.display()))
+                        .map(|v| v.to_vec());
+                    (path, vector)
+                })
+                .collect()
+        };
 
         let mut report = ScanReport {
             unsupported: unsupported_image_files(dir),
@@ -170,6 +196,42 @@ impl ImageIndex {
             }
         }
         Ok(report)
+    }
+
+    /// The GPU path of [`Self::add_directory`]: decoding and preprocessing
+    /// still run across every core, and the transformer blocks take the images
+    /// [`GPU_BATCH`] at a time.
+    fn embed_files_in_batches(&self, paths: Vec<PathBuf>) -> Vec<(PathBuf, Result<Vec<f32>>)> {
+        let mut out = Vec::with_capacity(paths.len());
+        for chunk in paths.chunks(GPU_BATCH) {
+            let decoded: Vec<Result<ndarray::Array3<f32>>> = chunk
+                .par_iter()
+                .map(|path| {
+                    self.vision
+                        .image_file_pixels(path)
+                        .with_context(|| format!("embedding {}", path.display()))
+                })
+                .collect();
+            let readable: Vec<ndarray::Array3<f32>> = decoded
+                .iter()
+                .filter_map(|r| r.as_ref().ok().cloned())
+                .collect();
+            let mut vectors = match self.vision.embed_image_tensors(&readable) {
+                Ok(v) => v.rows().into_iter().map(|r| Ok(r.to_vec())).collect(),
+                Err(e) => (0..readable.len())
+                    .map(|_| Err(anyhow::anyhow!("{e:#}")))
+                    .collect::<Vec<_>>(),
+            }
+            .into_iter();
+            for (path, pixels) in chunk.iter().zip(decoded) {
+                let vector = match pixels {
+                    Ok(_) => vectors.next().expect("one vector per readable image"),
+                    Err(e) => Err(e),
+                };
+                out.push((path.clone(), vector));
+            }
+        }
+        out
     }
 
     /// Adds or replaces by path, so rescanning a directory updates rather than

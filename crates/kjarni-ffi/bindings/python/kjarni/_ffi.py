@@ -50,6 +50,8 @@ class KjarniError:
     # A panic in the native engine, caught at the ABI boundary. The operation failed
     # and its outputs are undefined; the handle stays valid to close.
     PANIC = 11
+    MODEL_NOT_DOWNLOADED = 12
+    MODEL_IN_USE = 13
     UNKNOWN = 255
 
 class KjarniDevice:
@@ -293,6 +295,7 @@ class KjarniSearchOptions(Structure):
         ("source_pattern", c_char_p),
         ("filter_key", c_char_p),
         ("filter_value", c_char_p),
+        ("filter_json", c_char_p),
     ]
 
 class KjarniSearcherConfig(Structure):

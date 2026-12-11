@@ -37,9 +37,7 @@ impl GpuEncoderLayer {
         activation: activations::Activation,
         meta: &ModelMetadata,
     ) -> Result<Self> {
-        let hidden_size = meta.hidden_size as u32;
-        let num_heads = meta.num_attention_heads as u32;
-        let self_attn = GpuEncoderSelfAttention::new(context, hidden_size, num_heads);
+        let self_attn = GpuEncoderSelfAttention::from_meta(context, meta);
         let create_norm = |w: &GpuNormalizationWeights| -> GpuNormalization {
             match w {
                 GpuNormalizationWeights::LayerNorm(_) => {
@@ -54,12 +52,16 @@ impl GpuEncoderLayer {
         let self_attn_layer_norm = create_norm(&self_attn_ln_weights);
         let ffn_layer_norm = create_norm(&ffn_ln_weights);
 
-        // The kernel has to match the weights: nomic-bert's encoder is SwiGLU.
+        // The kernel has to match the weights: nomic-bert's encoder is SwiGLU,
+        // T5 v1.1's is gated with GELU.
         let feedforward = match &ff_weights {
             crate::gpu_ops::blocks::GpuFeedForwardWeights::SwiGLU(_) => {
-                crate::gpu_ops::blocks::GpuFeedForward::SwiGLU(
-                    crate::gpu_ops::blocks::ffn_swiglu::GpuSwiGLUFFN::new(context)?,
-                )
+                crate::gpu_ops::blocks::GpuFeedForward::SwiGLU(match activation {
+                    activations::Activation::GeluNew => {
+                        crate::gpu_ops::blocks::ffn_swiglu::GpuSwiGLUFFN::geglu(context)?
+                    }
+                    _ => crate::gpu_ops::blocks::ffn_swiglu::GpuSwiGLUFFN::new(context)?,
+                })
             }
             _ => crate::gpu_ops::blocks::GpuFeedForward::Standard(GpuFeedForwardStd::new(
                 context, activation,

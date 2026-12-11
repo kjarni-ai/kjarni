@@ -438,6 +438,7 @@ impl GpuDecoderBackend {
         let vec_data: Vec<f32> = bytemuck::cast_slice(&data).to_vec();
         drop(data);
         buffer.unmap();
+        self.context.check_out_of_memory()?;
 
         Ok(Array1::from_vec(vec_data))
     }
@@ -506,6 +507,33 @@ impl DecoderGenerationBackend for GpuDecoderBackend {
                 let last_input = ModelInput::TokensCpu(last_token);
                 self.forward_and_project(model, last_input, cache).await
             }
+        }
+    }
+
+    /// The pipelined prefill already starts where the cache stands, so
+    /// continuing from a warm cache is [`prefill`](Self::prefill) on the new
+    /// tokens. The legacy loop has no offset path, as on the CPU.
+    async fn prefill_at(
+        &self,
+        model: &dyn DecoderLanguageModel,
+        tokens: &Array2<u32>,
+        start_pos: usize,
+        cache: &mut dyn Cache,
+    ) -> Result<Array1<f32>> {
+        if start_pos == 0 {
+            return self.prefill(model, tokens, cache).await;
+        }
+        if cache.get_seq_length() != start_pos {
+            return Err(anyhow!(
+                "prefill at {start_pos} on a cache holding {} tokens",
+                cache.get_seq_length()
+            ));
+        }
+        match model.autoregressive_loop() {
+            AutoregressiveLoop::Pipelined => self.prefill(model, tokens, cache).await,
+            AutoregressiveLoop::Legacy => Err(anyhow!(
+                "prefix reuse is not supported for the legacy autoregressive loop"
+            )),
         }
     }
 

@@ -1,0 +1,62 @@
+{
+ "model": "whisper-small",
+ "kind": "whisper",
+ "source": {
+  "repo": "kjarni-ai/whisper-small",
+  "commit": "a9dab95515a520e050a9f2c284abaeb5cad870ed",
+  "weights_sha256": "1d7734884874f1a1513ed9aa760a4f8e97aaa02fd6d93a3a85d27b2ae9ca596b"
+ },
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.25.1"
+ },
+ "clips": {
+  "kennedy": {
+   "file": "speech.wav",
+   "start": 0,
+   "end": 11
+  },
+  "two-speakers-29s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 29
+  },
+  "two-speakers-30s": {
+   "file": "two_speakers.flac",
+   "start": 0,
+   "end": 30
+  }
+ },
+ "transcripts": {
+  "kennedy": {
+   "en": {
+    "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+    "reached": 11.0
+   },
+   "detected": {
+    "text": "And so my fellow Americans, ask not what your country can do for you, ask what you can do for your country.",
+    "reached": 11.0
+   }
+  },
+  "two-speakers-29s": {
+   "en": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+    "reached": 11.0
+   },
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+    "reached": 11.0
+   }
+  },
+  "two-speakers-30s": {
+   "en": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country. 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation conceived in liberty and dedicated to the proposition that all men are created equal. And",
+    "reached": 31.0
+   },
+   "detected": {
+    "text": "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country. 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation conceived in liberty and dedicated to the proposition that all men are created equal. And",
+    "reached": 31.0
+   }
+  }
+ }
+}

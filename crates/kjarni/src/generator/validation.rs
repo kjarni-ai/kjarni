@@ -34,6 +34,16 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
+        ModelArchitecture::NemotronDiarization => {
+            return Err(GeneratorError::InvalidModel(
+                cli_name.to_string(),
+                format!(
+                    "{} tells speakers apart in audio and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            ));
+        }
+
         ModelArchitecture::Whisper | ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),

@@ -1,3 +1,4 @@
+use crate::LoadedEmbeddings;
 use std::sync::Arc;
 // Filesystem paths are a native-only concern: the wasm builds load from bytes.
 #[cfg(not(target_arch = "wasm32"))]
@@ -34,6 +35,7 @@ pub trait EncoderModelFactory: Sized {
         load_config: ModelLoadConfig,
         context: Option<&Arc<WgpuContext>>,
         device: Device,
+        embeddings: &LoadedEmbeddings,
     ) -> Result<(Option<Box<dyn CpuEncoder>>, Option<Box<dyn GpuEncoder>>)>;
 
     /// Build the classification head
@@ -228,6 +230,12 @@ impl EncoderLoader {
         }));
 
         // Build backends
+        // The table is loaded once; an encoder that embeds tokens itself
+        // shares its words.
+        let builder = EncoderPipelineBuilder::new(&weights, config.clone())
+            .with_load_config(load_config)
+            .with_context(context.clone());
+        let embeddings = builder.load_embeddings()?;
         let (cpu_encoder, gpu_encoder) = M::build_backends(
             &weights,
             &meta,
@@ -235,14 +243,15 @@ impl EncoderLoader {
             load_config,
             context.as_ref(),
             device,
+            &embeddings,
         )?;
 
         // Build head (if any)
         let cpu_head = M::build_head(&weights, &load_config)?;
 
         // Build pipeline
-        let pipeline = EncoderPipelineBuilder::new(&weights, config.clone())
-            .with_load_config(load_config)
+        let pipeline = builder
+            .with_embeddings(embeddings)
             .with_backends(cpu_encoder, gpu_encoder)
             .with_head(cpu_head)
             .with_pooling_strategy(
@@ -250,7 +259,6 @@ impl EncoderLoader {
                     .and_then(|m| m.pooling())
                     .unwrap_or_else(M::pooling_strategy),
             )
-            .with_context(context)
             .build()?;
 
         // Construct the model
@@ -327,6 +335,12 @@ impl EncoderLoader {
         } else {
             Device::Cpu
         };
+        // The table is loaded once; an encoder that embeds tokens itself
+        // shares its words.
+        let builder = EncoderPipelineBuilder::new(&weights, config.clone())
+            .with_load_config(load_config)
+            .with_context(context.clone());
+        let embeddings = builder.load_embeddings()?;
         let (cpu_encoder, gpu_encoder) = M::build_backends(
             &weights,
             &meta,
@@ -334,12 +348,13 @@ impl EncoderLoader {
             load_config,
             context.as_ref(),
             device,
+            &embeddings,
         )?;
 
         let cpu_head = M::build_head(&weights, &load_config)?;
 
-        let pipeline = EncoderPipelineBuilder::new(&weights, config.clone())
-            .with_load_config(load_config)
+        let pipeline = builder
+            .with_embeddings(embeddings)
             .with_backends(cpu_encoder, gpu_encoder)
             .with_head(cpu_head)
             .with_pooling_strategy(
@@ -347,7 +362,6 @@ impl EncoderLoader {
                     .and_then(|m| m.pooling())
                     .unwrap_or_else(M::pooling_strategy),
             )
-            .with_context(context)
             .build()?;
 
         Ok(M::new_from_pipeline(

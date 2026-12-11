@@ -295,6 +295,10 @@ impl GgufLoader {
                     "linear_attn.dt_bias" => "ssm_dt.bias",
                     "linear_attn.norm.weight" => "ssm_norm.weight",
                     "linear_attn.out_proj.weight" => "ssm_out.weight",
+                    // Phi-3 fuses Q, K and V, and the MLP's gate over its up
+                    // projection; llama.cpp keeps both fused under these names.
+                    "self_attn.qkv_proj.weight" => "attn_qkv.weight",
+                    "mlp.gate_up_proj.weight" => "ffn_up.weight",
                     "mlp.gate_proj.weight" => "ffn_gate.weight",
                     "mlp.up_proj.weight" => "ffn_up.weight",
                     "mlp.down_proj.weight" => "ffn_down.weight",

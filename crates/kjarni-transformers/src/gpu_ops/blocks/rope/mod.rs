@@ -25,11 +25,22 @@ pub struct GpuRoPE {
     context: Arc<WgpuContext>,
     cos_cache: GpuTensor,
     sin_cache: GpuTensor,
+    /// LongRoPE's long tables, used by a pass that reaches past `.0`
+    /// positions, as on the CPU.
+    long: Option<(usize, GpuTensor, GpuTensor)>,
 }
 
 impl GpuRoPE {
     pub fn from_cpu_rope(context: &Arc<WgpuContext>, cpu_rope: &RoPE) -> Result<Self> {
-        Self::new(context, &cpu_rope.cos_cache, &cpu_rope.sin_cache)
+        let mut rope = Self::new(context, &cpu_rope.cos_cache, &cpu_rope.sin_cache)?;
+        if let Some((from, cos, sin)) = cpu_rope.long_tables() {
+            rope.long = Some((
+                from,
+                GpuTensor::from_ndarray::<f32, _>(context, cos)?,
+                GpuTensor::from_ndarray::<f32, _>(context, sin)?,
+            ));
+        }
+        Ok(rope)
     }
 
     pub fn new(
@@ -134,12 +145,17 @@ impl GpuRoPE {
             context: context.clone(),
             cos_cache,
             sin_cache,
+            long: None,
         })
     }
 
-    /// The rotation tables, `[positions, head_dim / 2]`: cosines, then sines.
-    pub fn tables(&self) -> (&GpuTensor, &GpuTensor) {
-        (&self.cos_cache, &self.sin_cache)
+    /// The rotation tables, `[positions, head_dim / 2]`: cosines, then sines,
+    /// for a pass whose last position is `end - 1`.
+    pub fn tables(&self, end: usize) -> (&GpuTensor, &GpuTensor) {
+        match &self.long {
+            Some((from, cos, sin)) if end > *from => (cos, sin),
+            _ => (&self.cos_cache, &self.sin_cache),
+        }
     }
 
     /// Encodes the RoPE operation for a single tensor
@@ -157,14 +173,15 @@ impl GpuRoPE {
             "Input and output tensors must have the same shape for RoPE"
         );
 
+        let (cos_cache, sin_cache) = self.tables(position_offset + seq_len);
         let uniforms = RoPEUniforms {
             batch_size: batch_size as u32,
             num_heads: num_heads as u32,
             seq_len: seq_len as u32,
             head_dim: head_dim as u32,
             position_offset: position_offset as u32,
-            cos_stride: self.cos_cache.shape()[1] as u32,
-            sin_stride: self.sin_cache.shape()[1] as u32,
+            cos_stride: cos_cache.shape()[1] as u32,
+            sin_stride: sin_cache.shape()[1] as u32,
             _padding: 0,
         };
         let uniform_buffer = self.context.uniform_buffer(&uniforms);
@@ -186,11 +203,11 @@ impl GpuRoPE {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: self.cos_cache.buffer().as_entire_binding(),
+                        resource: cos_cache.buffer().as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 3,
-                        resource: self.sin_cache.buffer().as_entire_binding(),
+                        resource: sin_cache.buffer().as_entire_binding(),
                     },
                     wgpu::BindGroupEntry {
                         binding: 4,

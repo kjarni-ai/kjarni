@@ -673,7 +673,7 @@ impl GpuRoPEAttention {
     ) {
         let (batch, seq, _) = q_proj.dims3();
         let heads = self.ops.num_heads();
-        let (cos_table, sin_table) = rope.tables();
+        let (cos_table, sin_table) = rope.tables(position_offset + seq);
         let info = RoPEWriteKvInfo {
             batch: batch as u32,
             seq: seq as u32,

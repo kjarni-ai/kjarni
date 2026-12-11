@@ -1,5 +1,496 @@
 # Changelog
 
+## Unreleased
+
+- **Repeatable sampling.** A seed makes sampled output repeat: the same seed,
+  prompt, model and device give the same tokens. `seed` in Rust
+  (`GenerationConfig::seed`, `seed()` on the chat and generator builders),
+  the C API (`seed` at the end of `KjarniGenerationConfig`; -1 draws a fresh
+  seed), Python, C# (also `ChatOptions.Seed` through `IChatClient`), Go, C++,
+  `kjarni generate --seed`, and OpenAI's `seed` field on the server's
+  `/v1/chat/completions` and `/v1/completions`. Speculative decoding samples
+  from the same seeded generator. The CPU and GPU may still differ from each
+  other, since their logits differ slightly (#421).
+
+## 0.9.0
+
+- **Search recordings by what is said in them.** `kjarni index create` and
+  `index add` take `--audio`, and `search_folder` (MCP) and `FolderSearch`
+  read recordings by default: audio files, and the sound of video files (mp3,
+  wav, m4a, ogg, opus, flac, mp4, mov, mkv, webm and the rest the transcriber
+  reads), are transcribed with whisper-small and their transcripts indexed in
+  passages of at most 30 seconds. A hit names its time, such as
+  `standup.mp3 at 12:41`, in `kjarni search` and in `search_folder`'s answer.
+  `--transcription-model` picks another model, such as `qwen3-asr-0.6b` for
+  its 30 languages. A recording is transcribed again only when it changes.
+  `IndexerBuilder::audio` and `transcription_model` in Rust (#224).
+
+- **Managing the model cache from the bindings.** An app that downloads its
+  models on first run can now also show what is on disk and clean up. C#
+  `Models`, Python `kjarni.models`, Go and C++ `kjarni::models` gain the
+  cache folder in use and a way to set it for the process (`KJARNI_CACHE_DIR`
+  set from .NET does not reach native code on Linux and macOS), a model's
+  folder, its bytes on disk, whether it holds an interrupted download, delete,
+  and import from a folder, for a machine with no connection. Delete and
+  import refuse a model loaded in the process, with the new error code
+  `KJARNI_ERROR_CODE_MODEL_IN_USE`. Turning automatic downloads off makes a
+  constructor fail at once with `KJARNI_ERROR_CODE_MODEL_NOT_DOWNLOADED`
+  rather than fetch gigabytes with no progress shown; explicit downloads still
+  work. The same functions are in `kjarni::registry` for Rust. A sharded
+  checkpoint now counts as downloaded only with every shard its index lists
+  (#363).
+
+- **CI fails a pull request that breaks the C API, the Go binding or the .NET
+  packages.**
+  `scripts/check_api_compat.py` compares `kjarni.h` and the Go binding's
+  exported functions and types with the latest release: a function removed or
+  changed, a struct field removed, renamed, retyped or reordered, or an enum
+  value removed or renumbered fails; additions pass, and a field added at the
+  end of a struct is reported. The `Kjarni` and `Kjarni.Extensions.AI`
+  packages go through .NET's package validation against the last release on
+  NuGet. A deliberate break passes with the `breaking` label and a Breaking
+  entry in this file (#388).
+
+- **Large f32 layers are faster from 2 to 511 input rows.** An f32 linear
+  layer of 4M weights or more (16 MB) now uses the blocked kernel from the
+  quantized prefill, reading its weights as they are, instead of the
+  column-parallel tile, which streamed all of the input for each band of
+  outputs. At Llama 3.2 1B's MLP shapes that is 1.8 to 4.7 times faster at 2
+  to 256 rows; bge-m3 embeds 8 texts in 210 ms instead of 253 ms. MiniLM and
+  BERT-base widths keep the tile (#400).
+
+- **Phi-3.5 loads from GGUF** (`phi3.5-mini-instruct` with `--gguf`), on the
+  CPU and the GPU. The loader maps Phi-3's fused `attn_qkv` and `ffn_up`,
+  splits them by row range in quantized blocks (any dtype, on both devices),
+  and reads LongRoPE's factor lists, which llama.cpp stores as tensors, along
+  with the token ids and trained context from the file. Against llama.cpp on
+  the same file every greedy token matches up to a near tie (#365).
+
+- **Quantized prompts are 1.4 to 3 times faster on the CPU.** A GGUF
+  model's prompt of 16 rows or more dequantized whole tiles of each weight
+  into RAM and multiplied them with faer, which was slow for a few rows and
+  for narrow layers. Each task now dequantizes a block of weight rows, `k` in
+  slices that stay in cache, and multiplies it by its input rows with the
+  blocked kernel BF16 got in 0.8.9, below 2048 rows. Whole prompts on an
+  i7-13700: Qwen2.5-0.5B Q4_K_M 40 words 625 to 200 ms, 400 words 1,040 to
+  650 ms; Llama 3.2 1B 2,040 to 1,485 ms; Llama 3.2 3B 5,890 to 4,120 ms;
+  Qwen3.5-2B 3,160 to 2,195 ms. Against llama.cpp the log-probabilities after
+  each prompt are as close as before (#401).
+
+- **Qwen 3.5 reads images, on the CPU, from Rust.** The vision encoder of a
+  multimodal Qwen 3.5 checkpoint loads with `Qwen3_5Vision::load`, an image
+  becomes patches with `ImageProcessorConfig::preprocess_rgb8` (PIL's bicubic
+  resize, as transformers' processor), and `Qwen3_5Model::forward_with_images`
+  runs a prompt whose `<|image_pad|>` runs take the images' rows, with
+  M-RoPE's time, height and width positions; tokens decoded after it continue
+  past the image's positions. Against transformers 5.16 in f32: the patches,
+  the encoder and merger outputs and every prompt token's logits of a tiny
+  random model with two images, and Qwen3.5-0.8B's reply to a drawn red
+  circle, "A red circle." The `qwen3_5_vision` example asks a question about
+  an image file. Chat templates, the CLI, the server, GGUF `mmproj` files and
+  the GPU come later (#201).
+
+- **A mixture of experts' experts run on the GPU, all or some of them.**
+  `--gpu` alone puts the whole model on the GPU when it fits, router and
+  experts included. `--n-cpu-moe N` (`n_cpu_moe` in the load config) keeps
+  the routed experts of the first N layers in RAM and the rest on the GPU, as
+  llama.cpp's flag of that name does, for a model that almost fits. When the
+  model does not fit, the error names the smallest N that does, and
+  `--cpu-moe`. With `--cpu-moe` the shared expert now runs on the GPU too.
+  Qwen3.5-35B-A3B Q4_K_M on an i7-13700 with an RTX A2000 (12 GB), decode
+  tokens/s: `--cpu-moe` 10.8 to 12.0; `--n-cpu-moe 32` 13.5,
+  `--n-cpu-moe 27` 15.1, `--n-cpu-moe 24` 15.9. A 900-token prompt's first
+  token: `--cpu-moe` 20.4 s, `--n-cpu-moe 27` 15.3 s. Same greedy output.
+
+- **The embedding table is loaded once.** Decoders and encoders on the GPU
+  held the token embedding table twice: once in the pipeline, for the CPU
+  path and a tied LM head, and once more in the GPU decoder or encoder.
+  They now share the pipeline's copy, as the seq2seq models already did.
+  Peak GPU memory, i7-13700 with an RTX A2000: bge-m3 4,748 to 2,867 MiB,
+  Llama 3.2 1B (bf16) 3,936 to 2,935, Qwen3.5-0.8B 2,657 to 1,897,
+  Qwen2.5-0.5B 1,804 to 1,284, Qwen3.5-2B (GGUF) 3,178 to 2,878,
+  Qwen3.5-35B-A3B with `--cpu-moe` 3,791 to 3,533. bge-m3 on the CPU drops
+  from 3,377 to 2,453 MiB of RAM. Same output and speed. GPT-2 loads its own
+  way and still keeps two copies (#407).
+
+- **Qwen 3.5 mixture-of-experts models on the GPU, with the experts in RAM.**
+  Qwen3.5-35B-A3B's Q4_K_M file is 20.5 GB, most of it routed experts, of
+  which each token uses eight. With `--gpu --cpu-moe` (`cpu_moe` in the load
+  config), attention, the Gated DeltaNet layers and the norms run on the GPU,
+  and the router, the routed experts and the shared expert run on the CPU
+  between them, as llama.cpp's `--cpu-moe` does. On an i7-13700 with an RTX
+  A2000 (12 GB), decode goes from 6.2 to 13.0 tokens/s, in about 4 GB of GPU
+  memory, with the same greedy output as on the CPU; llama.cpp's Vulkan
+  backend with the experts on the CPU does 16.3. The GPU memory check counts
+  what each placement leaves on the GPU (#203).
+
+- **Mixture-of-experts prefill is two to three times faster.** An expert sees
+  a handful of tokens of a short prompt, too few for a matrix multiply, and
+  the experts ran one after another, each inside its own parallel loop. Each
+  expert's rows now run over all its tokens, with every expert used in one
+  parallel pass, as single-token decode already did. Qwen3.5-35B-A3B Q4_K_M,
+  a 700-token prompt: first token on the CPU from 22–34 s to 13 s, with the
+  experts on the CPU and the rest on the GPU from 23–27 s to 12 s (#257).
+
+- **`--cpu-embeddings` keeps the embedding table in RAM** when the rest of the
+  model runs on the GPU (`offload_embeddings` in the load config, which
+  Qwen 3.5 now follows). Tokens are looked up on the CPU and their rows copied
+  over, for almost no speed, with the same output. Qwen 3.5 models only for now; other models refuse the
+  flag. Both flags are on `generate`, `chat`, `agent`, `serve` and
+  `daemon run`/`install`, and in the config file per model (part of #202).
+
+- **Telegram and browser audio extensions.** `.oga` uses the existing Ogg
+  decoder, and `.weba` uses the WebM decoder, so voice notes and audio-only
+  browser recordings can be transcribed by file path or from bytes.
+
+- **A cached chat turn on the CPU prefills only what is new, quickly.** With
+  the prefix cache, a later turn prefills a few tokens after a long cached
+  prefix, and attention for fewer than 128 new tokens took the path that
+  copies the whole KV cache and expands it to every query head, so 20 new
+  tokens after 400 cached cost more attention time than all 417 at once.
+  Multi-token passes now take the streaming kernel whenever the context
+  (cached plus new) is 128 tokens or more. A cached turn of a three-turn
+  conversation, median of 7: Qwen2.5-0.5B 1.17s to 0.81s, Llama 3.2 1B 2.15s
+  to 1.62s; the same tokens, and uncached generation unchanged. On the GPU,
+  `prefill_at` now checks that the cache stands where the caller says and
+  refuses prefix reuse on the legacy loop, as the CPU does. Part of #335.
+
+- **BF16 models on the CPU prefill prompts up to 4095 tokens faster.** From 2
+  to 4095 input rows (a cached turn's new tokens, a prompt, a batch of short
+  texts), a BF16 linear layer now works in blocks of input rows and weights
+  that stay in cache, converting each block of weights once and multiplying it
+  into four rows at a time, with AVX2 and NEON kernels. Before, fewer than 16
+  rows re-read every weight once per row, and 16 or more converted the weights
+  to f32 tiles for a general matrix multiply that reached a third to half of
+  the f32 speed at these sizes. Time to first token, median of 4 processes of
+  7 runs: a 30-word prompt on Qwen2.5-0.5B 622 to 183 ms, Llama 3.2 1B 1.04 to
+  0.40 s, Qwen3.5-0.8B 522 to 230 ms; a 400-word prompt 22 to 32% faster on
+  each of them and Qwen2.5-1.5B; 800 words 7 to 9% faster; 1500 words level to
+  5% faster. Qwen3-ASR is 9% faster. Output is the same token for token. f32
+  and quantised (GGUF) models are unchanged (#385).
+
+## 0.8.9
+
+- **Token counting in the bindings.** `Chat.CountTokens` in C#,
+  `count_tokens` in Python and C++, `CountTokens` in Go, and
+  `kjarni_chat_count_tokens` in the C API say how many tokens a text takes
+  for the model, as a prompt is encoded for generation, so an application
+  can cut a long text into parts that fit `ContextSize` (#371).
+
+- **Metadata filters from every binding.** A search from Python, C#, Go or
+  C++ can now require several metadata pairs, accept any of several groups,
+  exclude values and match several source patterns, as Rust's
+  `MetadataFilter` already could: `filter={"must": {...}, "should": [...],
+  "must_not": {...}, "sources": [...]}` in Python, `SearchFilter` in C# and
+  Go, `MetadataFilter` in C++. The C API takes it as JSON in the new
+  `KjarniSearchOptions::filter_json`, combined with `source_pattern` and
+  `filter_key`/`filter_value`; invalid JSON or an unknown key is
+  `InvalidConfig` rather than a filter that lets everything through. Rust
+  gains `MetadataFilter::from_json` and `should`. Closes #381.
+
+- **Opus, WebM and Matroska audio.** `.opus` (Opus in Ogg), `.webm`,
+  `.mkv` and `.mka` files are transcribed, as voice notes, browser and
+  meeting recordings and screen recorders write them, with Opus, Vorbis or
+  AAC audio; in a video file the audio track is found even when the picture
+  is the first track. Opus is decoded in Rust (`symphonia-opus`, which
+  matches libopus on the fixtures to 6e-5), so it works in the browser
+  build too, and the encoder's lead-in is trimmed so timestamps start where
+  the speech does. `kjarni serve` recognises WebM uploads without a file
+  name. Audio decoding moves to Symphonia 0.6, which also trims Ogg
+  Vorbis's end padding.
+
+- **Translation between English and French, Spanish or Chinese.**
+  `opus-mt-en-fr`, `opus-mt-fr-en`, `opus-mt-en-es`, `opus-mt-es-en`,
+  `opus-mt-en-zh` and `opus-mt-zh-en` join the registry, under kjarni-ai on
+  Hugging Face. With no model named, the translator picks the pair's own
+  model (`Translator(from: "fr", to: "en")` loads `opus-mt-fr-en`), and the
+  warning for a pair without one lists the pairs that have one. English to
+  Chinese writes Mandarin in simplified characters for `zh`; `cmn_Hant`,
+  `yue_Hans` and `yue_Hant` ask for traditional characters or Cantonese.
+  Each matches transformers word for word on the CPU and the GPU, with its
+  own beam search and greedy (`tests/parity`). Closes #90.
+
+- **Marian models whose config sets `extra_pos_embeddings` translate
+  correctly.** opus-mt-es-en, en-es and zh-en (and other Opus-MT exports)
+  carry `"extra_pos_embeddings": 65001`, a key transformers' Marian never
+  reads. Kjarni took it as BART's position offset, so every position fell
+  past the sinusoidal table and the output was unrelated text. Marian now
+  ignores it.
+
+- **A Whisper prompt no longer makes later windows skip speech.** The
+  prompt went before every 30-second window, as OpenAI's
+  `carry_initial_prompt` does, and on a window it didn't fit Whisper could
+  drop a sentence: on `gettysburg_40s.mp3` with whisper-large-v3-turbo,
+  "a new nation, conceived in liberty and dedicated to the proposition that
+  all men are created equal". It now goes before the first window only, as
+  transformers' long-form decoding puts it, so later windows decode as they
+  would without one. `TranscriberBuilder::carry_prompt` and
+  `kjarni transcribe --carry-prompt` keep the old behaviour (#377).
+
+- **Whisper keeps a word spoken in the last second of a recording.** When
+  speech ran right up to the end, as in a recording cut off mid-sentence,
+  Whisper's last words could be missing: the leftover after a window's last
+  timestamp was decoded again only when at least a second of it was left.
+  At the end of the recording, where no later window would hear it, a
+  quarter of a second is now enough (silence is still skipped), as
+  transformers and OpenAI's transcribe decode it. The speech references
+  have a clip cut mid-sentence, checked on the CPU and the GPU.
+
+- **Mistral 7B and other GGUF files with an unusual vocabulary size load
+  correctly.** A GGUF's vocabulary size was read from a metadata key
+  llama.cpp's converter does not write, so it fell back to a fixed number:
+  Mistral 7B v0.3's GGUF (32768 tokens, not 32000) failed with a shape
+  error on its first token, and Phi-3.5's fallback was wrong too. The size
+  now comes from the token embedding table.
+
+- **Every chat and text-generation model in the registry checked against
+  PyTorch and llama.cpp.** `registry_decoder_parity.rs` compares, through
+  the generation path (prefill, then one token at a time with the KV cache),
+  the token ids, the logits after the prompt and 32 greedy tokens for two
+  plain texts and one chat conversation. Against transformers 5.25.1 in
+  float32 (`tests/parity/decoders.py`): every model up to 9B on the CPU,
+  within 4e-5 of the logits with every greedy token the same, and those that
+  fit on the GPU, within 1.4e-4. Against llama.cpp on the same GGUF file
+  (`tests/parity/llamacpp.py`): every GGUF in the registry, the 27B and the
+  35B-A3B mixture of experts included, with greedy tokens the same up to
+  near ties, as llama.cpp rounds activations to 8 bits. Phi-3.5's GGUF does
+  not load yet (#365). A registry decoder without references fails a test
+  that runs in CI.
+
+- **`kjarni classify` handles multiple positional texts, `-`, and file paths.**
+  Positional arguments are no longer joined into a single string: each text is
+  classified in order, `-` reads stdin one text per line, and paths to existing
+  files are read one text per line (for both fixed-label and zero-shot models,
+  and all output formats). `kjarni rerank` and `kjarni embed` now also accept
+  `-` for stdin (and file paths in `rerank`).
+
+- **T5 runs on the GPU.** flan-t5-base, flan-t5-large and byt5-g2p (so
+  `Translator` with them, summarisation and grapheme-to-phoneme) ran on the
+  CPU only, and asking for the GPU was an error. The GPU encoder and decoder
+  now take T5's relative position bias, RMSNorm, unscaled attention, heads
+  narrower than the model (ByT5) and its gated-GELU feed-forward, and the GPU
+  decode step no longer applies the decoder's final norm a second time.
+  `registry_parity.rs` checks all three against transformers on the GPU, and
+  `tiny_seq2seq.rs` checks the tiny T5's logits, greedy and beam search there.
+
+- **CLIP image indexing on the GPU.** `kjarni image index --gpu`, and
+  `ImageIndex::load_on_gpu` / `ClipVisionModel::from_dir_on_gpu` in Rust,
+  run the vision tower's transformer blocks on the GPU; decoding and
+  preprocessing stay on every CPU core, and a folder goes through in batches
+  of 32. On one machine (24 cores) 400 photos index in 4.4 s instead of 7.5 s.
+  The vectors match HuggingFace's as closely as the CPU's do
+  (`clip_vision_parity.rs`), and match the CPU's when a folder is indexed
+  (`clip_image_search.rs`). Search embeds the query with the text tower on
+  the CPU, as it is a few words. Not yet in the bindings or the MCP server.
+
+## 0.8.8
+
+- **Whisper on a full GPU returns an error instead of panicking.** A GPU
+  that ran out of memory while transcribing, after the model had loaded,
+  ended the process with a wgpu validation error. The out-of-memory error is
+  now kept, the commands that fail because of it are not fatal, the next
+  readback returns `out of GPU memory while running the model`, and a buffer
+  that failed to allocate is not handed out again; the device works again
+  once memory is freed. This holds for every model on the GPU.
+
+- **Every speech model in the registry checked against its reference.**
+  `registry_speech_parity.rs` transcribes, through `Transcriber`, the clips
+  `crates/kjarni/tests/parity/speech.py` gave to transformers 5.25.1 for
+  whisper-small, whisper-large-v3, whisper-large-v3-turbo and both Qwen3-ASR
+  models, on the CPU and the GPU, and the text must be the same. Whisper is
+  compared with timestamps on, as Kjarni always decodes it; where Whisper
+  ends a window early, transformers stops there and Kjarni transcribes the
+  rest, so transformers' text must be where Kjarni's begins. Kyutai STT
+  and Nemotron Diarization stay checked against moshi and transformers in
+  their own tests. A registry speech model without a reference fails a test
+  that runs in CI.
+
+- **Every encoder and seq2seq model in the registry checked against PyTorch,
+  on the CPU and the GPU.** `crates/kjarni/tests/parity/make.py` records, for
+  all 22 models, what sentence-transformers or transformers 4.57.3 computes from
+  the same kjarni-ai repository; `registry_parity.rs` compares Kjarni's task API
+  with it: embeddings, logits and scores, reranking, zero-shot, entities and
+  generated text, on mixed lengths, several languages and a text over 512
+  tokens. A registry model without a reference fails a test that runs in CI.
+
+- **BART reads its forced first and last tokens from `generation_config.json`.**
+  transformers saves the forced BOS token only there, and reads it from there
+  first; Kjarni read only `config.json`, so a BART saved by a current
+  transformers generated without it and every token after differed. A config
+  without `bos_token_id` now loads, with transformers' default of 0.
+
+- **T5 reads its relative-position buckets from the config.** The number of
+  buckets and the maximum distance were fixed at 32 and 128, the values every
+  registry T5 uses; a T5 with others failed or computed the wrong bias.
+
+- **Tiny BART, Marian and T5 checked against transformers.** Logits at every
+  position and one token at a time through the cache, greedy decoding, and beam
+  search with and without no-repeat n-grams, minimum length and early stopping;
+  BART and Marian also on the GPU, in CI through lavapipe.
+
+- **Zero-shot classification from every binding.** Labels given to a
+  `Classifier` with a zero-shot model such as `minilm-zeroshot` are now the
+  labels to choose from, any number of them. Before, they renamed the model's
+  three inference outputs, so Python and C# gave wrong answers with three labels
+  and refused any other number. Go gains `WithLabels` and `WithMultiLabel`, and
+  C++ `ClassifierOptions::labels` and `multi_label`.
+- **RoBERTa and DistilBERT sentence encoders saved by sentence-transformers
+  load.** A bare `RobertaModel` or `DistilBertModel` names its tensors without
+  the `roberta.` or `distilbert.` prefix; Kjarni required it, so models such as
+  all-distilroberta-v1 failed to load from a folder.
+
+- **Tiny encoders checked against transformers on every `cargo test`.** BERT,
+  RoBERTa, XLM-RoBERTa, DistilBERT and MPNet (every hidden state, mean and CLS
+  pooling), a cross-encoder, RoBERTa and DistilBERT classifiers, and BERT and
+  DistilBERT token classifiers, on mixed-length batches and one over 1,000
+  tokens.
+
+- **GPU checks in CI.** A new job runs every tiny model on the GPU code path
+  through lavapipe, Mesa's Vulkan driver on the CPU. `CONTRIBUTING.md`
+  describes the tiny models, the tolerances and how to add one.
+
+- **`test-everything.sh` lists skipped tests.** A test that cannot run here
+  prints `skipping:` and passes; the summary now lists those lines. The C# and
+  C++ stages use the library just built, following `CARGO_TARGET_DIR`.
+- **Models download from the kjarni-ai organization on Hugging Face.** Every
+  registry model now comes from a kjarni-ai copy of its original, byte for
+  byte, so a model keeps working if its upstream repository moves or
+  disappears. Models already downloaded stay where they are and are not
+  downloaded again.
+- **Phi-3.5 on the GPU past 4,096 tokens.** A pass that reaches beyond the
+  context Phi-3.5 was trained on uses LongRoPE's long factors, as transformers
+  does. The CPU did; the GPU kept the short factors, so its logits drifted
+  from transformers' once a conversation passed 4,096 tokens.
+- **GPT-2 checkpoints saved by transformers load.** `save_pretrained` names
+  the tensors `transformer.wte.weight` and so on and writes the context length
+  only as `n_positions`; Kjarni read neither, so a fine-tuned GPT-2 would not
+  load.
+- **Tiny Llama, Qwen2 and GPT-2 checkpoints in the tests.** Each is checked
+  against transformers on every `cargo test`: logits and greedy decoding
+  through the KV cache, as Mistral, Phi-3 and Qwen3.5 already were. The same
+  checks run on the GPU with `--include-ignored`.
+- **`kjarni similarity` takes every embedding model.** It refused MPNet and
+  NomicBERT models (`mpnet-base-v2`, `nomic-embed-text`) as "not an encoder";
+  it now accepts the same models as `Embedder`, with the same scores.
+- **Speakers and word times from `kjarni serve`.** `/v1/audio/transcriptions`
+  takes `speakers` and `max_speakers`, and `timestamp_granularities[]=word`
+  adds `words` to `verbose_json` as OpenAI's API does, with each word's speaker
+  and probability. One speaker model serves every transcriber.
+  `Transcriber::with_speakers` and `with_word_timestamps` set both for one job,
+  and `Diarizer` loads the speaker model to share.
+- **A prompt for names and terms.** `.prompt(text)` on the transcriber
+  builder, `kjarni transcribe --prompt`, and `prompt` in every binding and in
+  `kjarni serve`'s `/v1/audio/transcriptions` give the model text to expect,
+  such as names spelled as they should be written. Whisper reads it after
+  `<|startofprev|>` before each 30-second window, as OpenAI's transcribe does
+  with `initial_prompt` and `carry_initial_prompt`; Qwen3-ASR reads it as its
+  context.
+- **At most this many speakers.** `.max_speakers(n)`, `--max-speakers` and
+  `max_speakers` in the bindings keep the `n` voices heard longest, for a
+  recording known to have that few; the words of the others go to whoever is
+  heard nearest them.
+- **How sure Whisper was of each word.** Timed words carry a `probability`,
+  0 to 1: the mean probability of the word's tokens, as OpenAI's transcribe
+  gives it. In C it is -1 where a model gives none, as Kyutai.
+  `KjarniTranscriberConfig` gained `prompt` and `max_speakers`, so code that
+  builds it by hand must be recompiled against the new header;
+  `KjarniTranscriptionWord` keeps its size and layout.
+- **Windows on ARM.** Releases ship `kjarni-aarch64-windows.zip`, built and
+  tested on an ARM runner, and the NuGet package and Python wheels carry it
+  for `win-arm64`. CI now transcribes through the C# binding on Windows, x64
+  and ARM, with the DLL each build ships.
+
+## 0.8.7
+
+- **Who speaks when: NVIDIA's Nemotron 3 Diarization.** `nemotron-diarization`
+  in the registry, and `NemotronDiarizer` in `kjarni-models`, give 16 kHz
+  audio a probability per speaker every 10 ms and turn it into segments, for
+  up to eight speakers numbered in the order they first speak. Its speaker
+  cache carries each speaker from one 27-second chunk to the next, so a
+  recording of any length keeps one label per person. The probabilities
+  match transformers to 0.002 on a two-speaker test clip, and on four AMI
+  meetings (93 minutes) the error rate and the share of words given the
+  right speaker are the same as transformers' to a tenth of a percent.
+  On a desktop CPU an hour of audio takes a minute or two.
+- **Who said each word.** `.speakers(true)` on the transcriber builder, and
+  `kjarni transcribe --speakers`, label each word and segment with its
+  speaker, numbered from 0 in the order they are first heard, and split a
+  segment where its speaker changes. The text output gives one paragraph per
+  turn (`Speaker 1: ...`), SRT cues start with `Speaker 1: ` and WebVTT cues
+  use its voice tag, `<v Speaker 1>`. On three AMI meetings 88 to 97% of
+  Whisper's words get the right speaker, against 86 to 97% when each Whisper
+  segment gets one speaker. On a desktop CPU it adds 20 to 25% to a
+  transcription's time.
+- **Whisper large-v3 turbo.** `whisper-large-v3-turbo` (or `turbo`) is
+  large-v3's encoder with a 4-layer decoder: 1.6 GB instead of 3.1. On a
+  test clip its text is transformers' word for word, on the CPU and the GPU,
+  and its word times come from its own alignment heads. On one desktop it
+  transcribed 14 minutes of a meeting, word times included, at 9.4 times
+  real time on the GPU and 4 times on the CPU, against 6.9 for whisper-small
+  on the CPU.
+- **Fixed: Whisper wrote sound effects as words.** Kjarni let Whisper pick
+  the symbols every `generation_config.json` suppresses (`*`, `[`, `♪` and
+  some 80 more), and a blank or the end as the first token without
+  timestamps. On the noise opening an AMI meeting, whisper-large-v3-turbo
+  wrote "\*Squeak\*" over 28 seconds where transformers hears "The
+  microphone is supposed to be to your right"; across the 14-minute meeting
+  15 of its segments were "\*Squeak\*", and now none are. The list is found
+  from the tokenizer as OpenAI's code finds it, and matches the
+  generation configs of whisper-small and large-v3.
+- **Fixed: Whisper on a GPU could hang inside async code.** Each decoded
+  token takes the GPU pool's tokio lock; called from a tokio task, as
+  `kjarni transcribe --gpu --timestamps` does, the task's cooperative budget
+  ran out after about 128 tokens and the lock spun at 100% of a core for
+  good. Two minutes of audio never finished; they now take 15 seconds.
+- **Model downloads with progress, for a first-run screen.** C#
+  `Models.DownloadAsync(name, progress, cancellationToken)`, with
+  `Models.IsDownloaded` and `Models.DownloadBytes` for the bar's total;
+  Python `kjarni.models.download(name, on_progress=..., cancel=...)`; Go
+  `DownloadModel(ctx, name, onProgress)`; C++ `kjarni::models::download`; and
+  `kjarni_model_download`, `kjarni_model_is_downloaded` and
+  `kjarni_model_download_bytes` in C. Progress comes about every megabyte. A
+  cancel keeps what arrived, and the next download resumes from it. In Rust,
+  `registry::download_model_watched` takes a `DownloadWatch`.
+- **Fixed: a model without a tokenizer never counted as downloaded.**
+  `is_downloaded` asked every model for a tokenizer, so the diarizer showed as
+  missing however often it was fetched.
+- **Progress and cancel for transcription.** A long transcription can show
+  where it is and be stopped. C# has
+  `TranscribeFileAsync(path, progress, cancellationToken)`, Python
+  `transcribe_file(path, on_progress=..., cancel=CancelToken())`, Go
+  `TranscribeFileContext(ctx, path, onProgress)`, C++ `transcribe_file(path,
+  on_progress, stop_token)`, and Rust `Transcriber::transcribe_file_with` with a
+  `TranscribeControl`. The C API adds `kjarni_transcriber_transcribe_file_with`
+  and `_pcm_with`. Progress names the stage (loading, encoding, decoding,
+  stitching, finding speakers) and how far it is through it. A cancel stops
+  Whisper within a token, about a quarter of a second, and the diarizer at its
+  next chunk; the transcriber can be used again straight away. An exception or
+  panic in a progress handler stops the work and is raised to the caller.
+- **Speakers and word times in every binding.** C#
+  (`new Transcriber(speakers: true)`), Python (`Transcriber(speakers=True)`),
+  Go (`WithSpeakers(true)`), C++ (`.speakers = true`) and the C API
+  (`KjarniTranscriberConfig.speakers`) give each segment and word a speaker,
+  and `word_timestamps` gives segments their words. In C the transcript's
+  `words` array lists every word with the index of its segment, and segments
+  have `speaker`, -1 for none. Subtitles from the bindings name each cue's
+  speaker. `KjarniTranscriptionSegment`, `KjarniTranscription` and
+  `KjarniTranscriberConfig` gained fields, so code that builds them by hand
+  must be recompiled against the new header.
+- **Word timestamps for Whisper.** `.word_timestamps(true)` gives each
+  segment its words, with a start and an end, the way OpenAI's transcribe
+  finds them: from the cross-attention of the decoder heads that follow the
+  audio, aligned to the tokens by dynamic time warping. On a test clip all 53
+  words match transformers' token timestamps to the hundredth of a second.
+  They take about 10% more time, on the CPU and the GPU alike: the GPU reads
+  the heads' attention in one pass over each batch of windows, and lands
+  within 0.015 s of transformers on the same clip. Kyutai's
+  words come with their start times; Qwen3-ASR does not time its words.
+- **ByT5 on the CPU.** `byt5-g2p` in the registry converts spelling to
+  pronunciation (grapheme to phoneme) in about 100 languages, and a ByT5
+  checkpoint loads from a model folder with its byte tokenizer. T5 attention
+  whose heads add up to less than the model's width, as ByT5's do, works on
+  the CPU; on the GPU it is refused with an error.
+
 ## 0.8.6
 
 - **Qwen 3.5 drafts for itself.** Qwen 3.5 checkpoints carry a

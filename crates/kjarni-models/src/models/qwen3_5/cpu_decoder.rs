@@ -20,7 +20,7 @@ use ndarray::{Array2, Array3};
 
 use super::cache::{HybridCache, HybridDims, LinearState, SNAPSHOT_TAIL};
 use super::config::{LayerKind, Qwen3_5Config};
-use super::layers::{GatedAttention, GatedDeltaNet, offset_norm};
+use super::layers::{GatedAttention, GatedDeltaNet, Positions, offset_norm};
 use super::mtp::Qwen3_5Mtp;
 
 pub enum Mixer {
@@ -144,7 +144,22 @@ impl Qwen3_5CpuDecoder {
         end_layer: usize,
     ) -> Result<Array3<f32>> {
         cache.check_usable()?;
-        let seq = hidden_states.shape()[1];
+        let (batch, seq, _) = hidden_states.dim();
+        // An image prompt's tokens come with their own positions; later text
+        // continues past the image's, which is fewer than its tokens.
+        let explicit = cache.take_positions();
+        let start = cache.get_seq_length();
+        let positions = match &explicit {
+            Some(each) => {
+                anyhow::ensure!(
+                    batch == 1 && each.len() == seq,
+                    "{} positions for a pass of {batch} x {seq} tokens",
+                    each.len()
+                );
+                Positions::Each(each)
+            }
+            None => Positions::From(cache.position_of(position_offset)),
+        };
         let whole = start_layer == 0 && end_layer == self.layers.len();
         // A prefill also keeps the state from just before its end, and a pass
         // the state after each of its last few tokens when the cache is asked
@@ -167,7 +182,7 @@ impl Qwen3_5CpuDecoder {
             let mixed = match &layer.mixer {
                 Mixer::Attention(attention, slot) => {
                     let (k, v) = kv.get_context_view_mut(*slot, seq)?;
-                    attention.forward(&normed, k, v, position_offset, &self.rope)?
+                    attention.forward(&normed, k, v, positions, &self.rope)?
                 }
                 Mixer::DeltaNet(net, slot) => {
                     let (out, kept) = net.forward(&normed, &mut states[*slot], &capture)?;
@@ -181,8 +196,11 @@ impl Qwen3_5CpuDecoder {
             let normed = layer.post_norm.forward_3d(&hidden);
             hidden += &layer.mlp.forward(&normed)?;
         }
+        if let Some(each) = &explicit {
+            let next = each.iter().flatten().max().map_or(0, |p| p + 1);
+            cache.set_rope_delta(next as isize - (start + seq) as isize);
+        }
         if end_layer == self.layers.len() {
-            let start = cache.get_seq_length();
             let mut trail = Vec::with_capacity(rewind.len());
             for (&n, states) in capture.iter().zip(captured) {
                 if rewind.contains(&n) {
@@ -245,6 +263,7 @@ pub(super) fn build_layer(
                 head_dim: c.head_dim,
                 rotary_dim: c.rotary_dim,
                 gated: c.attention_gate,
+                mrope_section: c.mrope_section,
             };
             Mixer::Attention(attention, slot)
         }
@@ -305,40 +324,7 @@ pub(super) fn build_layer(
             t("mlp.up_proj.weight"),
             t("mlp.down_proj.weight"),
         )?),
-        Some(moe) => {
-            let experts = (0..moe.num_experts)
-                .map(|e| {
-                    let [gate, up, down] = expert_names(c, t, e, moe.expert_size, weights);
-                    swiglu(gate, up, down).with_context(|| format!("expert {e} of {}", t("mlp")))
-                })
-                .collect::<Result<Vec<_>>>()?;
-            let shared = if moe.shared_size > 0 {
-                let name = t("mlp.shared_expert_gate.weight");
-                // `[1, hidden]`, or `[hidden]` from llama.cpp.
-                let gate = if weights.tensor_shape(&name)?.len() == 2 {
-                    weights.get_array2(&name)?.row(0).to_owned()
-                } else {
-                    vector(name)?
-                };
-                Some(SharedExpert {
-                    mlp: swiglu(
-                        t("mlp.shared_expert.gate_proj.weight"),
-                        t("mlp.shared_expert.up_proj.weight"),
-                        t("mlp.shared_expert.down_proj.weight"),
-                    )?,
-                    gate: Some(gate),
-                })
-            } else {
-                None
-            };
-            FeedForward::Experts(MoeFeedForward {
-                router: linear(t("mlp.gate.weight"))?,
-                experts,
-                top_k: moe.top_k,
-                normalize_top_k: true,
-                shared,
-            })
-        }
+        Some(_) => FeedForward::Experts(build_moe(weights, c, t, target_dtype)?),
     };
     Ok(Qwen3_5Layer {
         input_norm: norm(vector(t("input_layernorm.weight"))?),
@@ -348,12 +334,74 @@ pub(super) fn build_layer(
     })
 }
 
+/// The mixture-of-experts feed-forward of the layer `t` names: router, routed
+/// experts and the gated shared expert. The GPU decoder runs it on the CPU
+/// too, where the experts' weights stay.
+pub(super) fn build_moe(
+    weights: &ModelWeights,
+    c: &Qwen3_5Config,
+    t: &dyn Fn(&str) -> String,
+    target_dtype: Option<DType>,
+) -> Result<MoeFeedForward> {
+    let moe = c
+        .moe
+        .ok_or_else(|| anyhow!("{} is not a mixture of experts", t("mlp")))?;
+    let linear = |name: String| -> Result<LinearLayer> {
+        LinearLayer::builder(weights, &name)
+            .with_target_dtype(target_dtype)
+            .build()
+            .with_context(|| format!("loading {name}"))
+    };
+    let swiglu = |gate: String, up: String, down: String| -> Result<SwiGluFeedForward> {
+        Ok(SwiGluFeedForward::new(
+            linear(gate)?,
+            linear(up)?,
+            linear(down)?,
+            Activation::SilU,
+        ))
+    };
+    let experts = (0..moe.num_experts)
+        .map(|e| {
+            let [gate, up, down] = expert_names(c, t, e, moe.expert_size, weights);
+            swiglu(gate, up, down).with_context(|| format!("expert {e} of {}", t("mlp")))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    let shared = if moe.shared_size > 0 {
+        let name = t("mlp.shared_expert_gate.weight");
+        // `[1, hidden]`, or `[hidden]` from llama.cpp.
+        let gate = if weights.tensor_shape(&name)?.len() == 2 {
+            weights.get_array2(&name)?.row(0).to_owned()
+        } else {
+            weights
+                .get_array1(&name)
+                .with_context(|| format!("loading {name}"))?
+        };
+        Some(SharedExpert {
+            mlp: swiglu(
+                t("mlp.shared_expert.gate_proj.weight"),
+                t("mlp.shared_expert.up_proj.weight"),
+                t("mlp.shared_expert.down_proj.weight"),
+            )?,
+            gate: Some(gate),
+        })
+    } else {
+        None
+    };
+    Ok(MoeFeedForward {
+        router: linear(t("mlp.gate.weight"))?,
+        experts,
+        top_k: moe.top_k,
+        normalize_top_k: true,
+        shared,
+    })
+}
+
 /// The gate, up and down matrices of expert `e` in the layer `t` names, as the
 /// weights resolve. A checkpoint may hold one tensor per expert, or all of a
 /// layer's experts stacked in one, whose rows for expert `e` are named with a
 /// `[start:end]` range: transformers stacks gate over up in `gate_up_proj`, and
 /// llama.cpp keeps `gate`, `up` and `down` apart.
-fn expert_names(
+pub(super) fn expert_names(
     c: &Qwen3_5Config,
     t: &dyn Fn(&str) -> String,
     e: usize,

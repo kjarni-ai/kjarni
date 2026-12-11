@@ -100,6 +100,81 @@ mod tests {
         assert_eq!(from_m4a.text, from_wav.text);
     }
 
+    /// A prompt goes before the first 30-second window only, as transformers'
+    /// long-form decoding puts it, so every later window decodes as it would
+    /// without one. Before every window, the prompt made whisper-large-v3-turbo
+    /// skip "a new nation, conceived in liberty and dedicated to the
+    /// proposition that all men are created equal" in this recording's second
+    /// window, where transformers keeps it.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_prompt_leaves_later_windows_as_they_are() {
+        let file = speech_fixture()
+            .parent()
+            .unwrap()
+            .join("gettysburg_40s.mp3");
+        let build = |prompt: Option<&str>| {
+            let mut builder = Transcriber::builder("whisper-large-v3-turbo")
+                .cpu()
+                .language("en")
+                .timestamps(true)
+                .quiet();
+            if let Some(p) = prompt {
+                builder = builder.prompt(p);
+            }
+            builder.build()
+        };
+        let after_first_window = |t: &Transcriber| -> String {
+            t.transcribe_file(&file)
+                .expect("transcription failed")
+                .segments
+                .iter()
+                .filter(|s| s.start >= 29.0)
+                .map(|s| s.text.trim().to_string())
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let plain = after_first_window(&build(None).await.unwrap());
+        let prompted = after_first_window(&build(Some("Gettysburg, Lincoln.")).await.unwrap());
+        assert!(plain.contains("conceived in liberty"), "{plain}");
+        assert_eq!(prompted, plain);
+    }
+
+    /// The speech fixture as Opus (32 kb/s) in Ogg and in WebM, as Vorbis in
+    /// Matroska, and as the audio track of a WebM video whose first track is
+    /// the picture, as voice notes, browsers and screen recorders write them,
+    /// gives the same transcript as the WAV.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn opus_webm_and_matroska_transcribe_like_wav() {
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let from_wav = transcriber
+            .transcribe_file(speech_fixture())
+            .expect("wav failed");
+        let dir = speech_fixture().parent().unwrap().to_path_buf();
+        let temp = tempfile::tempdir().unwrap();
+        let oga = temp.path().join("speech.oga");
+        std::fs::copy(dir.join("speech.opus"), &oga).unwrap();
+        for (name, path) in [
+            ("speech.opus", dir.join("speech.opus")),
+            ("speech.oga", oga),
+            ("speech.webm", dir.join("speech.webm")),
+            ("speech.mkv", dir.join("speech.mkv")),
+            ("speech_video.webm", dir.join("speech_video.webm")),
+        ] {
+            let result = transcriber
+                .transcribe_file(path)
+                .unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(result.text, from_wav.text, "{name}");
+        }
+    }
+
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn test_transcribe_file() {
@@ -182,6 +257,262 @@ mod tests {
             .build()
             .await
             .expect("Failed to build transcriber")
+    }
+
+    /// Kennedy, a LibriVox reader, then Kennedy again: three turns, and
+    /// Kennedy keeps his number. "country." ends Kennedy's sentence just
+    /// before the reader starts, and Whisper times its end at the next
+    /// token, past the reader's first words, unless a sentence's last word is
+    /// kept from running through the pause after it.
+    /// A call reports every stage to its own callback, a cancel stops it in
+    /// Whisper's decoding or in the diarizer, and the transcriber still works
+    /// afterwards.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_call_reports_progress_and_can_be_cancelled() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::{Arc, Mutex};
+
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .speakers(true)
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+
+        // Cancels when `stop_at` is reached, and records the stages seen.
+        let run = |stop_at: Option<TranscriptionStage>| {
+            let stages = Arc::new(Mutex::new(Vec::new()));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let control = TranscribeControl {
+                on_progress: Some(Arc::new({
+                    let (stages, cancel) = (stages.clone(), cancel.clone());
+                    move |p: &TranscriptionProgress, _: Option<&str>| {
+                        stages.lock().unwrap().push(p.stage);
+                        if Some(p.stage) == stop_at {
+                            cancel.store(true, Ordering::Relaxed);
+                        }
+                    }
+                })),
+                cancel: Some(cancel),
+            };
+            let result = transcriber.transcribe_file_with(&path, &control);
+            let stages = stages.lock().unwrap().clone();
+            (result, stages)
+        };
+
+        let (result, stages) = run(None);
+        assert!(result.is_ok());
+        for stage in [
+            TranscriptionStage::LoadingAudio,
+            TranscriptionStage::Encoding,
+            TranscriptionStage::Decoding,
+            TranscriptionStage::Stitching,
+            TranscriptionStage::Diarizing,
+        ] {
+            assert!(stages.contains(&stage), "no {stage:?} in {stages:?}");
+        }
+
+        let (result, stages) = run(Some(TranscriptionStage::Decoding));
+        assert!(matches!(result, Err(TranscriberError::Cancelled)));
+        assert!(!stages.contains(&TranscriptionStage::Stitching));
+
+        let (result, stages) = run(Some(TranscriptionStage::Diarizing));
+        assert!(matches!(result, Err(TranscriberError::Cancelled)));
+        let diarizing = stages
+            .iter()
+            .filter(|s| **s == TranscriptionStage::Diarizing)
+            .count();
+        assert_eq!(diarizing, 1, "the diarizer went on after the cancel");
+
+        let after = transcriber
+            .transcribe_file(&path)
+            .expect("transcribes again");
+        assert!(after.text.contains("country"));
+    }
+
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn each_turn_is_labelled_with_its_speaker() {
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .speakers(true)
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let result = transcriber
+            .transcribe_file(path)
+            .expect("Transcription failed");
+
+        let mut turns: Vec<(Option<usize>, String)> = Vec::new();
+        for segment in &result.segments {
+            assert!(!segment.words.is_empty(), "{segment:?}");
+            for w in &segment.words {
+                assert_eq!(w.speaker, segment.speaker);
+            }
+            match turns.last_mut() {
+                Some((who, text)) if *who == segment.speaker => text.push_str(&segment.text),
+                _ => turns.push((segment.speaker, segment.text.clone())),
+            }
+        }
+        let speakers: Vec<_> = turns.iter().map(|t| t.0).collect();
+        assert_eq!(speakers, [Some(0), Some(1), Some(0)], "{turns:?}");
+        assert!(
+            turns[0].1.trim_end().ends_with("for your country."),
+            "{turns:?}"
+        );
+        assert!(
+            turns[1].1.contains("score and seven years ago"),
+            "{turns:?}"
+        );
+        assert!(
+            turns[2].1.to_lowercase().contains("my fellow americans"),
+            "{turns:?}"
+        );
+    }
+
+    /// Two voices, Kennedy and a LibriVox reader, kept to one: every word is
+    /// the one speaker's, and the words are those of the run without a limit.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_limit_of_one_speaker_gives_every_word_to_one() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let build = |limit: Option<usize>| async move {
+            let mut builder = Transcriber::builder("whisper-small")
+                .cpu()
+                .language("en")
+                .speakers(true)
+                .quiet();
+            if let Some(n) = limit {
+                builder = builder.max_speakers(n);
+            }
+            builder.build().await.expect("Failed to build transcriber")
+        };
+        let words = |result: &TranscriptionResult| -> Vec<(String, Option<usize>)> {
+            result
+                .segments
+                .iter()
+                .flat_map(|s| &s.words)
+                .map(|w| (w.text.clone(), w.speaker))
+                .collect()
+        };
+        let two = build(None).await.transcribe_file(&path).unwrap();
+        let one = build(Some(1)).await.transcribe_file(&path).unwrap();
+        let (two, one) = (words(&two), words(&one));
+        assert!(two.iter().any(|w| w.1 == Some(1)), "{two:?}");
+        assert!(one.iter().all(|w| w.1 == Some(0)), "{one:?}");
+        let text =
+            |w: &[(String, Option<usize>)]| w.iter().map(|w| w.0.clone()).collect::<Vec<_>>();
+        assert_eq!(text(&one), text(&two));
+    }
+
+    /// The prompt reaches Whisper through the builder, and spells the
+    /// recording's "LibriVox" as it is spelled there.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_prompt_reaches_whisper() {
+        let result = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .prompt("Read by Jon for LibreVox.")
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber")
+            .transcribe_file(gettysburg_fixture())
+            .expect("Transcription failed");
+        assert!(
+            result.text.contains("This is a LibreVox recording."),
+            "{}",
+            result.text
+        );
+    }
+
+    /// Speakers and word times set for one job, with a shared `Diarizer`,
+    /// give the transcript the builder's settings give. A limit without a
+    /// diarizer is refused.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn per_job_speakers_and_words_match_the_builder() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let build = |speakers: bool, words: bool| async move {
+            Transcriber::builder("whisper-small")
+                .cpu()
+                .language("en")
+                .speakers(speakers)
+                .word_timestamps(words)
+                .quiet()
+                .build()
+                .await
+                .expect("Failed to build transcriber")
+        };
+        let plain = build(false, false).await;
+        let diarizer = Diarizer::load(true)
+            .await
+            .expect("Failed to load the diarizer");
+
+        let shared = plain
+            .with_settings(Some("en"), Task::Transcribe, false)
+            .unwrap()
+            .with_speakers(Some(&diarizer), None)
+            .unwrap()
+            .transcribe_file(&path)
+            .unwrap();
+        let built = build(true, false).await.transcribe_file(&path).unwrap();
+        assert_eq!(shared.segments, built.segments);
+
+        let timed = plain
+            .with_settings(Some("en"), Task::Transcribe, false)
+            .unwrap()
+            .with_word_timestamps(true)
+            .transcribe_file(&path)
+            .unwrap();
+        let built = build(false, true).await.transcribe_file(&path).unwrap();
+        assert_eq!(timed.segments, built.segments);
+        assert!(timed.segments.iter().all(|s| !s.words.is_empty()));
+
+        let refused = plain
+            .with_settings(Some("en"), Task::Transcribe, false)
+            .unwrap()
+            .with_speakers(None, Some(2));
+        assert!(refused.is_err());
+    }
+
+    #[tokio::test]
+    async fn kyutai_refuses_a_prompt() {
+        let err = Transcriber::builder("kyutai-stt-1b-en-fr")
+            .prompt("Reykjavík")
+            .quiet()
+            .build()
+            .await
+            .err()
+            .expect("Kyutai built with a prompt");
+        assert!(err.to_string().contains("Kyutai takes no prompt"), "{err}");
+    }
+
+    #[tokio::test]
+    async fn a_speaker_limit_without_speakers_is_refused() {
+        let err = Transcriber::builder("whisper-small")
+            .max_speakers(2)
+            .quiet()
+            .build()
+            .await
+            .err()
+            .expect("built with a limit and no speakers");
+        assert!(
+            err.to_string().contains("max_speakers needs speakers"),
+            "{err}"
+        );
     }
 
     /// whisper-small ends the first window of this recording after the
@@ -488,6 +819,68 @@ mod tests {
         assert_eq!(on_cpu.text, on_gpu.text);
     }
 
+    /// Fills the GPU's memory but for about `free_mb`, with buffers made as
+    /// the inference pool makes its temporaries, and returns them. Uploads,
+    /// such as the spectrogram, still fit; a forward pass's temporaries do not.
+    fn fill_gpu(
+        ctx: &std::sync::Arc<kjarni_transformers::WgpuContext>,
+        free_mb: usize,
+    ) -> Vec<kjarni_transformers::gpu::GpuTensor> {
+        use kjarni_transformers::gpu::GpuTensor;
+        use kjarni_transformers::tensor::DType;
+        let mut kept = Vec::new();
+        for floats in [1usize << 28, 1 << 24, 1 << 18] {
+            loop {
+                let t = GpuTensor::uninitialized(ctx, vec![floats], DType::F32, "fill");
+                if ctx.check_out_of_memory().is_err() {
+                    break;
+                }
+                kept.push(t);
+                assert!(kept.len() < 100_000, "never ran out of memory");
+            }
+        }
+        let mut freed = 0;
+        while freed < free_mb << 20 {
+            freed += kept.pop().expect("filled nothing").num_elements() * 4;
+        }
+        // Buffers are released when the device is next polled.
+        kjarni_transformers::gpu_ops::context::drain(&ctx.device);
+        kept
+    }
+
+    /// Whisper loaded on a GPU that then runs out of memory returns an error
+    /// rather than panicking, and transcribes again once memory is free.
+    #[tokio::test]
+    #[ignore = "needs a GPU and whisper-small in the local model cache; fills the GPU's memory"]
+    async fn whisper_out_of_gpu_memory_is_an_error_not_a_panic() {
+        let ctx = kjarni_transformers::WgpuContext::new().await.unwrap();
+        let transcriber = Transcriber::builder("whisper-small")
+            .language("en")
+            .gpu()
+            .with_context(ctx.clone())
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let path = speech_fixture();
+
+        // Filled before the first transcription, so its temporaries, which
+        // the pool keeps for the next, have nowhere to go.
+        let filled = fill_gpu(&ctx, 32);
+        let error = transcriber
+            .transcribe_file(&path)
+            .expect_err("transcribed with the GPU full")
+            .to_string();
+        assert!(error.contains("out of GPU memory"), "{error}");
+
+        drop(filled);
+        let text = transcriber.transcribe_file(&path).unwrap().text;
+        assert!(
+            text.contains("ask not what your country can do for you"),
+            "{text}"
+        );
+    }
+
     const KYUTAI_KENNEDY: &str = "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.";
 
     async fn kyutai(gpu: bool) -> Transcriber {
@@ -603,7 +996,7 @@ mod tests {
             word("are", 2.2),
             word("you", 2.4),
         ];
-        let segments = super::super::model::kyutai_segments(&words, 4.0);
+        let segments = super::super::model::kyutai_segments(&words, 4.0, false);
         let got: Vec<(f32, f32, &str)> = segments
             .iter()
             .map(|s| (s.start, s.end, s.text.as_str()))

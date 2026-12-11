@@ -28,9 +28,11 @@ use std::time::UNIX_EPOCH;
 use anyhow::{Context, bail};
 use tokio::sync::{Mutex, OnceCell};
 
-use crate::indexer::{Indexer, SyncStats};
+use crate::indexer::{DEFAULT_TRANSCRIPTION_MODEL, Indexer, MAX_RECORDING_BYTES, SyncStats};
 use crate::searcher::{SearchOptions, Searcher};
+use crate::transcriber::AUDIO_EXTENSIONS;
 use crate::{SearchMode, registry};
+pub use kjarni_rag::{END_KEY, START_KEY};
 
 /// The embedding model folders are indexed with. Small and fast, which
 /// matters more here than the last point of accuracy: a folder is indexed
@@ -66,6 +68,8 @@ pub struct FolderSearch {
     reranker: Option<String>,
     cache_dir: PathBuf,
     max_documents: usize,
+    /// Transcribes recordings to index them; `None` leaves them out.
+    transcription_model: Option<String>,
     indexer: OnceCell<Indexer>,
     searcher: OnceCell<Searcher>,
     reranking_searcher: OnceCell<Searcher>,
@@ -80,8 +84,41 @@ pub struct FolderHit {
     pub source: PathBuf,
     /// The page it is on, for a PDF.
     pub page: Option<u32>,
+    /// When it is spoken, in seconds from the start, for a recording's
+    /// transcript.
+    pub start: Option<f32>,
+    pub end: Option<f32>,
     pub text: String,
     pub score: f32,
+}
+
+impl FolderHit {
+    /// Where in its file the passage is, to follow the file's name: ", page 3"
+    /// for a PDF, " at 12:41" for a recording, otherwise empty.
+    pub fn place(&self) -> String {
+        place(self.page, self.start)
+    }
+}
+
+/// ", page `page`" or " at `start`", as [`FolderHit::place`].
+pub fn place(page: Option<u32>, start: Option<f32>) -> String {
+    match (page, start) {
+        (Some(page), _) => format!(", page {page}"),
+        (None, Some(start)) => format!(" at {}", clock(start)),
+        (None, None) => String::new(),
+    }
+}
+
+/// `seconds` as a clock reads a recording's position: "12:41", or "1:02:03"
+/// past the first hour.
+pub fn clock(seconds: f32) -> String {
+    let total = seconds.max(0.0) as u64;
+    let (h, m, s) = (total / 3600, total / 60 % 60, total % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 /// What a search found, and what it did to the index first.
@@ -159,6 +196,7 @@ impl FolderSearch {
             reranker: None,
             cache_dir: registry::cache_dir().join("folder-indexes"),
             max_documents: DEFAULT_MAX_DOCUMENTS,
+            transcription_model: Some(DEFAULT_TRANSCRIPTION_MODEL.to_string()),
             indexer: OnceCell::new(),
             searcher: OnceCell::new(),
             reranking_searcher: OnceCell::new(),
@@ -176,6 +214,25 @@ impl FolderSearch {
     /// Where indexes are kept.
     pub fn cache_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.cache_dir = dir.into();
+        self
+    }
+
+    /// Whether recordings (audio, and the sound of video) are transcribed and
+    /// searched with the rest; on by default. A recording is transcribed on
+    /// the first search of its folder and again only when it changes.
+    pub fn audio(mut self, on: bool) -> Self {
+        self.transcription_model = on.then(|| {
+            self.transcription_model
+                .take()
+                .unwrap_or_else(|| DEFAULT_TRANSCRIPTION_MODEL.to_string())
+        });
+        self
+    }
+
+    /// Transcribes recordings with `model` rather than
+    /// [`DEFAULT_TRANSCRIPTION_MODEL`].
+    pub fn transcription_model(mut self, model: &str) -> Self {
+        self.transcription_model = Some(model.to_string());
         self
     }
 
@@ -236,6 +293,8 @@ impl FolderSearch {
             .map(|r| FolderHit {
                 source: PathBuf::from(r.metadata.get("source").cloned().unwrap_or_default()),
                 page: r.metadata.get("page").and_then(|p| p.parse().ok()),
+                start: r.metadata.get(START_KEY).and_then(|t| t.parse().ok()),
+                end: r.metadata.get(END_KEY).and_then(|t| t.parse().ok()),
                 text: r.text,
                 score: r.score,
             })
@@ -264,7 +323,7 @@ impl FolderSearch {
         let stamp_file = index.with_extension("stamp");
 
         let _one_at_a_time = self.updating.lock().await;
-        let scan = scan(&indexed, &self.model);
+        let scan = scan_with(&indexed, &self.model, self.transcription_model.as_deref());
         let current = std::fs::read_to_string(&stamp_file).ok();
         if index.exists() && current.as_deref() == Some(scan.stamp.as_str()) {
             return Ok((indexed, index, None));
@@ -380,6 +439,9 @@ impl FolderSearch {
         self.indexer
             .get_or_try_init(|| async {
                 let mut builder = Indexer::builder(&self.model).quiet(true);
+                if let Some(model) = &self.transcription_model {
+                    builder = builder.transcription_model(model);
+                }
                 for pattern in EXCLUDED {
                     builder = builder.exclude(pattern);
                 }
@@ -429,7 +491,8 @@ pub struct Scan {
     /// Changes whenever a file is added, removed or modified: the model, the
     /// number of files, their total size and the newest modification time.
     pub stamp: String,
-    /// Files the indexer would read: text and code, at most 10 MB each.
+    /// Files the indexer would read: text and code, at most 10 MB each, and
+    /// recordings when they are transcribed.
     pub documents: usize,
     /// Those documents per top-level subfolder, by name. Files directly in
     /// the folder are not counted here.
@@ -439,6 +502,13 @@ pub struct Scan {
 /// Walks `folder` as the indexer would, skipping [`EXCLUDED`] and hidden
 /// folders.
 pub fn scan(folder: &Path, model: &str) -> Scan {
+    scan_with(folder, model, None)
+}
+
+/// [`scan`], counting recordings as documents when `transcription_model`
+/// transcribes them. The stamp names that model too, so turning
+/// transcription on or off, or changing its model, rebuilds the index.
+pub fn scan_with(folder: &Path, model: &str, transcription_model: Option<&str>) -> Scan {
     let (mut files, mut bytes, mut newest) = (0u64, 0u64, 0u128);
     let mut documents = 0;
     let mut documents_by_subfolder = BTreeMap::new();
@@ -461,13 +531,19 @@ pub fn scan(folder: &Path, model: &str) -> Scan {
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok());
         newest = newest.max(mtime.map_or(0, |d| d.as_nanos()));
 
-        let text = entry
+        let ext = entry
             .path()
             .extension()
             .and_then(|e| e.to_str())
-            .is_some_and(|e| kjarni_rag::is_readable(&e.to_lowercase()));
-        let limit = kjarni_rag::size_limit(entry.path(), MAX_FILE_BYTES as usize) as u64;
-        if text && meta.len() <= limit {
+            .map(str::to_lowercase)
+            .unwrap_or_default();
+        let recording = transcription_model.is_some() && AUDIO_EXTENSIONS.contains(&ext.as_str());
+        let limit = if recording {
+            MAX_RECORDING_BYTES as u64
+        } else {
+            kjarni_rag::size_limit(entry.path(), MAX_FILE_BYTES as usize) as u64
+        };
+        if (recording || kjarni_rag::is_readable(&ext)) && meta.len() <= limit {
             documents += 1;
             if entry.depth() > 1
                 && let Ok(rel) = entry.path().strip_prefix(folder)
@@ -480,7 +556,10 @@ pub fn scan(folder: &Path, model: &str) -> Scan {
         }
     }
     Scan {
-        stamp: format!("{model} {files} {bytes} {newest}"),
+        stamp: match transcription_model {
+            Some(transcription) => format!("{model} {transcription} {files} {bytes} {newest}"),
+            None => format!("{model} {files} {bytes} {newest}"),
+        },
         documents,
         documents_by_subfolder,
     }

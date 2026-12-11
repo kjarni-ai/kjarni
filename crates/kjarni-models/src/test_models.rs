@@ -58,3 +58,23 @@ pub fn llama32_3b() -> PathBuf {
 pub fn llama32_3b_q4km() -> PathBuf {
     golden::file(LLAMA_3B.0, LLAMA_3B.1, "Llama-3.2-3B-Instruct-Q4_K_M.gguf")
 }
+
+const QWEN3_5_0_8B: (&str, &str) = (
+    "Qwen/Qwen3.5-0.8B",
+    "2fc06364715b967f1860aea9cf38778875588b17",
+);
+
+/// Qwen 3.5 0.8B's own chat template and image processor settings, from
+/// Qwen's repo: the registry download carries neither.
+pub fn qwen3_5_0_8b_extras() -> PathBuf {
+    golden::model(
+        QWEN3_5_0_8B.0,
+        QWEN3_5_0_8B.1,
+        &[
+            "chat_template.jinja",
+            "preprocessor_config.json",
+            "tokenizer.json",
+            "tokenizer_config.json",
+        ],
+    )
+}

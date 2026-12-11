@@ -98,7 +98,10 @@ fn an_image_prompt_matches_transformers() {
     let model = Qwen3_5Model::from_pretrained(&dir, Device::Cpu, None, None, None).unwrap();
     let vision = Qwen3_5Vision::load(&ModelWeights::new(&dir).unwrap()).unwrap();
     let processor = ImageProcessorConfig::from_json(
-        &std::fs::read_to_string(dir.join("preprocessor_config.json")).unwrap(),
+        &std::fs::read_to_string(
+            crate::test_models::qwen3_5_0_8b_extras().join("preprocessor_config.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     let mut pixels = Vec::with_capacity(256 * 256 * 3);
@@ -286,8 +289,7 @@ fn the_folder_template_and_the_built_in_one_agree() {
         ChatTemplate, Conversation, chat::jinja::JinjaChatTemplate,
         chat::qwen3_5::Qwen3_5ChatTemplate,
     };
-    let dir = model_dir();
-    let jinja = JinjaChatTemplate::from_dir(&dir)
+    let jinja = JinjaChatTemplate::from_dir(&crate::test_models::qwen3_5_0_8b_extras())
         .unwrap()
         .expect("has a template");
     let built_in = Qwen3_5ChatTemplate::new();

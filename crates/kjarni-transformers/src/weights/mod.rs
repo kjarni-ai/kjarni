@@ -28,6 +28,8 @@ pub use gguf_conversion::{cast_or_copy, raw_to_typed_gguf};
 #[cfg(not(target_arch = "wasm32"))]
 pub use gguf_loader::{GgufHfMapper, GgufLoader};
 
+#[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+pub use mmap_cache::MappedF32Table;
 #[cfg(not(target_arch = "wasm32"))]
 pub use mmap_cache::{clear_mmap_cache, mmap_cache_stats};
 pub use model_weights::{AttentionLayout, ModelWeights, folder_in_use, raw_to_typed};
@@ -81,6 +83,13 @@ pub trait WeightLoader: Send + Sync {
     /// will not read them again soon. Loaders backed by a mapped file release
     /// the pages; see [`mmap_cache::release_pages`].
     fn release(&self, _bytes: &[u8]) {}
+
+    /// A 2-D f32 tensor left in the mapped file instead of copied out, if this
+    /// loader keeps its weights in a mapping and the tensor is stored as f32.
+    #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+    fn mapped_f32(&self, _name: &str) -> Option<MappedF32Table> {
+        None
+    }
 
     /// Returns a string from metadata (GGUF only).
     fn get_string(&self, _key: &str) -> Option<&str> {

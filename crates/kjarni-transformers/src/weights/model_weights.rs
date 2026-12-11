@@ -40,7 +40,7 @@ struct ModelWeightsInner {
     /// are alive; see [`folder_in_use`]. Browsers load from bytes, so it stays
     /// empty there.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    open: std::sync::OnceLock<OpenFolder>,
+    open: std::sync::OnceLock<Arc<OpenFolder>>,
 }
 
 /// Folders that weights are loaded from in this process, with how many
@@ -49,7 +49,7 @@ static OPEN_FOLDERS: std::sync::Mutex<Vec<(std::path::PathBuf, usize)>> =
     std::sync::Mutex::new(Vec::new());
 
 /// One count of a folder in [`OPEN_FOLDERS`], taken back when dropped.
-struct OpenFolder(std::path::PathBuf);
+pub(crate) struct OpenFolder(std::path::PathBuf);
 
 impl OpenFolder {
     #[cfg(not(target_arch = "wasm32"))]
@@ -118,7 +118,7 @@ impl ModelWeights {
     /// are alive.
     #[cfg(not(target_arch = "wasm32"))]
     fn opened_from(self, path: &Path) -> Self {
-        let _ = self.inner.open.set(OpenFolder::new(path));
+        let _ = self.inner.open.set(Arc::new(OpenFolder::new(path)));
         self
     }
 
@@ -455,6 +455,19 @@ impl ModelWeights {
     #[cfg(target_arch = "wasm32")]
     pub fn get_typed_tensor(&self, name: &str) -> Result<CpuTensor> {
         self.with_raw_tensor(name, raw_to_typed)
+    }
+
+    /// A 2-D f32 tensor kept in the mapped weight file rather than copied, or
+    /// `None` when the loader cannot (GGUF, PyTorch, row ranges, other dtypes).
+    #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+    pub fn get_mapped_f32(&self, name: &str) -> Option<super::MappedF32Table> {
+        if self.inner.is_gguf || super::parse_row_range(name).is_some() {
+            return None;
+        }
+        // The table keeps the file mapped after these weights are dropped, so
+        // it holds the folder's in-use count too.
+        let table = self.inner.loader.mapped_f32(name)?;
+        Some(table.holding(self.inner.open.get().cloned()))
     }
 
     /// Returns a 1D f32 array. Only use for small tensors like biases.

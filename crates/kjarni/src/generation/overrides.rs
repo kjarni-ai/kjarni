@@ -42,6 +42,10 @@ pub struct GenerationOverrides {
     /// Length penalty for beam search (< 1 favors shorter, > 1 favors longer).
     pub length_penalty: Option<f32>,
 
+    /// Seeds the sampler, so the same seed, prompt, model and device give
+    /// the same tokens. `None` draws a fresh seed for every generation.
+    pub seed: Option<u64>,
+
     /// What the output must match: a JSON schema, any JSON object, or a
     /// grammar, such as a forced tool call. In the last quarter of the token
     /// budget (4 to 32 tokens), a JSON output is steered to finish: closing
@@ -95,6 +99,7 @@ impl GenerationOverrides {
             && self.do_sample.is_none()
             && self.num_beams.is_none()
             && self.length_penalty.is_none()
+            && self.seed.is_none()
             && self.constraint.is_none()
     }
 }

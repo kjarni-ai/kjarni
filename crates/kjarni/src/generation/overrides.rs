@@ -47,7 +47,12 @@ pub struct GenerationOverrides {
     pub seed: Option<u64>,
 
     /// What the output must match: a JSON schema, any JSON object, or a
-    /// grammar, such as a forced tool call.
+    /// grammar, such as a forced tool call. In the last quarter of the token
+    /// budget (4 to 32 tokens), a JSON output is steered to finish: closing
+    /// strings, arrays and objects before anything else, so an unbounded
+    /// number or string does not leave it half written. Members still
+    /// required then must fit in what is left; bound strings with
+    /// `maxLength` and numbers with `maximum` to be sure.
     #[serde(skip)]
     pub constraint: Option<kjarni_transformers::constraint::OutputConstraint>,
 }

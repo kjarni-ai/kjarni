@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Constrained JSON finishes within the token budget.** Under sampling, an
+  unbounded number or string could run until `max_new_tokens` and leave the
+  JSON unclosed. In the last quarter of the budget (4 to 32 tokens) a JSON
+  constraint now keeps only the allowed tokens that go furthest towards
+  finishing: closing strings, arrays and objects, and finishing members.
+  Lark grammars are unchanged. The server still reports
+  `finish_reason: "length"` when the budget stops an output (#422).
+
 - **`.kjq` files load outside the browser.** A `.kjq` file (config,
   tokenizer and int8 weights in one file, `all-MiniLM-L6-v2` in 23 MB instead
   of 88 MB) now loads wherever a model folder does: `--model-path` in the CLI,

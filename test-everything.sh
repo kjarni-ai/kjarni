@@ -338,14 +338,16 @@ for line in sys.stdin:
         if [ $first = 1 ]; then args+=("$o"); first=0; else args+=(-object "$o"); fi
     done
     # Test code and vendored code are not what the percentage is about.
-    local ignore='(/tests?/|/tests?\.rs$|_tests?\.rs$|/benches?/|/examples?/|/build\.rs$|/\.cargo/|/rustc/)'
+    # Nor are the standard library and code generated into target/ by
+    # dependencies' build scripts.
+    local ignore='(/tests?/|/tests?\.rs$|_tests?\.rs$|/benches?/|/examples?/|/build\.rs$|/\.cargo/|/rustc/|/\.rustup/|/target/)'
     "$bin/llvm-cov" report "${args[@]}" -ignore-filename-regex="$ignore" > "$out/summary.txt" || return 1
     "$bin/llvm-cov" export "${args[@]}" -ignore-filename-regex="$ignore" -format=lcov > "$out/lcov.info"
     "$bin/llvm-cov" export "${args[@]}" -ignore-filename-regex="$ignore" -skip-expansions > "$out/coverage.json"
     "$bin/llvm-cov" show "${args[@]}" -ignore-filename-regex="$ignore" -format=html \
         -show-line-counts-or-regions -output-dir="$out/html" >/dev/null
     python3 scripts/coverage_gaps.py "$out/coverage.json" "$out/gaps.md" \
-        --history "$LOGDIR/coverage-history.csv" --commit "$(git rev-parse --short HEAD)"
+        --history "$LOGDIR/coverage-history.csv" --commit "$(cat "$LOGDIR/commit")"
     rm -f "$out/coverage.json"
     [ -n "${MEMORY_LOGGER:-}" ] && awk 'NR==1||$2>m{m=$2;t=$1} END{printf "  peak memory used: %d MiB at %s\n", m, t}' "$out/memory.log"
     dim "  report: $out"
@@ -363,9 +365,17 @@ summary() {
     echo
     # The report lists the model table, what this machine cannot run, and any
     # test that skipped for another reason, which fails the run.
-    local publish=()
+    local publish=() cov=()
     [ "$PUBLISH" = 1 ] && publish=(--publish test-results)
-    python3 scripts/test_report.py "$LOGDIR" "${publish[@]}" || FAILED=$((FAILED + 1))
+    [ "$COVERAGE" = 1 ] && cov=(--coverage "$COV_DIR")
+    python3 scripts/test_report.py "$LOGDIR" "${cov[@]}" "${publish[@]}" || FAILED=$((FAILED + 1))
+    # Each run's report kept under a name of its own, so a later run of a few
+    # stages, which rewrites report.md, never replaces a full run's.
+    local keep="$LOGDIR/runs/$RUN_STARTED-$(cat "$LOGDIR/commit")"
+    mkdir -p "$keep"
+    cp "$LOGDIR/report.md" "$LOGDIR/report.json" "$LOGDIR/results.tsv" "$keep/"
+    [ "$COVERAGE" = 1 ] && cp -r "$COV_DIR/summary.txt" "$COV_DIR/gaps.md" "$COV_DIR/html" "$keep/" 2>/dev/null
+    dim "  kept: $keep"
     if [ "$COVERAGE" = 1 ] && [ "$PUBLISH" = 1 ]; then
         python3 scripts/test_report.py "$LOGDIR" --coverage "$COV_DIR" --publish coverage >/dev/null
     fi
@@ -400,6 +410,9 @@ mkdir -p "$LOGDIR"
 # logs of stages not run this time are kept.
 for s in "${STAGES[@]}"; do rm -f "$LOGDIR/$s.log"; done
 rm -f "$LOGDIR/results.tsv"
+# The commit the run tested, read by the report however long the run takes.
+git rev-parse --short HEAD > "$LOGDIR/commit"
+RUN_STARTED="$(date +%Y-%m-%d_%H%M)"
 if [ "$COVERAGE" = 1 ]; then
     setup_coverage
     RELEASE_DIR="$CARGO_TARGET_DIR/release"

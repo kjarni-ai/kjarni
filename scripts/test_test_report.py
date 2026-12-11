@@ -50,6 +50,29 @@ class Report(unittest.TestCase):
     def test_failures_from_cargo_and_go(self):
         self.assertEqual(r.failures(self.logs), ["test-release: TestEmbed", "test-release: foo::bar"])
 
+    def test_a_tally_with_nothing_skipped_is_not_a_skip(self):
+        logs = [("csharp", "Passed!  - Failed:     0, Passed:   230, Skipped:     0, Total:   230\n"
+                           "Passed!  - Failed:     0, Passed:     5, Skipped:     2, Total:     7\n")]
+        machine, unexpected = r.skips(logs)
+        self.assertEqual(machine, [])
+        self.assertEqual(len(unexpected), 1)
+        self.assertIn("Skipped:     2", unexpected[0])
+
+    def test_failures_under_nocapture(self):
+        # The test's own output splits "test name ... FAILED" across lines.
+        log = ("test agent::tests::real_model_calls_a_tool ... the model said: no\n"
+               "FAILED\ntest utils::tests::ok_one ... ok\n\nfailures:\n\nfailures:\n"
+               "    agent::tests::real_model_calls_a_tool\n\n"
+               "test result: FAILED. 1003 passed; 1 failed; 0 ignored\n")
+        self.assertEqual(r.failures([("test-release", log)]),
+                         ["test-release: agent::tests::real_model_calls_a_tool"])
+
+    def test_the_commit_is_the_one_recorded_at_the_start(self):
+        import pathlib, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            (pathlib.Path(d) / "commit").write_text("262dfacb\n")
+            self.assertEqual(r.commit(pathlib.Path(d)), "262dfacb")
+
     def test_scrub_removes_home(self):
         import os
         self.assertEqual(r.scrub(os.path.expanduser("~") + "/x"), "~/x")

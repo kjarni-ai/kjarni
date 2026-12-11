@@ -116,6 +116,8 @@ def skips(logs):
     machine, unexpected = [], []
     for stage, text in logs:
         for line in text.splitlines():
+            # A runner's tally with nothing skipped, such as dotnet's "Skipped: 0".
+            line = re.sub(r"Skipped: *0\b", "", line)
             if not SKIP.search(line) or "not tested in" in line:
                 continue
             entry = f"{stage}: {line.strip()}"
@@ -126,7 +128,19 @@ def skips(logs):
 def failures(logs):
     out = []
     for stage, text in logs:
+        listing = False
         for line in text.splitlines():
+            # cargo test ends a failing binary with "failures:" and the names,
+            # indented, which survives --nocapture splitting "test x ... FAILED".
+            if line == "failures:":
+                listing = True
+                continue
+            if listing:
+                if m := re.match(r"^    (\S+)$", line):
+                    out.append(f"{stage}: {m.group(1)}")
+                elif line.startswith("test result:"):
+                    listing = False
+                continue
             m = re.match(r"^test (\S+) \.\.\. FAILED", line) or re.match(r"^\s*FAIL\s+(.*)", line) \
                 or re.match(r"^--- FAIL: (\S+)", line) or re.match(r"^\s*\[FAIL\] (.*)", line)
             if m:
@@ -233,6 +247,15 @@ def publish(logdir: Path, branch: str, readme: str, data: dict):
     git("worktree", "remove", str(work))
 
 
+def commit(logdir: Path) -> str:
+    """The commit the run tested, as recorded when it started."""
+    recorded = logdir / "commit"
+    if recorded.exists():
+        return recorded.read_text().strip()
+    return subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
+                          capture_output=True, text=True).stdout.strip()
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("logdir", type=Path)
@@ -247,8 +270,7 @@ def main():
     machine, unexpected = skips(logs)
     report = {
         "date": datetime.date.today().isoformat(),
-        "commit": subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT,
-                                 capture_output=True, text=True).stdout.strip(),
+        "commit": commit(a.logdir),
         "machine": machine_info(),
         "stages": stages(a.logdir),
         "models": {m: {f"{d} {k}": v for (d, k), v in row.items()} for m, row in table.items()},

@@ -6,8 +6,9 @@
   places and other names out of English text or a text file with
   `distilbert-ner` (PER, ORG, LOC, MISC). Returns each entity with its type,
   span, score and character offsets, plus a summary grouped by type. Long
-  inputs are split so nothing past the model's ~512-token limit is dropped
-  (#187).
+  inputs are split (including unbroken runs such as CJK or long URLs) and
+  recognised in batches of 32 so nothing past the model's ~512-token limit is
+  dropped and a long document does not run as one giant batch (#187).
 
 - **Indexes stay in step with their folders from every binding.**
   `kjarni_indexer_sync` in the C API, `Sync` in C#, `sync` in Python, `Sync`

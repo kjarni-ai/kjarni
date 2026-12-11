@@ -70,6 +70,8 @@ pub struct Sampling {
     pub max_tokens: Option<usize>,
     pub max_completion_tokens: Option<usize>,
     pub n: Option<usize>,
+    /// Seeds the sampler, so the same seed, request and model give the same reply.
+    pub seed: Option<u64>,
     pub logprobs: Option<Value>,
     pub top_logprobs: Option<Value>,
 }
@@ -130,6 +132,7 @@ impl Sampling {
         overrides.top_k = self.top_k;
         overrides.min_p = self.min_p;
         overrides.repetition_penalty = self.repetition_penalty;
+        overrides.seed = self.seed;
         match self.max_completion_tokens.or(self.max_tokens) {
             Some(0) => {
                 return Err(ApiError::invalid(

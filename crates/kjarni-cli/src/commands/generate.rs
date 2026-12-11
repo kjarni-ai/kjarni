@@ -28,6 +28,7 @@ pub async fn run(
     min_p: Option<f32>,
     repetition_penalty: f32,
     greedy: bool,
+    seed: Option<u64>,
     gpu: bool,
     no_stream: bool,
     quiet: bool,
@@ -185,7 +186,7 @@ pub async fn run(
     };
 
     // Configure generation
-    let config = build_generation_config(
+    let mut config = build_generation_config(
         max_tokens,
         temperature,
         top_k,
@@ -195,6 +196,7 @@ pub async fn run(
         greedy,
         speculation,
     );
+    config.seed = seed;
 
     if !quiet {
         eprintln!();

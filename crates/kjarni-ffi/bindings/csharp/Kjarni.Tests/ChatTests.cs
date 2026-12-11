@@ -5,6 +5,19 @@ namespace Kjarni.Tests
 {
     public class ChatTests
     {
+        [Fact]
+        public void TheSeedReachesTheNativeConfig()
+        {
+            Assert.Equal(40, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniGenerationConfig>());
+            Assert.Equal(32, (int)System.Runtime.InteropServices.Marshal.OffsetOf<Native.KjarniGenerationConfig>("Seed"));
+            Assert.Equal(-1, Chat.ToNativeConfig(GenerationConfig.Default()).Seed);
+            var config = GenerationConfig.Default();
+            config.Seed = 1234;
+            Assert.Equal(1234, Chat.ToNativeConfig(config).Seed);
+            config.Seed = -7;
+            Assert.Equal(-1, Chat.ToNativeConfig(config).Seed);
+        }
+
         [SkippableFact]
         public void QuantizedChatReplies()
         {

@@ -149,6 +149,11 @@ pub enum Commands {
         #[arg(long)]
         greedy: bool,
 
+        /// Seed the sampler, so the same seed, prompt, model and device give
+        /// the same output
+        #[arg(long)]
+        seed: Option<u64>,
+
         /// Use GPU
         #[arg(long)]
         gpu: bool,

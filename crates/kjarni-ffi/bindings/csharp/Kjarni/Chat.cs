@@ -84,6 +84,11 @@ namespace Kjarni
         public int MaxNewTokens;
         /// <summary>1 samples, 0 decodes greedily (always the most likely token), -1 keeps the default.</summary>
         public int DoSample;
+        /// <summary>
+        /// Seeds the sampler, so the same seed, prompt, model and device give the same tokens.
+        /// Null, the default, draws a fresh seed for every reply.
+        /// </summary>
+        public long? Seed;
 
         /// <summary>All model defaults.</summary>
         public static GenerationConfig Default() => new GenerationConfig
@@ -522,6 +527,7 @@ namespace Kjarni
                 RepetitionPenalty = config.RepetitionPenalty,
                 MaxNewTokens = config.MaxNewTokens,
                 DoSample = config.DoSample,
+                Seed = config.Seed is long seed && seed >= 0 ? seed : -1,
             };
         }
     }

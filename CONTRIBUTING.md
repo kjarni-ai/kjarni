@@ -84,6 +84,12 @@ Tests assert on what is computed, never on how long it took.
 
 ## What a pull request needs
 
+- **The tests you run yourself:** `cargo test --workspace`, which is what CI
+  runs and downloads only a few small models, plus the `#[ignore]`d tests for
+  the part you changed, which download only their own model:
+  `cargo test --release -p <crate> --test <file> -- --include-ignored`. You
+  don't need every model; the nightly run on a machine with a GPU runs all of
+  them (see [TESTING.md](TESTING.md)).
 - **A test for every fix**, one that fails without the fix. For model output, the
   reference comes from PyTorch / `transformers`, checked in rather than computed
   in the test.

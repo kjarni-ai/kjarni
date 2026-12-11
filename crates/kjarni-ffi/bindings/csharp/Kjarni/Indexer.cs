@@ -18,6 +18,22 @@ namespace Kjarni
     );
 
     /// <summary>
+    /// What <see cref="Indexer.Sync"/> changed.
+    /// </summary>
+    /// <param name="FilesAdded">Files not in the index before</param>
+    /// <param name="FilesUpdated">Files whose size or modification time changed, embedded again</param>
+    /// <param name="FilesRemoved">Indexed files no longer found, their chunks removed</param>
+    /// <param name="FilesUnchanged">Files left as they were</param>
+    /// <param name="ChunksAdded">Chunks embedded</param>
+    public record SyncStats(
+        int FilesAdded,
+        int FilesUpdated,
+        int FilesRemoved,
+        int FilesUnchanged,
+        int ChunksAdded
+    );
+
+    /// <summary>
     /// Information about an existing index.
     /// </summary>
     public record IndexInfo(
@@ -326,7 +342,9 @@ namespace Kjarni
         }
 
         /// <summary>
-        /// Add documents to an existing index.
+        /// Add documents to an existing index. Every file given is embedded again, and a file
+        /// already in the index has its chunks replaced; files deleted from disk stay in the
+        /// index. To keep an index in step with a folder, use <see cref="Sync"/>.
         /// </summary>
         /// <param name="indexPath">Path to existing index</param>
         /// <param name="inputs">List of file or directory paths to add</param>
@@ -382,6 +400,55 @@ namespace Kjarni
             }
 
             return (int)docsAdded;
+        }
+
+        /// <summary>
+        /// Bring an index up to date with its files: embeds new files and files whose size or
+        /// modification time changed, removes the chunks of indexed files that are gone from
+        /// under <paramref name="inputs"/>, and leaves unchanged files alone. Creates the index
+        /// when there is none.
+        /// </summary>
+        /// <param name="indexPath">Path to the index</param>
+        /// <param name="inputs">Files or directories the index should match</param>
+        /// <param name="onProgress">Optional progress callback, while new and changed files are embedded</param>
+        /// <param name="cancelToken">Optional cancellation token</param>
+        /// <returns>What changed</returns>
+        public SyncStats Sync(
+            string indexPath,
+            IEnumerable<string> inputs,
+            Action<Progress>? onProgress = null,
+            CancelToken? cancelToken = null)
+        {
+            using var utf8Inputs = new Utf8StringArray(inputs);
+            if (utf8Inputs.Length == 0)
+            {
+                return new SyncStats(0, 0, 0, 0, 0);
+            }
+
+            var onProgressHandle = onProgress != null ? GCHandle.Alloc(onProgress) : default;
+            try
+            {
+                var err = Native.kjarni_indexer_sync(
+                    _handle,
+                    indexPath,
+                    utf8Inputs.Pointers,
+                    (UIntPtr)utf8Inputs.Length,
+                    onProgress != null ? ProgressStream.Callback : null,
+                    onProgress != null ? GCHandle.ToIntPtr(onProgressHandle) : IntPtr.Zero,
+                    cancelToken?.Handle ?? IntPtr.Zero,
+                    out var stats);
+                Native.CheckError(err);
+                return new SyncStats(
+                    (int)stats.FilesAdded,
+                    (int)stats.FilesUpdated,
+                    (int)stats.FilesRemoved,
+                    (int)stats.FilesUnchanged,
+                    (int)stats.ChunksAdded);
+            }
+            finally
+            {
+                if (onProgressHandle.IsAllocated) onProgressHandle.Free();
+            }
         }
 
         /// <summary>

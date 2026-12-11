@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+- **Indexes stay in step with their folders from every binding.**
+  `kjarni_indexer_sync` in the C API, `Sync` in C#, `sync` in Python, `Sync`
+  in Go and `sync` in C++ embed new files and files whose size or
+  modification time changed, remove the chunks of files that are gone, and
+  leave unchanged files alone; they create the index when there is none and
+  return how many files were added, updated, removed and left unchanged.
+  Until now only Rust and the MCP folder search could do this: `add` embeds
+  every file it is given again and keeps deleted files in the index. In
+  Python, `create` and `add` with a `cancel_token` but no `on_progress` no
+  longer fail with a ctypes `ArgumentError` (#432).
+
+- **Encoders no longer copy their f32 word-embedding table into memory.** On
+  the CPU the table stays mapped from the safetensors file and only the rows
+  for the tokens in a pass are read, so a large-vocabulary model such as
+  bge-m3 (250,002 x 1024, about 1 GB) no longer holds a second copy. Output is
+  bit-identical; the GPU path and quantised weights are unchanged. Thanks to
+  @krisnaparahita (#150, #314).
+
 - **Constrained JSON finishes within the token budget.** Under sampling, an
   unbounded number or string could run until `max_new_tokens` and leave the
   JSON unclosed. In the last quarter of the budget (4 to 32 tokens) a JSON

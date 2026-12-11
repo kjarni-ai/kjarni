@@ -337,6 +337,16 @@ namespace Kjarni
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniSyncStats
+        {
+            public UIntPtr FilesAdded;
+            public UIntPtr FilesUpdated;
+            public UIntPtr FilesRemoved;
+            public UIntPtr FilesUnchanged;
+            public UIntPtr ChunksAdded;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniIndexInfo
         {
             public IntPtr Path;
@@ -677,6 +687,17 @@ public static extern KjarniErrorCode kjarni_indexer_add_with_callback(
     IntPtr userData,
     IntPtr cancelToken,
     out UIntPtr documentsAdded);
+
+[DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+public static extern KjarniErrorCode kjarni_indexer_sync(
+    IntPtr handle,
+    [MarshalAs(UnmanagedType.LPUTF8Str)] string indexPath,
+    IntPtr[] inputs,
+    UIntPtr numInputs,
+    KjarniProgressCallback? progressCallback,
+    IntPtr userData,
+    IntPtr cancelToken,
+    out KjarniSyncStats stats);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_index_info(

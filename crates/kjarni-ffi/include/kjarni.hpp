@@ -813,6 +813,21 @@ struct IndexStats {
     std::uint64_t elapsed_ms{};
 };
 
+/// What `Indexer::sync` changed.
+struct SyncStats {
+    /// Files not in the index before.
+    std::size_t files_added{};
+    /// Files whose size or modification time changed, embedded again.
+    std::size_t files_updated{};
+    /// Indexed files no longer found, their chunks removed.
+    std::size_t files_removed{};
+    /// Files left as they were.
+    std::size_t files_unchanged{};
+    /// Chunks embedded.
+    std::size_t chunks_added{};
+    bool operator==(const SyncStats&) const = default;
+};
+
 struct IndexerOptions {
     std::string model = "minilm-l6-v2";
     std::string cache_dir;
@@ -877,6 +892,9 @@ public:
     }
 
     /// Adds `inputs` to an existing index; returns how many chunks were added.
+    /// Every file given is embedded again and a file already in the index has its
+    /// chunks replaced; files deleted from disk stay. To keep an index in step with
+    /// a folder, use `sync`.
     [[nodiscard]] Result<std::size_t> add(std::string_view index_path,
                                           std::span<const std::string> inputs) const {
         const std::string path{index_path};
@@ -888,6 +906,25 @@ public:
             return std::unexpected(e.error());
         }
         return added;
+    }
+
+    /// Brings the index up to date with `inputs`: embeds new files and files whose
+    /// size or modification time changed, removes the chunks of indexed files that
+    /// are gone from under `inputs`, and leaves unchanged files alone. Creates the
+    /// index when there is none.
+    [[nodiscard]] Result<SyncStats> sync(std::string_view index_path,
+                                         std::span<const std::string> inputs) const {
+        const std::string path{index_path};
+        detail::CStrings ptrs{inputs};
+        KjarniSyncStats stats{};
+        if (auto e = detail::check(kjarni_indexer_sync(handle_.get(), path.c_str(), ptrs.data(),
+                                                       ptrs.size(), nullptr, nullptr, nullptr,
+                                                       &stats));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return SyncStats{stats.files_added, stats.files_updated, stats.files_removed,
+                         stats.files_unchanged, stats.chunks_added};
     }
 
     /// Removes every chunk from `paths` (files, or folders and all under them)

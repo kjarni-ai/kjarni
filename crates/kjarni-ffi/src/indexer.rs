@@ -6,7 +6,7 @@ use crate::callback::{
 use crate::error::set_last_error;
 use crate::{KjarniDevice, KjarniErrorCode, get_runtime};
 use kjarni::ProgressStage;
-use kjarni::indexer::{IndexInfo, IndexStats, Indexer, IndexerError};
+use kjarni::indexer::{IndexInfo, IndexStats, Indexer, IndexerError, SyncStats};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr;
 
@@ -38,6 +38,34 @@ impl From<IndexStats> for KjarniIndexStats {
             files_processed: s.files_processed,
             files_skipped: s.files_skipped,
             elapsed_ms: s.elapsed_ms,
+        }
+    }
+}
+
+/// What `kjarni_indexer_sync` changed.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Default)]
+pub struct KjarniSyncStats {
+    /// Files not in the index before
+    pub files_added: usize,
+    /// Files whose size or modification time changed, embedded again
+    pub files_updated: usize,
+    /// Indexed files no longer found, their chunks removed
+    pub files_removed: usize,
+    /// Files left as they were
+    pub files_unchanged: usize,
+    /// Chunks embedded
+    pub chunks_added: usize,
+}
+
+impl From<SyncStats> for KjarniSyncStats {
+    fn from(s: SyncStats) -> Self {
+        Self {
+            files_added: s.files_added,
+            files_updated: s.files_updated,
+            files_removed: s.files_removed,
+            files_unchanged: s.files_unchanged,
+            chunks_added: s.chunks_added,
         }
     }
 }
@@ -569,6 +597,103 @@ pub unsafe extern "C" fn kjarni_indexer_add(
                     Err(e) => {
                         set_last_error(e.to_string());
                         *documents_added = 0;
+                        indexer_error_to_code(&e)
+                    }
+                }
+            }
+        },
+    )
+}
+
+/// Brings an index up to date with its files: embeds new files and files whose
+/// size or modification time changed, removes the chunks of indexed files that
+/// are gone from under `inputs`, and leaves unchanged files alone. Creates the
+/// index when there is none. Unlike `kjarni_indexer_add`, nothing unchanged is
+/// embedded again and deleted files leave the index.
+///
+/// `progress_callback` and `cancel_token` may be null.
+///
+/// # Safety
+///
+/// - `indexer` must be null, or a live handle returned by `kjarni_indexer_new` that has not
+///   been freed.
+/// - `index_path` must be null, or a valid pointer to a nul-terminated C string.
+/// - `inputs` must point to `num_inputs` readable pointers, each null or a valid
+///   nul-terminated C string that stays valid for the call.
+/// - `user_data` is passed to `progress_callback` unchanged and never read.
+/// - `cancel_token` must be null, or a live handle returned by `kjarni_cancel_token_new` that
+///   has not been freed.
+/// - `out` must be a valid, writable pointer to a `KjarniSyncStats`. On `KJARNI_OK` it
+///   receives the counts; on failure it is zeroed.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_indexer_sync(
+    indexer: *mut KjarniIndexer,
+    index_path: *const c_char,
+    inputs: *const *const c_char,
+    num_inputs: usize,
+    progress_callback: KjarniProgressCallbackFn,
+    user_data: *mut c_void,
+    cancel_token: *const KjarniCancelToken,
+    out: *mut KjarniSyncStats,
+) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_indexer_sync",
+        KjarniErrorCode::Panic,
+        || -> KjarniErrorCode {
+            unsafe {
+                if indexer.is_null() || index_path.is_null() || inputs.is_null() || out.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                *out = KjarniSyncStats::default();
+                if num_inputs == 0 {
+                    return KjarniErrorCode::Ok;
+                }
+                let indexer_ref = &(*indexer).inner;
+                let index_path = match CStr::from_ptr(index_path).to_str() {
+                    Ok(s) => s,
+                    Err(_) => return KjarniErrorCode::InvalidUtf8,
+                };
+                let input_vec = match parse_inputs(inputs, num_inputs) {
+                    Ok(v) => v,
+                    Err(e) => return e,
+                };
+
+                let on_progress =
+                    move |stage: ProgressStage, current: usize, total: usize, msg: Option<&str>| {
+                        if let Some(callback) = progress_callback {
+                            let msg_cstring = msg.and_then(|s| CString::new(s).ok());
+                            let progress = KjarniProgress {
+                                stage: convert_stage(stage),
+                                current,
+                                total,
+                                message: msg_cstring
+                                    .as_ref()
+                                    .map(|c| c.as_ptr())
+                                    .unwrap_or(ptr::null()),
+                            };
+                            callback(progress, user_data);
+                        }
+                    };
+                let is_cancelled_fn =
+                    move || -> bool { !cancel_token.is_null() && is_cancelled(cancel_token) };
+
+                let result = get_runtime().block_on(async {
+                    indexer_ref
+                        .sync_with_callback(
+                            index_path,
+                            &input_vec,
+                            Some(on_progress),
+                            Some(is_cancelled_fn),
+                        )
+                        .await
+                });
+                match result {
+                    Ok(stats) => {
+                        *out = stats.into();
+                        KjarniErrorCode::Ok
+                    }
+                    Err(e) => {
+                        set_last_error(e.to_string());
                         indexer_error_to_code(&e)
                     }
                 }

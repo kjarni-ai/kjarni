@@ -15,7 +15,7 @@ from .embedder import Embedder
 from .classifier import Classifier
 from .reranker import Reranker, RerankResult
 from .ner import EntityRecognizer, Entity
-from .indexer import Indexer, IndexStats, IndexInfo, Progress, CancelToken
+from .indexer import Indexer, IndexStats, IndexInfo, SyncStats, Progress, CancelToken
 from .searcher import Searcher, SearchResult, SearchMode
 from .chat import Chat, Conversation, Turn
 from . import models
@@ -37,6 +37,7 @@ __all__ = [
     # RAG
     "Indexer",
     "IndexStats",
+    "SyncStats",
     "IndexInfo",
     "Searcher",
     "SearchResult",

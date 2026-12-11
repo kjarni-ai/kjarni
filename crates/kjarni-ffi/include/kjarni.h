@@ -615,6 +615,32 @@ typedef struct KjarniProgress {
 typedef void (*KjarniProgressCallbackFn)(struct KjarniProgress progress, void *user_data);
 
 /**
+ * What `kjarni_indexer_sync` changed.
+ */
+typedef struct KjarniSyncStats {
+  /**
+   * Files not in the index before
+   */
+  uintptr_t files_added;
+  /**
+   * Files whose size or modification time changed, embedded again
+   */
+  uintptr_t files_updated;
+  /**
+   * Indexed files no longer found, their chunks removed
+   */
+  uintptr_t files_removed;
+  /**
+   * Files left as they were
+   */
+  uintptr_t files_unchanged;
+  /**
+   * Chunks embedded
+   */
+  uintptr_t chunks_added;
+} KjarniSyncStats;
+
+/**
  * A word heard. `text` is owned by the enclosing [`KjarniLiveWords`].
  */
 typedef struct KjarniLiveWord {
@@ -1712,6 +1738,37 @@ enum KjarniErrorCode kjarni_indexer_add(struct KjarniIndexer *indexer,
                                         const char *const *inputs,
                                         uintptr_t num_inputs,
                                         uintptr_t *documents_added);
+
+/**
+ * Brings an index up to date with its files: embeds new files and files whose
+ * size or modification time changed, removes the chunks of indexed files that
+ * are gone from under `inputs`, and leaves unchanged files alone. Creates the
+ * index when there is none. Unlike `kjarni_indexer_add`, nothing unchanged is
+ * embedded again and deleted files leave the index.
+ *
+ * `progress_callback` and `cancel_token` may be null.
+ *
+ * # Safety
+ *
+ * - `indexer` must be null, or a live handle returned by `kjarni_indexer_new` that has not
+ *   been freed.
+ * - `index_path` must be null, or a valid pointer to a nul-terminated C string.
+ * - `inputs` must point to `num_inputs` readable pointers, each null or a valid
+ *   nul-terminated C string that stays valid for the call.
+ * - `user_data` is passed to `progress_callback` unchanged and never read.
+ * - `cancel_token` must be null, or a live handle returned by `kjarni_cancel_token_new` that
+ *   has not been freed.
+ * - `out` must be a valid, writable pointer to a `KjarniSyncStats`. On `KJARNI_OK` it
+ *   receives the counts; on failure it is zeroed.
+ */
+enum KjarniErrorCode kjarni_indexer_sync(struct KjarniIndexer *indexer,
+                                         const char *index_path,
+                                         const char *const *inputs,
+                                         uintptr_t num_inputs,
+                                         KjarniProgressCallbackFn progress_callback,
+                                         void *user_data,
+                                         const struct KjarniCancelToken *cancel_token,
+                                         struct KjarniSyncStats *out);
 
 /**
  * Add documents to an existing index with progress callback and cancellation support.

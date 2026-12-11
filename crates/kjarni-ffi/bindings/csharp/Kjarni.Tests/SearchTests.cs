@@ -74,5 +74,29 @@ namespace Kjarni.Tests
             Assert.Equal(0, Indexer.Remove(_index, new[] { bread }));
             Assert.Throws<KjarniException>(() => Indexer.Remove(Path.Combine(_docs.Path, "nope"), new[] { bread }));
         }
+
+        [Fact]
+        public void SyncEmbedsOnlyNewAndChangedFilesAndDropsDeletedOnes()
+        {
+            using var home = new TempDir("kjarni_cs_sync");
+            var index = Path.Combine(home.Path, "index");
+            using var indexer = new Indexer(extensions: new[] { "txt", "md" }, quiet: true);
+
+            Assert.Equal(new SyncStats(3, 0, 0, 0, 3), indexer.Sync(index, new[] { _docs.Path }));
+            Assert.Equal(new SyncStats(0, 0, 0, 3, 0), indexer.Sync(index, new[] { _docs.Path }));
+
+            var cats = Path.Combine(_docs.Path, "cats.txt");
+            File.WriteAllText(cats, "Cats sleep most of the day.");
+            File.SetLastWriteTimeUtc(cats, DateTime.UtcNow.AddMinutes(1));
+            File.Delete(Path.Combine(_docs.Path, "bread.txt"));
+            var progress = 0;
+            Assert.Equal(new SyncStats(0, 1, 1, 1, 1), indexer.Sync(index, new[] { _docs.Path }, _ => progress++));
+            Assert.True(progress > 0);
+
+            using var searcher = new Searcher(quiet: true);
+            Assert.Empty(searcher.Search(index, "sourdough", mode: SearchMode.Keyword));
+            Assert.Equal("Cats sleep most of the day.", Assert.Single(searcher.Search(index, "cats", mode: SearchMode.Keyword)).Text);
+            Assert.Equal(2, Indexer.GetInfo(index).DocumentCount);
+        }
     }
 }

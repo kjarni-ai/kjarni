@@ -152,4 +152,18 @@ impl EntityRecognizer {
     pub fn device(&self) -> Device {
         self.inner.device()
     }
+
+    /// Tokens `text` takes in the model's input, special tokens included.
+    pub fn count_tokens(&self, text: &str) -> usize {
+        self.inner
+            .tokenizer()
+            .encode(text, true)
+            .map(|e| e.len())
+            .unwrap_or(0)
+    }
+
+    /// The most input tokens the model reads; anything after them is cut off.
+    pub fn max_seq_length(&self) -> usize {
+        self.inner.max_seq_length()
+    }
 }

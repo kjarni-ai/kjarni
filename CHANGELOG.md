@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **MCP: `extract_entities` tool.** `kjarni mcp` pulls people, organisations,
+  places and other names out of English text or a text file with
+  `distilbert-ner` (PER, ORG, LOC, MISC). Returns each entity with its type,
+  span, score and character offsets, plus a summary grouped by type. Long
+  inputs are split so nothing past the model's ~512-token limit is dropped
+  (#187).
+
 - **Indexes stay in step with their folders from every binding.**
   `kjarni_indexer_sync` in the C API, `Sync` in C#, `sync` in Python, `Sync`
   in Go and `sync` in C++ embed new files and files whose size or

@@ -21,6 +21,7 @@ use kjarni::classifier::Classifier;
 use kjarni::common::{DownloadPolicy, ensure_model_downloaded};
 use kjarni::embedder::Embedder;
 use kjarni::folder_search::FolderSearch;
+use kjarni::ner::{Entity, EntityRecognizer};
 use kjarni::reranker::Reranker;
 use kjarni::summarizer::Summarizer;
 use kjarni::transcriber::Transcriber;
@@ -38,6 +39,7 @@ const SEARCH_MODEL: &str = kjarni::folder_search::DEFAULT_MODEL;
 const RERANK_MODEL: &str = "minilm-l6-v2-cross-encoder";
 const TRANSCRIBE_MODEL: &str = media::TRANSCRIBE_MODEL;
 const CLASSIFY_MODEL: &str = "distilbert-sentiment";
+const NER_MODEL: &str = "distilbert-ner";
 const SUMMARIZE_MODEL: &str = "distilbart-cnn";
 /// Parts of a long text `summarize` summarises in one call. About 16,000
 /// tokens, a minute or two on a desktop CPU.
@@ -48,6 +50,7 @@ const INSTRUCTIONS: &str = "Kjarni runs AI models locally on the user's machine;
 Use search_folder to find passages in a folder of documents, code or recordings by meaning, \
 not just by exact words, with the time a passage is spoken in a recording; the first search of a folder builds an index, later ones reuse it until files \
 change; list_indexes shows those indexes and forget_folder deletes one. Use search_images to find photos in a folder by describing what is in them. Use transcribe for audio files (as text or SRT/VTT subtitles) and write_subtitles to save subtitles next to the audio, summarize to condense a long text or file, classify for sentiment, emotion or toxicity, \
+extract_entities for people, organisations, places and other names in English text, \
 rerank to order candidate passages by relevance to a query, and similarity to compare two \
 texts. Models download once on first use.";
 
@@ -109,6 +112,7 @@ struct Server {
     images: Option<ImageIndex>,
     classifiers: HashMap<String, Classifier>,
     summarizers: HashMap<String, Summarizer>,
+    recognizers: HashMap<String, EntityRecognizer>,
 }
 
 /// `search_folder`'s searches, reranked on request.
@@ -161,6 +165,7 @@ impl Server {
             "write_subtitles" => self.write_subtitles(&args).await,
             "summarize" => self.summarize(&args).await,
             "classify" => self.classify(&args).await,
+            "extract_entities" => self.extract_entities(&args).await,
             "rerank" => self.rerank(&args).await,
             "similarity" => self.similarity(&args).await,
             "list_indexes" => self.list_indexes(),
@@ -451,6 +456,57 @@ impl Server {
         ))
     }
 
+    async fn extract_entities(&mut self, args: &Value) -> Result<String> {
+        let text = match (optional_string(args, "text"), optional_string(args, "path")) {
+            (Some(text), None) => text.to_string(),
+            (None, Some(path)) => {
+                let path = PathBuf::from(path);
+                if !path.is_file() {
+                    bail!("{} is not a file", path.display());
+                }
+                kjarni::read_text(&path).with_context(|| {
+                    format!(
+                        "cannot read {}; extract_entities reads PDFs and UTF-8 text files such as txt, md or source code, not Word documents",
+                        path.display()
+                    )
+                })?
+            }
+            (Some(_), Some(_)) => bail!("give text or path, not both"),
+            (None, None) => bail!("missing argument: text or path"),
+        };
+        if text.trim().is_empty() {
+            bail!("there is no text to extract entities from");
+        }
+        let model = optional_string(args, "model")
+            .unwrap_or(NER_MODEL)
+            .to_string();
+        if !self.recognizers.contains_key(&model) {
+            let recognizer = EntityRecognizer::builder(&model)
+                .quiet(true)
+                .build()
+                .await?;
+            self.recognizers.insert(model.clone(), recognizer);
+        }
+        let recognizer = &self.recognizers[&model];
+
+        // Room for special tokens and for a part tokenized alone coming out a little longer.
+        let budget = recognizer.max_seq_length().saturating_sub(8).max(32);
+        let chunks = split_ner_chunks(&text, budget, |t| recognizer.count_tokens(t));
+        let refs: Vec<&str> = chunks.iter().map(|(_, part)| *part).collect();
+        let batches = recognizer.recognize_batch(&refs).await?;
+
+        let mut entities: Vec<Entity> = Vec::new();
+        for ((offset, _), found) in chunks.into_iter().zip(batches) {
+            for mut entity in found {
+                entity.start += offset;
+                entity.end += offset;
+                entities.push(entity);
+            }
+        }
+
+        Ok(format_entities(&entities))
+    }
+
     async fn rerank(&mut self, args: &Value) -> Result<String> {
         let query = string(args, "query")?;
         let documents: Vec<String> = args
@@ -639,6 +695,20 @@ fn tools() -> Value {
             "annotations": { "readOnlyHint": true, "openWorldHint": false }
         },
         {
+            "name": "extract_entities",
+            "title": "Extract named entities",
+            "description": "Pull people, organisations, places and other named entities out of English text, locally, with distilbert-ner (PER, ORG, LOC, MISC). Give text or path, not both. Returns JSON: each entity with its type (label), the exact span (text), a score from 0 to 1, and start/end as character offsets (not bytes; end exclusive), plus a summary that lists the unique spans grouped by type. A text longer than about 512 tokens is split at paragraph and sentence boundaries and the offsets are remapped to the whole text, so entities near the end are not dropped. English only with the default model. Use it to name the people and places in a document; to classify sentiment or emotion use classify, and to find a passage in files use search_folder. The model downloads on first use (~260 MB) and then answers in tens of milliseconds on a desktop CPU.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "text": { "type": "string", "description": "The English text to scan for named entities: a sentence to a long document." },
+                    "path": { "type": "string", "description": "Absolute path of a file to scan instead of text: a PDF with a text layer, or a UTF-8 text file such as txt, md or source code. Word documents are not read." },
+                    "model": { "type": "string", "enum": ["distilbert-ner"], "description": "Which entity model. distilbert-ner (default): English only; labels PER, ORG, LOC and MISC." }
+                }
+            },
+            "annotations": { "readOnlyHint": true, "openWorldHint": false }
+        },
+        {
             "name": "rerank",
             "title": "Rank passages by relevance",
             "description": "Order passages you already have by how well each answers a query, with a cross-encoder, locally. Returns every passage best first, each with its original index in documents, a relevance from 0 to 1 and its start. Use it on search results or a shortlist of tens of passages; to find passages in files use search_folder, and to score just two texts use similarity. Slower per passage than similarity but more precise.",
@@ -702,6 +772,155 @@ impl SubtitleFormat {
             Self::Vtt => result.to_vtt(),
         }
     }
+}
+
+/// `text` cut into parts of at most `budget` tokens, each an exact substring of
+/// `text` with its character offset, so entity spans remap to the whole document.
+fn split_ner_chunks(
+    text: &str,
+    budget: usize,
+    count: impl Fn(&str) -> usize,
+) -> Vec<(usize, &str)> {
+    #[derive(Clone, Copy)]
+    struct Span {
+        char_start: usize,
+        byte_start: usize,
+        byte_end: usize,
+    }
+    impl Span {
+        fn slice<'a>(&self, text: &'a str) -> &'a str {
+            &text[self.byte_start..self.byte_end]
+        }
+    }
+
+    fn pieces(
+        full: &str,
+        span: Span,
+        budget: usize,
+        count: &dyn Fn(&str) -> usize,
+        level: usize,
+    ) -> Vec<Span> {
+        let part = span.slice(full);
+        if count(part) <= budget || level == 3 {
+            return vec![span];
+        }
+        let mut units: Vec<Span> = Vec::new();
+        match level {
+            0 => {
+                let mut char_pos = span.char_start;
+                let mut rel = 0;
+                for (i, _) in part.match_indices("\n\n") {
+                    let child = Span {
+                        char_start: char_pos,
+                        byte_start: span.byte_start + rel,
+                        byte_end: span.byte_start + i,
+                    };
+                    units.extend(pieces(full, child, budget, count, 1));
+                    char_pos += child.slice(full).chars().count() + 2;
+                    rel = i + 2;
+                }
+                let child = Span {
+                    char_start: char_pos,
+                    byte_start: span.byte_start + rel,
+                    byte_end: span.byte_end,
+                };
+                units.extend(pieces(full, child, budget, count, 1));
+            }
+            1 => {
+                let mut char_pos = span.char_start;
+                let mut rel = 0;
+                for piece in part.split_inclusive(['.', '!', '?', '\n']) {
+                    let child = Span {
+                        char_start: char_pos,
+                        byte_start: span.byte_start + rel,
+                        byte_end: span.byte_start + rel + piece.len(),
+                    };
+                    units.extend(pieces(full, child, budget, count, 2));
+                    char_pos += piece.chars().count();
+                    rel += piece.len();
+                }
+            }
+            _ => {
+                let mut char_pos = span.char_start;
+                let mut rel = 0;
+                for piece in part.split_inclusive(' ') {
+                    units.push(Span {
+                        char_start: char_pos,
+                        byte_start: span.byte_start + rel,
+                        byte_end: span.byte_start + rel + piece.len(),
+                    });
+                    char_pos += piece.chars().count();
+                    rel += piece.len();
+                }
+            }
+        }
+        let mut out: Vec<Span> = Vec::new();
+        for unit in units {
+            let slice = unit.slice(full);
+            if slice.is_empty() {
+                continue;
+            }
+            if slice.trim().is_empty() {
+                if let Some(prev) = out.last_mut()
+                    && prev.byte_end == unit.byte_start
+                {
+                    prev.byte_end = unit.byte_end;
+                }
+                continue;
+            }
+            if let Some(prev) = out.last_mut()
+                && prev.byte_end == unit.byte_start
+            {
+                let joined = &full[prev.byte_start..unit.byte_end];
+                if count(joined) <= budget {
+                    prev.byte_end = unit.byte_end;
+                    continue;
+                }
+            }
+            out.push(unit);
+        }
+        if out.is_empty() { vec![span] } else { out }
+    }
+
+    let root = Span {
+        char_start: 0,
+        byte_start: 0,
+        byte_end: text.len(),
+    };
+    pieces(text, root, budget, &count, 0)
+        .into_iter()
+        .map(|s| (s.char_start, s.slice(text)))
+        .filter(|(_, part)| !part.is_empty())
+        .collect()
+}
+
+fn format_entities(entities: &[Entity]) -> String {
+    let mut summary: std::collections::BTreeMap<String, Vec<String>> =
+        std::collections::BTreeMap::new();
+    for e in entities {
+        let entry = summary.entry(e.label.clone()).or_default();
+        if !entry.iter().any(|t| t == &e.text) {
+            entry.push(e.text.clone());
+        }
+    }
+    let list: Vec<Value> = entities
+        .iter()
+        .map(|e| {
+            json!({
+                "label": e.label,
+                "text": e.text,
+                "start": e.start,
+                "end": e.end,
+                "score": e.score,
+            })
+        })
+        .collect();
+    json!({
+        "entities": list,
+        "summary": summary,
+        "offsets": "character",
+    })
+    .to_string()
 }
 
 fn error_response(id: Value, code: i64, message: &str) -> Value {
@@ -799,6 +1018,7 @@ mod tests {
                 "write_subtitles",
                 "summarize",
                 "classify",
+                "extract_entities",
                 "rerank",
                 "similarity"
             ]
@@ -1125,6 +1345,181 @@ mod tests {
             (json!({}), "missing argument: text or path"),
             (json!({"text": "x", "path": "/tmp"}), "not both"),
             (json!({"path": dir.path()}), "is not a file"),
+        ] {
+            let r = ask(&mut server, call(args)).await;
+            assert_eq!(r["result"]["isError"], true);
+            let text = r["result"]["content"][0]["text"].as_str().unwrap();
+            assert!(text.contains(error), "{text}");
+        }
+    }
+
+    #[test]
+    fn ner_chunks_keep_source_offsets_for_remap() {
+        let text = "aaaa bbbb cccc\n\ndddd eeee ffff\n\ngggg hhhh iiii jjjj";
+        let parts = split_ner_chunks(text, 6, |t| t.split_whitespace().count());
+        assert!(parts.len() > 1, "{parts:?}");
+        for (offset, part) in &parts {
+            let sliced: String = text
+                .chars()
+                .skip(*offset)
+                .take(part.chars().count())
+                .collect();
+            assert_eq!(&sliced, part, "offset {offset}");
+        }
+        let rebuilt: String = parts.iter().map(|(_, p)| *p).collect();
+        // Contiguous slices cover the whole text without gaps when separators
+        // between merged units stay inside the slices.
+        assert!(
+            text.starts_with(parts[0].1),
+            "first chunk should be a prefix slice"
+        );
+        let last = parts.last().unwrap();
+        let last_end = last.0 + last.1.chars().count();
+        assert_eq!(last_end, text.chars().count());
+        let _ = rebuilt;
+    }
+
+    #[test]
+    fn format_entities_groups_by_type_and_marks_character_offsets() {
+        let entities = vec![
+            Entity {
+                label: "PER".into(),
+                text: "Ada".into(),
+                start: 0,
+                end: 3,
+                score: 0.9,
+            },
+            Entity {
+                label: "LOC".into(),
+                text: "Reykjavík".into(),
+                start: 10,
+                end: 19,
+                score: 0.8,
+            },
+            Entity {
+                label: "PER".into(),
+                text: "Ada".into(),
+                start: 30,
+                end: 33,
+                score: 0.7,
+            },
+        ];
+        let v: Value = serde_json::from_str(&format_entities(&entities)).unwrap();
+        assert_eq!(v["offsets"], "character");
+        assert_eq!(v["entities"].as_array().unwrap().len(), 3);
+        assert_eq!(v["summary"]["PER"], json!(["Ada"]));
+        assert_eq!(v["summary"]["LOC"], json!(["Reykjavík"]));
+    }
+
+    fn ner_downloaded() -> bool {
+        ModelType::from_cli_name(NER_MODEL)
+            .is_some_and(|m| m.is_downloaded(&kjarni::registry::cache_dir()))
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn extract_entities_finds_people_places_and_reads_files() {
+        if !ner_downloaded() {
+            eprintln!("skipping: {NER_MODEL} is not downloaded");
+            return;
+        }
+        let mut server = Server::default();
+        let call = |args: Value| json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"extract_entities","arguments":args}});
+        let sentence = "Sarah Connor met Apple's CEO in San Francisco on Tuesday.";
+        let r = ask(&mut server, call(json!({"text": sentence}))).await;
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(r["result"]["isError"].is_null(), "{text}");
+        let v: Value = serde_json::from_str(text).unwrap();
+        assert_eq!(v["offsets"], "character");
+        let labels: Vec<&str> = v["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["label"].as_str().unwrap())
+            .collect();
+        assert!(labels.contains(&"PER"), "{v}");
+        assert!(labels.contains(&"ORG"), "{v}");
+        assert!(labels.contains(&"LOC"), "{v}");
+        let summary = &v["summary"];
+        assert!(
+            summary["PER"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t.as_str() == Some("Sarah Connor")),
+            "{summary}"
+        );
+        assert!(
+            summary["ORG"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t.as_str() == Some("Apple")),
+            "{summary}"
+        );
+        assert!(
+            summary["LOC"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|t| t.as_str() == Some("San Francisco")),
+            "{summary}"
+        );
+
+        // Character offsets, including non-ASCII: slicing by char yields the span.
+        let icelandic = "Þórður lives in Reykjavík with friends.";
+        let r = ask(&mut server, call(json!({"text": icelandic}))).await;
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(r["result"]["isError"].is_null(), "{text}");
+        let v: Value = serde_json::from_str(text).unwrap();
+        for e in v["entities"].as_array().unwrap() {
+            let start = e["start"].as_u64().unwrap() as usize;
+            let end = e["end"].as_u64().unwrap() as usize;
+            let span: String = icelandic.chars().skip(start).take(end - start).collect();
+            assert_eq!(span, e["text"].as_str().unwrap());
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("note.txt");
+        std::fs::write(&file, sentence).unwrap();
+        let r = ask(&mut server, call(json!({"path": file}))).await;
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(r["result"]["isError"].is_null(), "{text}");
+        assert!(text.contains("Sarah Connor"), "{text}");
+
+        // Entity after more than 512 tokens must still be found.
+        let filler = "This is ordinary English filler without any names. ";
+        let mut long = String::new();
+        while long.split_whitespace().count() < 600 {
+            long.push_str(filler);
+        }
+        long.push_str("Finally Angela Merkel visited Berlin last autumn.");
+        let r = ask(&mut server, call(json!({"text": long}))).await;
+        let text = r["result"]["content"][0]["text"].as_str().unwrap();
+        assert!(r["result"]["isError"].is_null(), "{text}");
+        assert!(
+            text.contains("Angela Merkel") && text.contains("Berlin"),
+            "entity at end of long text was dropped: {text}"
+        );
+        let v: Value = serde_json::from_str(text).unwrap();
+        let angela = v["entities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|e| e["text"].as_str() == Some("Angela Merkel"))
+            .expect("Angela Merkel");
+        let start = angela["start"].as_u64().unwrap() as usize;
+        let end = angela["end"].as_u64().unwrap() as usize;
+        let span: String = long.chars().skip(start).take(end - start).collect();
+        assert_eq!(span, "Angela Merkel");
+
+        for (args, error) in [
+            (json!({}), "missing argument: text or path"),
+            (json!({"text": "x", "path": "/tmp"}), "not both"),
+            (json!({"path": dir.path()}), "is not a file"),
+            (
+                json!({"path": dir.path().join("missing.txt")}),
+                "is not a file",
+            ),
         ] {
             let r = ask(&mut server, call(args)).await;
             assert_eq!(r["result"]["isError"], true);

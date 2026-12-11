@@ -50,6 +50,10 @@ pub struct AgentConfig {
     /// Whether a model that can reason before answering does; `None` leaves
     /// it to the model's chat template, which in Kjarni means off.
     pub thinking: Option<bool>,
+    /// The date the system prompt gives, such as `2026-12-10`; `None` for
+    /// today's in UTC. Small models' replies can change with it, so tests that
+    /// expect one reply fix it.
+    pub date: Option<String>,
 }
 
 impl Default for AgentConfig {
@@ -64,6 +68,7 @@ impl Default for AgentConfig {
             workdir: None,
             project_notes: None,
             thinking: None,
+            date: None,
         }
     }
 }
@@ -260,7 +265,8 @@ impl Agent {
             .instructions
             .clone()
             .unwrap_or_else(|| DEFAULT_INSTRUCTIONS.to_string());
-        prompt.push_str(&format!("\n\nToday's date: {}.", today()));
+        let date = self.config.date.clone().unwrap_or_else(today);
+        prompt.push_str(&format!("\n\nToday's date: {date}."));
         if let Some(dir) = &self.config.workdir {
             prompt.push_str(&format!(" Working directory: {dir}."));
         }

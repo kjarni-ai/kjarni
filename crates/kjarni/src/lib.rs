@@ -105,6 +105,7 @@ pub mod registry;
 pub mod generator;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod hub;
+pub mod kjq_file;
 
 // FFI module (feature-gated and public)
 

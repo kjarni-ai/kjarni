@@ -26,7 +26,7 @@ pub struct KjarniEmbedderConfig {
     pub cache_dir: *const c_char,
     /// Model name from registry (NULL = "minilm-l6-v2")
     pub model_name: *const c_char,
-    /// Path to local model (NULL = use registry)
+    /// A local model folder or `.kjq` file (NULL = use registry)
     pub model_path: *const c_char,
     /// Whether to L2-normalize embeddings (1 = yes, 0 = no)
     pub normalize: i32,

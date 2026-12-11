@@ -302,6 +302,23 @@ typedef struct KjarniChatConfig {
    * reads every weight once per token.
    */
   int32_t quantized;
+  /**
+   * With the GPU, non-zero keeps a mixture of experts' routed experts in
+   * RAM and runs them on the CPU, with everything else on the GPU. The
+   * experts are most of such a model, so it fits a far smaller card.
+   */
+  int32_t cpu_moe;
+  /**
+   * With the GPU, keeps the routed experts of the first N layers in RAM and
+   * the rest on the GPU, for a mixture of experts that almost fits.
+   * 0 = none. Ignored when cpu_moe is set.
+   */
+  int32_t n_cpu_moe;
+  /**
+   * With the GPU, non-zero keeps the token embedding table in RAM and looks
+   * each token up on the CPU. Qwen 3.5 models for now.
+   */
+  int32_t cpu_embeddings;
 } KjarniChatConfig;
 
 /**
@@ -375,7 +392,7 @@ typedef struct KjarniClassifierConfig {
    */
   const char *model_name;
   /**
-   * Model path (NULL = use registry)
+   * A local model folder or `.kjq` file (NULL = use registry)
    */
   const char *model_path;
   /**
@@ -421,7 +438,7 @@ typedef struct KjarniEmbedderConfig {
    */
   const char *model_name;
   /**
-   * Path to local model (NULL = use registry)
+   * A local model folder or `.kjq` file (NULL = use registry)
    */
   const char *model_path;
   /**
@@ -711,6 +728,9 @@ typedef struct KjarniRerankerConfig {
   enum KjarniDevice device;
   const char *cache_dir;
   const char *model_name;
+  /**
+   * A local model folder or `.kjq` file (NULL = use registry)
+   */
   const char *model_path;
   int32_t quiet;
 } KjarniRerankerConfig;

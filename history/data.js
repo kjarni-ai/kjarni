@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796981649913,
+  "lastUpdate": 1796985300557,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9144,6 +9144,66 @@ window.BENCHMARK_DATA = {
             "value": 37.43,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.034"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1bf1d79780b1034a1e92f1a569b062f8276b29ef",
+          "message": "Steer constrained JSON to finish within the token budget (#428)\n\n* Steer constrained JSON to finish within the token budget (#422)\n\nIn the last quarter of the budget (4 to 32 tokens), ConstrainedOutput::\nmask_closing keeps, of the tokens the grammar allows, those that go\nfurthest towards finishing: strings closed, nesting closed and members\nfinished, less nesting opened, then the longer token. A JSON state\nfollowed through accepted tokens tells a closing quote from a brace\ninside a string. Lark grammars are masked as before.\n\nTests build a small byte-level JSON tokenizer and a \"model\" that always\nwants another digit: unsteered, the output runs past an 80-token budget\nunclosed; steered, it parses at every budget from 64 to 199, and closing\nmode from the first token still satisfies every required member.\n\n* Drop an unused test-only accessor that failed clippy",
+          "timestamp": "2026-12-11T09:51:07Z",
+          "tree_id": "6e36cb0fb4f06d890c0a5d5380ac4847cb4934e5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/1bf1d79780b1034a1e92f1a569b062f8276b29ef"
+        },
+        "date": 1796985300002,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 495.97,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.95,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 1094.69,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.043"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 56.63,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.074"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 608.05,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 25.55,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.021"
           }
         ]
       }

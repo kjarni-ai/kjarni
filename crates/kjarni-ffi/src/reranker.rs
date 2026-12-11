@@ -92,6 +92,7 @@ pub struct KjarniRerankerConfig {
     pub device: KjarniDevice,
     pub cache_dir: *const c_char,
     pub model_name: *const c_char,
+    /// A local model folder or `.kjq` file (NULL = use registry)
     pub model_path: *const c_char,
     pub quiet: i32,
 }

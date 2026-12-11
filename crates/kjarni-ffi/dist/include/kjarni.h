@@ -392,7 +392,7 @@ typedef struct KjarniClassifierConfig {
    */
   const char *model_name;
   /**
-   * Model path (NULL = use registry)
+   * A local model folder or `.kjq` file (NULL = use registry)
    */
   const char *model_path;
   /**
@@ -438,7 +438,7 @@ typedef struct KjarniEmbedderConfig {
    */
   const char *model_name;
   /**
-   * Path to local model (NULL = use registry)
+   * A local model folder or `.kjq` file (NULL = use registry)
    */
   const char *model_path;
   /**
@@ -728,6 +728,9 @@ typedef struct KjarniRerankerConfig {
   enum KjarniDevice device;
   const char *cache_dir;
   const char *model_name;
+  /**
+   * A local model folder or `.kjq` file (NULL = use registry)
+   */
   const char *model_path;
   int32_t quiet;
 } KjarniRerankerConfig;

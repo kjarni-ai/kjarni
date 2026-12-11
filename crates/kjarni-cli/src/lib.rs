@@ -328,7 +328,7 @@ pub enum Commands {
         #[arg(short, long, default_value = "minilm-l6-v2")]
         model: String,
 
-        /// Load weights from a local file or directory instead of the registry
+        /// Load weights from a local folder or a .kjq file instead of the registry
         #[arg(long)]
         model_path: Option<String>,
 
@@ -568,7 +568,7 @@ pub enum Commands {
         #[arg(short, long, default_value = "distilbert-sentiment")]
         model: String,
 
-        /// Load model from local path instead of registry
+        /// Load a model from a local folder or a .kjq file instead of the registry
         #[arg(long, value_name = "PATH")]
         model_path: Option<String>,
 
@@ -669,8 +669,9 @@ pub enum Commands {
         #[arg(short, long, default_value = "minilm-l6-v2-cross-encoder")]
         model: String,
 
-        /// Load a cross-encoder from a Hugging Face folder instead of the registry
-        #[arg(long, value_name = "DIR")]
+        /// Load a cross-encoder from a Hugging Face folder or a .kjq file instead
+        /// of the registry
+        #[arg(long, value_name = "PATH")]
         model_path: Option<String>,
 
         /// Return only top K results

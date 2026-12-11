@@ -84,7 +84,7 @@ pub struct KjarniClassifierConfig {
     pub cache_dir: *const c_char,
     /// Model name (NULL = default)
     pub model_name: *const c_char,
-    /// Model path (NULL = use registry)
+    /// A local model folder or `.kjq` file (NULL = use registry)
     pub model_path: *const c_char,
     /// Custom labels (NULL = use model labels)
     pub labels: *const *const c_char,

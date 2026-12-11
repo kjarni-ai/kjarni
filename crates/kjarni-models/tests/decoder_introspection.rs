@@ -13,6 +13,9 @@
 //! Ignored by default: they load a real model from the local cache.
 //! Run with: cargo test --release -p kjarni-models --test logit_lens_probe -- --ignored --nocapture
 
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
+
 use kjarni_models::models::qwen::QwenModel;
 use kjarni_transformers::models::registry::ModelType;
 use kjarni_transformers::{Device, LanguageModel};
@@ -424,15 +427,20 @@ async fn split_prefill_matches_whole_prefill() {
 
 /// What does 4-bit quantization actually change about the weights?
 #[tokio::test]
-#[ignore = "reads a local GGUF and safetensors of the same model"]
+#[ignore = "downloads llama-3.2-1b-instruct as GGUF and safetensors"]
 async fn quantization_error_against_bf16() {
     use kjarni_transformers::weights::ModelWeights;
 
-    let gguf = ModelWeights::new(std::path::Path::new(
-        "/home/olafurj/.cache/kjarni/llama-3.2-1b-instruct-q4_k_m/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-    )).expect("gguf");
-    let st = ModelWeights::new(std::path::Path::new(
-        "/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-1B-Instruct",
+    let gguf = ModelWeights::new(&golden::file(
+        "kjarni-ai/Llama-3.2-1B-Instruct",
+        "eb8fecc288f73f88230a4b64ded07847404ccec6",
+        "Llama-3.2-1B-Instruct-Q4_K_M.gguf",
+    ))
+    .expect("gguf");
+    let st = ModelWeights::new(&golden::model(
+        "kjarni-ai/Llama-3.2-1B-Instruct",
+        "eb8fecc288f73f88230a4b64ded07847404ccec6",
+        &["config.json", "model.safetensors"],
     ))
     .expect("safetensors");
 

@@ -34,28 +34,22 @@ namespace Kjarni.Extensions.AI.Tests
 
         public KjarniChatClient? Client { get; }
 
-        /// <summary>Non-null when the model could not be obtained, in which case tests skip.</summary>
+        /// <summary>
+        /// Non-null on CI (GitHub Actions sets CI): the model is a heavy download, so
+        /// CI skips these and the nightly test-everything.sh runs them. Anywhere else a
+        /// model that cannot be downloaded fails the tests.
+        /// </summary>
         public string? SkipReason { get; }
 
         public ChatClientFixture()
         {
-            try
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")))
             {
-                Client = new KjarniChatClient(model: Model, quiet: true);
+                SkipReason = "heavy test, skipped on CI";
+                return;
             }
-            catch (KjarniException ex) when (IsUnavailable(ex))
-            {
-                SkipReason = $"Model '{Model}' unavailable: {ex.Message}";
-            }
+            Client = new KjarniChatClient(model: Model, quiet: true);
         }
-
-        /// <summary>
-        /// True when the model could not be fetched, as opposed to the library misbehaving.
-        /// A network outage or a gated repository should skip; anything else should fail.
-        /// </summary>
-        public static bool IsUnavailable(KjarniException ex) =>
-            ex.Message.Contains("download", StringComparison.OrdinalIgnoreCase) ||
-            ex.ErrorCode == KjarniErrorCode.ModelNotFound;
 
         public void Dispose() => Client?.Dispose();
     }
@@ -76,7 +70,7 @@ namespace Kjarni.Extensions.AI.Tests
 
         public KjarniChatClientTests(ChatClientFixture fixture) => _fixture = fixture;
 
-        /// <summary>Skips when the model is unavailable, otherwise yields the shared client.</summary>
+        /// <summary>Skips on CI, otherwise yields the shared client.</summary>
         private KjarniChatClient Client
         {
             get

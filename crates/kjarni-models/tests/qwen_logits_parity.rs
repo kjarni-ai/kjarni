@@ -9,37 +9,29 @@
 //!
 //!     cargo test --release -p kjarni-models --test qwen_logits_parity -- --nocapture
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
 
 use kjarni_models::models::qwen::QwenModel;
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::pipeline::DecoderLoader;
 use kjarni_transformers::tensor::DType;
 use kjarni_transformers::traits::Device;
 use ndarray::{Array2, Array3};
 
-fn model_dir() -> Option<PathBuf> {
-    let d = kjarni_transformers::models::get_default_cache_dir().join("Qwen_Qwen2.5-0.5B-Instruct");
-    d.join("model.safetensors").exists().then_some(d)
-}
-
-fn reference() -> Option<serde_json::Value> {
+fn reference() -> serde_json::Value {
     let p = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/torch_logits.json");
-    serde_json::from_str(&std::fs::read_to_string(p).ok()?).ok()
+    let raw =
+        std::fs::read_to_string(&p).unwrap_or_else(|e| panic!("{} is committed: {e}", p.display()));
+    serde_json::from_str(&raw).unwrap()
 }
 
 #[tokio::test]
-#[cfg_attr(debug_assertions, ignore = "run with --release")]
+#[ignore = "downloads qwen2.5-0.5b-instruct"]
 async fn qwen_prompt_logits_match_pytorch() {
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: qwen2.5-0.5b not cached");
-        return;
-    };
-    let Some(reference) = reference() else {
-        eprintln!("skipping: bench/torch_logits.json not present");
-        eprintln!("  regenerate with: cd bench && .venv/bin/python qwen_logits.py");
-        return;
-    };
+    let dir = registry::ensure(ModelType::Qwen2_5_0_5B_Instruct);
+    let reference = reference();
 
     let cfg = ModelLoadConfig {
         target_dtype: Some(DType::F32),

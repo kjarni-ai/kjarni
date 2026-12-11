@@ -15,26 +15,37 @@ import (
 	"testing"
 )
 
-// skipHeavy skips tests that need a model of several hundred megabytes when
-// KJARNI_SKIP_HEAVY is set, so CI can run the rest without the downloads.
+// skipHeavy skips tests that need a model of several hundred megabytes on CI
+// (GitHub Actions sets CI), so CI runs the rest without the downloads; the
+// nightly test-everything.sh runs them.
 func skipHeavy(t *testing.T) {
 	t.Helper()
-	if os.Getenv("KJARNI_SKIP_HEAVY") != "" {
-		t.Skip("KJARNI_SKIP_HEAVY is set")
+	if os.Getenv("CI") != "" {
+		t.Skip("heavy test, skipped on CI")
 	}
 }
 
-// repoFixture resolves a path under the repo root, four levels above this
-// package. In the published kjarni-go module the fixtures are absent, so the
-// tests that need them skip.
+// repoFixture resolves a path under the Kjarni repo: the nearest directory
+// above the working directory that holds crates/kjarni-ffi/Cargo.toml. The
+// published kjarni-go module is not inside the repo, so there the tests that
+// need fixtures skip.
 func repoFixture(t *testing.T, rel string) string {
 	t.Helper()
-	p := filepath.Join("..", "..", "..", "..", rel)
-	if _, err := os.Stat(p); err != nil {
-		t.Skipf("fixture %s not found", rel)
+	dir, _ := filepath.Abs(".")
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "crates", "kjarni-ffi", "Cargo.toml")); err == nil {
+			p := filepath.Join(dir, rel)
+			if _, err := os.Stat(p); err != nil {
+				t.Fatalf("fixture %s not found in the repo", rel)
+			}
+			return p
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Skipf("not inside the Kjarni repo, so %s is not available", rel)
+		}
+		dir = parent
 	}
-	abs, _ := filepath.Abs(p)
-	return abs
 }
 
 func wantCode(t *testing.T, err error, code ErrorCode) {
@@ -558,6 +569,7 @@ func TestTranslator(t *testing.T) {
 
 func TestImageIndex(t *testing.T) {
 	skipHeavy(t)
+	// The committed photos the Rust CLIP tests read.
 	photos := repoFixture(t, "tests/fixtures/clip/photos")
 
 	x, err := NewImageIndex("")

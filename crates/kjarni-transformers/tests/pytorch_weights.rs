@@ -1,8 +1,13 @@
 //! `pytorch_model.bin` read without Python gives the tensors `torch.load`
 //! gives: both layouts `torch.save` writes, the dtypes weights come in, views
 //! that share or stride through a storage, and a wrapped state dict.
-//! `fixtures/pytorch/make.py` wrote the files and the expected values.
+//! `fixtures/pytorch/make.py` wrote the files and the expected values; the
+//! real checkpoints are pinned in `tests/golden/pytorch.json`, from
+//! `scripts/references/pytorch.py`.
 #![cfg(not(target_arch = "wasm32"))]
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use std::path::{Path, PathBuf};
 
@@ -84,18 +89,17 @@ fn a_file_that_is_not_pytorch_says_so() {
 }
 
 /// Every tensor of real checkpoints against `torch.load`: shape, sum, sum of
-/// absolute values and first elements. Runs when `KJARNI_PYTORCH_REFERENCE`
-/// names the file the reference script writes.
+/// absolute values and first elements.
 #[test]
+#[ignore = "downloads four pytorch_model.bin checkpoints"]
 fn real_checkpoints_read_as_torch_load_does() {
-    let Ok(path) = std::env::var("KJARNI_PYTORCH_REFERENCE") else {
-        eprintln!("skipping: KJARNI_PYTORCH_REFERENCE not set");
-        return;
-    };
-    let reference: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let reference: Value = golden::load("pytorch");
     let mut failures = Vec::new();
-    for (file, tensors) in reference["files"].as_object().unwrap() {
-        let loader = match PyTorchLoader::new(Path::new(file)) {
+    for checkpoint in reference["checkpoints"].as_array().unwrap() {
+        let path = golden::path(&checkpoint["file"]);
+        let file = path.display().to_string();
+        let tensors = &checkpoint["tensors"];
+        let loader = match PyTorchLoader::new(&path) {
             Ok(l) => l,
             Err(e) => {
                 failures.push(format!("{file}: {e:#}"));

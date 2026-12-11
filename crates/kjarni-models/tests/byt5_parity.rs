@@ -1,7 +1,8 @@
 //! Greedy CPU outputs from transformers on the same checkpoints.
-//! G2P uses the model registry. Provide the other two checkpoints by path.
+//! G2P uses the model registry; the other two checkpoints are pinned downloads.
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use kjarni_models::models::t5::model::T5Model;
 use kjarni_transformers::common::{DecodingStrategy, HFGenerationConfig};
@@ -10,48 +11,17 @@ use kjarni_transformers::pipeline::Seq2SeqLoader;
 use kjarni_transformers::traits::Device;
 use kjarni_transformers::{ModelType, WgpuContext};
 
-/// The checkpoint from `var`, or else from the Hugging Face cache. Neither
-/// present: prints a `skipping:` line, which `test-everything.sh` lists in its
-/// summary, and returns `None`.
-fn load_checkpoint(var: &str, repo: &str) -> Option<T5Model> {
-    let dir = std::env::var_os(var)
-        .map(PathBuf::from)
-        .or_else(|| hf_cached(repo));
-    let Some(dir) = dir else {
-        eprintln!(
-            "skipping: {repo} is not in the Hugging Face cache; \
-             download it or set {var} to its directory"
-        );
-        return None;
-    };
-    let model = Seq2SeqLoader::load_from_pretrained(
+/// A pinned checkpoint, downloaded once.
+fn load_checkpoint(repo: &str, revision: &str, files: &[&str]) -> T5Model {
+    let dir = golden::model(repo, revision, files);
+    Seq2SeqLoader::load_from_pretrained(
         &dir,
         Device::Cpu,
         None,
         None,
         HFGenerationConfig::load_or_default(&dir),
     )
-    .unwrap();
-    Some(model)
-}
-
-/// A snapshot of `repo` in the Hugging Face cache that holds weights.
-fn hf_cached(repo: &str) -> Option<PathBuf> {
-    let home = std::env::var_os("HF_HOME").map(PathBuf::from).or_else(|| {
-        std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache/huggingface"))
-    })?;
-    let snapshots = home
-        .join("hub")
-        .join(format!("models--{}", repo.replace('/', "--")))
-        .join("snapshots");
-    std::fs::read_dir(snapshots)
-        .ok()?
-        .filter_map(|e| e.ok().map(|e| e.path()))
-        .find(|d| {
-            ["model.safetensors", "pytorch_model.bin"]
-                .iter()
-                .any(|w| d.join(w).exists())
-        })
+    .unwrap()
 }
 
 async fn check(model: T5Model, cases: &[(&str, &str)]) {
@@ -72,14 +42,18 @@ async fn check(model: T5Model, cases: &[(&str, &str)]) {
 }
 
 #[tokio::test]
-#[ignore = "requires ufal/byt5-small-multilexnorm2021-en"]
+#[ignore = "downloads ufal/byt5-small-multilexnorm2021-en"]
 async fn normalize_english() {
-    let Some(model) = load_checkpoint(
-        "BYT5_MULTILEXNORM_DIR",
+    let model = load_checkpoint(
         "ufal/byt5-small-multilexnorm2021-en",
-    ) else {
-        return;
-    };
+        "b8f5714c7ba4e3aae248d7e8e7bdfabcd42b1742",
+        &[
+            "config.json",
+            "model.safetensors",
+            "special_tokens_map.json",
+            "tokenizer_config.json",
+        ],
+    );
     check(
         model,
         &[
@@ -91,11 +65,19 @@ async fn normalize_english() {
 }
 
 #[tokio::test]
-#[ignore = "requires google/byt5-small"]
+#[ignore = "downloads google/byt5-small"]
 async fn fill_spans() {
-    let Some(model) = load_checkpoint("BYT5_SMALL_DIR", "google/byt5-small") else {
-        return;
-    };
+    let model = load_checkpoint(
+        "google/byt5-small",
+        "68377bdc18a2ffec8a0533fef03b1c513a4dd49d",
+        &[
+            "config.json",
+            "generation_config.json",
+            "pytorch_model.bin",
+            "special_tokens_map.json",
+            "tokenizer_config.json",
+        ],
+    );
     check(
         model,
         &[

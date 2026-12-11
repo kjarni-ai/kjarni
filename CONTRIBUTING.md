@@ -26,14 +26,25 @@ Many tests load real models: they download weights on first run, take a lot of
 memory, and must not run in parallel with each other.
 
 ```bash
-./test-everything.sh                 # the whole suite, one test at a time
+./test-everything.sh                 # every test there is, one at a time
+./test-everything.sh --coverage      # the same, measuring line coverage
+./test-everything.sh test-release    # one stage (--list shows them)
 cargo test -p kjarni-rag             # one crate
 cargo test -- --test-threads=1       # anything that loads a model
 ```
 
-Tests marked `#[ignore]` need models in the local cache or reference files; the
-script runs them with `--include-ignored`. [#333](https://github.com/kjarni-ai/kjarni/issues/333)
-lists which reference checks each architecture has.
+`./test-everything.sh` runs every test in the repository: the workspace tests
+in debug and release with every `#[ignore]`d model and GPU test, the parity
+checks against committed PyTorch and llama.cpp values, the C#, C++, Python and
+Go binding suites, the CLI smoke test, the NEON kernels under QEMU and the WASM
+bundles in a browser. Tests download the models they need themselves, at pinned
+revisions; nothing runs PyTorch and no environment variable is needed. It needs
+a GPU, Go, .NET 8, CMake, Node, wasm-pack, `qemu-aarch64` and `cargo-zigbuild`.
+A full run takes several hours and ends with `.test-logs/report.md`: every
+model on CPU and GPU, what this machine cannot run, and the failures.
+
+**[TESTING.md](TESTING.md) explains how the tests are organised and how to add
+one**, including where golden values come from and how to regenerate them.
 
 **Tiny models.** Most architectures also have a tiny random checkpoint (two
 layers, about 1 MB) with the script that wrote it and transformers' outputs in
@@ -66,11 +77,19 @@ match exactly, except at a near-tie, where a test states the margin it allows
 and checks the reference's own margin was under it.
 
 **Tests that cannot run** here, for want of a checkpoint or a GPU, print a line
-starting `skipping:` and pass; `./test-everything.sh` lists them in its summary.
+starting `skipping:` and pass. `./test-everything.sh` lists every skip, from any
+test runner, and a skip fails the run: `--allow-skips` lists them without
+failing.
 Tests assert on what is computed, never on how long it took.
 
 ## What a pull request needs
 
+- **The tests you run yourself:** `cargo test --workspace`, which is what CI
+  runs and downloads only a few small models, plus the `#[ignore]`d tests for
+  the part you changed, which download only their own model:
+  `cargo test --release -p <crate> --test <file> -- --include-ignored`. You
+  don't need every model; the nightly run on a machine with a GPU runs all of
+  them (see [TESTING.md](TESTING.md)).
 - **A test for every fix**, one that fails without the fix. For model output, the
   reference comes from PyTorch / `transformers`, checked in rather than computed
   in the test.

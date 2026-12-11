@@ -282,12 +282,7 @@ mod q4k_q8k_test {
     #[ignore = "diagnostic"]
     fn dump_gguf_dtypes() {
         use crate::weights::ModelWeights;
-        let path = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf");
-        if !path.exists() {
-            println!("Skipping: model not present");
-            return;
-        }
+        let path = crate::test_models::llama32_3b_q4km();
         let w = ModelWeights::new(&path).unwrap();
 
         let per_layer = [
@@ -361,12 +356,7 @@ mod q4k_q8k_test {
         use crate::cpu::kernels::x86::q4_k::matmul_vec_q4_k_avx2;
         use crate::weights::ModelWeights;
 
-        let path = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf");
-        if !path.exists() {
-            println!("Skipping: {} not present", path.display());
-            return;
-        }
+        let path = crate::test_models::llama32_3b_q4km();
         let weights = ModelWeights::new(&path).expect("load gguf");
 
         // Whichever naming the loader exposes.
@@ -453,12 +443,7 @@ mod q4k_q8k_test {
         use crate::weights::ModelWeights;
         use std::time::Instant;
 
-        let path = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-            .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf");
-        if !path.exists() {
-            println!("Skipping: model not present");
-            return;
-        }
+        let path = crate::test_models::llama32_3b_q4km();
         let w = ModelWeights::new(&path).unwrap();
         let name = "blk.0.ffn_gate.weight";
         let blocks: Vec<BlockQ4_K> = match w.get_typed_tensor(name).unwrap() {

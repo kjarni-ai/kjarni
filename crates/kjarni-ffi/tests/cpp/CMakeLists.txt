@@ -39,4 +39,6 @@ set_target_properties(test_kjarni PROPERTIES BUILD_RPATH "${KJARNI_LIB_DIR}")
 
 # Models download on first use, so the first run can be slow.
 add_test(NAME cpp_wrapper COMMAND test_kjarni)
-set_tests_properties(cpp_wrapper PROPERTIES TIMEOUT 600)
+# Seconds; the coverage run raises it, as instrumented code is several times slower.
+set(KJARNI_TEST_TIMEOUT 600 CACHE STRING "Seconds the C++ wrapper test may take")
+set_tests_properties(cpp_wrapper PROPERTIES TIMEOUT ${KJARNI_TEST_TIMEOUT})

@@ -9,12 +9,15 @@
 //! which crashed any batch large enough to take the buffered encoder path, and
 //! nothing here noticed because nothing here existed.
 //!
-//! `#[ignore]`d: needs local models and the reference file. Regenerate with:
+//! `#[ignore]`d: each test downloads its model. The reference file is committed;
+//! regenerate it with:
 //!
 //!     cd bench && .venv/bin/python head_parity.py
 
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use kjarni_models::{CrossEncoder, SequenceClassifier};
-use kjarni_transformers::models::get_default_cache_dir;
 use kjarni_transformers::traits::Device;
 
 fn reference() -> serde_json::Value {
@@ -30,12 +33,7 @@ fn reference() -> serde_json::Value {
 }
 
 fn model_dir(name: &str) -> std::path::PathBuf {
-    let dir = get_default_cache_dir().join(name);
-    assert!(
-        dir.join("model.safetensors").exists(),
-        "{name} is not in the model cache; this test only runs deliberately"
-    );
-    dir
+    registry::ensure_folder(name)
 }
 
 fn softmax(logits: &[f32]) -> Vec<f32> {
@@ -103,19 +101,19 @@ async fn classifier_parity(model: &str) {
 }
 
 #[tokio::test]
-#[ignore = "needs distilbert sst-2 and the torch reference"]
+#[ignore = "downloads distilbert sst-2"]
 async fn distilbert_classifier_matches_torch() {
     classifier_parity("distilbert_distilbert-base-uncased-finetuned-sst-2-english").await;
 }
 
 #[tokio::test]
-#[ignore = "needs roberta go-emotions and the torch reference"]
+#[ignore = "downloads roberta go-emotions"]
 async fn roberta_classifier_matches_torch() {
     classifier_parity("SamLowe_roberta-base-go_emotions").await;
 }
 
 #[tokio::test]
-#[ignore = "needs the ms-marco cross-encoder and the torch reference"]
+#[ignore = "downloads the ms-marco cross-encoder"]
 async fn cross_encoder_matches_torch() {
     let model = "cross-encoder_ms-marco-MiniLM-L-6-v2";
     let reference = reference();

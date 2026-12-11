@@ -9,6 +9,8 @@ pub use models::token_classifier::{Aggregation, Entity, TokenClassifier, TokenLa
 pub type TokenCallback<'a> = Box<dyn FnMut(u32, &str) -> bool + 'a>;
 
 #[cfg(test)]
+mod test_models;
+#[cfg(test)]
 pub mod tests;
 
 #[cfg(not(target_arch = "wasm32"))]

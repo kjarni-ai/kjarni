@@ -129,6 +129,16 @@ impl JinjaChatTemplate {
         })
     }
 
+    /// The template with `strftime_now` giving `now` instead of the clock, for
+    /// templates that put today's date in the system prompt.
+    pub fn at(mut self, now: chrono::NaiveDateTime) -> Self {
+        self.env
+            .add_function("strftime_now", move |format: String| -> String {
+                now.format(&format).to_string()
+            });
+        self
+    }
+
     /// The prompt for `conversation`, ending with the assistant's turn opened
     /// when `add_generation_prompt` is set. An error is the template's own
     /// `raise_exception`, such as for roles that do not alternate.
@@ -371,6 +381,22 @@ mod tests {
             });
         }
         c
+    }
+
+    #[test]
+    fn a_fixed_date_replaces_the_clock() {
+        let source = "{{ strftime_now('%d %b %Y') }}|{{ strftime_now('%B %d, %Y') }}";
+        let now = chrono::NaiveDate::from_ymd_opt(2026, 12, 8)
+            .unwrap()
+            .and_hms_opt(0, 0, 0)
+            .unwrap();
+        let t = JinjaChatTemplate::new(source, &config(json!({})))
+            .unwrap()
+            .at(now);
+        assert_eq!(
+            t.render(&Conversation::new(), false).unwrap(),
+            "08 Dec 2026|December 08, 2026"
+        );
     }
 
     /// Qwen2.5's template; expected output from transformers 4.57's

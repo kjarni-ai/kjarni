@@ -15,8 +15,7 @@ class ModelsTest(unittest.TestCase):
 
     @heavy
     def test_a_downloaded_model_is_not_fetched_again(self):
-        if not models.is_downloaded("whisper-small"):
-            self.skipTest("whisper-small is not downloaded")
+        models.download("whisper-small")
         reports = []
         models.download("whisper-small", on_progress=reports.append)
         self.assertEqual(reports, [])

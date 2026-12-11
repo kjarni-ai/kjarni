@@ -1,4 +1,3 @@
-use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::Result;
@@ -238,7 +237,7 @@ async fn test_layer0_attention_vs_ffn_isolation(dtype: DType) -> Result<()> {
     };
     {
         let cpu_model = LlamaModel::from_pretrained(
-            Path::new("/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-1B"),
+            &crate::test_models::llama32_1b(),
             Device::Cpu,
             None,
             Some(config),
@@ -246,7 +245,7 @@ async fn test_layer0_attention_vs_ffn_isolation(dtype: DType) -> Result<()> {
         )?;
 
         let gpu_model = LlamaModel::from_pretrained(
-            Path::new("/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-1B"),
+            &crate::test_models::llama32_1b(),
             Device::Wgpu,
             Some(ctx.clone()),
             Some(config),
@@ -461,7 +460,7 @@ async fn test_llama_cpu_gpu_step_by_step_parity(dtype: DType) -> Result<()> {
     };
     {
         let cpu_model = LlamaModel::from_pretrained(
-            Path::new("/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-1B"),
+            &crate::test_models::llama32_1b(),
             Device::Cpu,
             None,
             Some(config),
@@ -469,7 +468,7 @@ async fn test_llama_cpu_gpu_step_by_step_parity(dtype: DType) -> Result<()> {
         )?;
 
         let gpu_model = LlamaModel::from_pretrained(
-            Path::new("/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-1B"),
+            &crate::test_models::llama32_1b(),
             Device::Wgpu,
             Some(ctx.clone()),
             Some(config),

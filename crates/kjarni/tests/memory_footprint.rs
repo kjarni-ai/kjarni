@@ -36,10 +36,10 @@ fn status_bytes(key: &str) -> u64 {
     kb * 1024
 }
 
-fn file_bytes(dir: &Path) -> Option<u64> {
+fn file_bytes(dir: &Path) -> u64 {
     std::fs::metadata(dir.join("model.safetensors"))
-        .ok()
-        .map(|m| m.len())
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .len()
 }
 
 /// Within this of the weight file: room for buffers, the tokenizer and
@@ -52,15 +52,17 @@ const MAX_RATIO: f64 = 1.3;
 const MAX_PEAK_RATIO: f64 = 1.5;
 
 #[tokio::test]
+#[ignore = "downloads whisper-small and distilbart-cnn"]
 async fn models_hold_one_copy_of_their_weights() {
+    for name in ["whisper-small", "distilbart-cnn"] {
+        kjarni::registry::download_model(name, false, true)
+            .await
+            .unwrap();
+    }
     let cache = kjarni_transformers::models::get_default_cache_dir();
     let whisper_dir = cache.join("openai_whisper-small");
     let bart_dir = cache.join("olafuraron_distilbart-cnn-12-6");
-    let (Some(whisper_file), Some(bart_file)) = (file_bytes(&whisper_dir), file_bytes(&bart_dir))
-    else {
-        eprintln!("skipping: needs whisper-small and distilbart-cnn downloaded");
-        return;
-    };
+    let (whisper_file, bart_file) = (file_bytes(&whisper_dir), file_bytes(&bart_dir));
 
     let before = rss_bytes();
     let peak_before = peak_bytes();

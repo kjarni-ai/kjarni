@@ -9,6 +9,8 @@ pub mod activations;
 pub mod audio;
 pub mod cache;
 pub mod chat;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod test_models;
 
 pub mod cpu;
 

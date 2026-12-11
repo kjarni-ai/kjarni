@@ -9,6 +9,9 @@
 //!
 //!     cargo test -p kjarni-models --test gpu_cpu_parity --release -- --test-threads=1
 
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use anyhow::Result;
 use kjarni_models::SentenceEncoder;
 use kjarni_transformers::WgpuContext;
@@ -17,23 +20,8 @@ use kjarni_transformers::models::ModelType;
 use kjarni_transformers::traits::Device;
 use std::sync::Arc;
 
-/// `None` when there is no usable adapter, which is the normal case in CI.
-async fn gpu_context() -> Option<Arc<WgpuContext>> {
-    match WgpuContext::new().await {
-        Ok(ctx) => Some(ctx),
-        Err(e) => {
-            eprintln!("skipping: no GPU adapter ({e})");
-            None
-        }
-    }
-}
-
-fn model_cached(mt: ModelType) -> bool {
-    let cached = mt.is_downloaded(&kjarni_transformers::models::get_default_cache_dir());
-    if !cached {
-        eprintln!("skipping: {} not downloaded", mt.cli_name());
-    }
-    cached
+async fn gpu_context() -> Arc<WgpuContext> {
+    WgpuContext::new().await.expect("a GPU adapter")
 }
 
 fn cosine(a: &[f32], b: &[f32]) -> f32 {
@@ -51,17 +39,10 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 /// the last few bits. What must not happen is a divergence large enough to change
 /// which document a search returns.
 #[tokio::test]
-#[cfg_attr(
-    debug_assertions,
-    ignore = "GPU work is dominated by kernel launches unoptimised; run with --release"
-)]
+#[ignore = "GPU required"]
 async fn encoder_embeddings_agree_across_devices() -> Result<()> {
-    if !model_cached(ModelType::MiniLML6V2) {
-        return Ok(());
-    }
-    let Some(context) = gpu_context().await else {
-        return Ok(());
-    };
+    registry::ensure(ModelType::MiniLML6V2);
+    let context = gpu_context().await;
 
     let cpu = SentenceEncoder::from_registry(ModelType::MiniLML6V2, None, Device::Cpu, None, None)
         .await?;
@@ -109,17 +90,10 @@ async fn encoder_embeddings_agree_across_devices() -> Result<()> {
 /// Ranking is what an embedding is for, so a divergence that preserves cosine but
 /// reorders results would still be a bug. This checks the ordering directly.
 #[tokio::test]
-#[cfg_attr(
-    debug_assertions,
-    ignore = "GPU work is dominated by kernel launches unoptimised; run with --release"
-)]
+#[ignore = "GPU required"]
 async fn similarity_ranking_is_identical_across_devices() -> Result<()> {
-    if !model_cached(ModelType::MiniLML6V2) {
-        return Ok(());
-    }
-    let Some(context) = gpu_context().await else {
-        return Ok(());
-    };
+    registry::ensure(ModelType::MiniLML6V2);
+    let context = gpu_context().await;
 
     let cpu = SentenceEncoder::from_registry(ModelType::MiniLML6V2, None, Device::Cpu, None, None)
         .await?;

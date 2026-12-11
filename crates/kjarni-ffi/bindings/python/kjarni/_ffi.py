@@ -6,6 +6,7 @@ from ctypes import (
     POINTER, Structure, byref, CFUNCTYPE
 )
 from pathlib import Path
+import os
 import platform
 import json
 from typing import Optional, Callable
@@ -19,6 +20,13 @@ def _find_library():
         lib_name = "libkjarni_ffi.dylib"
     else:
         lib_name = "libkjarni_ffi.so"
+
+    # An explicit library, such as the one a test run has just built.
+    explicit = os.environ.get("KJARNI_LIBRARY")
+    if explicit:
+        if not Path(explicit).is_file():
+            raise OSError(f"KJARNI_LIBRARY names {explicit}, which does not exist")
+        return explicit
 
     search_paths = [
         Path(__file__).parent / lib_name,

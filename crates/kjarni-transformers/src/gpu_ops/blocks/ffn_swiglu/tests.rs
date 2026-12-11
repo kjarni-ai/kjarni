@@ -76,12 +76,7 @@ async fn q4k_fused_gate_up_matches_cpu() -> Result<()> {
     use crate::tensor::DType;
     use crate::weights::ModelWeights;
 
-    let path = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf");
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
+    let path = crate::test_models::llama32_3b_q4km();
     let weights = ModelWeights::new(&path)?;
     for name in ["blk.0.ffn_gate.weight", "blk.0.ffn_up.weight"] {
         if weights.tensor_dtype(name)? != DType::Q4_K {
@@ -175,12 +170,7 @@ async fn q4k_fused_rows_short_of_a_workgroup() -> Result<()> {
     use crate::tensor::raw_tensor::TensorView;
     use crate::weights::ModelWeights;
 
-    let path = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf");
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
+    let path = crate::test_models::llama32_3b_q4km();
     let weights = ModelWeights::new(&path)?;
     let (gate, up) = ("blk.0.ffn_gate.weight", "blk.0.ffn_up.weight");
     if weights.tensor_dtype(gate)? != DType::Q4_K || weights.tensor_dtype(up)? != DType::Q4_K {
@@ -262,12 +252,7 @@ async fn q4k_fused_bandwidth() -> Result<()> {
     use crate::tensor::DType;
     use crate::weights::ModelWeights;
 
-    let path = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf");
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
+    let path = crate::test_models::llama32_3b_q4km();
     let weights = ModelWeights::new(&path)?;
     let (gate, up) = ("blk.0.ffn_gate.weight", "blk.0.ffn_up.weight");
     if weights.tensor_dtype(gate)? != DType::Q4_K || weights.tensor_dtype(up)? != DType::Q4_K {

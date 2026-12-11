@@ -1,7 +1,7 @@
-//! Encoder models that live in the local model cache rather than in CI.
+//! Encoder models too large for CI.
 //!
-//! `#[ignore]`d, so `cargo test` skips these and `test-everything.sh` runs them:
-//! both of its test stages pass `--include-ignored`.
+//! `#[ignore]`d, so `cargo test` skips these and the nightly `test-everything.sh`
+//! runs them; each downloads its model into the Kjarni cache.
 //!
 //! These exist because of a bug that survived a long time. RoBERTa's and the
 //! MiniLM cross-encoder's `metadata()` hardcoded `intermediate_size: 0` while
@@ -14,20 +14,14 @@
 //! A missing model fails rather than skips: these only run when asked for, and a
 //! quiet skip is how the gap lasted.
 
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use kjarni_models::{CrossEncoder, SentenceEncoder};
-use kjarni_transformers::models::get_default_cache_dir;
 use kjarni_transformers::traits::Device;
 
 fn model_dir(name: &str) -> std::path::PathBuf {
-    let dir = get_default_cache_dir().join(name);
-    assert!(
-        dir.join("model.safetensors").exists(),
-        "{name} is not in the model cache at {}. These tests are ignored by \
-         default and only run with --include-ignored, so a missing model is a \
-         broken run rather than something to skip past.",
-        dir.display()
-    );
-    dir
+    registry::ensure_folder(name)
 }
 
 /// Long enough to cross 1000 tokens, where the buffered path starts.
@@ -41,7 +35,7 @@ fn long_corpus(docs: usize) -> Vec<String> {
 }
 
 #[tokio::test]
-#[ignore = "needs roberta-base in the local model cache"]
+#[ignore = "downloads roberta-base"]
 async fn roberta_encodes_past_the_buffered_threshold() {
     let dir = model_dir("SamLowe_roberta-base-go_emotions");
     let encoder =
@@ -69,7 +63,7 @@ async fn roberta_encodes_past_the_buffered_threshold() {
 /// `encode` and `encode_batch` are separate code with separate buffer decisions.
 /// They must agree, or one of them is wrong.
 #[tokio::test]
-#[ignore = "needs roberta-base in the local model cache"]
+#[ignore = "downloads roberta-base"]
 async fn roberta_single_and_batch_agree() {
     let dir = model_dir("SamLowe_roberta-base-go_emotions");
     let encoder =
@@ -91,7 +85,7 @@ async fn roberta_single_and_batch_agree() {
 }
 
 #[tokio::test]
-#[ignore = "needs the ms-marco cross-encoder in the local model cache"]
+#[ignore = "downloads the ms-marco cross-encoder"]
 async fn cross_encoder_reranks_past_the_buffered_threshold() {
     let dir = model_dir("cross-encoder_ms-marco-MiniLM-L-6-v2");
     let reranker =

@@ -1142,12 +1142,10 @@ mod quantized_tests {
     /// Real model: Qwen2.5-0.5B-Instruct from its folder, without a model name,
     /// chats with the folder's own chat template.
     #[test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     fn chat_from_a_model_folder_generates() {
         let dir = kjarni::common::default_cache_dir().join("Qwen_Qwen2.5-0.5B-Instruct");
-        if !dir.join("config.json").exists() {
-            eprintln!("skipping: run `kjarni model download qwen2.5-0.5b-instruct`");
-            return;
-        }
+        crate::test_models::ensure("qwen2.5-0.5b-instruct", false);
         let mut config = kjarni_chat_config_default();
         let path = CString::new(dir.to_str().unwrap()).unwrap();
         config.model_path = path.as_ptr();
@@ -1179,12 +1177,10 @@ mod quantized_tests {
     /// gives, for a plain text and for a prompt in the chat template's format,
     /// from `crates/kjarni/tests/parity/decoder-qwen2.5-0.5b-instruct.json`.
     #[test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
     fn tokens_are_counted_as_transformers_counts_them() {
         let dir = kjarni::common::default_cache_dir().join("Qwen_Qwen2.5-0.5B-Instruct");
-        if !dir.join("config.json").exists() {
-            eprintln!("skipping: run `kjarni model download qwen2.5-0.5b-instruct`");
-            return;
-        }
+        crate::test_models::ensure("qwen2.5-0.5b-instruct", false);
         let reference: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(
                 std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -1278,19 +1274,14 @@ mod quantized_tests {
 
     /// Real model: the GGUF weights load and generate.
     #[test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct GGUF"]
     fn quantized_chat_generates() {
         let mut config = kjarni_chat_config_default();
         let name = CString::new("qwen2.5-0.5b-instruct").unwrap();
         config.model_name = name.as_ptr();
         config.quantized = 1;
         config.quiet = 1;
-        // Skip only when the file is absent. Skipping on any load error hid
-        // that these GGUFs could not be loaded at all (their Q5_0 tensors).
-        let cached = kjarni::common::default_cache_dir().join("qwen_qwen2.5-0.5b-instruct-gguf");
-        if !cached.exists() {
-            eprintln!("skipping: run `kjarni model download qwen2.5-0.5b-instruct --gguf`");
-            return;
-        }
+        crate::test_models::ensure("qwen2.5-0.5b-instruct", true);
         let mut chat = ptr::null_mut();
         let code = unsafe { kjarni_chat_new(&config, &mut chat) };
         let msg = unsafe {

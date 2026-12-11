@@ -202,19 +202,17 @@ mod bart_large_cnn_tests {
     use super::expected::*;
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("bart-large-cnn")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads bart-large-cnn"]
     async fn test_greedy_eiffel_tower() {
-        if !model_available() {
-            eprintln!("Skipping: bart-large-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("bart-large-cnn").await;
 
         let s = Summarizer::builder("bart-large-cnn")
             .greedy()
@@ -231,11 +229,9 @@ mod bart_large_cnn_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads bart-large-cnn"]
     async fn test_greedy_amazon_rainforest() {
-        if !model_available() {
-            eprintln!("Skipping: bart-large-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("bart-large-cnn").await;
 
         let s = Summarizer::builder("bart-large-cnn")
             .greedy()
@@ -252,11 +248,9 @@ mod bart_large_cnn_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads bart-large-cnn"]
     async fn test_greedy_python_language() {
-        if !model_available() {
-            eprintln!("Skipping: bart-large-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("bart-large-cnn").await;
 
         let s = Summarizer::builder("bart-large-cnn")
             .greedy()
@@ -273,11 +267,9 @@ mod bart_large_cnn_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads bart-large-cnn"]
     async fn test_streaming_matches_non_streaming() {
-        if !model_available() {
-            eprintln!("Skipping: bart-large-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("bart-large-cnn").await;
 
         let s = Summarizer::builder("bart-large-cnn")
             .greedy()
@@ -390,19 +382,17 @@ mod distilbart_cnn_tests {
     use super::expected::*;
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("distilbart-cnn")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads distilbart-cnn"]
     async fn test_greedy_eiffel_tower() {
-        if !model_available() {
-            eprintln!("Skipping: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let s = Summarizer::builder("distilbart-cnn")
             .greedy()
@@ -421,10 +411,7 @@ mod distilbart_cnn_tests {
     #[tokio::test]
     #[ignore = "takes too long for CI"]
     async fn test_greedy_amazon_rainforest() {
-        if !model_available() {
-            eprintln!("Skipping: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let s = Summarizer::builder("distilbart-cnn")
             .greedy()
@@ -443,10 +430,7 @@ mod distilbart_cnn_tests {
     #[tokio::test]
     #[ignore = "takes too long for CI"]
     async fn test_greedy_python_language() {
-        if !model_available() {
-            eprintln!("Skipping: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let s = Summarizer::builder("distilbart-cnn")
             .greedy()
@@ -463,11 +447,9 @@ mod distilbart_cnn_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads distilbart-cnn"]
     async fn test_streaming_matches_non_streaming() {
-        if !model_available() {
-            eprintln!("Skipping: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let s = Summarizer::builder("distilbart-cnn")
             .greedy()
@@ -606,19 +588,17 @@ mod error_handling_tests {
 mod accessor_tests {
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("distilbart-cnn")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads distilbart-cnn"]
     async fn test_summarizer_accessors() {
-        if !model_available() {
-            eprintln!("Skipping: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let s = Summarizer::builder("distilbart-cnn")
             .cpu()
@@ -646,20 +626,17 @@ mod concurrency_tests {
     use super::*;
     use std::sync::Arc;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("distilbart-cnn")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
     #[ignore = "seq2seq inference too slow for CI"]
     async fn test_concurrent_summarizations_deterministic() {
-        if !model_available() {
-            eprintln!("Skipping: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let s = Arc::new(
             Summarizer::builder("distilbart-cnn")
@@ -698,19 +675,17 @@ mod convenience_function_tests {
     use super::expected::*;
     use super::*;
 
-    fn model_available() -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-        kjarni_transformers::models::ModelType::from_cli_name("distilbart-cnn")
-            .map(|m| m.is_downloaded(&cache_dir))
-            .unwrap_or(false)
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
+    #[ignore = "downloads distilbart-cnn"]
     async fn test_summarize_function() {
-        if !model_available() {
-            eprintln!("Skipping: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let result = summarize("distilbart-cnn", INPUT_PYTHON_LANGUAGE)
             .await
@@ -724,19 +699,14 @@ mod convenience_function_tests {
 mod long_input_tests {
     use super::super::*;
 
-    fn downloaded() -> bool {
-        ModelType::from_cli_name("distilbart-cnn")
-            .is_some_and(|m| m.is_downloaded(&crate::registry::cache_dir()))
-    }
-
     /// The end of a text past the model's 1,024 tokens used to be cut off without
     /// a word: three topics in a row came back as a summary of the first.
     #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads distilbart-cnn"]
     async fn a_text_past_the_models_input_is_summarised_to_the_end() {
-        if !downloaded() {
-            eprintln!("skipping: distilbart-cnn is not downloaded");
-            return;
-        }
+        crate::registry::download_model("distilbart-cnn", false, true)
+            .await
+            .unwrap();
         let topic = |p: &str| [p; 16].join("\n\n");
         let text = [
             topic("The Eiffel Tower is 324 metres tall and the tallest structure in Paris. It was built for the 1889 World's Fair and was at first criticised by artists."),

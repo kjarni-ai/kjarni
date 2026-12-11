@@ -659,10 +659,14 @@ static std::pair<std::vector<float>, std::uint32_t> read_wav(const std::filesyst
 }
 
 // Kyutai's model is 2.4 GB, more than CI's model cache can hold beside the
-// others, so this runs when KJARNI_TEST_KYUTAI is set.
+// others, so CI (where GitHub Actions sets CI) leaves it out; the nightly
+// test-everything.sh runs it.
 void test_live_transcription() {
-    if (!std::getenv("KJARNI_TEST_KYUTAI")) return;
     section("live transcription");
+    if (std::getenv("CI")) {
+        std::fprintf(stderr, "  skipping: heavy test, skipped on CI\n");
+        return;
+    }
 
     auto t = kjarni::Transcriber::create({.model = "kyutai-stt-1b-en-fr"});
     if (!t) { ok(false, "kyutai loads"); return; }

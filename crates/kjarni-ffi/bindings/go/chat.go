@@ -97,7 +97,9 @@ type ffiChatConfig struct {
 	Mode         int32
 	Quiet        int32
 	Quantized    int32
-	_2           int32 // padding
+	CPUMoE       int32
+	NCPUMoE      int32
+	CPUEmbeddings int32
 }
 
 type ffiGenerationConfig struct {
@@ -120,6 +122,9 @@ type chatOptions struct {
 	systemPrompt string
 	mode         ChatMode
 	quantized    bool
+	cpuMoE       bool
+	nCPUMoE      int
+	cpuEmbeddings bool
 	cacheDir     string
 	modelPath    string
 }
@@ -136,6 +141,32 @@ func WithSystemPrompt(prompt string) ChatOption {
 func WithQuantized(quantized bool) ChatOption {
 	return func(o *chatOptions) {
 		o.quantized = quantized
+	}
+}
+
+// WithCPUMoE, with the GPU, keeps a mixture of experts' routed experts in RAM
+// and runs them on the CPU, with everything else on the GPU. The experts are
+// most of such a model, so it fits a far smaller card.
+func WithCPUMoE(cpuMoE bool) ChatOption {
+	return func(o *chatOptions) {
+		o.cpuMoE = cpuMoE
+	}
+}
+
+// WithNCPUMoE, with the GPU, keeps the routed experts of the first layers
+// layers in RAM and the rest on the GPU, for a mixture of experts that almost
+// fits. WithCPUMoE takes precedence.
+func WithNCPUMoE(layers int) ChatOption {
+	return func(o *chatOptions) {
+		o.nCPUMoE = layers
+	}
+}
+
+// WithCPUEmbeddings, with the GPU, keeps the token embedding table in RAM and
+// looks tokens up on the CPU. Qwen 3.5 models for now.
+func WithCPUEmbeddings(cpuEmbeddings bool) ChatOption {
+	return func(o *chatOptions) {
+		o.cpuEmbeddings = cpuEmbeddings
 	}
 }
 
@@ -159,7 +190,8 @@ type Chat struct {
 // loads a local Hugging Face model folder instead, model may be empty, and the
 // conversation is formatted with the folder's own chat template.
 //
-// opts takes ChatOption values (WithSystemPrompt, WithChatMode, WithQuantized)
+// opts takes ChatOption values (WithSystemPrompt, WithChatMode, WithQuantized,
+// WithCPUMoE, WithNCPUMoE, WithCPUEmbeddings)
 // and, of the shared options, WithQuiet, WithDevice, WithCacheDir and
 // WithModelPath.
 func NewChat(model string, opts ...interface{}) (*Chat, error) {
@@ -211,6 +243,9 @@ func NewChat(model string, opts ...interface{}) (*Chat, error) {
 	config.Mode = int32(co.mode)
 	config.Quiet = boolToInt(co.quiet)
 	config.Quantized = boolToInt(co.quantized)
+	config.CPUMoE = boolToInt(co.cpuMoE)
+	config.NCPUMoE = int32(co.nCPUMoE)
+	config.CPUEmbeddings = boolToInt(co.cpuEmbeddings)
 
 	if co.systemPrompt != "" {
 		sp, keepSP := cString(co.systemPrompt)

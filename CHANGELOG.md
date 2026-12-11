@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Where a model's parts run, from the C API and the bindings.** A mixture
+  of experts such as `qwen3.5-35b-a3b` can now run on a 12 GB GPU from
+  Python, C#, Go and C++: `cpu_moe` keeps the routed experts in RAM and runs
+  them on the CPU, `n_cpu_moe` does that for the first N layers only, and
+  `cpu_embeddings` keeps the token embedding table in RAM. They are fields at
+  the end of `KjarniChatConfig`, keyword arguments in Python, constructor
+  parameters in C#, `WithCPUMoE`, `WithNCPUMoE` and `WithCPUEmbeddings` in Go,
+  and `ChatOptions` fields in C++, the same choices as the CLI's
+  `--cpu-moe`, `--n-cpu-moe` and `--cpu-embeddings` (#424).
 - **Repeatable sampling.** A seed makes sampled output repeat: the same seed,
   prompt, model and device give the same tokens. `seed` in Rust
   (`GenerationConfig::seed`, `seed()` on the chat and generator builders),

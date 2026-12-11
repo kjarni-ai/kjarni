@@ -20,6 +20,9 @@ class KjarniChatConfig(Structure):
         ("mode", c_int32),
         ("quiet", c_int32),
         ("quantized", c_int32),
+        ("cpu_moe", c_int32),
+        ("n_cpu_moe", c_int32),
+        ("cpu_embeddings", c_int32),
     ]
 
 
@@ -199,6 +202,9 @@ class Chat:
         quiet: bool = False,
         quantized: bool = False,
         model_path: Optional[str] = None,
+        cpu_moe: bool = False,
+        n_cpu_moe: int = 0,
+        cpu_embeddings: bool = False,
     ):
         """Load a chat model, downloading it on first use.
 
@@ -214,6 +220,12 @@ class Chat:
             model_path: A local model folder, such as one downloaded from the
                 Hugging Face Hub, used instead of ``model``. The conversation is
                 formatted with the chat template in the folder's tokenizer files.
+            cpu_moe: With the GPU, keep a mixture of experts' routed experts in
+                RAM and run them on the CPU, with everything else on the GPU
+            n_cpu_moe: With the GPU, keep the routed experts of the first N
+                layers in RAM and the rest on the GPU; ``cpu_moe`` takes precedence
+            cpu_embeddings: With the GPU, keep the token embedding table in RAM
+                and look tokens up on the CPU (Qwen 3.5 models for now)
         """
         if model is None and model_path is None:
             raise ValueError("Chat needs a model name or a model_path")
@@ -230,6 +242,9 @@ class Chat:
         config.mode = _MODES[mode]
         config.quiet = 1 if quiet else 0
         config.quantized = 1 if quantized else 0
+        config.cpu_moe = 1 if cpu_moe else 0
+        config.n_cpu_moe = n_cpu_moe
+        config.cpu_embeddings = 1 if cpu_embeddings else 0
 
         self._handle = c_void_p()
         check_error(_lib.kjarni_chat_new(byref(config), byref(self._handle)))

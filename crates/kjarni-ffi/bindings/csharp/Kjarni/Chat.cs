@@ -169,9 +169,17 @@ namespace Kjarni
         /// <param name="modelPath">A local model folder, such as one downloaded from the Hugging Face Hub,
         /// used instead of <paramref name="model"/>. The conversation is formatted with the chat
         /// template in the folder's tokenizer files.</param>
+        /// <param name="cpuMoe">With the GPU, keep a mixture of experts' routed experts in RAM and
+        /// run them on the CPU, with everything else on the GPU: a far smaller card fits.</param>
+        /// <param name="nCpuMoe">With the GPU, keep the routed experts of the first N layers in RAM
+        /// and the rest on the GPU, for a mixture of experts that almost fits. 0 = none;
+        /// <paramref name="cpuMoe"/> takes precedence.</param>
+        /// <param name="cpuEmbeddings">With the GPU, keep the token embedding table in RAM and look
+        /// tokens up on the CPU. Qwen 3.5 models for now.</param>
         public Chat(string? model, string? systemPrompt = null, ChatMode mode = ChatMode.Default,
                      bool quiet = false, string? device = null, bool quantized = false,
-                     string? modelPath = null)
+                     string? modelPath = null, bool cpuMoe = false, int nCpuMoe = 0,
+                     bool cpuEmbeddings = false)
         {
             if (model == null && modelPath == null)
                 throw new ArgumentException("Chat needs a model name or a modelPath");
@@ -181,6 +189,9 @@ namespace Kjarni
             config.Mode = (int)mode;
             config.Quiet = quiet ? 1 : 0;
             config.Quantized = quantized ? 1 : 0;
+            config.CpuMoe = cpuMoe ? 1 : 0;
+            config.NCpuMoe = nCpuMoe;
+            config.CpuEmbeddings = cpuEmbeddings ? 1 : 0;
 
             IntPtr modelPtr = IntPtr.Zero;
             IntPtr modelPathPtr = IntPtr.Zero;
@@ -210,6 +221,14 @@ namespace Kjarni
                 if (modelPathPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(modelPathPtr);
                 if (systemPtr != IntPtr.Zero) Marshal.FreeCoTaskMem(systemPtr);
             }
+        }
+
+        /// <summary>The constructor without the placement options, for programs built against it.</summary>
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public Chat(string? model, string? systemPrompt, ChatMode mode, bool quiet, string? device,
+                     bool quantized, string? modelPath)
+            : this(model, systemPrompt, mode, quiet, device, quantized, modelPath, false, 0, false)
+        {
         }
 
         /// <summary>

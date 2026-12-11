@@ -95,21 +95,40 @@ fn folder(sources: &Value) -> PathBuf {
     if dir.join(".complete").exists() {
         return dir;
     }
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
+    // Built under a name of its own, then renamed into place, so tests running
+    // in parallel never see, or delete, each other's half-built folder.
+    let building = unique(&dir);
+    std::fs::create_dir_all(&building).unwrap();
     for source in sources {
         let (repo, revision) = (str_of(source, "repo"), str_of(source, "revision"));
         for name in source["files"].as_array().expect("files is a list") {
             let name = name.as_str().expect("a file name");
-            let target = dir.join(name);
+            let target = building.join(name);
             if target.exists() {
                 continue;
             }
             link(&file(repo, revision, name), &target);
         }
     }
-    std::fs::write(dir.join(".complete"), b"").unwrap();
+    std::fs::write(building.join(".complete"), b"").unwrap();
+    if !dir.join(".complete").exists() {
+        let _ = std::fs::remove_dir_all(&dir);
+        if std::fs::rename(&building, &dir).is_ok() {
+            return dir;
+        }
+    }
+    // Another test finished the same folder first.
+    let _ = std::fs::remove_dir_all(&building);
+    assert!(dir.join(".complete").exists(), "building {}", dir.display());
     dir
+}
+
+/// `<path>.<pid>-<n>`: a name no other test, thread or process is using.
+fn unique(path: &Path) -> PathBuf {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    PathBuf::from(format!("{}.{}-{n}", path.display(), std::process::id()))
 }
 
 fn cache() -> PathBuf {
@@ -149,8 +168,9 @@ fn hf_token() -> Option<String> {
         .map(|t| t.trim().to_string())
 }
 
-/// Downloads to `<dest>.part`, then renames, so an interrupted download is
-/// never mistaken for a finished one. Runs on its own thread: the blocking
+/// Downloads to a part file of its own, then renames, so an interrupted
+/// download is never mistaken for a finished one, and tests downloading the
+/// same file in parallel each rename a whole copy. Runs on its own thread: the blocking
 /// client can't run inside a test's async runtime.
 fn download(repo: &str, revision: &str, name: &str, dest: &Path) {
     let url = format!("https://huggingface.co/{repo}/resolve/{revision}/{name}");
@@ -170,7 +190,7 @@ fn download(repo: &str, revision: &str, name: &str, dest: &Path) {
             return Err(format!("HTTP {}", resp.status()));
         }
         let expected = resp.content_length();
-        let part = PathBuf::from(format!("{}.part", dest.display()));
+        let part = PathBuf::from(format!("{}.part", unique(&dest).display()));
         let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
         let got = resp.copy_to(&mut out).map_err(|e| e.to_string())?;
         if let Some(n) = expected

@@ -15,6 +15,7 @@
 mod registry;
 
 use kjarni_models::SentenceEncoder;
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::traits::Device;
 
 fn reference() -> serde_json::Value {
@@ -49,13 +50,15 @@ fn compare(a: &[f32], b: &[f32]) -> (f32, f32) {
     (worst, cos)
 }
 
-async fn parity_for(model: &str) {
+/// `model` against the reference file's entry `key`, the name of the repo the
+/// reference script read.
+async fn parity_for(key: &str, model: ModelType) {
     let reference = reference();
-    let Some(expected) = reference["models"].get(model) else {
-        panic!("{model} is not in the reference file; regenerate it");
+    let Some(expected) = reference["models"].get(key) else {
+        panic!("{key} is not in the reference file; regenerate it");
     };
 
-    let dir = registry::ensure_folder(model);
+    let dir = registry::ensure(model);
     let encoder =
         SentenceEncoder::from_pretrained(&dir, Device::Cpu, None, None, None).expect("load");
 
@@ -63,7 +66,7 @@ async fn parity_for(model: &str) {
     let short = reference["short"].as_str().expect("short");
     let got = encoder.encode(short).await.expect("encode");
     let (worst, cos) = compare(&got, &floats(&expected["short"]));
-    eprintln!("  {model} encode()      cosine {cos:.6}, worst {worst:.3e}");
+    eprintln!("  {key} encode()      cosine {cos:.6}, worst {worst:.3e}");
     let short_worst = worst;
 
     // A batch long enough to take the buffered path.
@@ -87,7 +90,7 @@ async fn parity_for(model: &str) {
         );
     }
     eprintln!(
-        "  {model} encode_batch  worst {worst_all:.3e} across {} documents",
+        "  {key} encode_batch  worst {worst_all:.3e} across {} documents",
         got.len()
     );
     assert!(
@@ -99,13 +102,21 @@ async fn parity_for(model: &str) {
 #[tokio::test]
 #[ignore = "downloads minilm"]
 async fn minilm_matches_torch() {
-    parity_for("sentence-transformers_all-MiniLM-L6-v2").await;
+    parity_for(
+        "sentence-transformers_all-MiniLM-L6-v2",
+        ModelType::MiniLML6V2,
+    )
+    .await;
 }
 
 #[tokio::test]
 #[ignore = "downloads roberta-base"]
 async fn roberta_matches_torch() {
-    parity_for("SamLowe_roberta-base-go_emotions").await;
+    parity_for(
+        "SamLowe_roberta-base-go_emotions",
+        ModelType::RobertaGoEmotions,
+    )
+    .await;
 }
 
 /// mpnet and distilbert both crashed from C# with "end <= axis_len" before their
@@ -113,13 +124,21 @@ async fn roberta_matches_torch() {
 #[tokio::test]
 #[ignore = "downloads mpnet-base-v2"]
 async fn mpnet_matches_torch() {
-    parity_for("sentence-transformers_all-mpnet-base-v2").await;
+    parity_for(
+        "sentence-transformers_all-mpnet-base-v2",
+        ModelType::MpnetBaseV2,
+    )
+    .await;
 }
 
 #[tokio::test]
 #[ignore = "downloads distilbert"]
 async fn distilbert_matches_torch() {
-    parity_for("distilbert_distilbert-base-uncased-finetuned-sst-2-english").await;
+    parity_for(
+        "distilbert_distilbert-base-uncased-finetuned-sst-2-english",
+        ModelType::DistilBertSST2,
+    )
+    .await;
 }
 
 /// bge-m3: xlm-roberta, 1024 wide, 24 layers, an 8192 token window. The only
@@ -128,5 +147,5 @@ async fn distilbert_matches_torch() {
 #[tokio::test]
 #[ignore = "downloads bge-m3"]
 async fn bge_m3_matches_torch() {
-    parity_for("BAAI_bge-m3").await;
+    parity_for("BAAI_bge-m3", ModelType::BgeM3).await;
 }

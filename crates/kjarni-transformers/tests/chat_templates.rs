@@ -32,12 +32,17 @@ fn conversation(messages: &Value) -> Conversation {
 #[ignore = "downloads the template files of 30 models"]
 fn templates_render_what_transformers_renders() {
     let reference: Value = golden::load("templates");
+    // The date the reference script gives templates that print today's date.
+    let today = chrono::NaiveDate::parse_from_str(reference["today"].as_str().unwrap(), "%Y-%m-%d")
+        .unwrap()
+        .and_hms_opt(0, 0, 0)
+        .unwrap();
     let mut failures = Vec::new();
     let mut checked = 0;
     for (name, cases) in reference["models"].as_object().unwrap() {
         let template = match JinjaChatTemplate::from_dir(&golden::path(&reference["folders"][name]))
         {
-            Ok(Some(t)) => t,
+            Ok(Some(t)) => t.at(today),
             Ok(None) => {
                 failures.push(format!("{name}: no template found"));
                 continue;

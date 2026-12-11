@@ -6,7 +6,9 @@ usage: python templates.py WORK_DIR   (writes tests/golden/templates.json)
 """
 import os, shutil, sys, warnings
 warnings.filterwarnings("ignore")
+import datetime
 import transformers
+import transformers.utils.chat_template_utils as chat_template_utils
 from transformers import AutoTokenizer
 from _common import assemble, snapshot, write
 
@@ -49,6 +51,18 @@ def fetch(models):
     if missing:
         raise SystemExit(f"no tokenizer_config.json: {', '.join(missing)}")
     return folders
+# Templates that print today's date get this one, and the test gives Kjarni's
+# templates the same, so the golden file does not change with the day it runs.
+TODAY = datetime.datetime(2026, 12, 8)
+
+
+class _FixedDate(datetime.datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return TODAY
+
+
+chat_template_utils.datetime = _FixedDate
 S = "You are a helpful pirate. Answer in one line."
 CONVOS = {
  "user": [("user", "Hello!")],
@@ -64,7 +78,7 @@ CONVOS = {
  "empty_content": [("user", "")],
 }
 def main(folders):
-    res = {"transformers": transformers.__version__, "models": {}, "folders": {}}
+    res = {"transformers": transformers.__version__, "today": TODAY.strftime("%Y-%m-%d"), "models": {}, "folders": {}}
     failed = []
     for name, d in sorted(folders.items()):
         try:

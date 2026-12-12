@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1796989604854,
+  "lastUpdate": 1797062914474,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9324,6 +9324,66 @@ window.BENCHMARK_DATA = {
             "value": 26.84,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "xu2409324124@gmail.com",
+            "name": "东云",
+            "username": "2409324124"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9c30983f452c5d64353c6cfac564f1343ccad0ce",
+          "message": "MCP: extract_entities tool (#430)\n\n* MCP: add extract_entities tool for named-entity recognition\n\nAdds extract_entities to kjarni mcp with distilbert-ner: text or path\ninput, entity list plus type summary, character offsets, and chunking so\nlong documents are not silently truncated past the model limit.\n\nCloses #187.\n\n* MCP extract_entities: batch inference and token-based chunking\n\nAddress review on #430: run NER chunks in batches of 32, split unbroken\nruns by tokenizer spans without truncated counts, mark the model test\nignored so it downloads distilbert-ner when included, and fix the chunk\ncoverage unit test. Overlapping token windows reduce entities split on\nchunk edges.\n\n---------\n\nCo-authored-by: JIANZHOU <2409324124@users.noreply.github.com>",
+          "timestamp": "2026-12-12T07:43:21Z",
+          "tree_id": "88c5262fb785a85585a2e0d173e881da65437c39",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/9c30983f452c5d64353c6cfac564f1343ccad0ce"
+        },
+        "date": 1797062913854,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 437.46,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.18,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.991"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 404.79,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.014"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 22.76,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.043"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 468.54,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.65,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
           }
         ]
       }

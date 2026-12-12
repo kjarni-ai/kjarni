@@ -7,7 +7,8 @@
 //! must be the same. Whisper is compared with a language given and timed
 //! segments, and with the language detected and one segment; Kjarni decodes
 //! both with timestamps, as transformers' reference does. Kyutai STT and Nemotron Diarization have references from
-//! their own libraries, checked by the tests [`ELSEWHERE`] names.
+//! their own libraries, checked by the tests [`ELSEWHERE`] names, as do the
+//! text-to-speech models.
 //!
 //! The comparisons are `#[ignore]`d: they download every model, so they run in
 //! `./test-everything.sh`. `KJARNI_PARITY_MODELS=whisper-small` limits them to
@@ -22,7 +23,7 @@ use serde_json::Value;
 
 /// Speech models whose reference comes from another library, and the test
 /// that checks it.
-const ELSEWHERE: [(&str, &str); 2] = [
+const ELSEWHERE: [(&str, &str); 3] = [
     (
         "kyutai-stt-1b-en-fr",
         "crates/kjarni-models/tests/kyutai_stt.rs, against Kyutai's moshi, on the CPU and the GPU",
@@ -30,6 +31,10 @@ const ELSEWHERE: [(&str, &str); 2] = [
     (
         "nemotron-diarization",
         "crates/kjarni-models/tests/nemotron_diarization.rs, against transformers, on the CPU (it has no GPU path)",
+    ),
+    (
+        "kokoro-82m",
+        "crates/kjarni-models/tests/kokoro.rs, against Kokoro's PyTorch code (parity/tts.py), on the CPU (it has no GPU path yet)",
     ),
 ];
 
@@ -47,7 +52,7 @@ fn is_speech(model: &ModelType) -> bool {
 #[test]
 fn every_registry_speech_model_has_a_reference() {
     let missing: Vec<_> = ModelType::all()
-        .filter(is_speech)
+        .filter(|m| is_speech(m) || m.info().task == ModelTask::TextToSpeech)
         .map(|m| m.cli_name())
         .filter(|name| {
             !parity_dir().join(format!("{name}.json")).exists()

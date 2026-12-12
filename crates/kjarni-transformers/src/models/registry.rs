@@ -69,6 +69,10 @@ pub enum ModelArchitecture {
     /// to eight speakers.
     NemotronDiarization,
 
+    /// Kokoro text to speech: StyleTTS 2 with an iSTFTNet vocoder, from IPA
+    /// phonemes and a voice.
+    Kokoro,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -99,6 +103,7 @@ impl ModelArchitecture {
             Self::Qwen3Asr => "Qwen3-ASR",
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
+            Self::Kokoro => "Kokoro (TTS)",
         }
     }
 
@@ -121,7 +126,8 @@ impl ModelArchitecture {
             | Self::Marian
             | Self::Whisper
             | Self::Qwen3Asr
-            | Self::KyutaiStt => "encoder-decoder",
+            | Self::KyutaiStt
+            | Self::Kokoro => "encoder-decoder",
         }
     }
 }
@@ -170,6 +176,9 @@ pub enum ModelTask {
 
     /// Who speaks when in a recording.
     SpeakerDiarization,
+
+    /// Text (as phonemes) to speech.
+    TextToSpeech,
 
     /// General text-to-text transformation.
     TextToText,
@@ -237,6 +246,7 @@ pub enum ModelType {
     Qwen3Asr1_7B,
     KyutaiStt1bEnFr,
     NemotronDiarization,
+    Kokoro82M,
     DistilGpt2,
     Gpt2,
 
@@ -397,6 +407,7 @@ impl ModelType {
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
+            Self::Kokoro82M => "kokoro-82m",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -414,6 +425,7 @@ impl ModelType {
         "Generation (Decoder)",
         "Seq2Seq",
         "Speaker Diarization",
+        "Text to Speech",
         "Embedding",
         "Image Embedding",
         "Re-Ranker",
@@ -436,6 +448,8 @@ impl ModelType {
 
             // Audio in, speaker labels out
             ModelTask::SpeakerDiarization => "Speaker Diarization",
+
+            ModelTask::TextToSpeech => "Text to Speech",
 
             // Vector embedding
             ModelTask::Embedding => "Embedding",
@@ -1301,6 +1315,23 @@ impl ModelType {
                 params_millions: 100,
             },
 
+            Self::Kokoro82M => ModelInfo {
+                architecture: ModelArchitecture::Kokoro,
+                task: ModelTask::TextToSpeech,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/Kokoro-82M/resolve/main/model.safetensors",
+                    // Kokoro reads phonemes through the vocab in config.json,
+                    // which also names the voices file the download fetches.
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/Kokoro-82M/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Kokoro 82M: speech from IPA phonemes, 24 kHz, in 54 voices across eight languages.",
+                size_mb: 355,
+                params_millions: 82,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
@@ -1478,6 +1509,7 @@ impl ModelType {
             "nemotron-diarization" | "nemotron-3-diarization" | "nvidia/nemotron-3-diarization" => {
                 Some(Self::NemotronDiarization)
             }
+            "kokoro-82m" | "kokoro" | "hexgrad/kokoro-82m" => Some(Self::Kokoro82M),
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -1703,9 +1735,10 @@ pub async fn download_model_files(
 }
 
 /// Kyutai's `config.json` names its other files, which sit beside it: the
-/// Mimi audio codec and the SentencePiece tokenizer.
+/// Mimi audio codec and the SentencePiece tokenizer; Kokoro's names its
+/// voices.
 #[cfg(not(target_arch = "wasm32"))]
-const FILES_NAMED_BY_CONFIG: [&str; 2] = ["mimi_name", "tokenizer_name"];
+const FILES_NAMED_BY_CONFIG: [&str; 3] = ["mimi_name", "tokenizer_name", "voices_name"];
 
 /// Fetches the files `config.json` names by [`FILES_NAMED_BY_CONFIG`] from beside
 /// `config_url`. Most configs name none.
@@ -2597,6 +2630,7 @@ mod tests {
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
+            ("kokoro-82m", "kjarni-ai_Kokoro-82M"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),
@@ -2641,7 +2675,9 @@ mod tests {
                 assert!(
                     matches!(
                         info.task,
-                        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization
+                        ModelTask::ImageEmbedding
+                            | ModelTask::SpeakerDiarization
+                            | ModelTask::TextToSpeech
                     ),
                     "{} has no tokenizer but reads text",
                     m.cli_name()

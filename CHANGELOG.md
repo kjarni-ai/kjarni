@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Kokoro-82M speaks, on the CPU, from Rust.** `KokoroModel` turns IPA
+  phonemes and a voice into 24 kHz speech: PL-BERT (an ALBERT), the prosody
+  predictor's LSTMs and the iSTFTNet decoder, with weight norm folded at load
+  time. It loads hexgrad/Kokoro-82M's folder as it ships, the `.pth`
+  checkpoint and the `.pt` voices, or the same weights as safetensors
+  (`scripts/kokoro_safetensors.py`); voices mix as `"af_bella,af_sky"`.
+  `predict` and `decode` split synthesis into durations, F0 and energy, and
+  the audio from them, and the harmonic source's noise can be passed in or
+  drawn from a seed. Against Kokoro's own PyTorch code on 5 sentences in an
+  American and a British voice: every duration is the same, F0 is within
+  2.2e-3 Hz, the decoder from PyTorch's prosody gives the same waveform to
+  6e-6, and end to end the audio is 34 to 50 dB from PyTorch's, as PyTorch
+  on one thread is from itself on many (35 to 59 dB). On an i7-13700 it
+  speaks 66 seconds in 14, as fast as PyTorch on the same CPU. English
+  text to phonemes, `kjarni speak`, the bindings and the GPU come later. The
+  registry names it `kokoro-82m`; its download is not published yet (#396).
+
 - **Word to IPA from every binding and the CLI.** byt5-g2p, CharsiuG2P's
   grapheme-to-phoneme model for about 100 languages, now has a call of its
   own that gives it the `<eng-us>: barbecued` prompt it was trained on and

@@ -370,6 +370,7 @@ mod tests {
             ModelArchitecture::Qwen3Asr,
             ModelArchitecture::KyutaiStt,
             ModelArchitecture::NemotronDiarization,
+            ModelArchitecture::Kokoro,
             ModelArchitecture::Clip,
         ];
 
@@ -391,6 +392,7 @@ mod tests {
                 | ModelArchitecture::Qwen3Asr
                 | ModelArchitecture::KyutaiStt
                 | ModelArchitecture::NemotronDiarization
+                | ModelArchitecture::Kokoro
                 | ModelArchitecture::Clip => false,
             };
 

@@ -51,6 +51,8 @@ tempfile = "3.23.0"
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 tokio = { workspace = true }
+# Kokoro's convolutions call faer's matrix product on the thread pool.
+faer = { workspace = true, features = ["rayon"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 tokenizers = { version = "0.22", default-features = false, features = ["fancy-regex"] }

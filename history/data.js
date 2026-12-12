@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797062914474,
+  "lastUpdate": 1797073881906,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9384,6 +9384,66 @@ window.BENCHMARK_DATA = {
             "value": 26.65,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f30d4c41e52adddc248d2476b7b6a14687a327c7",
+          "message": "Word to IPA with byt5-g2p from every binding and the CLI (#434)\n\nPronouncer gives byt5-g2p the prompt CharsiuG2P was trained on,\n`<eng-us>: barbecued`, and nothing else, and decodes greedily with a\nlength bound of four times the word's bytes plus 32, so the output is\ntransformers' greedy output. Before, generate refused the model and\nSummarizer put its task text in the prompt, which gave\nˈbɑɹbɪkˌjudəˌɹaɪz for barbecued instead of ˈbɑɹbɪkˌjud.\n\npronounce takes a word and a CharsiuG2P language code, with or without\nangle brackets; pronounce_batch takes many words in one language and\nruns them one by one, since the seq2seq path has no batched\ngeneration. The registry model must be byt5-g2p, and a folder a T5\nmodel with the ByT5 tokenizer.\n\nThe C API gains kjarni_pronouncer_new, _pronounce and\n_pronounce_batch, the batch returning a KjarniStringArray. C#, Python,\nGo and C++ wrap them; Go looks the symbols up as optional, so an older\nlibrary still loads. kjarni pronounce --lang eng-us takes several\nwords or stdin and writes text, json or jsonl.\n\nThe tests pin 16 words in 9 languages to transformers 4.57.3 greedy\noutput on the same checkpoint.\n\nFixes #393",
+          "timestamp": "2026-12-12T10:51:37Z",
+          "tree_id": "bd28c7ae51e63584c6289633043b63e92997c2f5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/f30d4c41e52adddc248d2476b7b6a14687a327c7"
+        },
+        "date": 1797073881247,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 686.15,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.007"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 61.01,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.009"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 503.85,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 35.88,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.111"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 560.48,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.56,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
           }
         ]
       }

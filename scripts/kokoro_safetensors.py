@@ -2,15 +2,20 @@
 checkpoint as model.safetensors, under the names `torch.load` gives it (each
 part's weights below `<part>.module.`, weight norm still split into
 `weight_g` and `weight_v`); every voice in voices.safetensors, one tensor
-each, as hexgrad shapes it; and hexgrad's config.json with `voices_name`
-naming that file, which the download reads to fetch it.
+each, as hexgrad shapes it; misaki's four English dictionaries, American
+and British, gold and silver, in lexicon_en.json; and hexgrad's config.json
+with `voices_name` and `lexicon_name` naming those files, which the
+download reads to fetch them.
 
-    python scripts/kokoro_safetensors.py OUT_DIR   # torch, safetensors, huggingface_hub
+    python scripts/kokoro_safetensors.py OUT_DIR   # torch, safetensors, huggingface_hub, misaki 0.9.4
 """
 import json
 import os
 import sys
 
+import importlib.resources
+
+import misaki.data
 import torch
 from huggingface_hub import snapshot_download
 from safetensors.torch import save_file
@@ -36,9 +41,17 @@ def main():
                                            weights_only=True).contiguous()
     save_file(voices, os.path.join(out, "voices.safetensors"))
 
+    lexicon = {}
+    for name in ("us_gold", "us_silver", "gb_gold", "gb_silver"):
+        with importlib.resources.open_text(misaki.data, f"{name}.json") as f:
+            lexicon[name] = json.load(f)
+    with open(os.path.join(out, "lexicon_en.json"), "w") as f:
+        json.dump(lexicon, f, ensure_ascii=False, separators=(",", ":"))
+
     with open(os.path.join(path, "config.json")) as f:
         config = json.load(f)
     config["voices_name"] = "voices.safetensors"
+    config["lexicon_name"] = "lexicon_en.json"
     with open(os.path.join(out, "config.json"), "w") as f:
         json.dump(config, f, ensure_ascii=False, indent=2)
     print(f"{len(weights)} tensors, {len(voices)} voices in {out}")

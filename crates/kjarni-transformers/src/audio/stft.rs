@@ -94,15 +94,21 @@ pub fn stft_magnitude_phase(
         for k in 0..bins {
             // A real signal's DC and Nyquist bins have no imaginary part, and
             // nor does the first frame, which reflection makes symmetric
-            // about its centre.
+            // about its centre. Their phase is set rather than left to
+            // `atan2`, whose π is one unit in the last place short on some
+            // platforms.
             let (r, i) = (re[[t, k]], -im[[t, k]]);
-            let i = if t == 0 || k == 0 || 2 * k == n_fft {
-                0.0
+            if t == 0 || k == 0 || 2 * k == n_fft {
+                magnitude[[t, k]] = r.abs();
+                phase[[t, k]] = if r.is_sign_negative() {
+                    std::f32::consts::PI
+                } else {
+                    0.0
+                };
             } else {
-                i
-            };
-            magnitude[[t, k]] = r.hypot(i);
-            phase[[t, k]] = i.atan2(r);
+                magnitude[[t, k]] = r.hypot(i);
+                phase[[t, k]] = i.atan2(r);
+            }
         }
     }
     (magnitude, phase)

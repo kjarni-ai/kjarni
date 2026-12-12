@@ -257,6 +257,32 @@ impl TokenClassifier {
         self.pipeline.plan().layers
     }
 
+    /// Tokens in `text` with special tokens, without the pipeline's truncation.
+    pub fn count_tokens_untruncated(&self, text: &str) -> Result<usize> {
+        Ok(self.encode_untruncated(text)?.len())
+    }
+
+    /// Character spans of ordinary tokens, without truncating.
+    pub fn content_token_char_spans(&self, text: &str) -> Result<Vec<(usize, usize)>> {
+        let encoding = self.encode_untruncated(text)?;
+        let mut spans = Vec::new();
+        for (i, &(start, end)) in encoding.get_offsets().iter().enumerate() {
+            if encoding.get_special_tokens_mask()[i] == 1 || start == end {
+                continue;
+            }
+            spans.push((start, end));
+        }
+        Ok(spans)
+    }
+
+    fn encode_untruncated(&self, text: &str) -> Result<Encoding> {
+        let mut tokenizer = self.tokenizer.clone();
+        let _ = tokenizer.with_truncation(None);
+        tokenizer
+            .encode_char_offsets(text, true)
+            .map_err(|e| anyhow!("tokenize failed: {e}"))
+    }
+
     /// The label of every token of every text, special tokens left out.
     ///
     /// Text past the model's input limit is cut off, as everywhere else.

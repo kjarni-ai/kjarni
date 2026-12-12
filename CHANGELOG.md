@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Word to IPA from every binding and the CLI.** byt5-g2p, CharsiuG2P's
+  grapheme-to-phoneme model for about 100 languages, now has a call of its
+  own that gives it the `<eng-us>: barbecued` prompt it was trained on and
+  nothing else, and decodes greedily: `Pronouncer` in Rust
+  (`pronounce`, `pronounce_batch`), `kjarni_pronouncer_pronounce` and
+  `kjarni_pronouncer_pronounce_batch` in the C API, `Pronouncer` in C#
+  (`Pronounce`, `PronounceBatch`), Python (`pronounce`, `pronounce_batch`)
+  and C++ (`pronounce`, with a span of words for many), `NewPronouncer` in
+  Go (`Pronounce`, `PronounceBatch`), and `kjarni pronounce --lang eng-us
+  barbecued` in the CLI, which takes several words and stdin and writes
+  text, `json` or `jsonl`. The language is a CharsiuG2P code such as
+  `eng-us`, `ice` or `ger`, with or without angle brackets. Until now
+  `kjarni generate` refused the model and `Summarizer` put its task text in
+  the prompt, which gave `ˈbɑɹbɪkˌjudəˌɹaɪz` for `barbecued` where the
+  model's answer is `ˈbɑɹbɪkˌjud`. The output matches transformers' greedy
+  output on 16 words in 9 languages (#393).
+
 - **MCP: `extract_entities` tool.** `kjarni mcp` pulls people, organisations,
   places and other names out of English text or a text file with
   `distilbert-ner` (PER, ORG, LOC, MISC). Returns each entity with its type,

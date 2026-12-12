@@ -75,4 +75,44 @@ namespace Kjarni.Tests
             Assert.Equal(KjarniErrorCode.InvalidConfig, e.ErrorCode);
         }
     }
+
+    /// <summary>The IPA is transformers' greedy output on the same checkpoint.</summary>
+    public class PronouncerTests
+    {
+        private static readonly Lazy<Pronouncer> Shared = new Lazy<Pronouncer>(() => new Pronouncer(quiet: true));
+        private static Pronouncer _pronouncer => Shared.Value;
+
+        [SkippableFact]
+        public void PronouncesAWord()
+        {
+            Heavy.SkipIfSet();
+            Assert.Equal("ˈbɑɹbɪkˌjud", _pronouncer.Pronounce("barbecued", "eng-us"));
+        }
+
+        [SkippableFact]
+        public void ABatchIsEachWordAlone()
+        {
+            Heavy.SkipIfSet();
+            Assert.Equal(
+                new[] { "θjouðvɛːɣʏrt", "reiːcaviːcɪ" },
+                _pronouncer.PronounceBatch(new[] { "þjóðvegur", "Reykjavík" }, "<ice>"));
+            Assert.Empty(_pronouncer.PronounceBatch(Array.Empty<string>(), "ice"));
+        }
+
+        [SkippableFact]
+        public void AnEmptyLanguageIsInvalidConfig()
+        {
+            Heavy.SkipIfSet();
+            var e = Assert.Throws<KjarniException>(() => _pronouncer.Pronounce("barbecued", ""));
+            Assert.Equal(KjarniErrorCode.InvalidConfig, e.ErrorCode);
+        }
+
+        [SkippableFact]
+        public void AModelThatIsNotG2pFails()
+        {
+            Heavy.SkipIfSet();
+            var e = Assert.Throws<KjarniException>(() => new Pronouncer(model: "flan-t5-base", quiet: true));
+            Assert.Equal(KjarniErrorCode.InvalidConfig, e.ErrorCode);
+        }
+    }
 }

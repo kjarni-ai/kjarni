@@ -1543,6 +1543,76 @@ private:
     detail::Handle<KjarniTranslator, kjarni_translator_free> handle_;
 };
 
+// ─── Pronouncer ──────────────────────────────────────────────────
+
+struct PronouncerOptions {
+    std::string model = "byt5-g2p";
+    std::string cache_dir;
+    /// A folder holding a ByT5 grapheme-to-phoneme model in the Hugging Face layout,
+    /// used instead of `model`.
+    std::string model_path;
+    bool gpu = false;
+    bool quiet = true;
+};
+
+/// Turns words into their pronunciation in IPA.
+class Pronouncer {
+public:
+    using Options = PronouncerOptions;
+
+    /// Loads the model, downloading it on first use.
+    [[nodiscard]] static Result<Pronouncer> create(const PronouncerOptions& opts = {}) {
+        KjarniPronouncerConfig cfg = kjarni_pronouncer_config_default();
+        cfg.model_name = detail::or_null(opts.model);
+        cfg.cache_dir = detail::or_null(opts.cache_dir);
+        cfg.model_path = detail::or_null(opts.model_path);
+        cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
+        cfg.quiet = opts.quiet ? 1 : 0;
+
+        KjarniPronouncer* raw = nullptr;
+        if (auto e = detail::check(kjarni_pronouncer_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return Pronouncer{raw};
+    }
+
+    /// The pronunciation of `word` in IPA. `language` is a CharsiuG2P code such as
+    /// "eng-us", "eng-uk", "ice" or "ger".
+    [[nodiscard]] Result<std::string> pronounce(std::string_view word, std::string_view language) const {
+        const std::string w{word}, l{language};
+        char* out = nullptr;
+        if (auto e = detail::check(kjarni_pronouncer_pronounce(handle_.get(), w.c_str(), l.c_str(), &out)); !e) {
+            return std::unexpected(e.error());
+        }
+        return detail::adopt(out);
+    }
+
+    /// The pronunciation of each word, in order, all in one language.
+    [[nodiscard]] Result<std::vector<std::string>> pronounce(std::span<const std::string> words,
+                                                             std::string_view language) const {
+        if (words.empty()) return std::vector<std::string>{};
+        const std::string l{language};
+        detail::CStrings ptrs{words};
+        detail::Owning<KjarniStringArray, kjarni_string_array_free> out;
+        if (auto e = detail::check(kjarni_pronouncer_pronounce_batch(handle_.get(), ptrs.data(), ptrs.size(),
+                                                                     l.c_str(), out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::string> all;
+        all.reserve(out.raw().len);
+        for (std::size_t i = 0; i < out.raw().len; ++i) {
+            all.emplace_back(out.raw().strings[i] ? out.raw().strings[i] : "");
+        }
+        return all;
+    }
+
+private:
+    explicit Pronouncer(KjarniPronouncer* raw) noexcept : handle_(raw) {}
+
+    detail::Handle<KjarniPronouncer, kjarni_pronouncer_free> handle_;
+};
+
 #if defined(KJARNI_IMAGE_IO)
 // ─── Image search ────────────────────────────────────────────────
 

@@ -1043,6 +1043,23 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniPronouncerConfig
+        {
+            public KjarniDevice Device;
+            public IntPtr CacheDir;
+            public IntPtr ModelName;
+            public IntPtr ModelPath;
+            public int Quiet;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniStringArray
+        {
+            public IntPtr Strings;
+            public UIntPtr Len;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniImageHit
         {
             public IntPtr Path;
@@ -1210,6 +1227,35 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             [MarshalAs(UnmanagedType.LPUTF8Str)] string? from,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string? to,
             out IntPtr result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniPronouncerConfig kjarni_pronouncer_config_default();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_pronouncer_new(
+            ref KjarniPronouncerConfig config,
+            out IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_pronouncer_free(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_pronouncer_pronounce(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string word,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string language,
+            out IntPtr result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_pronouncer_pronounce_batch(
+            IntPtr handle,
+            IntPtr[] words,
+            UIntPtr numWords,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string language,
+            out KjarniStringArray result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_string_array_free(KjarniStringArray arr);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_image_index_new(

@@ -182,6 +182,27 @@ async fn main() -> Result<()> {
             .await
         }
 
+        Commands::Pronounce {
+            input,
+            lang,
+            model,
+            model_path,
+            format,
+            gpu,
+            quiet,
+        } => {
+            commands::pronounce::run(
+                &input,
+                &lang,
+                &model,
+                model_path.as_deref(),
+                &format,
+                gpu,
+                quiet,
+            )
+            .await
+        }
+
         Commands::Mcp => commands::mcp::run().await,
         Commands::Serve {
             host,

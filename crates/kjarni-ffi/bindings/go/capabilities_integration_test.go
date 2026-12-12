@@ -557,6 +557,38 @@ func TestTranslator(t *testing.T) {
 	wantCode(t, err, ErrInvalidConfig)
 }
 
+// The IPA is transformers' greedy output on the same checkpoint.
+func TestPronouncer(t *testing.T) {
+	skipHeavy(t)
+	if err := ensureInit(); err != nil {
+		t.Fatal(err)
+	}
+	if _pronouncerNewSym == 0 {
+		t.Skip("this Kjarni library has no kjarni_pronouncer_new")
+	}
+	p, err := NewPronouncer("", WithQuiet(true))
+	if err != nil {
+		t.Fatalf("NewPronouncer: %v", err)
+	}
+	defer p.Close()
+
+	if out, err := p.Pronounce("barbecued", "eng-us"); err != nil || out != "ˈbɑɹbɪkˌjud" {
+		t.Errorf("Pronounce = %q, %v", out, err)
+	}
+	all, err := p.PronounceBatch([]string{"þjóðvegur", "Reykjavík"}, "<ice>")
+	if err != nil || len(all) != 2 || all[0] != "θjouðvɛːɣʏrt" || all[1] != "reiːcaviːcɪ" {
+		t.Errorf("PronounceBatch = %q, %v", all, err)
+	}
+	if none, err := p.PronounceBatch(nil, "ice"); err != nil || len(none) != 0 {
+		t.Errorf("PronounceBatch(nil) = %q, %v", none, err)
+	}
+	_, err = p.Pronounce("barbecued", "")
+	wantCode(t, err, ErrInvalidConfig)
+
+	_, err = NewPronouncer("flan-t5-base", WithQuiet(true))
+	wantCode(t, err, ErrInvalidConfig)
+}
+
 func TestIndexSync(t *testing.T) {
 	if _indexerSyncSym == 0 {
 		t.Skip("this Kjarni library has no kjarni_indexer_sync")

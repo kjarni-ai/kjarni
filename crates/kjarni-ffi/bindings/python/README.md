@@ -175,6 +175,19 @@ for e in ner.recognize("Sarah Connor met Apple's CEO in San Francisco on Tuesday
 such as `vesteinn/IceBERT-ner` for Icelandic. The entities are those transformers'
 `pipeline("ner")` gives, and `text[e.start:e.end] == e.text`.
 
+## Pronunciation
+
+```python
+from kjarni import Pronouncer
+
+p = Pronouncer()  # byt5-g2p, CharsiuG2P's model for about 100 languages
+print(p.pronounce("barbecued", "eng-us"))                  # ˈbɑɹbɪkˌjud
+print(p.pronounce_batch(["þjóðvegur", "Reykjavík"], "ice"))  # ['θjouðvɛːɣʏrt', 'reiːcaviːcɪ']
+```
+
+The language is a CharsiuG2P code, such as `eng-us`, `eng-uk`, `ice`, `ger`, `fra`
+or `spa`. Decoding is greedy, so the IPA is what transformers gives with one beam.
+
 ## Indexing and search
 
 For a corpus that outlives the process, `Indexer` builds an on-disk index and

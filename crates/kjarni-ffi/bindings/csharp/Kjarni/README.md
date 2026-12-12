@@ -171,6 +171,18 @@ foreach (var e in ner.Recognize("Sarah Connor met Apple's CEO in San Francisco o
 `vesteinn/IceBERT-ner` for Icelandic. The entities are those transformers' `pipeline("ner")`
 gives, and `Start` and `End` index the .NET string.
 
+## Pronunciation
+
+```csharp
+using var pronouncer = new Pronouncer();  // byt5-g2p, CharsiuG2P's model for about 100 languages
+Console.WriteLine(pronouncer.Pronounce("barbecued", "eng-us"));   // ˈbɑɹbɪkˌjud
+var ipa = pronouncer.PronounceBatch(new[] { "þjóðvegur", "Reykjavík" }, "ice");
+// θjouðvɛːɣʏrt, reiːcaviːcɪ
+```
+
+The language is a CharsiuG2P code, such as `eng-us`, `eng-uk`, `ice`, `ger`, `fra` or `spa`.
+Decoding is greedy, so the IPA is what transformers gives with one beam.
+
 ## Index and search your own documents
 
 Point it at a directory, then query by keyword, by meaning, or both. The index is a folder on

@@ -215,6 +215,11 @@ typedef struct KjarniLiveTranscription KjarniLiveTranscription;
 typedef struct KjarniNer KjarniNer;
 
 /**
+ * Opaque handle to a Pronouncer.
+ */
+typedef struct KjarniPronouncer KjarniPronouncer;
+
+/**
  * Opaque handle to a Reranker
  */
 typedef struct KjarniReranker KjarniReranker;
@@ -730,6 +735,27 @@ typedef struct KjarniNerConfig {
    */
   int32_t quiet;
 } KjarniNerConfig;
+
+/**
+ * Configuration for a Pronouncer.
+ */
+typedef struct KjarniPronouncerConfig {
+  enum KjarniDevice device;
+  const char *cache_dir;
+  /**
+   * Model name. Null for "byt5-g2p", the only one in the registry.
+   */
+  const char *model_name;
+  /**
+   * Folder holding a ByT5 grapheme-to-phoneme model in the Hugging Face layout,
+   * used instead of `model_name`. Null uses the registry.
+   */
+  const char *model_path;
+  /**
+   * Non-zero suppresses progress output.
+   */
+  int32_t quiet;
+} KjarniPronouncerConfig;
 
 /**
  * Single rerank result
@@ -2126,6 +2152,68 @@ void kjarni_ner_free(struct KjarniNer *ner);
 enum KjarniErrorCode kjarni_ner_recognize(struct KjarniNer *ner,
                                           const char *text,
                                           struct KjarniEntities *out);
+
+/**
+ * Get default pronouncer configuration.
+ */
+struct KjarniPronouncerConfig kjarni_pronouncer_config_default(void);
+
+/**
+ * Create a new Pronouncer. Downloads the model on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config whose strings
+ *   are null or nul-terminated.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_pronouncer_new(const struct KjarniPronouncerConfig *config,
+                                           struct KjarniPronouncer **out);
+
+/**
+ * Free a Pronouncer.
+ *
+ * # Safety
+ *
+ * - `pronouncer` must be null, or a handle from `kjarni_pronouncer_new` not
+ *   already freed.
+ */
+void kjarni_pronouncer_free(struct KjarniPronouncer *pronouncer);
+
+/**
+ * The pronunciation of a word in IPA. `language` is a CharsiuG2P language code
+ * such as "eng-us", "eng-uk", "ice" or "ger", with or without angle brackets;
+ * an empty language or word fails with `KJARNI_ERROR_INVALID_CONFIG`.
+ *
+ * # Safety
+ *
+ * - `pronouncer` must be a live handle; `word` and `language` nul-terminated
+ *   strings.
+ * - `out` must be a valid, writable pointer. On success it receives a string the
+ *   caller frees with `kjarni_string_free`; on failure it is set to null.
+ */
+enum KjarniErrorCode kjarni_pronouncer_pronounce(const struct KjarniPronouncer *pronouncer,
+                                                 const char *word,
+                                                 const char *language,
+                                                 char **out);
+
+/**
+ * The pronunciation of each word in IPA, in order, all in one language. Each is
+ * the same as `kjarni_pronouncer_pronounce` gives for that word.
+ *
+ * # Safety
+ *
+ * - `pronouncer` must be a live handle; `language` a nul-terminated string.
+ * - `words` must point to `num_words` valid, nul-terminated C strings, or be null
+ *   when `num_words` is 0.
+ * - `out` must be a valid, writable pointer. On `KJARNI_OK` it receives an array the
+ *   caller frees with `kjarni_string_array_free`; on failure it is set empty.
+ */
+enum KjarniErrorCode kjarni_pronouncer_pronounce_batch(const struct KjarniPronouncer *pronouncer,
+                                                       const char *const *words,
+                                                       uintptr_t num_words,
+                                                       const char *language,
+                                                       struct KjarniStringArray *out);
 
 /**
  * Puts a cross-encoder logit on a 0..1 scale.

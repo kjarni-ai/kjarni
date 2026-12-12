@@ -218,6 +218,14 @@ var (
 	_nerFreeSym      uintptr
 	_nerRecognizeSym uintptr
 	_entitiesFreeSym uintptr
+
+	// Pronunciation. Optional too: a library from before it leaves these zero
+	// and NewPronouncer reports it.
+	_pronouncerNewSym            uintptr
+	_pronouncerFreeSym           uintptr
+	_pronouncerPronounceSym      uintptr
+	_pronouncerPronounceBatchSym uintptr
+	_stringArrayFreeSym          uintptr
 )
 
 func initFFI() error {
@@ -482,6 +490,12 @@ func initFFI() error {
 	_nerFreeSym, _ = symbol(handle, "kjarni_ner_free")
 	_nerRecognizeSym, _ = symbol(handle, "kjarni_ner_recognize")
 	_entitiesFreeSym, _ = symbol(handle, "kjarni_entities_free")
+
+	_pronouncerNewSym, _ = symbol(handle, "kjarni_pronouncer_new")
+	_pronouncerFreeSym, _ = symbol(handle, "kjarni_pronouncer_free")
+	_pronouncerPronounceSym, _ = symbol(handle, "kjarni_pronouncer_pronounce")
+	_pronouncerPronounceBatchSym, _ = symbol(handle, "kjarni_pronouncer_pronounce_batch")
+	_stringArrayFreeSym, _ = symbol(handle, "kjarni_string_array_free")
 
 	return nil
 }

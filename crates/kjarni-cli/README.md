@@ -177,6 +177,32 @@ translates, and a Whisper or Qwen3-ASR folder transcribes. Weights may be safete
 
 ---
 
+## Pronunciation
+
+### Word to IPA
+```bash
+kjarni pronounce --lang eng-us barbecued       # ˈbɑɹbɪkˌjud
+kjarni pronounce --lang ice þjóðvegur          # θjouðvɛːɣʏrt
+```
+
+`byt5-g2p` is CharsiuG2P's model for about 100 languages, and `--lang` takes its
+codes: `eng-us`, `eng-uk`, `ice`, `ger`, `fra`, `spa` and so on, with or without
+angle brackets. Decoding is greedy, so the IPA is what transformers gives with one beam.
+
+### Several words
+```bash
+kjarni pronounce -q --lang eng-us tomato library
+# tomato	ˈtɑməˌtɔ
+# library	ˈɫaɪbɹɛɹi
+cat words.txt | kjarni pronounce -q --lang ger --format jsonl
+```
+
+Words on stdin go one per line. `--format` is `text`, `json` or `jsonl`, and
+`--model-path` loads a ByT5 grapheme-to-phoneme model from a folder instead of the
+registry.
+
+---
+
 ## Text Encoding (Embeddings)
 
 ### Encode text

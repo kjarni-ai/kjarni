@@ -72,6 +72,7 @@ static_assert(std::is_move_constructible_v<kjarni::Transcriber>);
 static_assert(std::is_move_constructible_v<kjarni::LiveTranscription>);
 static_assert(std::is_move_constructible_v<kjarni::Summarizer>);
 static_assert(std::is_move_constructible_v<kjarni::Translator>);
+static_assert(std::is_move_constructible_v<kjarni::Pronouncer>);
 static_assert(std::is_move_constructible_v<kjarni::ImageIndex>);
 
 static_assert(!std::is_copy_constructible_v<kjarni::Embedder>);
@@ -86,6 +87,7 @@ static_assert(!std::is_copy_constructible_v<kjarni::Transcriber>);
 static_assert(!std::is_copy_constructible_v<kjarni::LiveTranscription>);
 static_assert(!std::is_copy_constructible_v<kjarni::Summarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Translator>);
+static_assert(!std::is_copy_constructible_v<kjarni::Pronouncer>);
 static_assert(!std::is_copy_constructible_v<kjarni::ImageIndex>);
 
 // A Result must not silently decay to bool in a condition where the value was meant.
@@ -908,6 +910,35 @@ void test_translator() {
     }
 }
 
+// ─── Pronouncer ──────────────────────────────────────────────────
+
+// Expected IPA is transformers' greedy output on the same checkpoint.
+void test_pronouncer() {
+    section("pronouncer");
+
+    auto p = kjarni::Pronouncer::create();
+    if (!p) { ok(false, "pronouncer loads"); return; }
+
+    auto ipa = p->pronounce("barbecued", "eng-us");
+    ok(ipa.has_value() && *ipa == "ˈbɑɹbɪkˌjud", "a word is pronounced as in transformers");
+
+    const std::vector<std::string> words{"þjóðvegur", "Reykjavík"};
+    auto all = p->pronounce(words, "<ice>");
+    ok(all.has_value() && all->size() == 2, "a batch gives one pronunciation per word");
+    if (all && all->size() == 2) {
+        ok((*all)[0] == "θjouðvɛːɣʏrt" && (*all)[1] == "reiːcaviːcɪ", "in order, as each word alone");
+    }
+
+    auto none = p->pronounce(std::vector<std::string>{}, "ice");
+    ok(none.has_value() && none->empty(), "an empty batch is empty");
+
+    auto err = p->pronounce("barbecued", "");
+    ok(!err.has_value() && err.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "an empty language is an invalid config");
+
+    ok(!kjarni::Pronouncer::create({.model = "flan-t5-base"}).has_value(), "a model that is not g2p fails");
+}
+
 // ─── Image search ────────────────────────────────────────────────
 
 void test_image_index() {
@@ -1067,6 +1098,7 @@ int main() {
     test_subtitles();
     test_summarizer();
     test_translator();
+    test_pronouncer();
     test_image_index();
     test_quantized_chat();
     test_conversation();

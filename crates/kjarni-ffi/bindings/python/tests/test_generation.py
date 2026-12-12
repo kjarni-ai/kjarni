@@ -1,7 +1,7 @@
 import unittest
 
 from _support import heavy
-from kjarni import Chat, Summarizer, Translator, KjarniException
+from kjarni import Chat, Summarizer, Translator, Pronouncer, KjarniException
 from kjarni._ffi import KjarniError
 
 ARTICLE = (
@@ -95,6 +95,34 @@ class TranslatorTest(unittest.TestCase):
         bare = Translator(quiet=True)
         with self.assertRaises(KjarniException) as e:
             bare.translate("hello")
+        self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
+
+
+@heavy
+class PronouncerTest(unittest.TestCase):
+    """Expected IPA is transformers' greedy output on the same checkpoint."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.pronouncer = Pronouncer(quiet=True)
+
+    def test_pronounces_a_word(self):
+        self.assertEqual(self.pronouncer.pronounce("barbecued", "eng-us"), "ˈbɑɹbɪkˌjud")
+
+    def test_a_batch_is_each_word_alone(self):
+        self.assertEqual(
+            self.pronouncer.pronounce_batch(["þjóðvegur", "Reykjavík"], "ice"),
+            ["θjouðvɛːɣʏrt", "reiːcaviːcɪ"])
+        self.assertEqual(self.pronouncer.pronounce_batch([], "ice"), [])
+
+    def test_an_empty_language_is_invalid_config(self):
+        with self.assertRaises(KjarniException) as e:
+            self.pronouncer.pronounce("barbecued", "")
+        self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
+
+    def test_a_model_that_is_not_g2p_fails(self):
+        with self.assertRaises(KjarniException) as e:
+            Pronouncer(model="flan-t5-base", quiet=True)
         self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
 
 

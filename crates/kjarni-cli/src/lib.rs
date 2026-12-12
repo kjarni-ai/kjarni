@@ -313,6 +313,40 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Pronounce words in IPA
+    ///
+    /// byt5-g2p, CharsiuG2P's model, knows about 100 languages by their
+    /// CharsiuG2P codes. Several words go one per line on stdin.
+    Pronounce {
+        /// Words to pronounce, each on its own. Reads stdin if empty.
+        input: Vec<String>,
+
+        /// Language code, such as eng-us, eng-uk, ice, ger, fra or spa
+        #[arg(short, long)]
+        lang: String,
+
+        /// Model to use
+        #[arg(short, long, default_value = "byt5-g2p")]
+        model: String,
+
+        /// Load a ByT5 grapheme-to-phoneme model from a Hugging Face folder
+        /// instead of the registry
+        #[arg(long, value_name = "DIR")]
+        model_path: Option<String>,
+
+        /// Output format: text, json, jsonl
+        #[arg(short, long, default_value = "text")]
+        format: String,
+
+        /// Use GPU
+        #[arg(long)]
+        gpu: bool,
+
+        /// Suppress progress messages
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Show a model's metadata, config and tensor layout
     Inspect {
         /// Path to a .gguf, a .safetensors directory, or a name in ~/.cache/kjarni
@@ -2299,6 +2333,23 @@ mod tests {
             _ => panic!("Expected Translate command"),
         }
     }
+
+    #[test]
+    fn pronounce_takes_words_and_needs_a_language() {
+        let cli = parse_args(&["pronounce", "--lang", "eng-us", "tomato", "library"]).unwrap();
+        match cli.command {
+            Commands::Pronounce {
+                input, lang, model, ..
+            } => {
+                assert_eq!(input, ["tomato", "library"]);
+                assert_eq!(lang, "eng-us");
+                assert_eq!(model, "byt5-g2p");
+            }
+            _ => panic!("Expected Pronounce command"),
+        }
+        assert!(parse_args(&["pronounce", "tomato"]).is_err());
+    }
+
     #[test]
     fn test_transcribe_minimal() {
         let cli = parse_args(&["transcribe", "audio.wav"]).unwrap();

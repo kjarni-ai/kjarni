@@ -236,6 +236,7 @@ same input gives byte-identical output in all of them, which the tests check.
 | Speech to text (Whisper, Qwen3-ASR, Kyutai) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Summarization | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Translation | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
+| Pronunciation (word to IPA) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 | Image search by description (CLIP) | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | |
 
 The browser build covers the encoder and chat paths; Whisper, the seq2seq models and
@@ -518,13 +519,13 @@ Referenced by short name; the underlying HuggingFace model is listed for searcha
 | Named entities | `distilbert-ner` | `dslim/distilbert-NER` | 66 MB |
 | Instruction / seq2seq | `flan-t5-base` | `google/flan-t5-base` | 250 MB |
 | Instruction / seq2seq | `flan-t5-large` | `google/flan-t5-large` | 780 MB |
-| Grapheme-to-phoneme | `byt5-g2p` | `kjarni-ai/g2p_multilingual_byT5_small_100` | 1.2 GB |
+| Grapheme-to-phoneme (word to IPA, about 100 languages); `kjarni pronounce --lang eng-us barbecued` | `byt5-g2p` | `kjarni-ai/g2p_multilingual_byT5_small_100` | 1.2 GB |
 
 \* Downloaded from a safetensors conversion mirrored under [`olafuraron`](https://huggingface.co/olafuraron) or [`kjarni-ai`](https://huggingface.co/kjarni-ai); the upstream model and its license are unchanged.
 
 ### Models from the Hugging Face Hub
 
-Any folder in the Hugging Face layout loads with `--model-path` in the CLI, `model_path` in Rust, Python and C, `modelPath` in C# and `WithModelPath` in Go: sentence encoders and classifiers (BERT, RoBERTa, XLM-RoBERTa, DistilBERT, MPNet), cross-encoders, token classifiers for named entities, decoder chat models (Llama, Qwen2, Qwen 3.5, Mistral, Phi-3, GPT-2), BART and T5 for summarization, Marian (`Helsinki-NLP/opus-mt-*`) and T5 for translation, Whisper or Qwen3-ASR for speech, and a Kyutai STT folder, with Kyutai's `config.json` or as its server reads it (`config-moshi-server.toml`). Weights can be safetensors or `pytorch_model.bin`, and the tokenizer can be `tokenizer.json` or the files the Python tokenizer reads (`vocab.txt`, `vocab.json` with `merges.txt`, or a SentencePiece model).
+Any folder in the Hugging Face layout loads with `--model-path` in the CLI, `model_path` in Rust, Python and C, `modelPath` in C# and `WithModelPath` in Go: sentence encoders and classifiers (BERT, RoBERTa, XLM-RoBERTa, DistilBERT, MPNet), cross-encoders, token classifiers for named entities, decoder chat models (Llama, Qwen2, Qwen 3.5, Mistral, Phi-3, GPT-2), BART and T5 for summarization, Marian (`Helsinki-NLP/opus-mt-*`) and T5 for translation, ByT5 grapheme-to-phoneme models (CharsiuG2P's) for pronunciation, Whisper or Qwen3-ASR for speech, and a Kyutai STT folder, with Kyutai's `config.json` or as its server reads it (`config-moshi-server.toml`). Weights can be safetensors or `pytorch_model.bin`, and the tokenizer can be `tokenizer.json` or the files the Python tokenizer reads (`vocab.txt`, `vocab.json` with `merges.txt`, or a SentencePiece model).
 
 ```bash
 kjarni translate --model-path ./opus-mt-is-en --src is --dst en -i "Veðrið er gott í dag."

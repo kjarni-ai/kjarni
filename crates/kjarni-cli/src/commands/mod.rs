@@ -15,6 +15,7 @@ pub mod mcp;
 mod mic;
 pub mod model;
 pub mod ner;
+pub mod pronounce;
 pub mod reasoning;
 pub mod rerank;
 pub mod search;

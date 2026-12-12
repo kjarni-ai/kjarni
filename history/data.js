@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797084114710,
+  "lastUpdate": 1797087044658,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -9564,6 +9564,66 @@ window.BENCHMARK_DATA = {
             "value": 22.2,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 1.009"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "26672d1c384ce76cc48d96532161913dff055c4e",
+          "message": "Release 0.9.1 (#437)\n\n* STFT: the phase of a bin with no imaginary part is exactly π or 0\n\nThe DC and Nyquist bins and the first frame are set to a zero imaginary part, and their phase was left to atan2, which on macOS returns f32 π one unit in the last place short. The phase is now set from the sign of the real part, so it is the same on every platform.\n\n* Release 0.9.1",
+          "timestamp": "2026-12-12T13:41:36Z",
+          "tree_id": "0195504bbb0f515ed97290f60087ac0dea1ea3ae",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/26672d1c384ce76cc48d96532161913dff055c4e"
+        },
+        "date": 1797087043935,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 744.13,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 67.77,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.018"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 388.41,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.012"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 21.95,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.994"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 468.17,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.28,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
           }
         ]
       }

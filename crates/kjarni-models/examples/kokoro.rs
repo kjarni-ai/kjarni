@@ -1,16 +1,20 @@
-//! Speaks a phoneme string with Kokoro-82M and writes a WAV file.
+//! Speaks English text with Kokoro-82M and writes a WAV file.
 //!
 //! ```text
-//! hf download hexgrad/Kokoro-82M --local-dir kokoro
-//! cargo run --release -p kjarni-models --example kokoro -- kokoro af_heart "həlˈO wˈɜɹld." hello.wav
+//! python scripts/kokoro_safetensors.py kokoro
+//! cargo run --release -p kjarni-models --example kokoro -- kokoro af_heart "Hello world." hello.wav
 //! ```
 //!
-//! The phonemes are misaki's, as Kokoro was trained on them.
+//! The text becomes misaki's phonemes, American for a voice whose name
+//! starts with `a` and British for `b`, with byt5-g2p for words the
+//! dictionaries lack. A folder without the dictionaries, such as
+//! hexgrad/Kokoro-82M's own, takes phonemes instead of text.
 
 use std::path::Path;
 
 use anyhow::{Context, Result};
 use kjarni_models::models::kokoro::{KokoroModel, Noise};
+use kjarni_models::tts::g2p::{EnglishG2p, byt5::Byt5Fallback, lexicon_file};
 
 /// 16-bit PCM, mono.
 fn write_wav(path: &str, samples: &[f32], rate: u32) -> Result<()> {
@@ -35,13 +39,26 @@ fn write_wav(path: &str, samples: &[f32], rate: u32) -> Result<()> {
     std::fs::write(path, out).with_context(|| format!("writing {path}"))
 }
 
-fn main() -> Result<()> {
+#[tokio::main]
+async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let [dir, voice, phonemes, out] = args.as_slice() else {
-        anyhow::bail!("usage: kokoro <model folder> <voice> <phonemes> <out.wav>");
+    let [dir, name, text, out] = args.as_slice() else {
+        anyhow::bail!("usage: kokoro <model folder> <voice> <text> <out.wav>");
     };
     let model = KokoroModel::from_folder(Path::new(dir))?;
-    let voice = model.voice(voice)?;
+    let voice = model.voice(name)?;
+    let lexicon = lexicon_file(Path::new(dir))?;
+    let phonemes = if lexicon.exists() {
+        let british = name.starts_with('b');
+        let fallback = Byt5Fallback::from_registry(british, None).await?;
+        let g2p = EnglishG2p::from_file(&lexicon, british, Some(Box::new(fallback)))?;
+        let phonemes = g2p.phonemize(text)?;
+        println!("{phonemes}");
+        phonemes
+    } else {
+        text.clone()
+    };
+    let phonemes = &phonemes;
     let start = std::time::Instant::now();
     let speech = model.synthesize(phonemes, &voice, 1.0, Noise::default())?;
     let seconds = speech.audio.len() as f64 / model.sample_rate() as f64;

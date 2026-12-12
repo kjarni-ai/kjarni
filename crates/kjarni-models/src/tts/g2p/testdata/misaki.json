@@ -1,0 +1,2148 @@
+{
+ "versions": {
+  "misaki": "0.9.4",
+  "spacy": "3.8.21",
+  "en_core_web_sm": "3.8.0"
+ },
+ "sentences": [
+  {
+   "text": "The quick brown fox jumps over the lazy dog.",
+   "us": "ðə kwˈɪk bɹˈWn fˈɑks ʤˈʌmps ˈOvəɹ ðə lˈAzi dˈɔɡ.",
+   "us_fallback": [],
+   "gb": "ðə kwˈɪk bɹˈWn fˈɒks ʤˈʌmps ˈQvə ðə lˈAzi dˈɒɡ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Hello world.",
+   "us": "həlˈO wˈɜɹld.",
+   "us_fallback": [],
+   "gb": "həlˈQ wˈɜːld.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She sells seashells by the seashore.",
+   "us": "ʃˌi sˈɛlz sˈiʃˌɛlz bI ðə sˈiʃˌɔɹ.",
+   "us_fallback": [],
+   "gb": "ʃˌiː sˈɛlz sˈiːʃɛlz bI ðə sˈiːʃɔː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "It was the best of times, it was the worst of times.",
+   "us": "ˌɪt wʌz ðə bˈɛst ʌv tˈImz, ɪt wʌz ðə wˈɜɹst ʌv tˈImz.",
+   "us_fallback": [],
+   "gb": "ˌɪt wɒz ðə bˈɛst ɒv tˈImz, ɪt wɒz ðə wˈɜːst ɒv tˈImz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "All happy families are alike; each unhappy family is unhappy in its own way.",
+   "us": "ˈɔl hˈæpi fˈæmᵊliz ɑɹ əlˈIk; ˈiʧ ˌʌnhˈæpi fˈæmᵊli ɪz ˌʌnhˈæpi ɪn ɪts ˈOn wˈA.",
+   "us_fallback": [],
+   "gb": "ˈɔːl hˈapi fˈamɪliz ɑː əlˈIk; ˈiːʧ ʌnhˈapi fˈamɪli ɪz ʌnhˈapi ɪn ɪts ˈQn wˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Call me Ishmael.",
+   "us": "kˈɔl mˌi ˈɪʃmAᵊl.",
+   "us_fallback": [],
+   "gb": "kˈɔːl mˌiː ˈɪʃmAᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The weather today is sunny with a light breeze from the west.",
+   "us": "ðə wˈɛðəɹ tədˈA ɪz sˈʌni wɪð ɐ lˈIt bɹˈiz fɹʌm ðə wˈɛst.",
+   "us_fallback": [],
+   "gb": "ðə wˈɛðə tədˈA ɪz sˈʌni wɪð ɐ lˈIt bɹˈiːz fɹɒm ðə wˈɛst.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Please close the door when you leave the room.",
+   "us": "plˈiz klˈOz ðə dˈɔɹ wˌɛn ju lˈiv ðə ɹˈum.",
+   "us_fallback": [],
+   "gb": "plˈiːz klˈQz ðə dˈɔː wˌɛn juː lˈiːv ðə ɹˈuːm.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We walked along the river until the sun went down.",
+   "us": "wˌi wˈɔkt əlˈɔŋ ðə ɹˈɪvəɹ ˌʌntˈɪl ðə sˈʌn wˈɛnt dˌWn.",
+   "us_fallback": [],
+   "gb": "wˌiː wˈɔːkt əlˈɒŋ ðə ɹˈɪvə əntˈɪl ðə sˈʌn wˈɛnt dˌWn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "My grandmother keeps a garden full of roses and tomatoes.",
+   "us": "mˌI ɡɹˈændmˌʌðəɹ kˈips ɐ ɡˈɑɹdən fˈʊl ʌv ɹˈOzᵻz ænd təmˈATOz.",
+   "us_fallback": [],
+   "gb": "mˌI ɡɹˈandmˌʌðə kˈiːps ɐ ɡˈɑːdᵊn fˈʊl ɒv ɹˈQzɪz and təmˈɑːtQz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The library opens at nine and closes at five.",
+   "us": "ðə lˈIbɹˌɛɹi ˈOpᵊnz æt nˈIn ænd klˈOzᵻz æt fˈIv.",
+   "us_fallback": [],
+   "gb": "ðə lˈIbɹəɹi ˈQpᵊnz at nˈIn and klˈQzɪz at fˈIv.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Could you pass me the salt, please?",
+   "us": "kˌʊd ju pˈæs mˌi ðə sˈɔlt, plˈiz?",
+   "us_fallback": [],
+   "gb": "kˌʊd juː pˈɑːs mˌiː ðə sˈɒlt, plˈiːz?",
+   "gb_fallback": []
+  },
+  {
+   "text": "Nobody knew where the old road used to go.",
+   "us": "nˈObˌɑdi nˈu wˌɛɹ ði ˈOld ɹˈOd jˈuzd tə ɡˌO.",
+   "us_fallback": [],
+   "gb": "nˈQbədi njˈuː wˌɛː ði ˈQld ɹˈQd jˈuːzd tə ɡˌQ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The children laughed as the puppy chased its tail.",
+   "us": "ðə ʧˈɪldɹᵊn lˈæft æz ðə pˈʌpi ʧˈAst ɪts tˈAl.",
+   "us_fallback": [],
+   "gb": "ðə ʧˈɪldɹᵊn lˈɑːft az ðə pˈʌpi ʧˈAst ɪts tˈAl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "A thousand stars filled the sky above the quiet village.",
+   "us": "ɐ θˈWzᵊnd stˈɑɹz fˈɪld ðə skˈI əbˈʌv ðə kwˈIət vˈɪlɪʤ.",
+   "us_fallback": [],
+   "gb": "ɐ θˈWzᵊnd stˈɑːz fˈɪld ðə skˈI əbˈʌv ðə kwˈIət vˈɪlɪʤ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He opened the letter slowly and began to read.",
+   "us": "hˌi ˈOpᵊnd ðə lˈɛTəɹ slˈOli ænd bəɡˈæn tə ɹˈid.",
+   "us_fallback": [],
+   "gb": "hˌiː ˈQpᵊnd ðə lˈɛtə slˈQli and bɪɡˈan tə ɹˈiːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The train was late again this morning.",
+   "us": "ðə tɹˈAn wʌz lˈAt əɡˈɛn ðɪs mˈɔɹnɪŋ.",
+   "us_fallback": [],
+   "gb": "ðə tɹˈAn wɒz lˈAt əɡˈɛn ðɪs mˈɔːnɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Our neighbours painted their fence a bright shade of blue.",
+   "us": "ˌWəɹ nˈAbəɹz pˈAntᵻd ðɛɹ fˈɛns ɐ bɹˈIt ʃˈAd ʌv blˈu.",
+   "us_fallback": [],
+   "gb": "ˌWə nˈAbəz pˈAntɪd ðɛː fˈɛns ɐ bɹˈIt ʃˈAd ɒv blˈuː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Learning a new language takes patience and practice.",
+   "us": "lˈɜɹnɪŋ ɐ nˈu lˈæŋɡwɪʤ tˈAks pˈAʃəns ænd pɹˈæktəs.",
+   "us_fallback": [],
+   "gb": "lˈɜːnɪŋ ɐ njˈuː lˈaŋɡwɪʤ tˈAks pˈAʃᵊns and pɹˈaktɪs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The museum has a famous collection of ancient coins.",
+   "us": "ðə mjuzˈiəm hæz ɐ fˈAməs kəlˈɛkʃən ʌv ˈAnʧənt kˈYnz.",
+   "us_fallback": [],
+   "gb": "ðə mjuːzˈiːəm haz ɐ fˈAməs kəlˈɛkʃᵊn ɒv ˈAnʃᵊnt kˈYnz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I think the meeting went well, don't you?",
+   "us": "ˌI θˈɪŋk ðə mˈiTɪŋ wˈɛnt wˈɛl, dˈOnt ju?",
+   "us_fallback": [],
+   "gb": "ˌI θˈɪŋk ðə mˈiːtɪŋ wˈɛnt wˈɛl, dˈQnt juː?",
+   "gb_fallback": []
+  },
+  {
+   "text": "Turn left at the bakery and walk two blocks north.",
+   "us": "tˈɜɹn lˈɛft æt ðə bˈAkəɹi ænd wˈɔk tˈu blˈɑks nˈɔɹθ.",
+   "us_fallback": [],
+   "gb": "tˈɜːn lˈɛft at ðə bˈAkəɹi and wˈɔːk tˈuː blˈɒks nˈɔːθ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The coffee smelled wonderful but tasted bitter.",
+   "us": "ðə kˈɔfi smˈɛld wˈʌndəɹfᵊl bˌʌt tˈAstᵻd bˈɪTəɹ.",
+   "us_fallback": [],
+   "gb": "ðə kˈɒfi smˈɛld wˈʌndəfʊl bˌʌt tˈAstɪd bˈɪtə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Every morning she runs three miles before breakfast.",
+   "us": "ˈɛvəɹi mˈɔɹnɪŋ ʃi ɹˈʌnz θɹˈi mˈIlz bəfˈɔɹ bɹˈɛkfəst.",
+   "us_fallback": [],
+   "gb": "ˈɛvəɹi mˈɔːnɪŋ ʃiː ɹˈʌnz θɹˈiː mˈIlz bɪfˈɔː bɹˈɛkfəst.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The storm knocked out the power across the whole town.",
+   "us": "ðə stˈɔɹm nˈɑkt ˈWt ðə pˈWəɹ əkɹˈɔs ðə hˈOl tˈWn.",
+   "us_fallback": [],
+   "gb": "ðə stˈɔːm nˈɒkt ˈWt ðə pˈWə əkɹˈɒs ðə hˈQl tˈWn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He forgot his umbrella and got soaked on the way home.",
+   "us": "hˌi fəɹɡˈɑt hɪz ˌʌmbɹˈɛlə ænd ɡɑt sˈOkt ˌɔn ðə wˈA hˈOm.",
+   "us_fallback": [],
+   "gb": "hˌiː fəɡˈɒt hɪz ʌmbɹˈɛlə and ɡɒt sˈQkt ˌɒn ðə wˈA hˈQm.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The teacher asked the students to write a short essay.",
+   "us": "ðə tˈiʧəɹ ˈæskt ðə stˈudᵊnts tə ɹˈIt ɐ ʃˈɔɹt ˈɛsA.",
+   "us_fallback": [],
+   "gb": "ðə tˈiːʧə ˈɑːskt ðə stjˈuːdnts tə ɹˈIt ɐ ʃˈɔːt ˈɛsA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Why do cats always land on their feet?",
+   "us": "wˌI dˈu kˈæts ˈɔlwˌAz lˈænd ˌɔn ðɛɹ fˈit?",
+   "us_fallback": [],
+   "gb": "wˌI dˈuː kˈats ˈɔːlwAz lˈand ˌɒn ðɛː fˈiːt?",
+   "gb_fallback": []
+  },
+  {
+   "text": "The concert was cancelled because of the snow.",
+   "us": "ðə kˈɑnsəɹt wʌz kˈænsəld bəkˈʌz ʌv ðə snˈO.",
+   "us_fallback": [],
+   "gb": "ðə kˈɒnsət wɒz kˈansᵊld bɪkˈɒz ɒv ðə snˈQ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Fresh bread is best eaten while it is still warm.",
+   "us": "fɹˈɛʃ bɹˈɛd ɪz bˈɛst ˈitn wˌIl ɪt ɪz stˈɪl wˈɔɹm.",
+   "us_fallback": [],
+   "gb": "fɹˈɛʃ bɹˈɛd ɪz bˈɛst ˈiːtᵊn wˌIl ɪt ɪz stˈɪl wˈɔːm.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The mountain path was steep, narrow and covered in ice.",
+   "us": "ðə mˈWntᵊn pˈæθ wʌz stˈip, nˈɛɹO ænd kˈʌvəɹd ɪn ˈIs.",
+   "us_fallback": [],
+   "gb": "ðə mˈWntɪn pˈɑːθ wɒz stˈiːp, nˈaɹQ and kˈʌvəd ɪn ˈIs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "They whispered so the baby would not wake up.",
+   "us": "ðˌA wˈɪspəɹd sˌO ðə bˈAbi wʊd nˌɑt wˈAk ˌʌp.",
+   "us_fallback": [],
+   "gb": "ðˌA wˈɪspəd sˌQ ðə bˈAbi wʊd nˌɒt wˈAk ˌʌp.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The kitchen clock stopped at a quarter past three.",
+   "us": "ðə kˈɪʧᵊn klˈɑk stˈɑpt æt ɐ kwˈɔɹTəɹ pˈæst θɹˈi.",
+   "us_fallback": [],
+   "gb": "ðə kˈɪʧɪn klˈɒk stˈɒpt at ɐ kwˈɔːtə pˈɑːst θɹˈiː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Somebody left a note on my desk this afternoon.",
+   "us": "sˈʌmbədi lˈɛft ɐ nˈOt ˌɔn mI dˈɛsk ðɪs ˌæftəɹnˈun.",
+   "us_fallback": [],
+   "gb": "sˈʌmbədi lˈɛft ɐ nˈQt ˌɒn mI dˈɛsk ðɪs ˌɑːftənˈuːn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The ship sailed into the harbour just before midnight.",
+   "us": "ðə ʃˈɪp sˈAld ˈɪntu ðə hˈɑɹbəɹ ʤˈʌst bəfˈɔɹ mˈɪdnˌIt.",
+   "us_fallback": [],
+   "gb": "ðə ʃˈɪp sˈAld ˈɪntuː ðə hˈɑːbə ʤˈʌst bɪfˈɔː mˈɪdnIt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Reading in the dark is bad for your eyes, or so they say.",
+   "us": "ɹˈidɪŋ ɪn ðə dˈɑɹk ɪz bˈæd fɔɹ jʊɹ ˈIz, ɔɹ sˌO ðA sˈA.",
+   "us_fallback": [],
+   "gb": "ɹˈiːdɪŋ ɪn ðə dˈɑːk ɪz bˈad fɔː jɔː ˈIz, ɔː sˌQ ðA sˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The scientist carefully measured each sample twice.",
+   "us": "ðə sˈIəntɪst kˈɛɹfᵊli mˈɛʒəɹd ˈiʧ sˈæmpᵊl twˈIs.",
+   "us_fallback": [],
+   "gb": "ðə sˈIəntɪst kˈɛːfʊli mˈɛʒəd ˈiːʧ sˈɑːmpᵊl twˈIs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "What a beautiful day for a picnic!",
+   "us": "wˌʌt ɐ bjˈuTəfəl dˈA fɔɹ ɐ pˈɪknˌɪk!",
+   "us_fallback": [],
+   "gb": "wˌɒt ɐ bjˈuːtɪfʊl dˈA fɔː ɐ pˈɪknɪk!",
+   "gb_fallback": []
+  },
+  {
+   "text": "The old man told stories about the war.",
+   "us": "ði ˈOld mˈæn tˈOld stˈɔɹiz əbˈWt ðə wˈɔɹ.",
+   "us_fallback": [],
+   "gb": "ði ˈQld mˈan tˈQld stˈɔːɹiz əbˈWt ðə wˈɔː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Water boils at a lower temperature on a mountain.",
+   "us": "wˈɔTəɹ bˈYlz æt ɐ lˈOəɹ tˈɛmpɹəʧəɹ ˌɔn ɐ mˈWntᵊn.",
+   "us_fallback": [],
+   "gb": "wˈɔːtə bˈYlz at ɐ lˈQə tˈɛmpɹɪʧə ˌɒn ɐ mˈWntɪn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "There are 7 days in a week.",
+   "us": "ðˌɛɹ ɑɹ sˈɛvən dˈAz ɪn ɐ wˈik.",
+   "us_fallback": [],
+   "gb": "ðˌɛː ɑː sˈɛvᵊn dˈAz ɪn ɐ wˈiːk.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The room holds 250 people.",
+   "us": "ðə ɹˈum hˈOldz tˈu hˈʌndɹəd fˈɪfti pˈipᵊl.",
+   "us_fallback": [],
+   "gb": "ðə ɹˈuːm hˈQldz tˈuː hˈʌndɹəd fˈɪfti pˈiːpᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She was born in 1987.",
+   "us": "ʃˌi wʌz bˈɔɹn ɪn nˌIntˈin ˈATi sˈɛvən.",
+   "us_fallback": [],
+   "gb": "ʃˌiː wɒz bˈɔːn ɪn nˌIntˈiːn ˈAti sˈɛvᵊn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The year 2000 was a leap year.",
+   "us": "ðə jˈɪɹ tˈu θˈWzᵊnd wʌz ɐ lˈip jˈɪɹ.",
+   "us_fallback": [],
+   "gb": "ðə jˈɪə tˈuː θˈWzᵊnd wɒz ɐ lˈiːp jˈɪə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "In 2008 the market crashed.",
+   "us": "ɪn tˈu θˈWzᵊnd ˈAt ðə mˈɑɹkət kɹˈæʃt.",
+   "us_fallback": [],
+   "gb": "ɪn tˈuː θˈWzᵊnd ˈAt ðə mˈɑːkɪt kɹˈaʃt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The castle was built in 1066.",
+   "us": "ðə kˈæsᵊl wʌz bˈɪlt ɪn tˈɛn sˈɪksti sˈɪks.",
+   "us_fallback": [],
+   "gb": "ðə kˈɑːsᵊl wɒz bˈɪlt ɪn tˈɛn sˈɪksti sˈɪks.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We sold 1,234 tickets.",
+   "us": "wˌi sˈOld wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd θˈɜɹTi fˈɔɹ tˈɪkəts.",
+   "us_fallback": [],
+   "gb": "wˌiː sˈQld wˈʌn θˈWzᵊnd tˈuː hˈʌndɹəd θˈɜːti fˈɔː tˈɪkɪts.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The population is 8,400,000.",
+   "us": "ðə pˌɑpjəlˈAʃən ɪz ˈAt mˈɪljᵊn fˈɔɹ hˈʌndɹəd θˈWzᵊnd.",
+   "us_fallback": [],
+   "gb": "ðə pˌɒpjʊlˈAʃᵊn ɪz ˈAt mˈɪljən fˈɔː hˈʌndɹəd θˈWzᵊnd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "It weighs 3.5 kilograms.",
+   "us": "ˌɪt wˈAz θɹˈi pYnt fˈIv kˈɪləɡɹˌæmz.",
+   "us_fallback": [],
+   "gb": "ˌɪt wˈAz θɹˈiː pYnt fˈIv kˈɪləɡɹamz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Pi is roughly 3.14159.",
+   "us": "pˈI ɪz ɹˈʌfli θɹˈi pYnt wˈʌn fˈɔɹ wˈʌn fˈIv nˈIn.",
+   "us_fallback": [],
+   "gb": "pˈI ɪz ɹˈʌfli θɹˈiː pYnt wˈʌn fˈɔː wˈʌn fˈIv nˈIn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The temperature dropped to -5 degrees.",
+   "us": "ðə tˈɛmpɹəʧəɹ dɹˈɑpt tə mˈInəs fˈIv dəɡɹˈiz.",
+   "us_fallback": [],
+   "gb": "ðə tˈɛmpɹɪʧə dɹˈɒpt tə mˈInəs fˈIv dɪɡɹˈiːz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Add 0.25 cups of sugar.",
+   "us": "ˈæd zˈɪɹO pYnt tˈu fˈIv kˈʌps ʌv ʃˈʊɡəɹ.",
+   "us_fallback": [],
+   "gb": "ˈad zˈɪəɹQ pYnt tˈuː fˈIv kˈʌps ɒv ʃˈʊɡə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He finished 1st and she finished 2nd.",
+   "us": "hˌi fˈɪnəʃt fˈɜɹst ænd ʃi fˈɪnəʃt sˈɛkənd.",
+   "us_fallback": [],
+   "gb": "hˌiː fˈɪnɪʃt fˈɜːst and ʃiː fˈɪnɪʃt sˈɛkᵊnd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "It is the 3rd time this week.",
+   "us": "ˌɪt ɪz ðə θˈɜɹd tˈIm ðɪs wˈik.",
+   "us_fallback": [],
+   "gb": "ˌɪt ɪz ðə θˈɜːd tˈIm ðɪs wˈiːk.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Her 21st birthday is on the 22nd.",
+   "us": "hˌɜɹ twˈɛnti fˈɜɹst bˈɜɹθdˌA ɪz ˌɔn ðə twˈɛnti sˈɛkənd.",
+   "us_fallback": [],
+   "gb": "hˌɜː twˈɛnti fˈɜːst bˈɜːθdA ɪz ˌɒn ðə twˈɛnti sˈɛkᵊnd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The 100th visitor won a prize.",
+   "us": "ðə wˈʌn hˈʌndɹədθ vˈɪzəTəɹ wˈʌn ɐ pɹˈIz.",
+   "us_fallback": [],
+   "gb": "ðə wˈʌn hˈʌndɹədθ vˈɪzɪtə wˈʌn ɐ pɹˈIz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Chapter 11 begins on page 305.",
+   "us": "ʧˈæptəɹ əlˈɛvᵊn bəɡˈɪnz ˌɔn pˈAʤ θɹˈi hˈʌndɹəd fˈIv.",
+   "us_fallback": [],
+   "gb": "ʧˈaptə ɪlˈɛvᵊn bɪɡˈɪnz ˌɒn pˈAʤ θɹˈiː hˈʌndɹəd fˈIv.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Flight 714 leaves from gate 9.",
+   "us": "flˈIt sˈɛvən hˈʌndɹəd fˌɔɹtˈin lˈivz fɹʌm ɡˈAt nˈIn.",
+   "us_fallback": [],
+   "gb": "flˈIt sˈɛvᵊn hˈʌndɹəd fˌɔːtˈiːn lˈiːvz fɹɒm ɡˈAt nˈIn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I counted 13 cats and 40 dogs.",
+   "us": "ˌI kˈWntᵻd θˌɜɹtˈin kˈæts ænd fˈɔɹTi dˈɔɡz.",
+   "us_fallback": [],
+   "gb": "ˌI kˈWntɪd θˌɜːtˈiːn kˈats and fˈɔːti dˈɒɡz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "There were 1990s songs on the radio.",
+   "us": "ðˌɛɹ wɜɹ nˌIntˈin nˈIndiz sˈɔŋz ˌɔn ðə ɹˈAdiO.",
+   "us_fallback": [],
+   "gb": "ðˌɛː wɜː nˌIntˈiːn nˈIntiz sˈɒŋz ˌɒn ðə ɹˈAdɪQ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Call 911 in an emergency.",
+   "us": "kˈɔl nˈIn hˈʌndɹəd əlˈɛvᵊn ɪn ɐn əmˈɜɹʤənsi.",
+   "us_fallback": [],
+   "gb": "kˈɔːl nˈIn hˈʌndɹəd ɪlˈɛvᵊn ɪn ɐn ɪmˈɜːʤᵊnsi.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The score was 3 to 2.",
+   "us": "ðə skˈɔɹ wʌz θɹˈi tə tˈu.",
+   "us_fallback": [],
+   "gb": "ðə skˈɔː wɒz θɹˈiː tə tˈuː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Room 101 is on the first floor.",
+   "us": "ɹˈum wˈʌn hˈʌndɹəd wˈʌn ɪz ˌɔn ðə fˈɜɹst flˈɔɹ.",
+   "us_fallback": [],
+   "gb": "ɹˈuːm wˈʌn hˈʌndɹəd wˈʌn ɪz ˌɒn ðə fˈɜːst flˈɔː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He ran 26.2 miles in 2015.",
+   "us": "hˌi ɹˈæn twˈɛnti sˈɪks pYnt tˈu mˈIlz ɪn twˈɛnti fˌɪftˈin.",
+   "us_fallback": [],
+   "gb": "hˌiː ɹˈan twˈɛnti sˈɪks pYnt tˈuː mˈIlz ɪn twˈɛnti fˌɪftˈiːn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The price rose by 12 percent.",
+   "us": "ðə pɹˈIs ɹˈOz bI twˈɛlv pəɹsˈɛnt.",
+   "us_fallback": [],
+   "gb": "ðə pɹˈIs ɹˈQz bI twˈɛlv pəsˈɛnt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "About 60% of people agreed.",
+   "us": "əbˈWt sˈɪksti pəɹsˈɛnt ʌv pˈipᵊl əɡɹˈid.",
+   "us_fallback": [],
+   "gb": "əbˈWt sˈɪksti pəsˈɛnt ɒv pˈiːpᵊl əɡɹˈiːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Only 0.5% of the samples failed.",
+   "us": "ˈOnli zˈɪɹO pYnt fˈIv pəɹsˈɛnt ʌv ðə sˈæmpᵊlz fˈAld.",
+   "us_fallback": [],
+   "gb": "ˈQnli zˈɪəɹQ pYnt fˈIv pəsˈɛnt ɒv ðə sˈɑːmpᵊlz fˈAld.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The 1800s saw rapid change.",
+   "us": "ði ˌAtˈin hˈʌndɹədz sˈɔ ɹˈæpəd ʧˈAnʤ.",
+   "us_fallback": [],
+   "gb": "ði ˌAtˈiːn hˈʌndɹədz sˈɔː ɹˈapɪd ʧˈAnʤ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She scored 98 out of 100.",
+   "us": "ʃˌi skˈɔɹd nˈIndi ˈAt ˈWt ʌv wˈʌn hˈʌndɹəd.",
+   "us_fallback": [],
+   "gb": "ʃˌiː skˈɔːd nˈInti ˈAt ˈWt ɒv wˈʌn hˈʌndɹəd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The bridge is 1,280 metres long.",
+   "us": "ðə bɹˈɪʤ ɪz wˈʌn θˈWzᵊnd tˈu hˈʌndɹəd ˈATi mˈiTəɹz lˈɔŋ.",
+   "us_fallback": [],
+   "gb": "ðə bɹˈɪʤ ɪz wˈʌn θˈWzᵊnd tˈuː hˈʌndɹəd ˈAti mˈiːtəz lˈɒŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The ticket costs $25.",
+   "us": "ðə tˈɪkət kˈɔsts twˈɛnti fˈIv dˈɑləɹz.",
+   "us_fallback": [],
+   "gb": "ðə tˈɪkɪt kˈɒsts twˈɛnti fˈIv dˈɒləz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I paid $3.50 for coffee.",
+   "us": "ˌI pˈAd θɹˈi dˈɑləɹz ænd fˈɪfti sˈɛnts fɔɹ kˈɔfi.",
+   "us_fallback": [],
+   "gb": "ˌI pˈAd θɹˈiː dˈɒləz and fˈɪfti sˈɛnts fɔː kˈɒfi.",
+   "gb_fallback": []
+  },
+  {
+   "text": "It costs £10.",
+   "us": "ˌɪt kˈɔsts tˈɛn pˈWndz.",
+   "us_fallback": [],
+   "gb": "ˌɪt kˈɒsts tˈɛn pˈWndz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The meal came to £7.99.",
+   "us": "ðə mˈil kˈAm tə sˈɛvən pˈWndz ænd nˈIndi nˈIn pˈɛns.",
+   "us_fallback": [],
+   "gb": "ðə mˈiːl kˈAm tə sˈɛvᵊn pˈWndz and nˈInti nˈIn pˈɛns.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Tickets are €40 each.",
+   "us": "tˈɪkəts ɑɹ fˈɔɹTi jˈʊɹOz ˈiʧ.",
+   "us_fallback": [],
+   "gb": "tˈɪkɪts ɑː fˈɔːti jˈʊəɹQz ˈiːʧ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He owes me $1,000.",
+   "us": "hˌi ˈOz mˌi wˈʌn θˈWzᵊnd dˈɑləɹz.",
+   "us_fallback": [],
+   "gb": "hˌiː ˈQz mˌiː wˈʌn θˈWzᵊnd dˈɒləz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "That will be $0.99, please.",
+   "us": "ðˈæt wɪl bi nˈIndi nˈIn sˈɛnts, plˈiz.",
+   "us_fallback": [],
+   "gb": "ðˈat wɪl biː nˈInti nˈIn sˈɛnts, plˈiːz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The house sold for $2,500,000.",
+   "us": "ðə hˈWs sˈOld fɔɹ tˈu mˈɪljᵊn fˈIv hˈʌndɹəd θˈWzᵊnd dˈɑləɹz.",
+   "us_fallback": [],
+   "gb": "ðə hˈWs sˈQld fɔː tˈuː mˈɪljən fˈIv hˈʌndɹəd θˈWzᵊnd dˈɒləz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She found $1 on the street.",
+   "us": "ʃˌi fˈWnd wˈʌn dˈɑləɹ ˌɔn ðə stɹˈit.",
+   "us_fallback": [],
+   "gb": "ʃˌiː fˈWnd wˈʌn dˈɒlə ˌɒn ðə stɹˈiːt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The fine was €150.",
+   "us": "ðə fˈIn wʌz wˈʌn hˈʌndɹəd fˈɪfti jˈʊɹOz.",
+   "us_fallback": [],
+   "gb": "ðə fˈIn wɒz wˈʌn hˈʌndɹəd fˈɪfti jˈʊəɹQz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The meeting starts at 10:30.",
+   "us": "ðə mˈiTɪŋ stˈɑɹts æt tˈɛn:θˈɜɹTi.",
+   "us_fallback": [
+    "10:30"
+   ],
+   "gb": "ðə mˈiːtɪŋ stˈɑːts at tˈɛn:θˈɜːti.",
+   "gb_fallback": [
+    "10:30"
+   ]
+  },
+  {
+   "text": "Wake me at 6:45 tomorrow.",
+   "us": "wˈAk mˌi æt sˈɪks:fˈɔɹTi fˈIv təmˈɑɹO.",
+   "us_fallback": [
+    "6:45"
+   ],
+   "gb": "wˈAk mˌiː at sˈɪks:fˈɔːti fˈIv tʊmˈɒɹQ.",
+   "gb_fallback": [
+    "6:45"
+   ]
+  },
+  {
+   "text": "The shop closes at 5pm.",
+   "us": "ðə ʃˈɑp klˈOzᵻz æt fˈIv pˌiˈɛm.",
+   "us_fallback": [],
+   "gb": "ðə ʃˈɒp klˈQzɪz at fˈIv pˌiːˈɛm.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Breakfast is served from 7am.",
+   "us": "bɹˈɛkfəst ɪz sˈɜɹvd fɹʌm sˈɛvən æm.",
+   "us_fallback": [],
+   "gb": "bɹˈɛkfəst ɪz sˈɜːvd fɹɒm sˈɛvᵊn am.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The film begins at 8:00 p.m.",
+   "us": "ðə fˈɪlm bəɡˈɪnz æt ˈAt:zˈiəɹO zˈiəɹO pˌiˈɛm",
+   "us_fallback": [
+    "8:00"
+   ],
+   "gb": "ðə fˈɪlm bɪɡˈɪnz at ˈAt:zˈiəɹQ zˈiəɹQ pˌiːˈɛm",
+   "gb_fallback": [
+    "8:00"
+   ]
+  },
+  {
+   "text": "Her birthday is on 4/7/1990.",
+   "us": "hˌɜɹ bˈɜɹθdˌA ɪz ˌɔn fˈɔɹ sˈɛvən nˌIntˈin nˈIndi.",
+   "us_fallback": [],
+   "gb": "hˌɜː bˈɜːθdA ɪz ˌɒn fˈɔː sˈɛvᵊn nˌIntˈiːn nˈInti.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The deadline is 12/31/2025.",
+   "us": "ðə dˈɛdlˌIn ɪz twˈɛlv θˈɜɹTi wˈʌn twˈɛnti twˈɛnti fˈIv.",
+   "us_fallback": [],
+   "gb": "ðə dˈɛdlIn ɪz twˈɛlv θˈɜːti wˈʌn twˈɛnti twˈɛnti fˈIv.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We met on March 3rd, 2019.",
+   "us": "wˌi mˈɛt ˌɔn mˈɑɹʧ θˈɜɹd, twˈɛnti nˌIntˈin.",
+   "us_fallback": [],
+   "gb": "wˌiː mˈɛt ˌɒn mˈɑːʧ θˈɜːd, twˈɛnti nˌIntˈiːn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The war ended on 8 May 1945.",
+   "us": "ðə wˈɔɹ ˈɛndᵻd ˌɔn ˈAt mˈA nˌIntˈin fˈɔɹTi fˈIv.",
+   "us_fallback": [],
+   "gb": "ðə wˈɔː ˈɛndɪd ˌɒn ˈAt mˈA nˌIntˈiːn fˈɔːti fˈIv.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The store opens on Monday, June 1st.",
+   "us": "ðə stˈɔɹ ˈOpᵊnz ˌɔn mˈʌndˌA, ʤˈun fˈɜɹst.",
+   "us_fallback": [],
+   "gb": "ðə stˈɔː ˈQpᵊnz ˌɒn mˈʌndA, ʤˈuːn fˈɜːst.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Mr. Smith met Mrs. Jones and Dr. Brown.",
+   "us": "mˈɪstəɹ smˈɪθ mˈɛt mˈɪsɪz ʤˈOnz ænd dˈɑktəɹ bɹˈWn.",
+   "us_fallback": [],
+   "gb": "mˈɪstə smˈɪθ mˈɛt mˈɪsɪz ʤˈQnz and dˈɒktə bɹˈWn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "St. Paul's Cathedral is in London.",
+   "us": "sənt. pˈɔlz kəθˈidɹəl ɪz ɪn lˈʌndən.",
+   "us_fallback": [
+    "Paul's",
+    "St."
+   ],
+   "gb": "sənt. pˈɔːlz kəθˈiːdɹᵊl ɪz ɪn lˈʌndən.",
+   "gb_fallback": [
+    "Paul's",
+    "St."
+   ]
+  },
+  {
+   "text": "Bring snacks, drinks, etc. to the party.",
+   "us": "bɹˈɪŋ snˈæks, dɹˈɪŋks, ɛtsˈɛTəɹə tə ðə pˈɑɹTi.",
+   "us_fallback": [],
+   "gb": "bɹˈɪŋ snˈaks, dɹˈɪŋks, ɛtsˈɛtəɹə tə ðə pˈɑːti.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Use a pen, e.g. a black one.",
+   "us": "jˈuz ɐ pˈɛn, ˌiʤˈi ɐ blˈæk wˈʌn.",
+   "us_fallback": [],
+   "gb": "jˈuːz ɐ pˈɛn, ˌiːʤˈiː ɐ blˈak wˈʌn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The answer, i.e. the right one, was simple.",
+   "us": "ði ˈænsəɹ, ˌIˈi ðə ɹˈIt wˈʌn, wʌz sˈɪmpəl.",
+   "us_fallback": [],
+   "gb": "ði ˈɑːnsə, ˌIˈiː ðə ɹˈIt wˈʌn, wɒz sˈɪmpᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Prof. Lee teaches at the university.",
+   "us": "pɹˈɑf lˈi tˈiʧᵻz æt ðə jˌunəvˈɜɹsəTi.",
+   "us_fallback": [],
+   "gb": "pɹˈɒf lˈiː tˈiːʧɪz at ðə jˌuːnɪvˈɜːsɪti.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The U.S. and the U.K. signed the treaty.",
+   "us": "ðə jˌuˈɛs ænd ðə jˌukˈA sˈInd ðə tɹˈiTi.",
+   "us_fallback": [],
+   "gb": "ðə jˌuːˈɛs and ðə jˌuːkˈA sˈInd ðə tɹˈiːti.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Salt & pepper are on the table.",
+   "us": "sˈɔlt ænd pˈɛpəɹ ɑɹ ˌɔn ðə tˈAbᵊl.",
+   "us_fallback": [],
+   "gb": "sˈɒlt and pˈɛpə ɑː ˌɒn ðə tˈAbᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Email me @ home.",
+   "us": "ˈimˌAl mˌi æt hˈOm.",
+   "us_fallback": [],
+   "gb": "ˈiːmAl mˌiː at hˈQm.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Two + two is four.",
+   "us": "tˈu plˈʌs tˈu ɪz fˈɔɹ.",
+   "us_fallback": [],
+   "gb": "tˈuː plˈʌs tˈuː ɪz fˈɔː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "It is 50% off today.",
+   "us": "ˌɪt ɪz fˈɪfti pəɹsˈɛnt ˈɔf tədˈA.",
+   "us_fallback": [],
+   "gb": "ˌɪt ɪz fˈɪfti pəsˈɛnt ˈɒf tədˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Rock & roll never dies.",
+   "us": "ɹˈɑk ænd ɹˈOl nˈɛvəɹ dˈIz.",
+   "us_fallback": [],
+   "gb": "ɹˈɒk and ɹˈQl nˈɛvə dˈIz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Jan. and Feb. are cold months.",
+   "us": "ʤˈæn. ænd fˈɛb. ɑɹ kˈOld mˈʌnθs.",
+   "us_fallback": [
+    "Feb.",
+    "Jan."
+   ],
+   "gb": "ʤˈan. and fˈɛb. ɑː kˈQld mˈʌnθs.",
+   "gb_fallback": [
+    "Feb.",
+    "Jan."
+   ]
+  },
+  {
+   "text": "The co. was founded by Jr. members.",
+   "us": "ðə kˈO wʌz fˈWndᵻd bI ʤˌAˈɑɹ. mˈɛmbəɹz.",
+   "us_fallback": [
+    "Jr."
+   ],
+   "gb": "ðə kˈQ wɒz fˈWndɪd bI ʤˌAˈɑː. mˈɛmbəz.",
+   "gb_fallback": [
+    "Jr."
+   ]
+  },
+  {
+   "text": "Lt. Dan saluted Capt. Miller.",
+   "us": "ˌɛltˈi. dˈæn səlˈuTᵻd kˈæpt. mˈɪləɹ.",
+   "us_fallback": [
+    "Capt.",
+    "Lt."
+   ],
+   "gb": "ˌɛltˈiː. dˈan səljˈuːtɪd kˈapt. mˈɪlə.",
+   "gb_fallback": [
+    "Capt.",
+    "Lt."
+   ]
+  },
+  {
+   "text": "NASA launched a new rocket.",
+   "us": "nˈæsə lˈɔnʧt ɐ nˈu ɹˈɑkət.",
+   "us_fallback": [],
+   "gb": "nˈasə lˈɔːnʧt ɐ njˈuː ɹˈɒkɪt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The FBI and the CIA work together.",
+   "us": "ði ˌɛfbˌiˈI ænd ðə sˌiˌIˈA wˈɜɹk təɡˈɛðəɹ.",
+   "us_fallback": [],
+   "gb": "ði ˌɛfbˌiːˈI and ðə sˌiːˌIˈA wˈɜːk təɡˈɛðə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She works for the BBC.",
+   "us": "ʃˌi wˈɜɹks fɔɹ ðə bˌibˌisˈi.",
+   "us_fallback": [],
+   "gb": "ʃˌiː wˈɜːks fɔː ðə bˌiːbˌiːsˈiː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The USA has fifty states.",
+   "us": "ðə jˌuˌɛsˈA hæz fˈɪfti stˈAts.",
+   "us_fallback": [],
+   "gb": "ðə jˌuːˌɛsˈA haz fˈɪfti stˈAts.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I sent the PDF by email.",
+   "us": "ˌI sˈɛnt ðə pˌidˌiˈɛf bI ˈimˌAl.",
+   "us_fallback": [],
+   "gb": "ˌI sˈɛnt ðə pˌiːdˌiːˈɛf bI ˈiːmAl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The CEO spoke at the AI conference.",
+   "us": "ðə sˌiˌiˈO spˈOk æt ði ˈAˌI kˈɑnfəɹəns.",
+   "us_fallback": [],
+   "gb": "ðə sˌiːˌiːˈQ spˈQk at ði ˈAˌI kˈɒnfəɹəns.",
+   "gb_fallback": []
+  },
+  {
+   "text": "UNESCO protects world heritage sites.",
+   "us": "junˈɛskO pɹətˈɛkts wˈɜɹld hˈɛɹəTɪʤ sˈIts.",
+   "us_fallback": [],
+   "gb": "juːnˈɛskQ pɹətˈɛkts wˈɜːld hˈɛɹɪtɪʤ sˈIts.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The DNA test came back negative.",
+   "us": "ðə dˌiˌɛnˈA tˈɛst kˈAm bˈæk nˈɛɡəTɪv.",
+   "us_fallback": [],
+   "gb": "ðə dˌiːˌɛnˈA tˈɛst kˈAm bˈak nˈɛɡətɪv.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He moved from NYC to LA.",
+   "us": "hˌi mˈuvd fɹʌm ˌɛnwˌIsˈi tʊ ˌɛlˈA.",
+   "us_fallback": [],
+   "gb": "hˌiː mˈuːvd fɹɒm ˌɛnwˌIsˈiː tʊ ˌɛlˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Turn on the TV, please.",
+   "us": "tˈɜɹn ˌɔn ðə tˌivˈi, plˈiz.",
+   "us_fallback": [],
+   "gb": "tˈɜːn ˌɒn ðə tˌiːvˈiː, plˈiːz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "WHY ARE YOU SHOUTING?",
+   "us": "wˈI ˈɑɹ jˈu ʃˈWTɪŋ?",
+   "us_fallback": [],
+   "gb": "wˈI ˈɑː jˈuː ʃˈWtɪŋ?",
+   "gb_fallback": []
+  },
+  {
+   "text": "The URL was too long.",
+   "us": "ðə jˌuˌɑɹˈɛl wʌz tˈu lˈɔŋ.",
+   "us_fallback": [],
+   "gb": "ðə jˌuːˌɑːˈɛl wɒz tˈuː lˈɒŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Our GPU and CPU both overheated.",
+   "us": "ˌWəɹ ʤˌipˌijˈu ænd sˌipˌijˈu bˈOθ ˌOvəɹhˈiTᵻd.",
+   "us_fallback": [],
+   "gb": "ˌWə ʤˌiːpˌiːjˈuː and sˌiːpˌiːjˈuː bˈQθ ˌQvəhˈiːtɪd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The HTML page loaded slowly.",
+   "us": "ði ˌAʧtˌiˌɛmˈɛl pˈAʤ lˈOdᵻd slˈOli.",
+   "us_fallback": [],
+   "gb": "ði ˌAʧtˌiːˌɛmˈɛl pˈAʤ lˈQdɪd slˈQli.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She has a PhD in physics.",
+   "us": "ʃˌi hæz ɐ pˌiˈAʧ dˈi ɪn fˈɪzɪks.",
+   "us_fallback": [
+    "PhD"
+   ],
+   "gb": "ʃˌiː haz ɐ pˌiːˈAʧ dˈiː ɪn fˈɪzɪks.",
+   "gb_fallback": [
+    "PhD"
+   ]
+  },
+  {
+   "text": "Shakespeare wrote Hamlet and Macbeth.",
+   "us": "ʃˈAkspˌɪɹ ɹˈOt hˈæmlət ænd məkbˈɛθ.",
+   "us_fallback": [],
+   "gb": "ʃˈAkspɪə ɹˈQt hˈamlɪt and məkbˈɛθ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Mozart was born in Salzburg.",
+   "us": "mˈOtsɑɹt wʌz bˈɔɹn ɪn sˈæltsbɜɹɡ.",
+   "us_fallback": [
+    "Salzburg",
+    "Mozart"
+   ],
+   "gb": "mˈQtsɑːt wɒz bˈɔːn ɪn sˈaltsbɜːɡ.",
+   "gb_fallback": [
+    "Salzburg",
+    "Mozart"
+   ]
+  },
+  {
+   "text": "We flew from Chicago to Tokyo.",
+   "us": "wˌi flˈu fɹʌm ʃɪkˈɑɡO tə tˈOkiˌO.",
+   "us_fallback": [],
+   "gb": "wˌiː flˈuː fɹɒm ʃɪkˈɑːɡQ tə tˈQkɪQ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Elizabeth and Margaret are sisters.",
+   "us": "əlˈɪzəbəθ ænd mˈɑɹɡɹət ɑɹ sˈɪstəɹz.",
+   "us_fallback": [
+    "Margaret"
+   ],
+   "gb": "ɪlˈɪzəbəθ and mˈɑːɡɹət ɑː sˈɪstəz.",
+   "gb_fallback": [
+    "Margaret",
+    "Elizabeth"
+   ]
+  },
+  {
+   "text": "The Amazon flows through Brazil.",
+   "us": "ði ˈæməzˌɑn flˈOz θɹu bɹəzˈɪl.",
+   "us_fallback": [],
+   "gb": "ði ˈaməzᵊn flˈQz θɹuː bɹəzˈɪl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Einstein developed the theory of relativity.",
+   "us": "ˈInstIn dəvˈɛləpt ðə θˈɪɹi ʌv ɹˌɛlətˈɪvəTi.",
+   "us_fallback": [],
+   "gb": "ˈInstIn dɪvˈɛləpt ðə θˈɪəɹi ɒv ɹˌɛlətˈɪvɪti.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Beethoven composed nine symphonies.",
+   "us": "bˈAtOvən kəmpˈOzd nˈIn sˈɪmfəniz.",
+   "us_fallback": [
+    "Beethoven"
+   ],
+   "gb": "bˈAtQvən kəmpˈQzd nˈIn sˈɪmfəniz.",
+   "gb_fallback": [
+    "Beethoven"
+   ]
+  },
+  {
+   "text": "Napoleon was defeated at Waterloo.",
+   "us": "nəpˈOliən wʌz dəfˈiTᵻd æt wˌɔTəɹlˈu.",
+   "us_fallback": [],
+   "gb": "nəpˈQlɪən wɒz dɪfˈiːtɪd at wˈɔːtəlˌuː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Leonardo painted the Mona Lisa.",
+   "us": "lˌiənˈɑɹdO pˈAntᵻd ðə mˈOnə lˈisə.",
+   "us_fallback": [],
+   "gb": "lɪənˈɑːdQ pˈAntɪd ðə mˈQnə lˈiːsə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Cleopatra ruled Egypt.",
+   "us": "klˌiəpˈætɹə ɹˈuld ˈiʤəpt.",
+   "us_fallback": [],
+   "gb": "klˌiːəpˈatɹə ɹˈuːld ˈiːʤɪpt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The Thames runs through London.",
+   "us": "ðə tˈɛmz ɹˈʌnz θɹu lˈʌndən.",
+   "us_fallback": [],
+   "gb": "ðə tˈɛmz ɹˈʌnz θɹuː lˈʌndən.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Siobhan and Niamh visited Dublin.",
+   "us": "ʃɪvˈɔn ænd nˈIəm vˈɪzɪTᵻd dˈʌblən.",
+   "us_fallback": [
+    "Niamh",
+    "Siobhan"
+   ],
+   "gb": "ʃɪvˈɔːn and nˈIəm vˈɪzɪtɪd dˈʌblɪn.",
+   "gb_fallback": [
+    "Niamh",
+    "Siobhan"
+   ]
+  },
+  {
+   "text": "Reykjavík is the capital of Iceland.",
+   "us": "ɹˈAkʤəvˌɪk ɪz ðə kˈæpəTᵊl ʌv ˈIslənd.",
+   "us_fallback": [
+    "Reykjavík"
+   ],
+   "gb": "ɹˈAkʤəvˌɪk ɪz ðə kˈapɪtᵊl ɒv ˈIslənd.",
+   "gb_fallback": [
+    "Reykjavík"
+   ]
+  },
+  {
+   "text": "Nguyen moved to Saigon.",
+   "us": "nˈujɛn mˈuvd tə sIɡˈɑn.",
+   "us_fallback": [
+    "Nguyen"
+   ],
+   "gb": "nˈuːjɛn mˈuːvd tə sIɡˈɒn.",
+   "gb_fallback": [
+    "Nguyen"
+   ]
+  },
+  {
+   "text": "Gandhi led India to independence.",
+   "us": "ɡˈɑndi lˈɛd ˈɪndiə tʊ ˌɪndəpˈɛndᵊns.",
+   "us_fallback": [
+    "Gandhi"
+   ],
+   "gb": "ɡˈɑːndi lˈɛd ˈɪndɪə tʊ ˌɪndɪpˈɛndᵊns.",
+   "gb_fallback": [
+    "Gandhi"
+   ]
+  },
+  {
+   "text": "Tchaikovsky wrote The Nutcracker.",
+   "us": "tˈiʧAkˈɑvski ɹˈOt ðə nˈʌtkɹˌækəɹ.",
+   "us_fallback": [
+    "Tchaikovsky"
+   ],
+   "gb": "tˈiːʧAkˈɒvski ɹˈQt ðə nˈʌtkɹˌakə.",
+   "gb_fallback": [
+    "Tchaikovsky"
+   ]
+  },
+  {
+   "text": "Dostoevsky wrote Crime and Punishment.",
+   "us": "dəstˈOvski ɹˈOt kɹˈIm ænd pˈʌnɪʃmᵊnt.",
+   "us_fallback": [
+    "Dostoevsky"
+   ],
+   "gb": "dəstˈQvski ɹˈQt kɹˈIm and pˈʌnɪʃmᵊnt.",
+   "gb_fallback": [
+    "Dostoevsky"
+   ]
+  },
+  {
+   "text": "Xochitl lives in Oaxaca.",
+   "us": "zˈɑʧɪTᵊl lˈɪvz ɪn wɑhˈɑkə.",
+   "us_fallback": [
+    "Xochitl"
+   ],
+   "gb": "zˈɒʧɪtᵊl lˈɪvz ɪn wəhˈɑːkə.",
+   "gb_fallback": [
+    "Xochitl"
+   ]
+  },
+  {
+   "text": "The Rhine flows into the North Sea.",
+   "us": "ðə ɹˈIn flˈOz ˈɪntu ðə nˈɔɹθ sˈi.",
+   "us_fallback": [],
+   "gb": "ðə ɹˈIn flˈQz ˈɪntuː ðə nˈɔːθ sˈiː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Joaquin Phoenix starred in the film.",
+   "us": "ʤˈOkwɪn fˈinɪks stˈɑɹd ɪn ðə fˈɪlm.",
+   "us_fallback": [
+    "Joaquin"
+   ],
+   "gb": "ʤˈQkwɪn fˈiːnɪks stˈɑːd ɪn ðə fˈɪlm.",
+   "gb_fallback": [
+    "Joaquin"
+   ]
+  },
+  {
+   "text": "I read the newspaper every day.",
+   "us": "ˌI ɹˈɛd ðə nˈuzpˌApəɹ ˈɛvəɹi dˈA.",
+   "us_fallback": [],
+   "gb": "ˌI ɹˈɛd ðə njˈuːzpApə ˈɛvəɹi dˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Yesterday I read a great book.",
+   "us": "jˈɛstəɹdˌA ˌI ɹˈɛd ɐ ɡɹˈAt bˈʊk.",
+   "us_fallback": [],
+   "gb": "jˈɛstədA ˌI ɹˈɛd ɐ ɡɹˈAt bˈʊk.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Lead the way, I will follow.",
+   "us": "lˈid ðə wˈA, ˌI wɪl fˈɑlO.",
+   "us_fallback": [],
+   "gb": "lˈiːd ðə wˈA, ˌI wɪl fˈɒlQ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The pipe was made of lead.",
+   "us": "ðə pˈIp wʌz mˌAd ʌv lˈid.",
+   "us_fallback": [],
+   "gb": "ðə pˈIp wɒz mˌAd ɒv lˈiːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "They live in a small house.",
+   "us": "ðˌA lˈɪv ɪn ɐ smˈɔl hˈWs.",
+   "us_fallback": [],
+   "gb": "ðˌA lˈɪv ɪn ɐ smˈɔːl hˈWs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We watched a live concert.",
+   "us": "wˌi wˈɑʧt ɐ lˈIv kˈɑnsəɹt.",
+   "us_fallback": [],
+   "gb": "wˌiː wˈɒʧt ɐ lˈIv kˈɒnsət.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The wind was strong today.",
+   "us": "ðə wˈɪnd wʌz stɹˈɔŋ tədˈA.",
+   "us_fallback": [],
+   "gb": "ðə wˈɪnd wɒz stɹˈɒŋ tədˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Wind the clock before bed.",
+   "us": "wˈInd ðə klˈɑk bəfˈɔɹ bˈɛd.",
+   "us_fallback": [],
+   "gb": "wˈInd ðə klˈɒk bɪfˈɔː bˈɛd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Please record the meeting.",
+   "us": "plˈiz ɹəkˈɔɹd ðə mˈiTɪŋ.",
+   "us_fallback": [],
+   "gb": "plˈiːz ɹɪkˈɔːd ðə mˈiːtɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She set a new world record.",
+   "us": "ʃˌi sˈɛt ɐ nˈu wˈɜɹld ɹˈɛkəɹd.",
+   "us_fallback": [],
+   "gb": "ʃˌiː sˈɛt ɐ njˈuː wˈɜːld ɹˈɛkɔːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He will present the award.",
+   "us": "hˌi wɪl pɹizˈɛnt ði əwˈɔɹd.",
+   "us_fallback": [],
+   "gb": "hˌiː wɪl pɹɪzˈɛnt ði əwˈɔːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I bought her a present.",
+   "us": "ˌI bˈɔt hɜɹ ɐ pɹˈɛzᵊnt.",
+   "us_fallback": [],
+   "gb": "ˌI bˈɔːt hɜː ɐ pɹˈɛzᵊnt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Do not object to the plan.",
+   "us": "dˈu nˌɑt əbʤˈɛkt tə ðə plˈæn.",
+   "us_fallback": [],
+   "gb": "dˈuː nˌɒt əbʤˈɛkt tə ðə plˈan.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The object fell from the shelf.",
+   "us": "ði ˈɑbʤəkt fˈɛl fɹʌm ðə ʃˈɛlf.",
+   "us_fallback": [],
+   "gb": "ði ˈɒbʤɛkt fˈɛl fɹɒm ðə ʃˈɛlf.",
+   "gb_fallback": []
+  },
+  {
+   "text": "A tear rolled down her cheek.",
+   "us": "ɐ tˈɪɹ ɹˈOld dˌWn hɜɹ ʧˈik.",
+   "us_fallback": [],
+   "gb": "ɐ tˈɪə ɹˈQld dˌWn hɜː ʧˈiːk.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Do not tear the paper.",
+   "us": "dˈu nˌɑt tˈɛɹ ðə pˈApəɹ.",
+   "us_fallback": [],
+   "gb": "dˈuː nˌɒt tˈɛː ðə pˈApə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Close the window, it is cold.",
+   "us": "klˈOz ðə wˈɪndO, ɪt ɪz kˈOld.",
+   "us_fallback": [],
+   "gb": "klˈQz ðə wˈɪndQ, ɪt ɪz kˈQld.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The shop is close to the station.",
+   "us": "ðə ʃˈɑp ɪz klˈOs tə ðə stˈAʃən.",
+   "us_fallback": [],
+   "gb": "ðə ʃˈɒp ɪz klˈQs tə ðə stˈAʃᵊn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The soldier was wounded in battle.",
+   "us": "ðə sˈOlʤəɹ wʌz wˈundᵻd ɪn bˈæTᵊl.",
+   "us_fallback": [],
+   "gb": "ðə sˈQlʤə wɒz wˈuːndɪd ɪn bˈatᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He wound the rope around the post.",
+   "us": "hˌi wˈWnd ðə ɹˈOp əɹˈWnd ðə pˈOst.",
+   "us_fallback": [],
+   "gb": "hˌiː wˈWnd ðə ɹˈQp əɹˈWnd ðə pˈQst.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Wait a minute, please.",
+   "us": "wˈAt ɐ mˈɪnət, plˈiz.",
+   "us_fallback": [],
+   "gb": "wˈAt ɐ mˈɪnɪt, plˈiːz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The details were minute.",
+   "us": "ðə dətˈAlz wɜɹ mInˈut.",
+   "us_fallback": [],
+   "gb": "ðə dˈiːtAlz wɜː mInjˈuːt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The desert is hot and dry.",
+   "us": "ðə dˈɛzəɹt ɪz hˈɑt ænd dɹˈI.",
+   "us_fallback": [],
+   "gb": "ðə dˈɛzət ɪz hˈɒt and dɹˈI.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Do not desert your friends.",
+   "us": "dˈu nˌɑt dəzˈɜɹt jʊɹ fɹˈɛndz.",
+   "us_fallback": [],
+   "gb": "dˈuː nˌɒt dɪzˈɜːt jɔː fɹˈɛndz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I used to live in Paris.",
+   "us": "ˌI jˈust tə lˈɪv ɪn pˈɛɹəs.",
+   "us_fallback": [],
+   "gb": "ˌI jˈuːst tə lˈɪv ɪn pˈaɹɪs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We used the old map.",
+   "us": "wˌi jˈuzd ði ˈOld mˈæp.",
+   "us_fallback": [],
+   "gb": "wˌiː jˈuːzd ði ˈQld mˈap.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Can you use this tool?",
+   "us": "kˌæn ju jˈuz ðɪs tˈul?",
+   "us_fallback": [],
+   "gb": "kˌan juː jˈuːz ðɪs tˈuːl?",
+   "gb_fallback": []
+  },
+  {
+   "text": "There is no use crying.",
+   "us": "ðˌɛɹ ɪz nˈO jˈus kɹˈIɪŋ.",
+   "us_fallback": [],
+   "gb": "ðˌɛː ɪz nˈQ jˈuːs kɹˈIɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The bass guitar was loud.",
+   "us": "ðə bˈæs ɡətˈɑɹ wʌz lˈWd.",
+   "us_fallback": [],
+   "gb": "ðə bˈas ɡɪtˈɑː wɒz lˈWd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He caught a bass in the lake.",
+   "us": "hˌi kˈɔt ɐ bˈæs ɪn ðə lˈAk.",
+   "us_fallback": [],
+   "gb": "hˌiː kˈɔːt ɐ bˈas ɪn ðə lˈAk.",
+   "gb_fallback": []
+  },
+  {
+   "text": "They refuse to pay.",
+   "us": "ðˌA ɹəfjˈuz tə pˈA.",
+   "us_fallback": [],
+   "gb": "ðˌA ɹɪfjˈuːz tə pˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Take out the refuse.",
+   "us": "tˈAk ˈWt ðə ɹˈɛfjˌus.",
+   "us_fallback": [],
+   "gb": "tˈAk ˈWt ðə ɹˈɛfjuːs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Does the doe have fawns?",
+   "us": "dˈʌz ðə dˈO hæv fˈɔnz?",
+   "us_fallback": [],
+   "gb": "dˈʌz ðə dˈQ hav fˈɔːnz?",
+   "gb_fallback": []
+  },
+  {
+   "text": "The dove dove into the bushes.",
+   "us": "ðə dˈʌv dˈOv ˈɪntu ðə bˈʊʃᵻz.",
+   "us_fallback": [],
+   "gb": "ðə dˈʌv dˈQv ˈɪntuː ðə bˈʊʃɪz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Please produce your ticket.",
+   "us": "plˈiz pɹədˈus jʊɹ tˈɪkət.",
+   "us_fallback": [],
+   "gb": "plˈiːz pɹədjˈuːs jɔː tˈɪkɪt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We buy fresh produce at the market.",
+   "us": "wˌi bˈI fɹˈɛʃ pɹˈOdˌus æt ðə mˈɑɹkət.",
+   "us_fallback": [],
+   "gb": "wˌiː bˈI fɹˈɛʃ pɹˈɒdjuːs at ðə mˈɑːkɪt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Content is king.",
+   "us": "kˈɑntɛnt ɪz kˈɪŋ.",
+   "us_fallback": [],
+   "gb": "kˈɒntɛnt ɪz kˈɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She was content with the result.",
+   "us": "ʃˌi wʌz kəntˈɛnt wɪð ðə ɹəzˈʌlt.",
+   "us_fallback": [],
+   "gb": "ʃˌiː wɒz kəntˈɛnt wɪð ðə ɹɪzˈʌlt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Polish the Polish silver.",
+   "us": "pˈOlɪʃ ðə pˈOlɪʃ sˈɪlvəɹ.",
+   "us_fallback": [],
+   "gb": "pˈQlɪʃ ðə pˈQlɪʃ sˈɪlvə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The invalid had an invalid ticket.",
+   "us": "ði ˈɪnvəlɪd hæd ɐn ɪnvˈælɪd tˈɪkət.",
+   "us_fallback": [],
+   "gb": "ði ˈɪnvəlɪd had ɐn ɪnvˈalɪd tˈɪkɪt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I can't believe it's already Friday.",
+   "us": "ˌI kˈænt bəlˈiv ɪts ˌɔlɹˈɛdi fɹˈIdˌA.",
+   "us_fallback": [],
+   "gb": "ˌI kˈɑːnt bɪlˈiːv ɪts ɔːlɹˈɛdi fɹˈIdA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We'll see what they've done.",
+   "us": "wˌil sˈi wˌʌt ðAv dˈʌn.",
+   "us_fallback": [],
+   "gb": "wˌiːl sˈiː wˌɒt ðAv dˈʌn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She's sure he'd agree.",
+   "us": "ʃˌiz ʃˈʊɹ hid əɡɹˈi.",
+   "us_fallback": [],
+   "gb": "ʃˌiːz ʃˈʊə hiːd əɡɹˈiː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "You're right, it isn't easy.",
+   "us": "jˌʊɹ ɹˈIt, ɪt ˈɪzᵊnt ˈizi.",
+   "us_fallback": [],
+   "gb": "jˌɔː ɹˈIt, ɪt ˈɪzᵊnt ˈiːzi.",
+   "gb_fallback": []
+  },
+  {
+   "text": "They won't come and we shouldn't wait.",
+   "us": "ðˌA wOnt kˈʌm ænd wi ʃˈʊdᵊnt wˈAt.",
+   "us_fallback": [],
+   "gb": "ðˌA wQnt kˈʌm and wiː ʃˈʊdᵊnt wˈAt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Let's go to John's house.",
+   "us": "lˈɛts ɡˌO tə ʤˈɑnz hˈWs.",
+   "us_fallback": [],
+   "gb": "lˈɛts ɡˌQ tə ʤˈɒnz hˈWs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The dog's bone and the cats' toys are here.",
+   "us": "ðə dˈɔɡz bˈOn ænd ðə kˈæts tˈYz ɑɹ hˈɪɹ.",
+   "us_fallback": [],
+   "gb": "ðə dˈɒɡz bˈQn and ðə kˈats tˈYz ɑː hˈɪə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I'm tired but I'll keep going.",
+   "us": "ˌIm tˈIəɹd bˌʌt ˌIl kˈip ɡˈOɪŋ.",
+   "us_fallback": [],
+   "gb": "ˌIm tˈIəd bˌʌt ˌIl kˈiːp ɡˈQɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Who's there? It's me.",
+   "us": "hˌuz ðˈɛɹ? ˌɪts mˌi.",
+   "us_fallback": [],
+   "gb": "hˌuːz ðˈɛː? ˌɪts mˌiː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "That's the children's playground.",
+   "us": "ðˈæts ðə ʧˈɪldɹᵊnz plˈAɡɹˌWnd.",
+   "us_fallback": [],
+   "gb": "ðˈats ðə ʧˈɪldɹᵊnz plˈAɡɹWnd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "It was a well-known fact.",
+   "us": "ˌɪt wʌz ɐ wˌɛlnˈOn fˈækt.",
+   "us_fallback": [],
+   "gb": "ˌɪt wɒz ɐ wˌɛlnˈQn fˈakt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The state-of-the-art system failed.",
+   "us": "ðə stˈAtʌvðiˈɑɹt sˈɪstəm fˈAld.",
+   "us_fallback": [],
+   "gb": "ðə stˈAtɒvðiˈɑːt sˈɪstɪm fˈAld.",
+   "gb_fallback": []
+  },
+  {
+   "text": "My mother-in-law is visiting.",
+   "us": "mˌI mˈʌðəɹənlˌɔ ɪz vˈɪzɪTɪŋ.",
+   "us_fallback": [],
+   "gb": "mˌI mˈʌðəɹɪnlɔː ɪz vˈɪzɪtɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Wait... what did you say?",
+   "us": "wˈAt... wˌʌt dˈɪd ju sˈA?",
+   "us_fallback": [],
+   "gb": "wˈAt... wˌɒt dˈɪd juː sˈA?",
+   "gb_fallback": []
+  },
+  {
+   "text": "He said, \"Come here!\"",
+   "us": "hˌi sˈɛd, “kˈʌm hˈɪɹ!”",
+   "us_fallback": [],
+   "gb": "hˌiː sˈɛd, “kˈʌm hˈɪə!”",
+   "gb_fallback": []
+  },
+  {
+   "text": "The plan (if it works) is brilliant.",
+   "us": "ðə plˈæn (ɪf ɪt wˈɜɹks) ɪz bɹˈɪljənt.",
+   "us_fallback": [],
+   "gb": "ðə plˈan (ɪf ɪt wˈɜːks) ɪz bɹˈɪljᵊnt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She paused — then smiled.",
+   "us": "ʃˌi pˈɔzd — ðˈɛn smˈIld.",
+   "us_fallback": [],
+   "gb": "ʃˌiː pˈɔːzd — ðˈɛn smˈIld.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Stop! Look! Listen!",
+   "us": "stˈɑp! lˈʊk! lˈɪsᵊn!",
+   "us_fallback": [],
+   "gb": "stˈɒp! lˈʊk! lˈɪsᵊn!",
+   "gb_fallback": []
+  },
+  {
+   "text": "Is it true? Really?",
+   "us": "ˌɪz ɪt tɹˈu? ɹˈiᵊli?",
+   "us_fallback": [],
+   "gb": "ˌɪz ɪt tɹˈuː? ɹˈɪəli?",
+   "gb_fallback": []
+  },
+  {
+   "text": "Twenty-one people came to the twenty-first party.",
+   "us": "twˌɛntiwˈʌn pˈipᵊl kˈAm tə ðə twˈɛntifˌɜɹst pˈɑɹTi.",
+   "us_fallback": [],
+   "gb": "twˈɛntiwˌʌn pˈiːpᵊl kˈAm tə ðə twˈɛntifˌɜːst pˈɑːti.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The flibbertigibbet chattered all day.",
+   "us": "ðə flˌɪbəɹTiʤˈɪbət ʧˈæTəɹd ˈɔl dˈA.",
+   "us_fallback": [],
+   "gb": "ðə flˈɪbətɪʤˌɪbɪt ʧˈatəd ˈɔːl dˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Antidisestablishmentarianism is a long word.",
+   "us": "ˌæntidˌɪsəstˌæblɪʃməntˈɛɹiənˌɪzəm ɪz ɐ lˈɔŋ wˈɜɹd.",
+   "us_fallback": [],
+   "gb": "ˌantɪdˌɪsɪstˌablɪʃmᵊntˈɛːɹɪənɪzəm ɪz ɐ lˈɒŋ wˈɜːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Kjarni runs transformer models locally.",
+   "us": "kˈAʤˈɑɹni ɹˈʌnz tɹænsfˈɔɹməɹ mˈɑdᵊlz lˈOkəli.",
+   "us_fallback": [
+    "Kjarni"
+   ],
+   "gb": "kˈAʤˈɑːni ɹˈʌnz tɹansfˈɔːmə mˈɒdᵊlz lˈQkəli.",
+   "gb_fallback": [
+    "Kjarni"
+   ]
+  },
+  {
+   "text": "The zorblax glimmered in the dark.",
+   "us": "ðə zˈɔɹblæks ɡlˈɪməɹd ɪn ðə dˈɑɹk.",
+   "us_fallback": [
+    "zorblax"
+   ],
+   "gb": "ðə zˈɔːblaks ɡlˈɪməd ɪn ðə dˈɑːk.",
+   "gb_fallback": [
+    "zorblax"
+   ]
+  },
+  {
+   "text": "Supercalifragilisticexpialidocious!",
+   "us": "sˌupəɹkˌæləfɹˌæʤəlˌɪstɪkˌɛkspiˌælədˈOʃəs!",
+   "us_fallback": [],
+   "gb": "sˌuːpəkalɪfɹˌaʤɪlɪstɪkˌɛkspɪalɪdˈQʃəs!",
+   "gb_fallback": []
+  },
+  {
+   "text": "The quokka smiled at the camera.",
+   "us": "ðə kwˈɑkə smˈIld æt ðə kˈæməɹə.",
+   "us_fallback": [],
+   "gb": "ðə kwˈɒkə smˈIld at ðə kˈaməɹə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Defenestration is an unusual word.",
+   "us": "difˌɛnəstɹˈAʃən ɪz ɐn ˌʌnjˈuʒəwəl wˈɜɹd.",
+   "us_fallback": [],
+   "gb": "dˌiːfɛnɪstɹˈAʃᵊn ɪz ɐn ʌnjˈuːʒʊəl wˈɜːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The chatbot hallucinated an answer.",
+   "us": "ðə ʧˈætbˌɑt həlˈusnˌATᵻd ɐn ˈænsəɹ.",
+   "us_fallback": [],
+   "gb": "ðə ʧˈatbɒt həlˈuːsɪnAtɪd ɐn ˈɑːnsə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Grok the concept before you code it.",
+   "us": "ɡɹˈɑk ðə kˈɑnsˌɛpt bəfˈɔɹ ju kˈOd ɪt.",
+   "us_fallback": [],
+   "gb": "ɡɹˈɒk ðə kˈɒnsɛpt bɪfˈɔː juː kˈQd ɪt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The snollygoster lied again.",
+   "us": "ðə snˈɑliɡˌɑstəɹ lˈId əɡˈɛn.",
+   "us_fallback": [],
+   "gb": "ðə snˈɒlɪɡɒstə lˈId əɡˈɛn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We ate bibimbap and pho for dinner.",
+   "us": "wˌi ˈAt bˈibɪmbˌɑp ænd fˈʌ fɔɹ dˈɪnəɹ.",
+   "us_fallback": [],
+   "gb": "wˌiː ˈAt bˈiːbɪmbap and fˈɜː fɔː dˈɪnə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The axolotl regenerated its limb.",
+   "us": "ði ˈæksəlˌɑTᵊl ɹiʤˈɛnəɹˌATᵻd ɪts lˈɪm.",
+   "us_fallback": [],
+   "gb": "ði ˈaksəlɒtᵊl ɹɪʤˈɛnəɹAtɪd ɪts lˈɪm.",
+   "gb_fallback": []
+  },
+  {
+   "text": "His sesquipedalian style annoyed readers.",
+   "us": "hˌɪz sˌɛskwəpədˈAljən stˈIl ənˈYd ɹˈidəɹz.",
+   "us_fallback": [],
+   "gb": "hˌɪz sˌɛskwɪpɪdˈAlɪən stˈIl ənˈYd ɹˈiːdəz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The petrichor after rain is lovely.",
+   "us": "ðə pˈɛtɹIkˌɔɹ ˈæftəɹ ɹˈAn ɪz lˈʌvli.",
+   "us_fallback": [],
+   "gb": "ðə pˈɛtɹIkɔː ˈɑːftə ɹˈAn ɪz lˈʌvli.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She googled the word floccinaucinihilipilification.",
+   "us": "ʃˌi ɡˈuɡᵊld ðə wˈɜɹd flˌɑksinˌɑsinˌɪhəlipˌɪləfəkˈAʃən.",
+   "us_fallback": [],
+   "gb": "ʃˌiː ɡˈuːɡᵊld ðə wˈɜːd flˌɒksɪnɔːsɪnˌɪhɪlɪpˌɪlɪfɪkˈAʃᵊn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "On July 4th, 1776, 56 men signed the Declaration.",
+   "us": "ˌɔn ʤəlˈI fˈɔɹθ, sˌɛvəntˈin sˈɛvənti sˈɪks, fˈɪfti sˈɪks mˈɛn sˈInd ðə dˌɛkləɹˈAʃən.",
+   "us_fallback": [],
+   "gb": "ˌɒn ʤʊlˈI fˈɔːθ, sˌɛvntˈiːn sˈɛvnti sˈɪks, fˈɪfti sˈɪks mˈɛn sˈInd ðə dˌɛkləɹˈAʃᵊn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The iPhone 15 costs about $799.",
+   "us": "ði ˈIfˌOn fˌɪftˈin kˈɔsts əbˈWt sˈɛvən hˈʌndɹəd nˈIndi nˈIn dˈɑləɹz.",
+   "us_fallback": [],
+   "gb": "ði ˈIfˌQn fˌɪftˈiːn kˈɒsts əbˈWt sˈɛvᵊn hˈʌndɹəd nˈInti nˈIn dˈɒləz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Dr. Who travelled 900 years in the TARDIS.",
+   "us": "dˈɑktəɹ hˌu tɹˈævəld nˈIn hˈʌndɹəd jˈɪɹz ɪn ðə tˈɑɹdəs.",
+   "us_fallback": [],
+   "gb": "dˈɒktə hˌuː tɹˈavld nˈIn hˈʌndɹəd jˈɪəz ɪn ðə tˈɑːdɪs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "In 3 days, 2 hours and 15 minutes we leave.",
+   "us": "ɪn θɹˈi dˈAz, tˈu ˈWəɹz ænd fˌɪftˈin mˈɪnəts wi lˈiv.",
+   "us_fallback": [],
+   "gb": "ɪn θɹˈiː dˈAz, tˈuː ˈWəz and fˌɪftˈiːn mˈɪnɪts wiː lˈiːv.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The 747 landed at 3:15 a.m. at JFK.",
+   "us": "ðə sˈɛvən hˈʌndɹəd fˈɔɹTi sˈɛvən lˈændᵻd æt θɹˈi:fˈɪftin ˌAˈɛm æt ʤˌAˌɛfkˈA.",
+   "us_fallback": [
+    "3:15"
+   ],
+   "gb": "ðə sˈɛvᵊn hˈʌndɹəd fˈɔːti sˈɛvᵊn lˈandɪd at θɹˈiː:fˈɪftiːn ˌAˈɛm at ʤˌAˌɛfkˈA.",
+   "gb_fallback": [
+    "3:15"
+   ]
+  },
+  {
+   "text": "Version 2.0 fixed 37 bugs.",
+   "us": "vˈɜɹʒən tˈu fˈɪkst θˈɜɹTi sˈɛvən bˈʌɡz.",
+   "us_fallback": [],
+   "gb": "vˈɜːʃᵊn tˈuː fˈɪkst θˈɜːti sˈɛvᵊn bˈʌɡz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Mix 2 cups of flour with 1.5 cups of milk.",
+   "us": "mˈɪks tˈu kˈʌps ʌv flˈWəɹ wɪð wˈʌn pYnt fˈIv kˈʌps ʌv mˈɪlk.",
+   "us_fallback": [],
+   "gb": "mˈɪks tˈuː kˈʌps ɒv flˈWə wɪð wˈʌn pYnt fˈIv kˈʌps ɒv mˈɪlk.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The COVID-19 pandemic began in 2019.",
+   "us": "ðə kˈOvˌɪd nˌIntˈin pændˈɛmɪk bəɡˈæn ɪn twˈɛnti nˌIntˈin.",
+   "us_fallback": [],
+   "gb": "ðə kˈQvɪd nˌIntˈiːn pandˈɛmɪk bɪɡˈan ɪn twˈɛnti nˌIntˈiːn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She earned €3,200 in March.",
+   "us": "ʃˌi ˈɜɹnd θɹˈi θˈWzᵊnd tˈu hˈʌndɹəd jˈʊɹOz ɪn mˈɑɹʧ.",
+   "us_fallback": [],
+   "gb": "ʃˌiː ˈɜːnd θɹˈiː θˈWzᵊnd tˈuː hˈʌndɹəd jˈʊəɹQz ɪn mˈɑːʧ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "World War II ended in 1945.",
+   "us": "wˈɜɹld wˈɔɹ ˌIˈI ˈɛndᵻd ɪn nˌIntˈin fˈɔɹTi fˈIv.",
+   "us_fallback": [],
+   "gb": "wˈɜːld wˈɔː ˌIˈI ˈɛndɪd ɪn nˌIntˈiːn fˈɔːti fˈIv.",
+   "gb_fallback": []
+  },
+  {
+   "text": "King Henry VIII had six wives.",
+   "us": "kˈɪŋ hˈɛnɹi vˌiˌIˌIˈI hæd sˈɪks wˈIvz.",
+   "us_fallback": [],
+   "gb": "kˈɪŋ hˈɛnɹi vˌiːˌIˌIˈI had sˈɪks wˈIvz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Apollo 11 landed on the Moon in 1969.",
+   "us": "əpˈɑlO əlˈɛvᵊn lˈændᵻd ˌɔn ðə mˈun ɪn nˌIntˈin sˈɪksti nˈIn.",
+   "us_fallback": [],
+   "gb": "əpˈɒlQ ɪlˈɛvᵊn lˈandɪd ˌɒn ðə mˈuːn ɪn nˌIntˈiːn sˈɪksti nˈIn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The A380 seats 525 passengers.",
+   "us": "ði ˈA θɹˈi ˈATi sˈits fˈIv hˈʌndɹəd twˈɛnti fˈIv pˈæsᵊnʤəɹz.",
+   "us_fallback": [],
+   "gb": "ði ˈA θɹˈiː ˈAti sˈiːts fˈIv hˈʌndɹəd twˈɛnti fˈIv pˈasɪnʤəz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "My Wi-Fi password is long.",
+   "us": "mˌI wˈIfˌI pˈæswˌɜɹd ɪz lˈɔŋ.",
+   "us_fallback": [],
+   "gb": "mˌI wˈIfˌI pˈɑːswəːd ɪz lˈɒŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The B-52 flew over the base.",
+   "us": "ðə bˈi fˈɪfti tˈu flˈu ˈOvəɹ ðə bˈAs.",
+   "us_fallback": [],
+   "gb": "ðə bˈiː fˈɪfti tˈuː flˈuː ˈQvə ðə bˈAs.",
+   "gb_fallback": []
+  }
+ ],
+ "held_out": [
+  {
+   "text": "The farmer will lead the cows to the barn.",
+   "us": "ðə fˈɑɹməɹ wɪl lˈid ðə kˈWz tə ðə bˈɑɹn.",
+   "us_fallback": [],
+   "gb": "ðə fˈɑːmə wɪl lˈiːd ðə kˈWz tə ðə bˈɑːn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She read every letter twice before she answered.",
+   "us": "ʃˌi ɹˈɛd ˈɛvəɹi lˈɛTəɹ twˈIs bəfˈɔɹ ʃi ˈænsəɹd.",
+   "us_fallback": [],
+   "gb": "ʃˌiː ɹˈɛd ˈɛvəɹi lˈɛtə twˈIs bɪfˈɔː ʃiː ˈɑːnsəd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Please read the instructions carefully.",
+   "us": "plˈiz ɹˈid ði ɪnstɹˈʌkʃənz kˈɛɹfᵊli.",
+   "us_fallback": [],
+   "gb": "plˈiːz ɹˈiːd ði ɪnstɹˈʌkʃᵊnz kˈɛːfʊli.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The wind blew the leaves across the yard.",
+   "us": "ðə wˈɪnd blˈu ðə lˈivz əkɹˈɔs ðə jˈɑɹd.",
+   "us_fallback": [],
+   "gb": "ðə wˈɪnd blˈuː ðə lˈiːvz əkɹˈɒs ðə jˈɑːd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We need to wind up this meeting soon.",
+   "us": "wˌi nˈid tə wˈInd ˌʌp ðɪs mˈiTɪŋ sˈun.",
+   "us_fallback": [],
+   "gb": "wˌiː nˈiːd tə wˈInd ˌʌp ðɪs mˈiːtɪŋ sˈuːn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "They live near the river and swim every summer.",
+   "us": "ðˌA lˈɪv nˌɪɹ ðə ɹˈɪvəɹ ænd swˈɪm ˈɛvəɹi sˈʌməɹ.",
+   "us_fallback": [],
+   "gb": "ðˌA lˈɪv nˌɪə ðə ɹˈɪvə and swˈɪm ˈɛvəɹi sˈʌmə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The band played live on the radio last night.",
+   "us": "ðə bˈænd plˈAd lˈIv ˌɔn ðə ɹˈAdiO lˈæst nˈIt.",
+   "us_fallback": [],
+   "gb": "ðə bˈand plˈAd lˈIv ˌɒn ðə ɹˈAdɪQ lˈɑːst nˈIt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He will record a new album next year.",
+   "us": "hˌi wɪl ɹəkˈɔɹd ɐ nˈu ˈælbəm nˈɛkst jˈɪɹ.",
+   "us_fallback": [],
+   "gb": "hˌiː wɪl ɹɪkˈɔːd ɐ njˈuː ˈalbəm nˈɛkst jˈɪə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The record shows a steady rise in prices.",
+   "us": "ðə ɹˈɛkəɹd ʃˈOz ɐ stˈɛdi ɹˈIz ɪn pɹˈIsᵻz.",
+   "us_fallback": [],
+   "gb": "ðə ɹˈɛkɔːd ʃˈQz ɐ stˈɛdi ɹˈIz ɪn pɹˈIsɪz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I object to the way he spoke to her.",
+   "us": "ˌI əbʤˈɛkt tə ðə wˈA hi spˈOk tə hˌɜɹ.",
+   "us_fallback": [],
+   "gb": "ˌI əbʤˈɛkt tə ðə wˈA hiː spˈQk tə hˌɜː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Each object in the room had a label.",
+   "us": "ˈiʧ ˈɑbʤəkt ɪn ðə ɹˈum hæd ɐ lˈAbəl.",
+   "us_fallback": [],
+   "gb": "ˈiːʧ ˈɒbʤɛkt ɪn ðə ɹˈuːm had ɐ lˈAbᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The doctor tried to close the wound quickly.",
+   "us": "ðə dˈɑktəɹ tɹˈId tə klˈOz ðə wˈund kwˈɪkli.",
+   "us_fallback": [],
+   "gb": "ðə dˈɒktə tɹˈId tə klˈQz ðə wˈuːnd kwˈɪkli.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Keep your friends close and your enemies closer.",
+   "us": "kˈip jʊɹ fɹˈɛndz klˈOs ænd jʊɹ ˈɛnəmiz klˈOsəɹ.",
+   "us_fallback": [],
+   "gb": "kˈiːp jɔː fɹˈɛndz klˈQs and jɔː ˈɛnɪmiz klˈQsə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The bow of the ship cut through the waves.",
+   "us": "ðə bˈO ʌv ðə ʃˈɪp kˈʌt θɹu ðə wˈAvz.",
+   "us_fallback": [],
+   "gb": "ðə bˈQ ɒv ðə ʃˈɪp kˈʌt θɹuː ðə wˈAvz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She tied a red bow on the present.",
+   "us": "ʃˌi tˈId ɐ ɹˈɛd bˈO ˌɔn ðə pɹˈɛzᵊnt.",
+   "us_fallback": [],
+   "gb": "ʃˌiː tˈId ɐ ɹˈɛd bˈQ ˌɒn ðə pɹˈɛzᵊnt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Take a bow after the performance.",
+   "us": "tˈAk ɐ bˈO ˈæftəɹ ðə pəɹfˈɔɹməns.",
+   "us_fallback": [],
+   "gb": "tˈAk ɐ bˈQ ˈɑːftə ðə pəfˈɔːməns.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The sow and her piglets slept in the mud.",
+   "us": "ðə sˈW ænd hɜɹ pˈɪɡləts slˈɛpt ɪn ðə mˈʌd.",
+   "us_fallback": [],
+   "gb": "ðə sˈW and hɜː pˈɪɡlɪts slˈɛpt ɪn ðə mˈʌd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Farmers sow their seeds in the spring.",
+   "us": "fˈɑɹməɹz sˈO ðɛɹ sˈidz ɪn ðə spɹˈɪŋ.",
+   "us_fallback": [],
+   "gb": "fˈɑːməz sˈQ ðɛː sˈiːdz ɪn ðə spɹˈɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "A row of houses stood along the street.",
+   "us": "ɐ ɹˈO ʌv hˈWsᵻz stˈʊd əlˈɔŋ ðə stɹˈit.",
+   "us_fallback": [],
+   "gb": "ɐ ɹˈQ ɒv hˈWsɪz stˈʊd əlˈɒŋ ðə stɹˈiːt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "They had a row about the money.",
+   "us": "ðˌA hæd ɐ ɹˈO əbˈWt ðə mˈʌni.",
+   "us_fallback": [],
+   "gb": "ðˌA had ɐ ɹˈQ əbˈWt ðə mˈʌni.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The judge will sentence him on Friday.",
+   "us": "ðə ʤˈʌʤ wɪl sˈɛntᵊns hˌɪm ˌɔn fɹˈIdˌA.",
+   "us_fallback": [],
+   "gb": "ðə ʤˈʌʤ wɪl sˈɛntᵊns hˌɪm ˌɒn fɹˈIdA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We have 15 minutes left.",
+   "us": "wˌi hæv fˌɪftˈin mˈɪnəts lˈɛft.",
+   "us_fallback": [],
+   "gb": "wˌiː hav fˌɪftˈiːn mˈɪnɪts lˈɛft.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The recipe needs 2.5 cups of rice.",
+   "us": "ðə ɹˈɛsəpˌi nˈidz tˈu pYnt fˈIv kˈʌps ʌv ɹˈIs.",
+   "us_fallback": [],
+   "gb": "ðə ɹˈɛsɪpi nˈiːdz tˈuː pYnt fˈIv kˈʌps ɒv ɹˈIs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Our team won 4 games in a row.",
+   "us": "ˌWəɹ tˈim wˈʌn fˈɔɹ ɡˈAmz ɪn ɐ ɹˈO.",
+   "us_fallback": [],
+   "gb": "ˌWə tˈiːm wˈʌn fˈɔː ɡˈAmz ɪn ɐ ɹˈQ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He paid $45.50 for the jacket.",
+   "us": "hˌi pˈAd fˈɔɹTi fˈIv dˈɑləɹz ænd fˈɪfti sˈɛnts fɔɹ ðə ʤˈækət.",
+   "us_fallback": [],
+   "gb": "hˌiː pˈAd fˈɔːti fˈIv dˈɒləz and fˈɪfti sˈɛnts fɔː ðə ʤˈakɪt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The hotel charges £120 a night.",
+   "us": "ðə hOtˈɛl ʧˈɑɹʤᵻz wˈʌn hˈʌndɹəd twˈɛnti pˈWndz ɐ nˈIt.",
+   "us_fallback": [],
+   "gb": "ðə hˌQtˈɛl ʧˈɑːʤɪz wˈʌn hˈʌndɹəd twˈɛnti pˈWndz ɐ nˈIt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The project took 18 months to finish.",
+   "us": "ðə pɹˈɑʤˌɛkt tˈʊk ˌAtˈin mˈʌnθs tə fˈɪnəʃ.",
+   "us_fallback": [],
+   "gb": "ðə pɹˈɒʤɛkt tˈʊk ˌAtˈiːn mˈʌnθs tə fˈɪnɪʃ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "In 1492 Columbus sailed across the ocean.",
+   "us": "ɪn fˌɔɹtˈin nˈIndi tˈu kəlˈʌmbəs sˈAld əkɹˈɔs ði ˈOʃən.",
+   "us_fallback": [],
+   "gb": "ɪn fˌɔːtˈiːn nˈInti tˈuː kəlˈʌmbəs sˈAld əkɹˈɒs ði ˈQʃᵊn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The 2nd floor has a great view.",
+   "us": "ðə sˈɛkənd flˈɔɹ hæz ɐ ɡɹˈAt vjˈu.",
+   "us_fallback": [],
+   "gb": "ðə sˈɛkᵊnd flˈɔː haz ɐ ɡɹˈAt vjˈuː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "About 75% of the votes were counted.",
+   "us": "əbˈWt sˈɛvənti fˈIv pəɹsˈɛnt ʌv ðə vˈOts wɜɹ kˈWntᵻd.",
+   "us_fallback": [],
+   "gb": "əbˈWt sˈɛvnti fˈIv pəsˈɛnt ɒv ðə vˈQts wɜː kˈWntɪd.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The concert hall seats 2,300 people.",
+   "us": "ðə kˈɑnsəɹt hˈɔl sˈits tˈu θˈWzᵊnd θɹˈi hˈʌndɹəd pˈipᵊl.",
+   "us_fallback": [],
+   "gb": "ðə kˈɒnsət hˈɔːl sˈiːts tˈuː θˈWzᵊnd θɹˈiː hˈʌndɹəd pˈiːpᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "My phone battery is at 9 percent.",
+   "us": "mˌI fˈOn bˈæTəɹi ɪz æt nˈIn pəɹsˈɛnt.",
+   "us_fallback": [],
+   "gb": "mˌI fˈQn bˈatəɹi ɪz at nˈIn pəsˈɛnt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The museum opened in 1903.",
+   "us": "ðə mjuzˈiəm ˈOpᵊnd ɪn nˌIntˈin ˈO θɹˈi.",
+   "us_fallback": [],
+   "gb": "ðə mjuːzˈiːəm ˈQpᵊnd ɪn nˌIntˈiːn ˈQ θɹˈiː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She ran the race in 3.75 seconds less than last year.",
+   "us": "ʃˌi ɹˈæn ðə ɹˈAs ɪn θɹˈi pYnt sˈɛvən fˈIv sˈɛkəndz lˈɛs ðən lˈæst jˈɪɹ.",
+   "us_fallback": [],
+   "gb": "ʃˌiː ɹˈan ðə ɹˈAs ɪn θɹˈiː pYnt sˈɛvᵊn fˈIv sˈɛkᵊndz lˈɛs ðən lˈɑːst jˈɪə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Room 205 is down the hall.",
+   "us": "ɹˈum tˈu hˈʌndɹəd fˈIv ɪz dˌWn ðə hˈɔl.",
+   "us_fallback": [],
+   "gb": "ɹˈuːm tˈuː hˈʌndɹəd fˈIv ɪz dˌWn ðə hˈɔːl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Mrs. Patel teaches maths and science.",
+   "us": "mˈɪsɪz pətˈɛl tˈiʧᵻz mˈæθs ænd sˈIəns.",
+   "us_fallback": [
+    "Patel"
+   ],
+   "gb": "mˈɪsɪz pətˈɛl tˈiːʧɪz mˈaθs and sˈIəns.",
+   "gb_fallback": [
+    "Patel"
+   ]
+  },
+  {
+   "text": "Dr. Garcia will see you now.",
+   "us": "dˈɑktəɹ ɡɑɹsˈiə wɪl sˈi ju nˈW.",
+   "us_fallback": [
+    "Garcia"
+   ],
+   "gb": "dˈɒktə ɡˈɑːsiə wɪl sˈiː juː nˈW.",
+   "gb_fallback": [
+    "Garcia"
+   ]
+  },
+  {
+   "text": "The UN held a summit in Geneva.",
+   "us": "ðə jˌuˈɛn hˈɛld ɐ sˈʌmət ɪn ʤənˈivə.",
+   "us_fallback": [],
+   "gb": "ðə jˌuːˈɛn hˈɛld ɐ sˈʌmɪt ɪn ʤɪnˈiːvə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "I bought a new SSD for my laptop.",
+   "us": "ˌI bˈɔt ɐ nˈu ˌɛsˌɛsdˈi fɔɹ mI lˈæptˌɑp.",
+   "us_fallback": [],
+   "gb": "ˌI bˈɔːt ɐ njˈuː ˌɛsˌɛsdˈiː fɔː mI lˈaptɒp.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The NHS employs over a million people.",
+   "us": "ði ˌɛnˌAʧˈɛs ɪmplˈYz ˈOvəɹ ɐ mˈɪljᵊn pˈipᵊl.",
+   "us_fallback": [],
+   "gb": "ði ˌɛnˌAʧˈɛs ɪmplˈYz ˈQvə ɐ mˈɪljən pˈiːpᵊl.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We drove from Boston to Philadelphia.",
+   "us": "wˌi dɹˈOv fɹʌm bˈɔstən tə fˌɪlədˈɛlfiə.",
+   "us_fallback": [],
+   "gb": "wˌiː dɹˈQv fɹɒm bˈɒstən tə fˌɪlədˈɛlfɪə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The Sahara is the largest hot desert.",
+   "us": "ðə səhˈɛɹə ɪz ðə lˈɑɹʤᵻst hˈɑt dˈɛzəɹt.",
+   "us_fallback": [],
+   "gb": "ðə səhˈɑːɹə ɪz ðə lˈɑːʤɪst hˈɒt dˈɛzət.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Vienna is famous for its coffee houses.",
+   "us": "vˌiˈɛnə ɪz fˈAməs fɔɹ ɪts kˈɔfi hˈWsᵻz.",
+   "us_fallback": [],
+   "gb": "vɪˈɛnə ɪz fˈAməs fɔː ɪts kˈɒfi hˈWsɪz.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Mumbai is a busy city.",
+   "us": "mʊmbˈI ɪz ɐ bˈɪzi sˈɪTi.",
+   "us_fallback": [],
+   "gb": "mʊmbˈI ɪz ɐ bˈɪzi sˈɪti.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The Pacific Ocean is very deep.",
+   "us": "ðə pəsˈɪfɪk ˈOʃən ɪz vˈɛɹi dˈip.",
+   "us_fallback": [],
+   "gb": "ðə pəsˈɪfɪk ˈQʃᵊn ɪz vˈɛɹi dˈiːp.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Don't forget to lock the door.",
+   "us": "dˈOnt fəɹɡˈɛt tə lˈɑk ðə dˈɔɹ.",
+   "us_fallback": [],
+   "gb": "dˈQnt fəɡˈɛt tə lˈɒk ðə dˈɔː.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She'll be here in a minute.",
+   "us": "ʃˌil bi hˈɪɹ ɪn ɐ mˈɪnət.",
+   "us_fallback": [],
+   "gb": "ʃˌiːl biː hˈɪə ɪn ɐ mˈɪnɪt.",
+   "gb_fallback": []
+  },
+  {
+   "text": "We've finished the first draft.",
+   "us": "wˌiv fˈɪnəʃt ðə fˈɜɹst dɹˈæft.",
+   "us_fallback": [],
+   "gb": "wˌiːv fˈɪnɪʃt ðə fˈɜːst dɹˈɑːft.",
+   "gb_fallback": []
+  },
+  {
+   "text": "It's been a long day.",
+   "us": "ˌɪts bɪn ɐ lˈɔŋ dˈA.",
+   "us_fallback": [],
+   "gb": "ˌɪts biːn ɐ lˈɒŋ dˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "They'd rather stay at home.",
+   "us": "ðˌAd ɹˈæðəɹ stˈA æt hˈOm.",
+   "us_fallback": [],
+   "gb": "ðˌAd ɹˈɑːðə stˈA at hˈQm.",
+   "gb_fallback": []
+  },
+  {
+   "text": "The old-fashioned clock ticked loudly.",
+   "us": "ði ˌOldfˈæʃənd klˈɑk tˈɪkt lˈWdli.",
+   "us_fallback": [],
+   "gb": "ði ˌQldfˈaʃᵊnd klˈɒk tˈɪkt lˈWdli.",
+   "gb_fallback": []
+  },
+  {
+   "text": "He's a self-taught musician.",
+   "us": "hˌiz ɐ sˌɛlftˈɔt mjuzˈɪʃən.",
+   "us_fallback": [],
+   "gb": "hˌiːz ɐ sˌɛlftˈɔːt mjuːzˈɪʃᵊn.",
+   "gb_fallback": []
+  },
+  {
+   "text": "My brother-in-law lives in Texas.",
+   "us": "mˌI bɹˈʌðəɹənlˌɔ lˈIvz ɪn tˈɛksəs.",
+   "us_fallback": [],
+   "gb": "mˌI bɹˈʌðəɹɪnlɔː lˈIvz ɪn tˈɛksəs.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Wow! That was amazing.",
+   "us": "wˈW! ðˈæt wʌz əmˈAzɪŋ.",
+   "us_fallback": [],
+   "gb": "wˈW! ðˈat wɒz əmˈAzɪŋ.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Are you coming with us?",
+   "us": "ˌɑɹ ju kˈʌmɪŋ wɪð ˌʌs?",
+   "us_fallback": [],
+   "gb": "ˌɑː juː kˈʌmɪŋ wɪð ˌʌs?",
+   "gb_fallback": []
+  },
+  {
+   "text": "The answer is simple: work harder.",
+   "us": "ði ˈænsəɹ ɪz sˈɪmpəl: wˈɜɹk hˈɑɹdəɹ.",
+   "us_fallback": [],
+   "gb": "ði ˈɑːnsə ɪz sˈɪmpᵊl: wˈɜːk hˈɑːdə.",
+   "gb_fallback": []
+  },
+  {
+   "text": "She said, \"I will be there.\"",
+   "us": "ʃˌi sˈɛd, “ˌI wɪl bi ðˈɛɹ.”",
+   "us_fallback": [],
+   "gb": "ʃˌiː sˈɛd, “ˌI wɪl biː ðˈɛː.”",
+   "gb_fallback": []
+  },
+  {
+   "text": "The results (see below) were mixed.",
+   "us": "ðə ɹəzˈʌlts (sˈi bəlˈO) wɜɹ mˈɪkst.",
+   "us_fallback": [],
+   "gb": "ðə ɹɪzˈʌlts (sˈiː bɪlˈQ) wɜː mˈɪkst.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Rain, sleet and snow fell all day.",
+   "us": "ɹˈAn, slˈit ænd snˈO fˈɛl ˈɔl dˈA.",
+   "us_fallback": [],
+   "gb": "ɹˈAn, slˈiːt and snˈQ fˈɛl ˈɔːl dˈA.",
+   "gb_fallback": []
+  },
+  {
+   "text": "Everyone loved the new playground.",
+   "us": "ˈɛvɹiwən lˈʌvd ðə nˈu plˈAɡɹˌWnd.",
+   "us_fallback": [],
+   "gb": "ˈɛvɹɪwʌn lˈʌvd ðə njˈuː plˈAɡɹWnd.",
+   "gb_fallback": []
+  }
+ ]
+}

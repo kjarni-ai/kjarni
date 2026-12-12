@@ -1,4 +1,6 @@
 pub mod models;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod tts;
 
 pub use models::cross_encoder::CrossEncoder;
 pub use models::sentence_encoder::{BertConfig, DistilBertConfig, MpnetConfig, SentenceEncoder};

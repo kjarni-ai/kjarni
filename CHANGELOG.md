@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.1
 
 - **English text to Kokoro's phonemes.** `EnglishG2p` (in `kjarni-models`,
   `tts::g2p`) is misaki, the G2P Kokoro was trained with, in Rust, American
@@ -33,7 +33,7 @@
   on one thread is from itself on many (35 to 59 dB). On an i7-13700 it
   speaks 66 seconds in 14, as fast as PyTorch on the same CPU.
   `kjarni speak`, the bindings and the GPU come later. The registry names it
-  `kokoro-82m`; its download is not published yet (#396).
+  `kokoro-82m`, from kjarni-ai/Kokoro-82M on Hugging Face (#396).
 
 - **Word to IPA from every binding and the CLI.** byt5-g2p, CharsiuG2P's
   grapheme-to-phoneme model for about 100 languages, now has a call of its

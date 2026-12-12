@@ -90,6 +90,16 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
+        ModelArchitecture::Kokoro => {
+            return Err(ChatError::IncompatibleModel {
+                model: cli_name.to_string(),
+                reason: format!(
+                    "Model architecture '{}' turns phonemes into speech and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            });
+        }
+
         ModelArchitecture::Whisper | ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
@@ -130,6 +140,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
         // These shouldn't happen given the architecture check above, but be explicit
         ModelTask::Embedding
         | ModelTask::SpeakerDiarization
+        | ModelTask::TextToSpeech
         | ModelTask::ImageEmbedding
         | ModelTask::ReRanking
         | ModelTask::Classification

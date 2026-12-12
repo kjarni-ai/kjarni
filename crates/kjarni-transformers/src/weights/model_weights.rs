@@ -149,6 +149,32 @@ impl ModelWeights {
             });
         }
 
+        // One file `torch.save` wrote, as Kokoro ships `kokoro-v1_0.pth`; a
+        // config.json beside it is read if there is one.
+        if path.is_file()
+            && matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("pth" | "pt" | "bin")
+            )
+        {
+            let loader = Box::new(crate::weights::PyTorchLoader::new(path)?)
+                as Box<dyn WeightLoader + Send + Sync>;
+            let config_json = path
+                .parent()
+                .and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok())
+                .unwrap_or_else(|| "{}".to_string());
+            return Ok(Self {
+                inner: Arc::new(ModelWeightsInner {
+                    loader,
+                    config_json,
+                    is_gguf: false,
+                    shared: Default::default(),
+                    conversions: Default::default(),
+                    open: Default::default(),
+                }),
+            });
+        }
+
         if path.is_dir() {
             if path.join("model.safetensors").exists()
                 || path.join("model.safetensors.index.json").exists()

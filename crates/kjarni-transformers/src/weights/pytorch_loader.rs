@@ -268,10 +268,13 @@ struct TensorRef {
 }
 
 /// The tensors of a state dict, by name. Parameters nested in modules come
-/// out under the same dotted names `state_dict()` gives them.
+/// out under the same dotted names `state_dict()` gives them. A file that
+/// holds one tensor, as `torch.save(tensor)` writes, gives it the empty name.
 fn tensors_of(value: Value) -> Result<Vec<(String, TensorRef)>> {
-    let Value::Dict(items) = value else {
-        bail!("the pickle is not a state dict but {}", value.kind());
+    let items = match value {
+        Value::Dict(items) => items,
+        Value::Tensor(t) => return Ok(vec![(String::new(), t)]),
+        other => bail!("the pickle is not a state dict but {}", other.kind()),
     };
     let mut out = Vec::new();
     for (k, v) in items {

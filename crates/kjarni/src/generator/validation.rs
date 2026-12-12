@@ -44,6 +44,16 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
+        ModelArchitecture::Kokoro => {
+            return Err(GeneratorError::InvalidModel(
+                cli_name.to_string(),
+                format!(
+                    "{} turns phonemes into speech and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            ));
+        }
+
         ModelArchitecture::Whisper | ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),

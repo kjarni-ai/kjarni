@@ -108,6 +108,10 @@ fn main() -> Result<()> {
         Ok(())
     };
 
+    // How long decode alone takes: it is what an edit has to wait for.
+    let t = std::time::Instant::now();
+    let _ = model.decode(&base, style, Noise::Seed(7))?;
+    println!("decode took {:.0} ms", t.elapsed().as_secs_f64() * 1e3);
     render("1_original", &base)?;
 
     // Flat pitch: every voiced frame at the mean.

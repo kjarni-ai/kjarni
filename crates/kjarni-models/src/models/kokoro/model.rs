@@ -80,6 +80,43 @@ pub struct Prosody {
     pub text: Array2<f32>,
 }
 
+impl Prosody {
+    /// The same prosody with each token lasting `durations` frames: a token's
+    /// F0 and energy are stretched or squeezed (nearest value) to its new
+    /// length, so the arrays stay consistent with the durations and
+    /// [`KokoroModel::decode`] accepts the result.
+    pub fn with_durations(&self, durations: &[usize]) -> Result<Prosody> {
+        ensure!(
+            durations.len() == self.durations.len(),
+            "{} durations for {} tokens",
+            durations.len(),
+            self.durations.len()
+        );
+        ensure!(
+            durations.iter().all(|&d| d >= 1),
+            "a token needs at least one frame"
+        );
+        let total: usize = durations.iter().sum();
+        let mut f0 = Vec::with_capacity(2 * total);
+        let mut energy = Vec::with_capacity(2 * total);
+        let mut pos = 0;
+        for (&old, &new) in self.durations.iter().zip(durations) {
+            for k in 0..2 * new {
+                let i = pos + k * old / new;
+                f0.push(self.f0[i]);
+                energy.push(self.energy[i]);
+            }
+            pos += 2 * old;
+        }
+        Ok(Prosody {
+            durations: durations.to_vec(),
+            f0,
+            energy,
+            text: self.text.clone(),
+        })
+    }
+}
+
 /// What [`KokoroModel::synthesize`] computed.
 #[derive(Debug, Clone)]
 pub struct Synthesis {

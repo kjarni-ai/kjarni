@@ -461,8 +461,8 @@ pub enum Commands {
     Mcp,
 
     /// Serve Kjarni over HTTP with an OpenAI-compatible API: chat, completions,
-    /// embeddings and speech-to-text, plus reranking, classification,
-    /// translation, summarization and entity recognition.
+    /// embeddings, speech-to-text and speech synthesis, plus reranking,
+    /// classification, translation, summarization and entity recognition.
     ///
     /// Any OpenAI client works by pointing its base URL at
     /// http://127.0.0.1:8080/v1. A request picks a model by its Kjarni name,
@@ -514,6 +514,10 @@ pub enum Commands {
         /// Default model for /v1/ner
         #[arg(long, value_name = "MODEL")]
         ner: Option<String>,
+
+        /// Default model for /v1/audio/speech
+        #[arg(long, value_name = "MODEL")]
+        speak: Option<String>,
 
         /// Load the models named by the flags above before taking requests,
         /// instead of on their first request

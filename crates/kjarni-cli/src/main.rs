@@ -249,6 +249,7 @@ async fn main() -> Result<()> {
             translate,
             summarize,
             ner,
+            speak,
             preload,
             api_key,
             cors,
@@ -269,6 +270,7 @@ async fn main() -> Result<()> {
                 (Endpoint::Translate, &translate),
                 (Endpoint::Summarize, &summarize),
                 (Endpoint::Ner, &ner),
+                (Endpoint::Speak, &speak),
             ];
             let preload = if preload {
                 named
@@ -289,6 +291,7 @@ async fn main() -> Result<()> {
                 translate: translate.or(defaults.translate),
                 summarize: summarize.unwrap_or(defaults.summarize),
                 ner: ner.unwrap_or(defaults.ner),
+                speak: speak.unwrap_or(defaults.speak),
             };
             let api_key = api_key
                 .or_else(|| std::env::var("KJARNI_API_KEY").ok())

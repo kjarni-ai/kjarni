@@ -9,7 +9,10 @@ use anyhow::{Context, Result, anyhow, bail, ensure};
 use kjarni_transformers::models::registry::{
     ModelArchitecture, ModelType, WeightsFormat, download_model_files, get_default_cache_dir,
 };
-use kjarni_transformers::{linear_layer::LinearLayer, weights::ModelWeights};
+use kjarni_transformers::{
+    linear_layer::LinearLayer,
+    weights::{ModelWeights, SafeTensorsLoader},
+};
 use ndarray::{Array2, ArrayView1, ArrayView2, Axis, s};
 
 use super::albert::Albert;
@@ -477,12 +480,15 @@ fn tensor_names(weights: &ModelWeights) -> Result<Vec<String>> {
 }
 
 /// Voices by name: tensors in the voices file, or files in `voices/`.
+#[cfg(not(target_arch = "wasm32"))]
 fn find_voices(dir: &Path, file: &str) -> Result<BTreeMap<String, VoiceFile>> {
     let mut voices = BTreeMap::new();
     let file = dir.join(file);
     if file.exists() {
         let weights = ModelWeights::new(&file)?;
-        for tensor in tensor_names(&weights).with_context(|| format!("reading {}", file.display()))? {
+        for tensor in
+            tensor_names(&weights).with_context(|| format!("reading {}", file.display()))?
+        {
             voices.insert(
                 tensor.clone(),
                 VoiceFile {

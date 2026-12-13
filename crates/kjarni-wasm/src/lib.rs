@@ -835,6 +835,94 @@ impl WasmTranscriber {
     }
 }
 
+// ─── WasmSpeaker ─────────────────────────────────────────────────
+
+/// Text to speech with Kokoro, on the CPU, in the page.
+///
+/// Loaded from bytes fetched separately, since there is no `.kjq` container for
+/// Kokoro yet: `config.json`'s text, `model.safetensors`, and the voices file
+/// `kjarni-ai/Kokoro-82M` ships beside them. Speaks phonemes, not English
+/// text: there is no English G2P in the browser yet either, so get phonemes
+/// from the native library, the CLI (`kjarni speak --show-phonemes`) or a
+/// server first.
+#[wasm_bindgen]
+pub struct WasmSpeaker {
+    model: kjarni_models::models::kokoro::KokoroModel,
+}
+
+#[wasm_bindgen]
+impl WasmSpeaker {
+    /// Loads Kokoro from its weights and voices, in memory.
+    #[wasm_bindgen]
+    pub fn load(config_json: &str, weights: &[u8], voices: &[u8]) -> Result<WasmSpeaker, JsValue> {
+        WasmSpeaker::load_core(config_json, weights, voices)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Phonemes spoken in `voice` at `speed` (above 1 is faster; 0 or below
+    /// uses 1), 24 kHz mono samples. The same phonemes, voice, speed and seed
+    /// give the same audio.
+    #[wasm_bindgen]
+    pub fn speak_phonemes(
+        &self,
+        phonemes: &str,
+        voice: &str,
+        speed: f32,
+        seed: u64,
+    ) -> Result<Vec<f32>, JsValue> {
+        self.speak_phonemes_core(phonemes, voice, speed, seed)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// The voices found in the voices file, by name: `"af_heart"`,
+    /// `"bm_george"` and the rest.
+    #[wasm_bindgen]
+    pub fn voices(&self) -> Vec<String> {
+        self.model.voices().map(str::to_string).collect()
+    }
+
+    /// Samples per second of the audio `speak_phonemes` gives.
+    #[wasm_bindgen]
+    pub fn sample_rate(&self) -> u32 {
+        self.model.sample_rate()
+    }
+}
+
+/// Kokoro's logic, in plain Rust: see [`WasmClassifier`]'s note on why.
+impl WasmSpeaker {
+    pub fn load_core(config_json: &str, weights: &[u8], voices: &[u8]) -> anyhow::Result<Self> {
+        let t0 = now_ms();
+        let model =
+            kjarni_models::models::kokoro::KokoroModel::from_bytes(config_json, weights, voices)?;
+        klog!("WasmSpeaker::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmSpeaker { model })
+    }
+
+    pub fn speak_phonemes_core(
+        &self,
+        phonemes: &str,
+        voice: &str,
+        speed: f32,
+        seed: u64,
+    ) -> anyhow::Result<Vec<f32>> {
+        let t0 = now_ms();
+        let voice = self.model.voice(voice)?;
+        let speed = if speed > 0.0 { speed } else { 1.0 };
+        let synthesis = self.model.synthesize(
+            phonemes,
+            &voice,
+            speed,
+            kjarni_models::models::kokoro::Noise::Seed(seed),
+        )?;
+        klog!(
+            "WasmSpeaker::speak_phonemes: {:.1}s of audio in {:.1}ms",
+            synthesis.audio.len() as f32 / self.model.sample_rate() as f32,
+            now_ms() - t0
+        );
+        Ok(synthesis.audio)
+    }
+}
+
 // ─── WasmChat ────────────────────────────────────────────────────
 
 /// A local language model running in the browser.

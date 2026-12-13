@@ -1,10 +1,13 @@
 //! Kokoro-82M: phonemes and a voice to 24 kHz speech, on the CPU.
 
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::bail;
 use std::collections::BTreeMap;
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, ensure};
 #[cfg(not(target_arch = "wasm32"))]
 use kjarni_transformers::models::registry::{
     ModelArchitecture, ModelType, WeightsFormat, download_model_files, get_default_cache_dir,
@@ -24,6 +27,7 @@ use super::text_encoder::TextEncoder;
 
 /// The file holding every voice, one tensor each, where config.json does not
 /// name it with `voices_name`.
+#[cfg(not(target_arch = "wasm32"))]
 const VOICES_FILE: &str = "voices.safetensors";
 
 /// Where a voice is: a tensor of this name in a loaded set of weights, the

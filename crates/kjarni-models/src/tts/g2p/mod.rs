@@ -21,7 +21,9 @@ mod tests;
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::Path;
 
-use anyhow::{Context, Result};
+#[cfg(not(target_arch = "wasm32"))]
+use anyhow::Context;
+use anyhow::Result;
 
 use lexicon::{CONSONANTS, Dictionaries, Lexicon, PRIMARY, apply_stress, is_vowel, stress_weight};
 use token::{Token, TokenContext, subtokenize, tokenize};

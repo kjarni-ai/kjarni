@@ -28,6 +28,12 @@
   checks it against PyTorch natively (on lavapipe in CI) and in the browser,
   and `run-gpu.mjs` takes `KJARNI_WEBGPU=native` to use the machine's GPU
   rather than SwiftShader.
+- **GPU memory is freed straight away in the browser.** The GPU tensor pool
+  destroys the buffers it lets go of, once the frame that used them has been
+  submitted, rather than dropping them. In the browser a dropped wgpu buffer
+  waits for JavaScript's garbage collector, so a model whose shapes change
+  from call to call, as Kokoro's do with every edit, ran WebGPU out of memory
+  after a few calls.
 - **Kokoro decodes about three times faster in the browser.** The decoder's
   convolutions now use Kjarni's own SIMD128 matrix kernel in the wasm build,
   as the other browser models do; the general-purpose one they used ran at

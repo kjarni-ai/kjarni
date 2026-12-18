@@ -175,6 +175,7 @@ impl Chat {
         if let Some(tokens) = builder.context_tokens {
             gen_builder = gen_builder.context_tokens(tokens);
         }
+        gen_builder = gen_builder.fallback(builder.fallback);
         if let Some(bytes) = builder.free_memory {
             gen_builder = gen_builder.free_memory(bytes);
         }
@@ -594,6 +595,12 @@ impl Chat {
     /// Get the device the model is running on.
     pub fn device(&self) -> Device {
         self.generator.device()
+    }
+
+    /// The weights this chat was loaded from: which build, at what precision,
+    /// from where, and on which device.
+    pub fn weights(&self) -> &crate::generator::LoadedWeights {
+        self.generator.weights()
     }
 
     /// Get the context window size.

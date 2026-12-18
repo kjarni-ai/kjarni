@@ -57,7 +57,7 @@ pub use crate::translator::Translator;
 // Re-export core types
 pub use kjarni_transformers::WgpuContext;
 pub use kjarni_transformers::models::base::DType;
-pub use kjarni_transformers::models::{ModelArchitecture, ModelTask, ModelType};
+pub use kjarni_transformers::models::{ModelArchitecture, ModelTask, ModelType, WeightsBuild};
 pub use kjarni_transformers::traits::Device;
 
 // Weight loaders, so `kjarni inspect` can read a file's own description of itself

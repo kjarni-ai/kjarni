@@ -248,10 +248,17 @@ namespace Kjarni
         /// <paramref name="cpuMoe"/> takes precedence.</param>
         /// <param name="cpuEmbeddings">With the GPU, keep the token embedding table in RAM and look
         /// tokens up on the CPU. Qwen 3.5 models for now.</param>
+        /// <param name="fallback">With the GPU, when the model would not fit in free VRAM, load its
+        /// GGUF on the GPU instead, and if that would not fit either, run on the CPU. A build named in
+        /// the model name (<c>-full</c>, <c>-gguf</c>) is kept and only the device changes.
+        /// <see cref="WeightsName"/>, <see cref="OnGpu"/> and <see cref="FallbackReason"/> say what
+        /// was chosen.</param>
+        /// <param name="freeMemory">Free VRAM in bytes for <paramref name="fallback"/> to decide by;
+        /// 0 asks <c>nvidia-smi</c>. When neither is known the model loads as asked.</param>
         public Chat(string? model, string? systemPrompt = null, ChatMode mode = ChatMode.Default,
                      bool quiet = false, string? device = null, bool quantized = false,
                      string? modelPath = null, bool cpuMoe = false, int nCpuMoe = 0,
-                     bool cpuEmbeddings = false)
+                     bool cpuEmbeddings = false, bool fallback = false, long freeMemory = 0)
         {
             if (model == null && modelPath == null)
                 throw new ArgumentException("Chat needs a model name or a modelPath");
@@ -285,7 +292,9 @@ namespace Kjarni
                     systemPtr = Marshal.StringToCoTaskMemUTF8(systemPrompt);
                     config.SystemPrompt = systemPtr;
                 }
-                Native.CheckError(Native.kjarni_chat_new(ref config, out _handle));
+                Native.CheckError(fallback
+                    ? Native.kjarni_chat_new_fitted(ref config, (ulong)Math.Max(0, freeMemory), out _handle)
+                    : Native.kjarni_chat_new(ref config, out _handle));
             }
             finally
             {
@@ -295,11 +304,20 @@ namespace Kjarni
             }
         }
 
+        /// <summary>The constructor without the fallback options, for programs built against it.</summary>
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public Chat(string? model, string? systemPrompt, ChatMode mode, bool quiet, string? device,
+                     bool quantized, string? modelPath, bool cpuMoe, int nCpuMoe, bool cpuEmbeddings)
+            : this(model, systemPrompt, mode, quiet, device, quantized, modelPath, cpuMoe, nCpuMoe,
+                   cpuEmbeddings, false, 0)
+        {
+        }
+
         /// <summary>The constructor without the placement options, for programs built against it.</summary>
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public Chat(string? model, string? systemPrompt, ChatMode mode, bool quiet, string? device,
                      bool quantized, string? modelPath)
-            : this(model, systemPrompt, mode, quiet, device, quantized, modelPath, false, 0, false)
+            : this(model, systemPrompt, mode, quiet, device, quantized, modelPath, false, 0, false, false, 0)
         {
         }
 
@@ -545,6 +563,80 @@ namespace Kjarni
                 {
                     Marshal.FreeHGlobal(buf);
                 }
+            }
+        }
+
+        /// <summary>
+        /// The name that loads exactly the weights this chat runs, such as <c>qwen3.5-4b-gguf</c>
+        /// or <c>qwen3.5-4b-full</c>; for a model loaded by path, its folder or file name.
+        /// </summary>
+        public string WeightsName
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return ReadText(Native.kjarni_chat_weights_name);
+            }
+        }
+
+        /// <summary>
+        /// The precision of the weights on disk: a GGUF's quantisation, such as <c>Q4_K_M</c>, or
+        /// the original weights' type, such as <c>BF16</c>; empty when unknown.
+        /// </summary>
+        public string WeightsPrecision
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return ReadText(Native.kjarni_chat_weights_precision);
+            }
+        }
+
+        /// <summary>Whether this chat runs a GGUF rather than the original weights.</summary>
+        public bool IsGguf
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return Native.kjarni_chat_weights_is_gguf(_handle) != 0;
+            }
+        }
+
+        /// <summary>
+        /// Why this chat runs other weights or another device than asked for, when it was made with
+        /// <c>fallback</c> and fell back; empty otherwise.
+        /// </summary>
+        public string FallbackReason
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return ReadText(Native.kjarni_chat_fallback_reason);
+            }
+        }
+
+        /// <summary>Whether this chat runs on the GPU.</summary>
+        public bool OnGpu
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return Native.kjarni_chat_on_gpu(_handle) != 0;
+            }
+        }
+
+        private string ReadText(Func<IntPtr, IntPtr, UIntPtr, UIntPtr> read)
+        {
+            var needed = (int)read(_handle, IntPtr.Zero, UIntPtr.Zero);
+            var buf = Marshal.AllocHGlobal(needed + 1);
+            try
+            {
+                read(_handle, buf, (UIntPtr)(needed + 1));
+                return Marshal.PtrToStringUTF8(buf) ?? "";
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
             }
         }
 

@@ -4,7 +4,7 @@ import json
 import os
 from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple, Union
 from ctypes import (
-    c_void_p, c_char_p, c_int, c_int32, c_int64, c_float, c_size_t, c_bool, byref, POINTER, Structure,
+    c_void_p, c_char_p, c_int, c_int32, c_int64, c_uint64, c_float, c_size_t, c_bool, byref, POINTER, Structure,
     CFUNCTYPE, create_string_buffer,
 )
 
@@ -51,6 +51,10 @@ _lib.kjarni_generation_config_default.restype = KjarniGenerationConfig
 _lib.kjarni_generation_config_default.argtypes = []
 _lib.kjarni_chat_new.restype = c_int
 _lib.kjarni_chat_new.argtypes = [POINTER(KjarniChatConfig), POINTER(c_void_p)]
+_lib.kjarni_chat_new_fitted.restype = c_int
+_lib.kjarni_chat_new_fitted.argtypes = [POINTER(KjarniChatConfig), c_uint64, POINTER(c_void_p)]
+_lib.kjarni_chat_fallback_reason.restype = c_size_t
+_lib.kjarni_chat_fallback_reason.argtypes = [c_void_p, c_char_p, c_size_t]
 _lib.kjarni_chat_free.restype = None
 _lib.kjarni_chat_free.argtypes = [c_void_p]
 _lib.kjarni_chat_send.restype = c_int
@@ -89,6 +93,14 @@ _lib.kjarni_chat_model_name.restype = c_size_t
 _lib.kjarni_chat_model_name.argtypes = [c_void_p, c_char_p, c_size_t]
 _lib.kjarni_chat_context_size.restype = c_size_t
 _lib.kjarni_chat_context_size.argtypes = [c_void_p]
+_lib.kjarni_chat_weights_name.restype = c_size_t
+_lib.kjarni_chat_weights_name.argtypes = [c_void_p, c_char_p, c_size_t]
+_lib.kjarni_chat_weights_precision.restype = c_size_t
+_lib.kjarni_chat_weights_precision.argtypes = [c_void_p, c_char_p, c_size_t]
+_lib.kjarni_chat_weights_is_gguf.restype = c_int32
+_lib.kjarni_chat_weights_is_gguf.argtypes = [c_void_p]
+_lib.kjarni_chat_on_gpu.restype = c_int32
+_lib.kjarni_chat_on_gpu.argtypes = [c_void_p]
 _lib.kjarni_chat_count_tokens.restype = c_int
 _lib.kjarni_chat_count_tokens.argtypes = [c_void_p, c_char_p, POINTER(c_size_t)]
 
@@ -238,6 +250,8 @@ class Chat:
         cpu_moe: bool = False,
         n_cpu_moe: int = 0,
         cpu_embeddings: bool = False,
+        fallback: bool = False,
+        free_memory: int = 0,
     ):
         """Load a chat model, downloading it on first use.
 
@@ -259,6 +273,13 @@ class Chat:
                 layers in RAM and the rest on the GPU; ``cpu_moe`` takes precedence
             cpu_embeddings: With the GPU, keep the token embedding table in RAM
                 and look tokens up on the CPU (Qwen 3.5 models for now)
+            fallback: With the GPU, when the model would not fit in free VRAM,
+                load its GGUF on the GPU instead, and if that would not fit
+                either, run on the CPU. A build named in the model name
+                (`-full`, `-gguf`) is kept and only the device changes.
+                `weights_name`, `on_gpu` and `fallback_reason` say what was chosen.
+            free_memory: Free VRAM in bytes for `fallback` to decide by; 0 asks
+                nvidia-smi. When neither is known the model loads as asked.
         """
         if model is None and model_path is None:
             raise ValueError("Chat needs a model name or a model_path")
@@ -280,7 +301,10 @@ class Chat:
         config.cpu_embeddings = 1 if cpu_embeddings else 0
 
         self._handle = c_void_p()
-        check_error(_lib.kjarni_chat_new(byref(config), byref(self._handle)))
+        if fallback:
+            check_error(_lib.kjarni_chat_new_fitted(byref(config), max(0, free_memory), byref(self._handle)))
+        else:
+            check_error(_lib.kjarni_chat_new(byref(config), byref(self._handle)))
 
     def __del__(self):
         if getattr(self, "_handle", None):
@@ -293,6 +317,42 @@ class Chat:
         buf = create_string_buffer(size + 1)
         _lib.kjarni_chat_model_name(self._handle, buf, size + 1)
         return buf.value.decode("utf-8")
+
+    def _text(self, read) -> str:
+        size = read(self._handle, None, 0)
+        buf = create_string_buffer(size + 1)
+        read(self._handle, buf, size + 1)
+        return buf.value.decode("utf-8")
+
+    @property
+    def weights_name(self) -> str:
+        """The name that loads exactly the weights this chat runs, such as
+        `qwen3.5-4b-gguf` or `qwen3.5-4b-full`; for a model loaded by path,
+        its folder or file name."""
+        return self._text(_lib.kjarni_chat_weights_name)
+
+    @property
+    def weights_precision(self) -> str:
+        """The precision of the weights on disk: a GGUF's quantisation, such
+        as `Q4_K_M`, or the original weights' type, such as `BF16`; empty when
+        unknown."""
+        return self._text(_lib.kjarni_chat_weights_precision)
+
+    @property
+    def is_gguf(self) -> bool:
+        """Whether this chat runs a GGUF rather than the original weights."""
+        return _lib.kjarni_chat_weights_is_gguf(self._handle) != 0
+
+    @property
+    def fallback_reason(self) -> str:
+        """Why this chat runs other weights or another device than asked
+        for, when it was made with `fallback` and fell back; empty otherwise."""
+        return self._text(_lib.kjarni_chat_fallback_reason)
+
+    @property
+    def on_gpu(self) -> bool:
+        """Whether this chat runs on the GPU."""
+        return _lib.kjarni_chat_on_gpu(self._handle) != 0
 
     @property
     def context_size(self) -> int:

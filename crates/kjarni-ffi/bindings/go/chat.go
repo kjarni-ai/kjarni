@@ -151,6 +151,8 @@ type chatOptions struct {
 	cpuMoE       bool
 	nCPUMoE      int
 	cpuEmbeddings bool
+	fallback      bool
+	freeMemory    uint64
 	cacheDir     string
 	modelPath    string
 }
@@ -190,6 +192,19 @@ func WithNCPUMoE(layers int) ChatOption {
 
 // WithCPUEmbeddings, with the GPU, keeps the token embedding table in RAM and
 // looks tokens up on the CPU. Qwen 3.5 models for now.
+// WithGPUFallback lets a chat on the GPU fall back when the model would not fit
+// in free VRAM: its GGUF on the GPU, and if that would not fit either, the CPU.
+// freeMemory is free VRAM in bytes to decide by; 0 asks nvidia-smi, and when
+// neither is known the model loads as asked. A build named in the model name
+// ("-full", "-gguf") is kept and only the device changes. WeightsName, OnGpu
+// and FallbackReason say what was chosen.
+func WithGPUFallback(freeMemory uint64) ChatOption {
+	return func(o *chatOptions) {
+		o.fallback = true
+		o.freeMemory = freeMemory
+	}
+}
+
 func WithCPUEmbeddings(cpuEmbeddings bool) ChatOption {
 	return func(o *chatOptions) {
 		o.cpuEmbeddings = cpuEmbeddings
@@ -280,11 +295,21 @@ func NewChat(model string, opts ...interface{}) (*Chat, error) {
 	}
 
 	var handle uintptr
-	r1, _, _ := purego.SyscallN(
-		_chatNewSym,
-		uintptr(unsafe.Pointer(&config)),
-		uintptr(unsafe.Pointer(&handle)),
-	)
+	var r1 uintptr
+	if co.fallback {
+		r1, _, _ = purego.SyscallN(
+			_chatNewFittedSym,
+			uintptr(unsafe.Pointer(&config)),
+			uintptr(co.freeMemory),
+			uintptr(unsafe.Pointer(&handle)),
+		)
+	} else {
+		r1, _, _ = purego.SyscallN(
+			_chatNewSym,
+			uintptr(unsafe.Pointer(&config)),
+			uintptr(unsafe.Pointer(&handle)),
+		)
+	}
 
 	code := int32(r1)
 	if code != 0 {
@@ -399,6 +424,61 @@ func (c *Chat) ModelName() string {
 }
 
 // returns the model's context window size
+// WeightsName is the name that loads exactly the weights this chat runs, such
+// as "qwen3.5-4b-gguf" or "qwen3.5-4b-full"; for a model loaded by path, its
+// folder or file name.
+func (c *Chat) WeightsName() string {
+	return c.text(_chatWeightsNameSym)
+}
+
+// WeightsPrecision is the precision of the weights on disk: a GGUF's
+// quantisation, such as "Q4_K_M", or the original weights' type, such as
+// "BF16"; empty when unknown.
+func (c *Chat) WeightsPrecision() string {
+	return c.text(_chatWeightsPrecisionSym)
+}
+
+// IsGguf says whether this chat runs a GGUF rather than the original weights.
+func (c *Chat) IsGguf() bool {
+	return c.flag(_chatWeightsIsGgufSym)
+}
+
+// FallbackReason says why this chat runs other weights or another device than
+// asked for, when it was made WithGPUFallback and fell back; empty otherwise.
+func (c *Chat) FallbackReason() string {
+	return c.text(_chatFallbackReasonSym)
+}
+
+// OnGpu says whether this chat runs on the GPU.
+func (c *Chat) OnGpu() bool {
+	return c.flag(_chatOnGpuSym)
+}
+
+func (c *Chat) text(sym uintptr) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return ""
+	}
+	needed, _, _ := purego.SyscallN(sym, c.handle, 0, 0)
+	if needed == 0 {
+		return ""
+	}
+	buf := make([]byte, needed+1)
+	purego.SyscallN(sym, c.handle, uintptr(unsafe.Pointer(&buf[0])), needed+1)
+	return string(buf[:needed])
+}
+
+func (c *Chat) flag(sym uintptr) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return false
+	}
+	r, _, _ := purego.SyscallN(sym, c.handle)
+	return int32(r) != 0
+}
+
 func (c *Chat) ContextSize() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

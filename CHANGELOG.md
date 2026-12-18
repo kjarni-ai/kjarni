@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **A model name picks its build** (#369). Chat models with a GGUF have three
+  names: `qwen3.5-4b` lets Kjarni choose, `qwen3.5-4b-gguf` (or `-q4`, the
+  GGUF's quantisation) is the GGUF and `qwen3.5-4b-full` the original weights.
+  They work everywhere a model name does: `--model`, `Chat`, `Generator`,
+  `kjarni serve` requests, and the download functions of every binding, so an
+  app can check, size and download the GGUF with progress by name. `--gguf`,
+  `quantized` and `--model-path` work as before.
+
+- **A plain chat model name now loads the GGUF** (#369). It uses the build
+  already on disk (the GGUF when both are) and otherwise downloads the GGUF:
+  `qwen3.5-4b` is a 2.7 GB download instead of 9.3 GB, and much faster on a
+  CPU. Before, it was the original weights unless `quantized` was set, and a
+  model whose GGUF alone was on disk downloaded the original weights too. Add
+  `-full` to the name for the original weights; loading a `ModelType`
+  directly still uses them unless asked otherwise. `is_model_downloaded` and
+  `model_download_bytes` follow the same rule, and `delete_model` with a build
+  name deletes only that build.
+
+- **Which weights loaded, and how fast** (#369). `kjarni chat` and `kjarni
+  generate` show the model, its build, precision, size and device when it
+  loads, and tokens, tokens per second and the time to the first token after
+  each reply; `kjarni serve` logs the same per request. `-q` hides them. In
+  code, `Chat::weights()` and `Generator::weights()`; in C
+  `kjarni_chat_weights_name`, `_precision`, `_is_gguf` and `kjarni_chat_on_gpu`,
+  with the same in every binding.
+
+- **Fall back when a model does not fit on the GPU** (#370). Opt-in with
+  `fallback(true)` on `Chat` and `Generator`, `kjarni_chat_new_fitted` in C,
+  `fallback`/`freeMemory` in C# and Python, `WithGPUFallback` in Go and
+  `ChatOptions::fallback` in C++: before loading, a model that would not fit in
+  free VRAM loads its GGUF on the GPU, and if that would not fit either, runs on
+  the CPU. Free VRAM comes from the caller or `nvidia-smi`; without either the
+  model loads as asked. The chat says what it chose and why
+  (`kjarni_chat_fallback_reason`).
+
 - **Replies in a fixed format from every binding** (#196). A chat's reply can
   be held to a JSON Schema, any JSON object, or a Lark grammar, as `kjarni
   serve` and Rust already could: `output_format=` in Python,

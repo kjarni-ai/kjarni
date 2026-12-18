@@ -179,6 +179,12 @@ pub struct ModelLoadConfig {
     pub max_sequence_length: Option<usize>,
     /// Use gguf
     pub use_gguf: bool,
+    /// Which of a registry model's builds to load. [`WeightsBuild::Auto`] with
+    /// `use_gguf`, or a quantised `target_dtype`, is the GGUF; otherwise a
+    /// model type loaded directly runs its original weights, and the
+    /// name-based APIs (`Chat`, `Generator`) make Kjarni's choice from what is
+    /// on disk.
+    pub build: crate::models::WeightsBuild,
     /// Suppress download progress output.
     ///
     /// Defaults to false, so a load that has to fetch weights says so. A silent

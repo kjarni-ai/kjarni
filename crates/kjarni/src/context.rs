@@ -54,6 +54,81 @@ pub fn gpu_bytes_needed(weight_bytes: u64) -> u64 {
     gpu_weights_footprint(weight_bytes) + GPU_WORKING_MEMORY
 }
 
+/// Free VRAM in bytes on the first NVIDIA GPU, which wgpu picks by default,
+/// from `nvidia-smi`; `None` on other GPUs or when it cannot be read.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn free_vram_bytes() -> Option<u64> {
+    let out = std::process::Command::new("nvidia-smi")
+        .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let mib: u64 = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .next()?
+        .trim()
+        .parse()
+        .ok()?;
+    Some(mib * 1_048_576)
+}
+
+/// Where a registry model runs when it is allowed to fall back: the build
+/// and device it loads with, and why, when that is not what was asked for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FitPlan {
+    pub build: kjarni_transformers::models::WeightsBuild,
+    pub gpu: bool,
+    /// Why the plan differs from the request; `None` when it does not.
+    pub reason: Option<String>,
+}
+
+/// The first of these that fits in `free` bytes of VRAM: `build` on the GPU;
+/// the GGUF on the GPU, unless `build` was asked for by name (`explicit`);
+/// then the CPU, with the GGUF unless `explicit`. `bytes` is a build's
+/// weights, as on disk or as the registry gives their download.
+pub fn fit_to_memory(
+    model: kjarni_transformers::models::ModelType,
+    build: kjarni_transformers::models::WeightsBuild,
+    explicit: bool,
+    free: u64,
+    bytes: impl Fn(kjarni_transformers::models::WeightsBuild) -> u64,
+) -> FitPlan {
+    use kjarni_transformers::models::WeightsBuild;
+    let gb = |b: u64| b as f64 / 1_073_741_824.0;
+    let needed = |b| gpu_bytes_needed(bytes(b));
+    if needed(build) <= free {
+        return FitPlan {
+            build,
+            gpu: true,
+            reason: None,
+        };
+    }
+    let why = format!(
+        "{} needs about {:.1} GB of VRAM and {:.1} GB is free",
+        model.build_name(build),
+        gb(needed(build)),
+        gb(free)
+    );
+    let smaller = (!explicit && build != WeightsBuild::Gguf && model.gguf().is_some())
+        .then_some(WeightsBuild::Gguf);
+    if let Some(gguf) = smaller
+        && needed(gguf) <= free
+    {
+        return FitPlan {
+            build: gguf,
+            gpu: true,
+            reason: Some(format!("{why}; running the GGUF on the GPU")),
+        };
+    }
+    FitPlan {
+        build: smaller.unwrap_or(build),
+        gpu: false,
+        reason: Some(format!("{why}; running on the CPU, which is slower")),
+    }
+}
+
 /// What decides a context size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ContextLimit {
@@ -248,6 +323,47 @@ mod tests {
         let size = choose_context(&qwen_9b(Device::Cpu, None), None);
         assert_eq!(size.tokens, MIN_CONTEXT);
         assert_eq!(size.limit, ContextLimit::Minimum);
+    }
+
+    #[test]
+    fn a_model_that_does_not_fit_falls_back_to_the_gguf_then_the_cpu() {
+        use kjarni_transformers::models::{ModelType, WeightsBuild};
+        let q = ModelType::Qwen3_5_4B;
+        let bytes = |b| q.build_download_bytes(b);
+        // 9.3 GB of full weights need about 12 GB (11.1 GiB); the 2.7 GB GGUF
+        // about 4.1 GB. `GB` here is 10^9 bytes, the message's GB 2^30.
+        let plan = |build, explicit, free| fit_to_memory(q, build, explicit, free, bytes);
+
+        assert_eq!(
+            plan(WeightsBuild::Full, false, 16 * GB),
+            FitPlan {
+                build: WeightsBuild::Full,
+                gpu: true,
+                reason: None
+            }
+        );
+        let gguf_gpu = plan(WeightsBuild::Full, false, 6 * GB);
+        assert_eq!((gguf_gpu.build, gguf_gpu.gpu), (WeightsBuild::Gguf, true));
+        assert_eq!(
+            gguf_gpu.reason.as_deref(),
+            Some(
+                "qwen3.5-4b-full needs about 11.1 GB of VRAM and 5.6 GB is free; running the GGUF on the GPU"
+            )
+        );
+        let cpu = plan(WeightsBuild::Full, false, 2 * GB);
+        assert_eq!((cpu.build, cpu.gpu), (WeightsBuild::Gguf, false));
+        assert!(
+            cpu.reason
+                .unwrap()
+                .ends_with("running on the CPU, which is slower")
+        );
+
+        // Full weights asked for by name stay full, on the CPU.
+        let named = plan(WeightsBuild::Full, true, 6 * GB);
+        assert_eq!((named.build, named.gpu), (WeightsBuild::Full, false));
+        // The GGUF itself too big: the CPU, still the GGUF.
+        let gguf = plan(WeightsBuild::Gguf, false, 2 * GB);
+        assert_eq!((gguf.build, gguf.gpu), (WeightsBuild::Gguf, false));
     }
 
     #[test]

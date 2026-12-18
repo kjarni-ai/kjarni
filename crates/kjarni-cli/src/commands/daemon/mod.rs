@@ -295,9 +295,9 @@ async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) 
     }
     if gpu {
         if path.is_none()
-            && let Some(mt) = kjarni::ModelType::from_cli_name(model)
+            && let Some((mt, gguf)) = crate::commands::util::registry_build(model, full_precision)
         {
-            crate::commands::util::check_gpu_capacity(mt, !full_precision, placement)?;
+            crate::commands::util::check_gpu_capacity(mt, gguf, placement)?;
         }
         if let Some(free) = crate::commands::util::free_vram_bytes() {
             builder = builder.free_memory(free);
@@ -309,7 +309,12 @@ async fn load_chat_from(model: &str, path: Option<&str>, options: &ChatOptions) 
     if let Some(path) = path {
         builder = builder.model_path(path);
     }
-    builder = builder.with_load_config(|c| placement.load(c.prefer_gguf(!full_precision)));
+    builder = builder.with_load_config(|c| {
+        placement.load(
+            c.prefer_gguf(!full_precision)
+                .weights(crate::commands::util::full_if(full_precision)),
+        )
+    });
     let chat = builder
         .build()
         .await
@@ -899,18 +904,21 @@ fn missing<'a>(
     out
 }
 
-/// Whether registry model `name` is downloaded in the format a load picks:
-/// the GGUF when `gguf` and the model has one, otherwise safetensors.
+/// Whether registry model `name` is downloaded in the build a load picks: the
+/// one its name ends in (`-gguf`, `-full`), else the GGUF when `gguf` and the
+/// model has one, otherwise the original weights.
 fn is_cached_in(cache: &Path, name: &str, gguf: bool) -> bool {
-    let Some(model) = kjarni::ModelType::from_cli_name(name) else {
+    use kjarni::WeightsBuild;
+    let Some((model, named)) = kjarni::ModelType::parse_name(name) else {
         return false;
     };
-    if gguf && model.info().paths.gguf_url.is_some() {
-        let dir = model.cache_dir(cache);
-        dir.join("config.json").exists() && dir.join("model.gguf").exists()
-    } else {
-        model.is_downloaded(cache)
-    }
+    let choice = match named {
+        WeightsBuild::Auto if gguf => WeightsBuild::Gguf,
+        WeightsBuild::Auto => WeightsBuild::Full,
+        named => named,
+    };
+    let dir = model.cache_dir(cache);
+    model.has_build(&dir, model.resolve_build(&dir, choice))
 }
 
 /// Waits for a daemon other than process `old_pid` to answer, returning its

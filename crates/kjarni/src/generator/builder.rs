@@ -66,6 +66,7 @@ pub struct GeneratorBuilder {
     // The context to work within; `None` chooses one (see `crate::context`).
     pub(crate) context_tokens: Option<usize>,
     pub(crate) free_memory: Option<u64>,
+    pub(crate) fallback: bool,
 
     // Generation defaults
     pub(crate) generation_overrides: GenerationOverrides,
@@ -94,6 +95,7 @@ impl GeneratorBuilder {
             prefix_cache_context: false,
             context_tokens: None,
             free_memory: None,
+            fallback: false,
             generation_overrides: GenerationOverrides::default(),
             quiet: false,
             allow_warnings: false,
@@ -248,6 +250,17 @@ impl GeneratorBuilder {
     /// the GPU, wgpu cannot report this; `nvidia-smi` can.
     pub fn free_memory(mut self, bytes: u64) -> Self {
         self.free_memory = Some(bytes);
+        self
+    }
+
+    /// On the GPU, when the model would not fit in free VRAM, load its GGUF
+    /// on the GPU instead, and if that would not fit either, run on the CPU.
+    /// Decided before loading, from [`Self::free_memory`] or, without it, what
+    /// `nvidia-smi` reports; with neither the model loads as asked. A build
+    /// named in the model name (`-full`, `-gguf`) is kept and only the device
+    /// changes. `weights()` on the loaded model says what was chosen and why.
+    pub fn fallback(mut self, fallback: bool) -> Self {
+        self.fallback = fallback;
         self
     }
 

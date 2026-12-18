@@ -128,6 +128,12 @@ var (
 	_chatStreamSym           uintptr
 	_chatModelNameSym        uintptr
 	_chatContextSizeSym      uintptr
+	_chatWeightsNameSym      uintptr
+	_chatWeightsPrecisionSym uintptr
+	_chatWeightsIsGgufSym    uintptr
+	_chatOnGpuSym            uintptr
+	_chatNewFittedSym        uintptr
+	_chatFallbackReasonSym   uintptr
 	_chatCountTokensSym      uintptr
 	_chatConversationNewSym  uintptr
 	_chatConversationFree    func(handle uintptr)
@@ -395,6 +401,30 @@ func initFFI() error {
 		return err
 	}
 	_chatContextSizeSym, err = symbol(handle, "kjarni_chat_context_size")
+	if err != nil {
+		return err
+	}
+	_chatWeightsNameSym, err = symbol(handle, "kjarni_chat_weights_name")
+	if err != nil {
+		return err
+	}
+	_chatWeightsPrecisionSym, err = symbol(handle, "kjarni_chat_weights_precision")
+	if err != nil {
+		return err
+	}
+	_chatWeightsIsGgufSym, err = symbol(handle, "kjarni_chat_weights_is_gguf")
+	if err != nil {
+		return err
+	}
+	_chatOnGpuSym, err = symbol(handle, "kjarni_chat_on_gpu")
+	if err != nil {
+		return err
+	}
+	_chatNewFittedSym, err = symbol(handle, "kjarni_chat_new_fitted")
+	if err != nil {
+		return err
+	}
+	_chatFallbackReasonSym, err = symbol(handle, "kjarni_chat_fallback_reason")
 	if err != nil {
 		return err
 	}

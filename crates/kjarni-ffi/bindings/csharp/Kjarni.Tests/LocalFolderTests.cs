@@ -104,7 +104,7 @@ namespace Kjarni.Tests
         {
             Heavy.SkipIfSet();
             string want;
-            using (var byName = new Chat("qwen2.5-0.5b-instruct", quiet: true))
+            using (var byName = new Chat("qwen2.5-0.5b-instruct-full", quiet: true))
                 want = SendGreedy(byName);
             Assert.Contains("Reykjav", want);
 

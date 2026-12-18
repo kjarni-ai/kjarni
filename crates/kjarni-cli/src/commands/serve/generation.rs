@@ -558,6 +558,7 @@ pub async fn start(
             return;
         };
         let generator = decoder.generator();
+        let mut speed = SpeedLog::start(generator.weights().summary(), prompt_tokens);
         let mut tokens = match generator.stream_with_config(&prompt, overrides).await {
             Ok(tokens) => tokens,
             Err(e) => {
@@ -580,6 +581,7 @@ pub async fn start(
                 }
             };
             count += 1;
+            speed.token();
             if token.is_special {
                 continue;
             }
@@ -588,6 +590,7 @@ pub async fn start(
                 return;
             }
             if stopped {
+                speed.log();
                 let _ = tx
                     .send(Piece::Done {
                         finish_reason: "stop",
@@ -605,6 +608,7 @@ pub async fn start(
         } else {
             "stop"
         };
+        speed.log();
         let _ = tx
             .send(Piece::Done {
                 finish_reason,
@@ -620,6 +624,37 @@ pub async fn start(
         prompt_tokens,
         pieces: rx,
     })
+}
+
+/// The line the server logs after a reply: the weights, the prompt and how
+/// fast the reply came.
+struct SpeedLog {
+    weights: String,
+    prompt_tokens: usize,
+    speed: crate::commands::util::ReplySpeed,
+}
+
+impl SpeedLog {
+    fn start(weights: String, prompt_tokens: usize) -> Self {
+        Self {
+            weights,
+            prompt_tokens,
+            speed: crate::commands::util::ReplySpeed::start(),
+        }
+    }
+
+    fn token(&mut self) {
+        self.speed.token();
+    }
+
+    fn log(&self) {
+        if let Some(speed) = self.speed.line() {
+            eprintln!(
+                "{} · prompt {} tokens · {speed}",
+                self.weights, self.prompt_tokens
+            );
+        }
+    }
 }
 
 /// Sends text on, trimmed when the run trims. False once the receiver is gone.

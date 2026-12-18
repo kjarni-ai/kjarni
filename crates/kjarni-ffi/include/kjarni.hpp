@@ -1919,6 +1919,151 @@ private:
     detail::Handle<KjarniDiarizer, kjarni_diarizer_free> handle_;
 };
 
+// ─── Voice detector ──────────────────────────────────────────────
+
+struct VoiceDetectorOptions {
+    /// Speech starts where the probability reaches this, from 0 to 1; higher
+    /// takes less noise for speech and misses more quiet speech.
+    float threshold = 0.5f;
+    /// Speech shorter than this many milliseconds is dropped.
+    std::uint32_t min_speech_ms = 250;
+    /// Speech ends only after this many milliseconds of silence.
+    std::uint32_t min_silence_ms = 100;
+    /// Milliseconds added before and after each segment, without overlapping the next.
+    std::uint32_t speech_pad_ms = 30;
+    /// Longer speech is split, at its longest pause when it has one. 0 for no limit.
+    float max_speech_secs = 0;
+    bool quiet = true;
+};
+
+/// One stretch of speech, in seconds from the start of the recording.
+struct SpeechSegment {
+    float start = 0;
+    float end = 0;
+};
+
+/// When anyone speaks in a recording.
+struct SpeechDetection {
+    /// In order, not overlapping.
+    std::vector<SpeechSegment> segments;
+    /// The recording's length in seconds.
+    float duration_secs = 0;
+
+    /// Seconds of speech in all.
+    [[nodiscard]] float speech_secs() const noexcept {
+        float total = 0;
+        for (const auto& s : segments) total += s.end - s.start;
+        return total;
+    }
+};
+
+/// Voice detection over a stream: push samples as they arrive, in any amounts,
+/// and get a probability of speech for every 32 ms. Outlives its detector.
+class VoiceStream {
+public:
+    /// The probabilities of the 32 ms frames these samples complete, often none.
+    [[nodiscard]] Result<std::vector<float>> push(std::span<const float> samples) {
+        detail::Owning<KjarniFloatArray, kjarni_float_array_free> out;
+        if (auto e = detail::check(kjarni_vad_stream_push(handle_.get(), samples.data(), samples.size(), out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// The last frames' probabilities, the final one padded with silence.
+    [[nodiscard]] Result<std::vector<float>> finish() {
+        detail::Owning<KjarniFloatArray, kjarni_float_array_free> out;
+        if (auto e = detail::check(kjarni_vad_stream_finish(handle_.get(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// Whether a probability counts as speech, by the detector's threshold.
+    [[nodiscard]] bool is_speech(float probability) const noexcept { return probability >= threshold_; }
+
+private:
+    friend class VoiceDetector;
+    VoiceStream(KjarniVadStream* raw, float threshold) noexcept : handle_(raw), threshold_(threshold) {}
+
+    static std::vector<float> copy(const KjarniFloatArray& raw) {
+        if (raw.data == nullptr || raw.len == 0) return {};
+        return {raw.data, raw.data + raw.len};
+    }
+
+    detail::Handle<KjarniVadStream, kjarni_vad_stream_free> handle_;
+    float threshold_;
+};
+
+/// When anyone speaks in a recording, with Silero VAD (2 MB, one CPU thread).
+class VoiceDetector {
+public:
+    using Options = VoiceDetectorOptions;
+
+    /// Loads the model, downloading it (2 MB) on first use.
+    [[nodiscard]] static Result<VoiceDetector> create(const VoiceDetectorOptions& opts = {}) {
+        KjarniVadConfig cfg = kjarni_vad_config_default();
+        cfg.threshold = opts.threshold;
+        cfg.min_speech_ms = opts.min_speech_ms;
+        cfg.min_silence_ms = opts.min_silence_ms;
+        cfg.speech_pad_ms = opts.speech_pad_ms;
+        cfg.max_speech_secs = opts.max_speech_secs;
+        cfg.quiet = opts.quiet ? 1 : 0;
+        KjarniVad* raw = nullptr;
+        if (auto e = detail::check(kjarni_vad_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return VoiceDetector{raw, opts.threshold};
+    }
+
+    /// When anyone speaks in an audio file (WAV, MP3, FLAC, OGG and others).
+    [[nodiscard]] Result<SpeechDetection> detect_file(std::string_view path) const {
+        const std::string p{path};
+        detail::Owning<KjarniSpeechDetection, kjarni_speech_detection_free> out;
+        if (auto e = detail::check(kjarni_vad_detect_file(handle_.get(), p.c_str(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// When anyone speaks in mono samples in -1..1 at any sample rate.
+    [[nodiscard]] Result<SpeechDetection> detect(std::span<const float> samples, std::uint32_t sample_rate) const {
+        detail::Owning<KjarniSpeechDetection, kjarni_speech_detection_free> out;
+        if (auto e = detail::check(
+                kjarni_vad_detect_audio(handle_.get(), samples.data(), samples.size(), sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// A stream of mono audio at `sample_rate`.
+    [[nodiscard]] Result<VoiceStream> stream(std::uint32_t sample_rate = 16000) const {
+        KjarniVadStream* raw = nullptr;
+        if (auto e = detail::check(kjarni_vad_stream_new(handle_.get(), sample_rate, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return VoiceStream{raw, threshold_};
+    }
+
+private:
+    VoiceDetector(KjarniVad* raw, float threshold) noexcept : handle_(raw), threshold_(threshold) {}
+
+    static SpeechDetection copy(const KjarniSpeechDetection& raw) {
+        SpeechDetection d;
+        d.duration_secs = raw.duration_secs;
+        d.segments.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            d.segments.push_back(SpeechSegment{raw.segments[i].start, raw.segments[i].end});
+        }
+        return d;
+    }
+
+    detail::Handle<KjarniVad, kjarni_vad_free> handle_;
+    float threshold_;
+};
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 struct SpeakerOptions {

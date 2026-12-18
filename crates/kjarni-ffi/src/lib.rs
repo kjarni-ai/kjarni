@@ -22,6 +22,7 @@ mod speaker;
 mod summarizer;
 mod transcriber;
 mod translator;
+mod vad;
 
 pub use callback::*;
 pub use capture::*;

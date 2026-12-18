@@ -69,6 +69,10 @@ pub enum ModelArchitecture {
     /// to eight speakers.
     NemotronDiarization,
 
+    /// Silero VAD: the probability that someone is speaking, per 32 ms of
+    /// 16 kHz audio.
+    SileroVad,
+
     /// Qwen3-ForcedAligner: Qwen3-ASR's network with a head that gives, for a
     /// transcript and its audio, when each word starts and ends.
     Qwen3ForcedAligner,
@@ -107,6 +111,7 @@ impl ModelArchitecture {
             Self::Qwen3Asr => "Qwen3-ASR",
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
+            Self::SileroVad => "Silero VAD",
             Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
             Self::Kokoro => "Kokoro (TTS)",
         }
@@ -121,9 +126,12 @@ impl ModelArchitecture {
             }
 
             // Encoders (Embeddings/Classifiers)
-            Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip | Self::NemotronDiarization => {
-                "encoder"
-            }
+            Self::Bert
+            | Self::NomicBert
+            | Self::Mpnet
+            | Self::Clip
+            | Self::NemotronDiarization
+            | Self::SileroVad => "encoder",
 
             // Seq2Seq
             Self::T5
@@ -182,6 +190,9 @@ pub enum ModelTask {
 
     /// Who speaks when in a recording.
     SpeakerDiarization,
+
+    /// When anyone is speaking in a recording.
+    VoiceActivityDetection,
 
     /// When each word of a known transcript is spoken.
     ForcedAlignment,
@@ -256,6 +267,7 @@ pub enum ModelType {
     Qwen3Asr1_7B,
     KyutaiStt1bEnFr,
     NemotronDiarization,
+    SileroVad,
     Qwen3ForcedAligner0_6B,
     Kokoro82M,
     DistilGpt2,
@@ -419,6 +431,7 @@ impl ModelType {
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
+            Self::SileroVad => "silero-vad",
             Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
             Self::Kokoro82M => "kokoro-82m",
 
@@ -462,6 +475,7 @@ impl ModelType {
 
             // Audio in, speaker labels out
             ModelTask::SpeakerDiarization => "Speaker Diarization",
+            ModelTask::VoiceActivityDetection => "Voice Activity Detection",
 
             ModelTask::ForcedAlignment => "Forced Alignment",
 
@@ -1347,6 +1361,21 @@ impl ModelType {
                 params_millions: 100,
             },
 
+            Self::SileroVad => ModelInfo {
+                architecture: ModelArchitecture::SileroVad,
+                task: ModelTask::VoiceActivityDetection,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/silero-vad/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/silero-vad/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Silero VAD: when someone is speaking, per 32 ms of audio, in a 2 MB model that runs on one CPU thread.",
+                size_mb: 2,
+                params_millions: 1,
+            },
+
             Self::Qwen3ForcedAligner0_6B => ModelInfo {
                 architecture: ModelArchitecture::Qwen3ForcedAligner,
                 task: ModelTask::ForcedAlignment,
@@ -1568,6 +1597,7 @@ impl ModelType {
             "nemotron-diarization" | "nemotron-3-diarization" | "nvidia/nemotron-3-diarization" => {
                 Some(Self::NemotronDiarization)
             }
+            "silero-vad" | "snakers4/silero-vad" | "silero" => Some(Self::SileroVad),
             "qwen3-forced-aligner-0.6b"
             | "qwen/qwen3-forcedaligner-0.6b"
             | "qwen/qwen3-forcedaligner-0.6b-hf" => Some(Self::Qwen3ForcedAligner0_6B),
@@ -1653,6 +1683,7 @@ impl ModelType {
             Self::WhisperLargeV3 => "openai_whisper-large-v3".to_string(),
             Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
             Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
+            Self::SileroVad => "snakers4_silero-vad".to_string(),
             Self::Qwen3ForcedAligner0_6B => "Qwen_Qwen3-ForcedAligner-0.6B-hf".to_string(),
             Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
             Self::Gpt2 => "gpt2_resolve".to_string(),

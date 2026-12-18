@@ -26,5 +26,6 @@ pub mod speak;
 pub mod summarize;
 pub mod transcribe;
 pub mod translate;
+pub mod vad;
 
 mod util;

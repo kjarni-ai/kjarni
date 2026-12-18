@@ -1383,4 +1383,71 @@ mod tests {
             }
         }
     }
+
+    /// Loud noise with no one speaking: hiss bursts and a held chord. By
+    /// loudness Whisper hears words in it ("Thank you.", "you"); with Silero
+    /// VAD the session hears nothing.
+    #[tokio::test]
+    #[ignore = "downloads whisper-small"]
+    async fn whisper_live_with_silero_hears_no_words_in_noise() {
+        let transcriber = whisper_small_en().await;
+        let vad = crate::vad::VoiceDetector::builder()
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let mut seed = 12345u64;
+        let mut rnd = move || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
+        };
+        let secs = |s: f32| (s * 16_000.0) as usize;
+        let rise_and_fall =
+            |i: usize, n: usize| ((i as f32 / n as f32) * std::f32::consts::PI).sin();
+        let mut hiss = |n: usize| -> Vec<f32> {
+            let mut low = 0.0f32;
+            (0..n)
+                .map(|i| {
+                    low = 0.7 * low + 0.3 * rnd();
+                    0.3 * low * rise_and_fall(i, n)
+                })
+                .collect()
+        };
+        let chord = |n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| {
+                    let t = i as f32 / 16_000.0;
+                    let notes: f32 = [220.0f32, 277.2, 329.6]
+                        .iter()
+                        .map(|f| (2.0 * std::f32::consts::PI * f * t).sin())
+                        .sum();
+                    0.25 * rise_and_fall(i, n) * notes / 3.0
+                })
+                .collect()
+        };
+        let mut noise = hiss(secs(1.5));
+        noise.extend(vec![0.0; secs(0.8)]);
+        noise.extend(chord(secs(2.0)));
+        noise.extend(vec![0.0; secs(0.8)]);
+        noise.extend(hiss(secs(2.0)));
+        noise.extend(vec![0.0; secs(0.5)]);
+
+        let heard = |silero: bool| -> Vec<LiveWord> {
+            let mut live = transcriber.live(16_000).unwrap();
+            if silero {
+                live = live.with_voice_detector(&vad);
+            }
+            let mut words = Vec::new();
+            for piece in noise.chunks(4_000) {
+                words.extend(live.push(piece).unwrap().into_iter().filter(|w| w.is_final));
+            }
+            words.extend(live.finish().unwrap());
+            words
+        };
+        assert!(!heard(false).is_empty(), "loudness lets the noise through");
+        let silero = heard(true);
+        assert!(silero.is_empty(), "{}", joined(&silero));
+    }
 }

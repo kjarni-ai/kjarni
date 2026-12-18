@@ -147,6 +147,17 @@ impl LiveTranscription {
         Ok(self)
     }
 
+    /// The session telling speech from silence with `vad` (Silero VAD) instead
+    /// of by loudness, so steady noise, music and clicks are not taken for
+    /// speech. Kyutai STT hears all audio as it comes and has no use for it;
+    /// for that model this changes nothing.
+    pub fn with_voice_detector(mut self, vad: &crate::vad::VoiceDetector) -> Self {
+        if let Inner::Windowed(w) = &mut self.inner {
+            w.set_gate(windowed::Gate::silero(vad.model().clone(), vad.threshold()));
+        }
+        self
+    }
+
     /// Adds mono samples at the session's sample rate, any number at a time,
     /// and returns the words they complete.
     pub fn push(&mut self, samples: &[f32]) -> TranscriberResult<Vec<LiveWord>> {

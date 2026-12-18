@@ -26,6 +26,7 @@ from .translator import Translator
 from .pronouncer import Pronouncer
 from .speaker import Speaker, Speech
 from .diarizer import Diarizer, Diarization, SpeakerTurn
+from .vad import VoiceDetector, VoiceStream, SpeechDetection, SpeechSegment
 from .image_index import ImageIndex, ImageHit, ScanReport
 from .capture import Capture, AudioSource, AudioDevice, audio_devices
 from ._ffi import version, KjarniException
@@ -62,6 +63,10 @@ __all__ = [
     "Speaker",
     "Speech",
     "Diarizer",
+    "VoiceDetector",
+    "VoiceStream",
+    "SpeechDetection",
+    "SpeechSegment",
     "Diarization",
     "SpeakerTurn",
     "models",

@@ -319,6 +319,24 @@ async fn main() -> Result<()> {
             format,
             quiet,
         } => commands::diarize::run(&file, max_speakers, &format, quiet).await,
+        Commands::Vad {
+            file,
+            threshold,
+            min_silence_ms,
+            speech_pad_ms,
+            format,
+            quiet,
+        } => {
+            commands::vad::run(commands::vad::VadArgs {
+                file: &file,
+                threshold,
+                min_silence_ms,
+                speech_pad_ms,
+                format: &format,
+                quiet,
+            })
+            .await
+        }
         Commands::Transcribe {
             file,
             model,

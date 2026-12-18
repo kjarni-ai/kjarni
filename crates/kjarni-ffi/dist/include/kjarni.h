@@ -283,6 +283,16 @@ typedef struct KjarniTranscriber KjarniTranscriber;
 typedef struct KjarniTranslator KjarniTranslator;
 
 /**
+ * Opaque handle to a voice detector.
+ */
+typedef struct KjarniVad KjarniVad;
+
+/**
+ * Opaque handle to a voice detection stream.
+ */
+typedef struct KjarniVadStream KjarniVadStream;
+
+/**
  * Float array returned by FFI functions. Caller must free with kjarni_float_array_free.
  */
 typedef struct KjarniFloatArray {
@@ -1285,6 +1295,62 @@ typedef struct KjarniTranslatorConfig {
    */
   const char *model_path;
 } KjarniTranslatorConfig;
+
+/**
+ * Configuration for a voice detector. Start from
+ * [`kjarni_vad_config_default`]: its values are Silero's own.
+ */
+typedef struct KjarniVadConfig {
+  /**
+   * Speech starts where the probability reaches this, from 0 to 1.
+   */
+  float threshold;
+  /**
+   * Speech shorter than this many milliseconds is dropped.
+   */
+  uint32_t min_speech_ms;
+  /**
+   * Speech ends only after this many milliseconds of silence.
+   */
+  uint32_t min_silence_ms;
+  /**
+   * Milliseconds added before and after each segment, without overlapping
+   * the next.
+   */
+  uint32_t speech_pad_ms;
+  /**
+   * Longer speech is split, at its longest pause when it has one. 0 for no
+   * limit.
+   */
+  float max_speech_secs;
+  /**
+   * Non-zero suppresses download progress.
+   */
+  int32_t quiet;
+} KjarniVadConfig;
+
+/**
+ * One stretch of speech, in seconds from the start of the recording.
+ */
+typedef struct KjarniSpeechSegment {
+  float start;
+  float end;
+} KjarniSpeechSegment;
+
+/**
+ * When anyone speaks. Free with [`kjarni_speech_detection_free`].
+ */
+typedef struct KjarniSpeechDetection {
+  /**
+   * In order, not overlapping.
+   */
+  struct KjarniSpeechSegment *segments;
+  uintptr_t len;
+  /**
+   * The recording's length in seconds.
+   */
+  float duration_secs;
+} KjarniSpeechDetection;
 
 #ifdef __cplusplus
 extern "C" {
@@ -3452,6 +3518,119 @@ enum KjarniErrorCode kjarni_translator_translate(const struct KjarniTranslator *
                                                  const char *from,
                                                  const char *to,
                                                  char **out);
+
+/**
+ * The default configuration: threshold 0.5, 250 ms minimum speech, 100 ms
+ * minimum silence, 30 ms padding, no length limit.
+ */
+struct KjarniVadConfig kjarni_vad_config_default(void);
+
+/**
+ * Create a voice detector. Downloads Silero VAD (2 MB) on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_vad_new(const struct KjarniVadConfig *config, struct KjarniVad **out);
+
+/**
+ * Free a voice detector. Streams made from it stay usable.
+ *
+ * # Safety
+ *
+ * `vad` must be null, or a handle from `kjarni_vad_new` not already freed.
+ */
+void kjarni_vad_free(struct KjarniVad *vad);
+
+/**
+ * When anyone speaks in an audio file (WAV, MP3, FLAC, OGG and the other
+ * formats the transcriber reads).
+ *
+ * # Safety
+ *
+ * - `vad` must be a live handle; `path` a nul-terminated string.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_speech_detection_free` either way.
+ */
+enum KjarniErrorCode kjarni_vad_detect_file(const struct KjarniVad *vad,
+                                            const char *path,
+                                            struct KjarniSpeechDetection *out);
+
+/**
+ * When anyone speaks in `len` mono samples at `sample_rate`.
+ *
+ * # Safety
+ *
+ * - `vad` must be a live handle; `samples` must point to `len` floats (or be
+ *   null with `len` 0).
+ * - `out` as for `kjarni_vad_detect_file`.
+ */
+enum KjarniErrorCode kjarni_vad_detect_audio(const struct KjarniVad *vad,
+                                             const float *samples,
+                                             uintptr_t len,
+                                             uint32_t sample_rate,
+                                             struct KjarniSpeechDetection *out);
+
+/**
+ * Free a speech detection's segments.
+ *
+ * # Safety
+ *
+ * `detection` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_speech_detection_free(struct KjarniSpeechDetection detection);
+
+/**
+ * Start a stream of mono audio at `sample_rate`. It shares the detector's
+ * model and outlives it.
+ *
+ * # Safety
+ *
+ * `vad` must be a live handle; `out` a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_vad_stream_new(const struct KjarniVad *vad,
+                                           uint32_t sample_rate,
+                                           struct KjarniVadStream **out);
+
+/**
+ * Push `len` samples, any number at a time. `out` gets a probability of
+ * speech for each 32 ms of audio they complete, often none; free it with
+ * `kjarni_float_array_free`.
+ *
+ * # Safety
+ *
+ * - `stream` must be a live handle; `samples` must point to `len` floats
+ *   (or be null with `len` 0).
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure.
+ */
+enum KjarniErrorCode kjarni_vad_stream_push(struct KjarniVadStream *stream,
+                                            const float *samples,
+                                            uintptr_t len,
+                                            struct KjarniFloatArray *out);
+
+/**
+ * The last frames' probabilities, the final one padded with silence. The
+ * stream can be pushed to again afterwards, as if from silence.
+ *
+ * # Safety
+ *
+ * As for `kjarni_vad_stream_push`.
+ */
+enum KjarniErrorCode kjarni_vad_stream_finish(struct KjarniVadStream *stream,
+                                              struct KjarniFloatArray *out);
+
+/**
+ * Free a stream.
+ *
+ * # Safety
+ *
+ * `stream` must be null, or a handle from `kjarni_vad_stream_new` not
+ * already freed.
+ */
+void kjarni_vad_stream_free(struct KjarniVadStream *stream);
 
 #ifdef __cplusplus
 }  // extern "C"

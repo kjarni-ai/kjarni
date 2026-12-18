@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **Go: errors keep their message, and strings reach Kjarni intact** under
+  load. An error's message is read on the thread the call ran on; before, a
+  goroutine that moved threads in between read nothing or another thread's
+  message, and returned "unknown error" or garbage. Short strings such as
+  model names could sit on a goroutine's stack, which Go moves, so Kjarni
+  could read an empty or garbled name; they are now always on the heap.
+
 - **A model name picks its build** (#369). Chat models with a GGUF have three
   names: `qwen3.5-4b` lets Kjarni choose, `qwen3.5-4b-gguf` (or `-q4`, the
   GGUF's quantisation) is the GGUF and `qwen3.5-4b-full` the original weights.

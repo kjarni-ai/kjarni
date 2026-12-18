@@ -295,25 +295,23 @@ func NewChat(model string, opts ...interface{}) (*Chat, error) {
 	}
 
 	var handle uintptr
-	var r1 uintptr
+	var err error
 	if co.fallback {
-		r1, _, _ = purego.SyscallN(
+		_, err = ffiCall(
 			_chatNewFittedSym,
 			uintptr(unsafe.Pointer(&config)),
 			uintptr(co.freeMemory),
 			uintptr(unsafe.Pointer(&handle)),
 		)
 	} else {
-		r1, _, _ = purego.SyscallN(
+		_, err = ffiCall(
 			_chatNewSym,
 			uintptr(unsafe.Pointer(&config)),
 			uintptr(unsafe.Pointer(&handle)),
 		)
 	}
-
-	code := int32(r1)
-	if code != 0 {
-		return nil, lastError(code)
+	if err != nil {
+		return nil, err
 	}
 
 	return &Chat{handle: handle}, nil
@@ -341,7 +339,7 @@ func (c *Chat) SendWithConfig(message string, config *GenerationConfig) (string,
 	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 
 	var resultPtr uintptr
-	r1, _, _ := purego.SyscallN(
+	r1, ffiErr := ffiCall(
 		_chatSendSym,
 		c.handle,
 		msgPtr,
@@ -351,7 +349,7 @@ func (c *Chat) SendWithConfig(message string, config *GenerationConfig) (string,
 
 	code := int32(r1)
 	if code != 0 {
-		return "", lastError(code)
+		return "", ffiErr
 	}
 
 	if resultPtr == 0 {
@@ -388,7 +386,7 @@ func (c *Chat) StreamWithConfig(message string, config *GenerationConfig, onToke
 	cb, userData, release := registerStream(onToken)
 	defer release()
 
-	r1, _, _ := purego.SyscallN(
+	r1, ffiErr := ffiCall(
 		_chatStreamSym,
 		c.handle,
 		msgPtr,
@@ -400,7 +398,7 @@ func (c *Chat) StreamWithConfig(message string, config *GenerationConfig, onToke
 
 	code := int32(r1)
 	if code != 0 {
-		return lastError(code)
+		return ffiErr
 	}
 	return nil
 }
@@ -504,9 +502,9 @@ func (c *Chat) CountTokens(text string) (int, error) {
 	textPtr, keepText := cString(text)
 	defer keepText()
 	var count uintptr
-	r1, _, _ := purego.SyscallN(_chatCountTokensSym, c.handle, textPtr, uintptr(unsafe.Pointer(&count)))
+	r1, ffiErr := ffiCall(_chatCountTokensSym, c.handle, textPtr, uintptr(unsafe.Pointer(&count)))
 	if code := int32(r1); code != 0 {
-		return 0, lastError(code)
+		return 0, ffiErr
 	}
 	return int(count), nil
 }
@@ -521,7 +519,7 @@ func (c *Chat) Conversation() (*ChatConversation, error) {
 	}
 
 	var handle uintptr
-	r1, _, _ := purego.SyscallN(
+	r1, ffiErr := ffiCall(
 		_chatConversationNewSym,
 		c.handle,
 		uintptr(unsafe.Pointer(&handle)),
@@ -529,7 +527,7 @@ func (c *Chat) Conversation() (*ChatConversation, error) {
 
 	code := int32(r1)
 	if code != 0 {
-		return nil, lastError(code)
+		return nil, ffiErr
 	}
 
 	return &ChatConversation{handle: handle, chat: c}, nil
@@ -581,7 +579,7 @@ func (cc *ChatConversation) SendWithConfig(message string, config *GenerationCon
 	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 
 	var resultPtr uintptr
-	r1, _, _ := purego.SyscallN(
+	r1, ffiErr := ffiCall(
 		_chatConversationSendSym,
 		cc.handle,
 		msgPtr,
@@ -591,7 +589,7 @@ func (cc *ChatConversation) SendWithConfig(message string, config *GenerationCon
 
 	code := int32(r1)
 	if code != 0 {
-		return "", lastError(code)
+		return "", ffiErr
 	}
 
 	if resultPtr == 0 {
@@ -617,7 +615,7 @@ func (cc *ChatConversation) Stream(message string, onToken func(token string) bo
 	cb, userData, release := registerStream(onToken)
 	defer release()
 
-	r1, _, _ := purego.SyscallN(
+	r1, ffiErr := ffiCall(
 		_chatConversationStreamSym,
 		cc.handle,
 		msgPtr,
@@ -629,7 +627,7 @@ func (cc *ChatConversation) Stream(message string, onToken func(token string) bo
 
 	code := int32(r1)
 	if code != 0 {
-		return lastError(code)
+		return ffiErr
 	}
 	return nil
 }
@@ -762,10 +760,10 @@ func (c *Chat) SendWithHistory(turns []ChatTurn, message string, config *Generat
 	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 
 	var resultPtr uintptr
-	r1, _, _ := purego.SyscallN(_chatSendWithHistorySym, c.handle, roles, contents, uintptr(len(turns)),
+	r1, ffiErr := ffiCall(_chatSendWithHistorySym, c.handle, roles, contents, uintptr(len(turns)),
 		msgPtr, configPtr, uintptr(unsafe.Pointer(&resultPtr)))
 	if code := int32(r1); code != 0 {
-		return "", lastError(code)
+		return "", ffiErr
 	}
 	return takeString(resultPtr), nil
 }
@@ -789,10 +787,10 @@ func (c *Chat) StreamWithHistory(turns []ChatTurn, message string, config *Gener
 	cb, userData, release := registerStream(onToken)
 	defer release()
 
-	r1, _, _ := purego.SyscallN(_chatStreamWithHistorySym, c.handle, roles, contents, uintptr(len(turns)),
+	r1, ffiErr := ffiCall(_chatStreamWithHistorySym, c.handle, roles, contents, uintptr(len(turns)),
 		msgPtr, configPtr, cb, userData, 0)
 	if code := int32(r1); code != 0 {
-		return lastError(code)
+		return ffiErr
 	}
 	return nil
 }

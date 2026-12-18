@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797589653101,
+  "lastUpdate": 1797590831990,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11064,6 +11064,66 @@ window.BENCHMARK_DATA = {
             "value": 24.78,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.989"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c12da4c2b2ad540678f37d5da8bc1df67d448ff4",
+          "message": "Replies in a fixed format from every binding (#196) (#485)\n\nA chat's reply can be held to a JSON Schema, any JSON object or a Lark\ngrammar from C, C#, Python, Go and C++, as from Rust and kjarni serve.\nKjarni.Extensions.AI honours a JSON ResponseFormat, so GetResponseAsync<T>\nworks. A model that reasons first does so freely, and the format holds\nfrom where its think block closes.\n\nAn invalid schema is refused before anything is generated: a 400 naming\nthe field from kjarni serve, InvalidConfig from the library and bindings,\nwith the grammar engine's reason. The agent generates a tool call it\ncannot read again from where it opened, held to the tools' schemas.",
+          "timestamp": "2026-12-18T10:28:42Z",
+          "tree_id": "683ff062b2c4d297ae8ad8c2f1d4acd7cf7dd2f2",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/c12da4c2b2ad540678f37d5da8bc1df67d448ff4"
+        },
+        "date": 1797590831237,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 442.79,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.008"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.58,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.990"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 506.69,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.885"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 30.08,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.943"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 602.46,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.003"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 24.9,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.995"
           }
         ]
       }

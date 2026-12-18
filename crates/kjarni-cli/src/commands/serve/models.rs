@@ -190,8 +190,8 @@ pub fn resolve_in(
         None | Some("") | Some("default") => return Ok(default.to_string()),
         Some(name) => name,
     };
-    if let Some(model) = ModelType::from_cli_name(name) {
-        return Ok(model.cli_name().to_string());
+    if let Some((model, build)) = ModelType::parse_name(name) {
+        return Ok(model.build_name(build));
     }
     match kjarni::hub::HubRef::parse(name) {
         Some(_) if name == default => Ok(name.to_string()),

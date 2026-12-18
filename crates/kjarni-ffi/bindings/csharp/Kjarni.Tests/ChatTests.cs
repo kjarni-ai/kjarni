@@ -55,6 +55,20 @@ namespace Kjarni.Tests
         }
 
         [SkippableFact]
+        public void AChatSaysWhatItRunsAndFallsBackToTheCpu()
+        {
+            Heavy.SkipIfSet();
+            // One byte of free VRAM: the chat runs on the CPU and says why.
+            using var chat = new Chat("qwen2.5-0.5b-instruct-gguf", quiet: true, device: "gpu",
+                                      fallback: true, freeMemory: 1);
+            Assert.Equal("qwen2.5-0.5b-instruct-gguf", chat.WeightsName);
+            Assert.Equal("Q4_K_M", chat.WeightsPrecision);
+            Assert.True(chat.IsGguf);
+            Assert.False(chat.OnGpu);
+            Assert.EndsWith("running on the CPU, which is slower", chat.FallbackReason);
+        }
+
+        [SkippableFact]
         public void ARepliesFormatIsHeld()
         {
             Heavy.SkipIfSet();

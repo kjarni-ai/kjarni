@@ -87,6 +87,15 @@ template <typename T>
 using Result = std::expected<T, Error>;
 
 namespace detail {
+/// Reads a string a sized-copy C function such as `kjarni_chat_model_name` gives.
+template <typename Handle>
+inline std::string read_sized(std::uintptr_t (*read)(Handle, char*, std::uintptr_t), Handle h) {
+    std::uintptr_t n = read(h, nullptr, 0);
+    std::string out(n + 1, '\0');
+    read(h, out.data(), out.size());
+    out.resize(n);
+    return out;
+}
 
 /// Turns a C status code into a `Result`, running `produce` only on success.
 template <typename F>
@@ -658,6 +667,14 @@ struct ChatOptions {
     /// With `gpu`, keep the token embedding table in RAM and look tokens up on
     /// the CPU. Qwen 3.5 models for now.
     bool cpu_embeddings = false;
+    /// With `gpu`, when the model would not fit in free VRAM, load its GGUF on
+    /// the GPU instead, and if that would not fit either, run on the CPU. A
+    /// build named in the model name (`-full`, `-gguf`) is kept and only the
+    /// device changes. `weights_name()`, `on_gpu()` and `fallback_reason()` say
+    /// what was chosen.
+    bool fallback = false;
+    /// Free VRAM in bytes for `fallback` to decide by; 0 asks nvidia-smi.
+    std::uint64_t free_memory = 0;
 };
 
 /// A chat that remembers its earlier turns. Create one with `Chat::conversation`.
@@ -746,7 +763,9 @@ public:
         cfg.cpu_embeddings = opts.cpu_embeddings ? 1 : 0;
 
         KjarniChat* raw = nullptr;
-        if (auto e = detail::check(kjarni_chat_new(&cfg, &raw)); !e) {
+        auto code = opts.fallback ? kjarni_chat_new_fitted(&cfg, opts.free_memory, &raw)
+                                  : kjarni_chat_new(&cfg, &raw);
+        if (auto e = detail::check(code); !e) {
             return std::unexpected(e.error());
         }
         return Chat{raw};
@@ -818,6 +837,36 @@ public:
     /// The model's context window, in tokens.
     [[nodiscard]] std::size_t context_size() const noexcept {
         return kjarni_chat_context_size(handle_.get());
+    }
+
+    /// The name that loads exactly the weights this chat runs, such as
+    /// `qwen3.5-4b-gguf` or `qwen3.5-4b-full`; for a model loaded by path, its
+    /// folder or file name.
+    [[nodiscard]] std::string weights_name() const {
+        return detail::read_sized<const KjarniChat*>(kjarni_chat_weights_name, handle_.get());
+    }
+
+    /// The precision of the weights on disk: a GGUF's quantisation, such as
+    /// `Q4_K_M`, or the original weights' type, such as `BF16`; empty when
+    /// unknown.
+    [[nodiscard]] std::string weights_precision() const {
+        return detail::read_sized<const KjarniChat*>(kjarni_chat_weights_precision, handle_.get());
+    }
+
+    /// Whether this chat runs a GGUF rather than the original weights.
+    [[nodiscard]] bool is_gguf() const noexcept {
+        return kjarni_chat_weights_is_gguf(handle_.get()) != 0;
+    }
+
+    /// Why this chat runs other weights or another device than asked for, when
+    /// it was made with `fallback` and fell back; empty otherwise.
+    [[nodiscard]] std::string fallback_reason() const {
+        return detail::read_sized<const KjarniChat*>(kjarni_chat_fallback_reason, handle_.get());
+    }
+
+    /// Whether this chat runs on the GPU.
+    [[nodiscard]] bool on_gpu() const noexcept {
+        return kjarni_chat_on_gpu(handle_.get()) != 0;
     }
 
     /// How many tokens `text` takes for this model, as a prompt is encoded for

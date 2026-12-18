@@ -972,6 +972,25 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         public static extern UIntPtr kjarni_chat_context_size(IntPtr handle);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr kjarni_chat_weights_name(IntPtr handle, IntPtr buf, UIntPtr bufLen);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr kjarni_chat_weights_precision(IntPtr handle, IntPtr buf, UIntPtr bufLen);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int kjarni_chat_weights_is_gguf(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern int kjarni_chat_on_gpu(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern UIntPtr kjarni_chat_fallback_reason(IntPtr handle, IntPtr buf, UIntPtr bufLen);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_chat_new_fitted(
+            ref KjarniChatConfig config, ulong freeMemory, out IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_chat_count_tokens(
             IntPtr handle,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string text,

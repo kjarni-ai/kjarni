@@ -1248,6 +1248,13 @@ void test_output_format() {
 
     auto chat = kjarni::Chat::create({.model = "qwen2.5-0.5b-instruct", .quantized = true});
     if (!chat) { ok(false, "quantized qwen loads"); return; }
+    ok(chat->weights_name() == "qwen2.5-0.5b-instruct-gguf" && chat->weights_precision() == "Q4_K_M"
+           && chat->is_gguf() && !chat->on_gpu() && chat->fallback_reason().empty(),
+       "a chat says which weights it runs, and where");
+    auto fitted = kjarni::Chat::create({.model = "qwen2.5-0.5b-instruct-gguf", .gpu = true, .quiet = true,
+                                        .fallback = true, .free_memory = 1});
+    ok(fitted && !fitted->on_gpu() && fitted->fallback_reason().ends_with("running on the CPU, which is slower"),
+       "one that does not fit falls back to the CPU and says why");
     auto answer = chat->send("Is Paris in France?", g);
     ok(answer && (*answer == "yes" || *answer == "no"), "a reply is held to a grammar");
 

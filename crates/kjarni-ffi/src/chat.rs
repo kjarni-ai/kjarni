@@ -336,6 +336,60 @@ pub unsafe extern "C" fn kjarni_chat_new_with_draft(
     draft_tokens: usize,
     out: *mut *mut KjarniChat,
 ) -> KjarniErrorCode {
+    unsafe { new_chat(config, draft_model_name, draft_tokens, None, out) }
+}
+
+/// `kjarni_chat_new`, allowed to fall back when the model would not fit on
+/// the GPU: its GGUF on the GPU, and if that would not fit either, the CPU.
+/// Decided before loading, from `free_memory` bytes of free VRAM, or with 0
+/// from what `nvidia-smi` reports; when neither is known the model loads as
+/// asked. A build named in the model name (`-full`, `-gguf`) is kept and only
+/// the device changes. `kjarni_chat_weights_name`, `kjarni_chat_on_gpu` and
+/// `kjarni_chat_fallback_reason` say what was chosen and why.
+///
+/// # Safety
+/// As `kjarni_chat_new`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_chat_new_fitted(
+    config: *const KjarniChatConfig,
+    free_memory: u64,
+    out: *mut *mut KjarniChat,
+) -> KjarniErrorCode {
+    unsafe { new_chat(config, std::ptr::null(), 0, Some(free_memory), out) }
+}
+
+/// Why the chat runs other weights or another device than asked for, when it
+/// was made with `kjarni_chat_new_fitted` and fell back; empty otherwise.
+/// Sized and copied as `kjarni_chat_model_name`.
+///
+/// # Safety
+/// `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_chat_fallback_reason(
+    chat: *const KjarniChat,
+    buf: *mut c_char,
+    buf_len: usize,
+) -> usize {
+    crate::panic::guard("kjarni_chat_fallback_reason", 0, || unsafe {
+        match chat.as_ref() {
+            Some(chat) => copy_text(
+                chat.inner.weights().fallback.as_deref().unwrap_or(""),
+                buf,
+                buf_len,
+            ),
+            None => 0,
+        }
+    })
+}
+
+/// Makes a chat; `fit` is `Some(free VRAM, 0 to measure)` to allow falling back.
+unsafe fn new_chat(
+    config: *const KjarniChatConfig,
+    draft_model_name: *const c_char,
+    draft_tokens: usize,
+    fit: Option<u64>,
+    out: *mut *mut KjarniChat,
+) -> KjarniErrorCode {
     crate::panic::guard(
         "kjarni_chat_new_with_draft",
         KjarniErrorCode::Panic,
@@ -427,6 +481,13 @@ pub unsafe extern "C" fn kjarni_chat_new_with_draft(
 
                     if let Some(settings) = load_settings(config) {
                         builder = builder.with_load_config(|_| settings);
+                    }
+
+                    if let Some(free) = fit {
+                        builder = builder.fallback(true);
+                        if free > 0 {
+                            builder = builder.free_memory(free);
+                        }
                     }
 
                     builder.build().await.map_err(|e| {
@@ -1127,6 +1188,85 @@ pub unsafe extern "C" fn kjarni_chat_model_name(
     })
 }
 
+/// Copies `text` into `buf` as `kjarni_chat_model_name` does: the length it
+/// needs when `buf` is null or `buf_len` 0, else the bytes written, cut to fit.
+unsafe fn copy_text(text: &str, buf: *mut c_char, buf_len: usize) -> usize {
+    let bytes = text.as_bytes();
+    if buf.is_null() || buf_len == 0 {
+        return bytes.len();
+    }
+    let len = bytes.len().min(buf_len - 1);
+    unsafe {
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), buf as *mut u8, len);
+        *buf.add(len) = 0;
+    }
+    len
+}
+
+/// The name that loads exactly the weights this chat runs, such as
+/// `qwen3.5-4b-gguf` or `qwen3.5-4b-full`, or the folder or file name of a
+/// model loaded by path. Sized and copied as `kjarni_chat_model_name`.
+///
+/// # Safety
+/// `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_chat_weights_name(
+    chat: *const KjarniChat,
+    buf: *mut c_char,
+    buf_len: usize,
+) -> usize {
+    crate::panic::guard("kjarni_chat_weights_name", 0, || unsafe {
+        match chat.as_ref() {
+            Some(chat) => copy_text(&chat.inner.weights().name, buf, buf_len),
+            None => 0,
+        }
+    })
+}
+
+/// The precision of the weights this chat runs, on disk: a GGUF's
+/// quantisation, such as `Q4_K_M`, or the original weights' type, such as
+/// `BF16`; empty when unknown. Sized and copied as `kjarni_chat_model_name`.
+///
+/// # Safety
+/// `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_chat_weights_precision(
+    chat: *const KjarniChat,
+    buf: *mut c_char,
+    buf_len: usize,
+) -> usize {
+    crate::panic::guard("kjarni_chat_weights_precision", 0, || unsafe {
+        match chat.as_ref() {
+            Some(chat) => copy_text(&chat.inner.weights().precision, buf, buf_len),
+            None => 0,
+        }
+    })
+}
+
+/// 1 when this chat runs a GGUF, 0 when it runs the original weights or
+/// `chat` is null.
+///
+/// # Safety
+/// `chat` must be null or a valid handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_chat_weights_is_gguf(chat: *const KjarniChat) -> i32 {
+    crate::panic::guard("kjarni_chat_weights_is_gguf", 0, || unsafe {
+        chat.as_ref().map_or(0, |c| c.inner.weights().gguf as i32)
+    })
+}
+
+/// 1 when this chat runs on the GPU, 0 on the CPU or when `chat` is null.
+///
+/// # Safety
+/// `chat` must be null or a valid handle.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_chat_on_gpu(chat: *const KjarniChat) -> i32 {
+    crate::panic::guard("kjarni_chat_on_gpu", 0, || unsafe {
+        chat.as_ref()
+            .map_or(0, |c| c.inner.device().is_gpu() as i32)
+    })
+}
+
 /// Get the context window size.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kjarni_chat_context_size(chat: *const KjarniChat) -> usize {
@@ -1196,6 +1336,80 @@ mod quantized_tests {
                 CStr::from_ptr(p).to_string_lossy().into_owned()
             }
         }
+    }
+
+    fn text(
+        read: unsafe extern "C" fn(*const KjarniChat, *mut c_char, usize) -> usize,
+        chat: *const KjarniChat,
+    ) -> String {
+        unsafe {
+            let n = read(chat, ptr::null_mut(), 0);
+            let mut buf = vec![0u8; n + 1];
+            read(chat, buf.as_mut_ptr() as *mut c_char, buf.len());
+            String::from_utf8_lossy(&buf[..n]).into_owned()
+        }
+    }
+
+    /// A chat says which weights it runs and where; one allowed to fall back
+    /// that is told the GPU has one byte free runs on the CPU and says why,
+    /// without touching the GPU.
+    #[test]
+    #[ignore = "downloads qwen2.5-0.5b-instruct's GGUF"]
+    fn a_chat_says_what_it_runs_and_falls_back_to_the_cpu() {
+        let mut config = kjarni_chat_config_default();
+        let name = CString::new("qwen2.5-0.5b-instruct-gguf").unwrap();
+        config.model_name = name.as_ptr();
+        config.quiet = 1;
+        config.device = KjarniDevice::Gpu;
+        let mut chat = ptr::null_mut();
+        let code = unsafe { kjarni_chat_new_fitted(&config, 1, &mut chat) };
+        assert_eq!(code, KjarniErrorCode::Ok, "{}", last_error());
+
+        assert_eq!(
+            text(kjarni_chat_weights_name, chat),
+            "qwen2.5-0.5b-instruct-gguf"
+        );
+        assert_eq!(text(kjarni_chat_weights_precision, chat), "Q4_K_M");
+        assert_eq!(unsafe { kjarni_chat_weights_is_gguf(chat) }, 1);
+        assert_eq!(unsafe { kjarni_chat_on_gpu(chat) }, 0);
+        let reason = text(kjarni_chat_fallback_reason, chat);
+        assert!(
+            reason.starts_with("qwen2.5-0.5b-instruct-gguf needs about")
+                && reason.ends_with("running on the CPU, which is slower"),
+            "{reason}"
+        );
+        unsafe { kjarni_chat_free(chat) };
+
+        // Made the ordinary way, on the CPU: nothing to explain.
+        config.device = KjarniDevice::Cpu;
+        let mut chat = ptr::null_mut();
+        assert_eq!(
+            unsafe { kjarni_chat_new(&config, &mut chat) },
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(text(kjarni_chat_fallback_reason, chat), "");
+        assert_eq!(unsafe { kjarni_chat_on_gpu(chat) }, 0);
+        assert_eq!(
+            text(kjarni_chat_weights_name, chat),
+            "qwen2.5-0.5b-instruct-gguf"
+        );
+        unsafe { kjarni_chat_free(chat) };
+
+        // `-full` loads the original weights, whatever else is on disk.
+        let name = CString::new("qwen2.5-0.5b-instruct-full").unwrap();
+        config.model_name = name.as_ptr();
+        let mut chat = ptr::null_mut();
+        assert_eq!(
+            unsafe { kjarni_chat_new(&config, &mut chat) },
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(
+            text(kjarni_chat_weights_name, chat),
+            "qwen2.5-0.5b-instruct-full"
+        );
+        assert_eq!(text(kjarni_chat_weights_precision, chat), "BF16");
+        assert_eq!(unsafe { kjarni_chat_weights_is_gguf(chat) }, 0);
+        unsafe { kjarni_chat_free(chat) };
     }
 
     #[test]

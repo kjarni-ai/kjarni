@@ -75,7 +75,7 @@ class ChatFromFolderTest(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.by_name = Chat("qwen2.5-0.5b-instruct", quiet=True).send(
+        cls.by_name = Chat("qwen2.5-0.5b-instruct-full", quiet=True).send(
             cls.QUESTION, do_sample=False, max_new_tokens=24)
 
     def test_chat_from_the_download_folder_matches_by_name(self):

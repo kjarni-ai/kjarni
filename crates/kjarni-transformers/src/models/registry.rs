@@ -1480,7 +1480,14 @@ impl ModelType {
         }
     }
 
+    /// The model a name picks, with or without an ending that picks one of its
+    /// builds (see [`ModelType::parse_name`]).
     pub fn from_cli_name(name: &str) -> Option<ModelType> {
+        Self::parse_name(name).map(|(model, _)| model)
+    }
+
+    /// The model a name without a build ending picks: its CLI name or an alias.
+    pub(crate) fn from_base_name(name: &str) -> Option<ModelType> {
         use strum::IntoEnumIterator;
         let normalized = name.to_lowercase();
 
@@ -1657,9 +1664,10 @@ impl ModelType {
         }
     }
 
-    /// Check if this model is downloaded in the given cache directory
+    /// Whether any build of the model is downloaded: its original weights or
+    /// its GGUF (see [`ModelType::has_build`]).
     pub fn is_downloaded(&self, base_dir: &Path) -> bool {
-        self.has_files(&self.cache_dir(base_dir))
+        self.has_build(&self.cache_dir(base_dir), super::WeightsBuild::Auto)
     }
 
     /// Whether `model_dir` holds what this model loads from: its config, its

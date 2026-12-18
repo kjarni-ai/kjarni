@@ -92,9 +92,10 @@ pub async fn run(args: AgentArgs) -> Result<()> {
         // Refuse before the loader starts uploading; an out-of-VRAM upload loses
         // the device and takes the terminal with it.
         if args.model_path.is_none()
-            && let Some(mt) = kjarni::ModelType::from_cli_name(&args.model)
+            && let Some((mt, gguf)) =
+                crate::commands::util::registry_build(&args.model, args.full_precision)
         {
-            crate::commands::util::check_gpu_capacity(mt, !args.full_precision, args.placement)?;
+            crate::commands::util::check_gpu_capacity(mt, gguf, args.placement)?;
         }
         if let Some(free) = crate::commands::util::free_vram_bytes() {
             builder = builder.free_memory(free);
@@ -107,7 +108,12 @@ pub async fn run(args: AgentArgs) -> Result<()> {
         builder = builder.model_path(path);
     }
     let placement = args.placement;
-    builder = builder.with_load_config(|c| placement.load(c.prefer_gguf(!args.full_precision)));
+    builder = builder.with_load_config(|c| {
+        placement.load(
+            c.prefer_gguf(!args.full_precision)
+                .weights(crate::commands::util::full_if(args.full_precision)),
+        )
+    });
     let chat = builder
         .build()
         .await

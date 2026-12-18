@@ -5,12 +5,15 @@ mod model;
 pub mod presets;
 mod types;
 mod validation;
+mod weights;
 
 pub use builder::{DEFAULT_PREFIX_CACHE_TOKENS, GeneratorBuilder};
 use kjarni_transformers::ModelType;
+pub use kjarni_transformers::pipeline::load_build;
 pub use model::decoder_folder_check;
 pub use model::{Generator, load_decoder};
 pub use types::*;
+pub use weights::LoadedWeights;
 
 /// Generate text with default settings.
 pub async fn generate(model: &str, prompt: &str) -> GeneratorResult<String> {

@@ -11,6 +11,19 @@ use tower::ServiceExt;
 
 use super::*;
 
+/// Parses a command line on a thread with a large stack: a debug build of the
+/// command tree needs more than a test thread's 2 MB.
+fn parse_cli(args: &[&str]) -> Result<kjarni_cli::Cli, clap::Error> {
+    use clap::Parser;
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    std::thread::Builder::new()
+        .stack_size(32 * 1024 * 1024)
+        .spawn(move || kjarni_cli::Cli::try_parse_from(args))
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
 const TOKEN: &str = "0123456789abcdef0123456789abcdef";
 
 /// A scripted reply that panics, as the model does on a GPU validation error.
@@ -928,6 +941,10 @@ fn install_downloads_only_what_the_cache_lacks() {
     std::fs::write(dir.join("model.safetensors"), "").unwrap();
     assert!(super::is_cached_in(cache.path(), "qwen3.5-4b", false));
     assert!(!super::is_cached_in(cache.path(), "no-such-model", false));
+    // A build in the name wins over the flag.
+    std::fs::remove_file(dir.join("model.gguf")).unwrap();
+    assert!(super::is_cached_in(cache.path(), "qwen3.5-4b-full", true));
+    assert!(!super::is_cached_in(cache.path(), "qwen3.5-4b-gguf", false));
 }
 
 #[test]
@@ -1802,10 +1819,8 @@ fn settings_saved_before_thinking_existed_load_with_it_off() {
 
 #[test]
 fn max_tokens_and_context_reach_every_chat_model_the_daemon_loads() {
-    use clap::Parser;
     let run = |args: &[&str]| {
-        let cli =
-            kjarni_cli::Cli::try_parse_from([&["kjarni", "daemon", "run"], args].concat()).unwrap();
+        let cli = parse_cli(&[&["kjarni", "daemon", "run"], args].concat()).unwrap();
         let kjarni_cli::Commands::Daemon {
             action: kjarni_cli::DaemonCommands::Run { max_tokens, .. },
         } = cli.command
@@ -1816,9 +1831,7 @@ fn max_tokens_and_context_reach_every_chat_model_the_daemon_loads() {
     };
     assert_eq!(run(&[]), kjarni_cli::DEFAULT_DAEMON_MAX_TOKENS);
     assert_eq!(run(&["--max-tokens", "12000"]), 12_000);
-    assert!(
-        kjarni_cli::Cli::try_parse_from(["kjarni", "daemon", "run", "--max-tokens", "-1"]).is_err()
-    );
+    assert!(parse_cli(&["kjarni", "daemon", "run", "--max-tokens", "-1"]).is_err());
 
     let options = super::RunOptions {
         model: None,
@@ -1852,7 +1865,7 @@ fn max_tokens_and_context_reach_every_chat_model_the_daemon_loads() {
     let context = |args: &[&str]| {
         let mut all = vec!["kjarni", "daemon", "run"];
         all.extend_from_slice(args);
-        let cli = kjarni_cli::Cli::try_parse_from(all).unwrap();
+        let cli = parse_cli(&all).unwrap();
         let kjarni_cli::Commands::Daemon {
             action: kjarni_cli::DaemonCommands::Run { context, .. },
         } = cli.command

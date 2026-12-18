@@ -42,3 +42,25 @@ func TestReplyIsHeldToASchema(t *testing.T) {
 		t.Fatalf("an invalid schema gave %v", err)
 	}
 }
+
+func TestChatSaysWhatItRunsAndFallsBackToTheCPU(t *testing.T) {
+	skipHeavy(t)
+	// One byte of free VRAM: the chat runs on the CPU and says why.
+	chat, err := NewChat("qwen2.5-0.5b-instruct-gguf", WithQuiet(true), WithDevice("gpu"), WithGPUFallback(1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer chat.Close()
+	if got := chat.WeightsName(); got != "qwen2.5-0.5b-instruct-gguf" {
+		t.Errorf("WeightsName = %q", got)
+	}
+	if got := chat.WeightsPrecision(); got != "Q4_K_M" {
+		t.Errorf("WeightsPrecision = %q", got)
+	}
+	if !chat.IsGguf() || chat.OnGpu() {
+		t.Errorf("IsGguf = %v, OnGpu = %v", chat.IsGguf(), chat.OnGpu())
+	}
+	if r := chat.FallbackReason(); !strings.HasSuffix(r, "running on the CPU, which is slower") {
+		t.Errorf("FallbackReason = %q", r)
+	}
+}

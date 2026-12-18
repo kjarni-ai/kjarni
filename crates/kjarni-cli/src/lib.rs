@@ -1522,10 +1522,20 @@ mod tests {
             "DEFAULT_CHAT_MODEL '{DEFAULT_CHAT_MODEL}' cannot be used for chat"
         );
     }
+    /// Parses on a thread with a large stack: a debug build of the command tree
+    /// needs more than a test thread's 2 MB (the binary parses on the main
+    /// thread, which has 8 MB).
     fn parse_args(args: &[&str]) -> Result<Cli, clap::Error> {
-        let mut full_args = vec!["kjarni"];
-        full_args.extend(args);
-        Cli::try_parse_from(full_args)
+        let full_args: Vec<String> = std::iter::once("kjarni")
+            .chain(args.iter().copied())
+            .map(String::from)
+            .collect();
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || Cli::try_parse_from(full_args))
+            .unwrap()
+            .join()
+            .unwrap()
     }
 
     #[test]

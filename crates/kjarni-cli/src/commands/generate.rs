@@ -8,7 +8,9 @@ use kjarni::ModelLoadConfig;
 use kjarni::common::LoadConfigBuilder;
 use kjarni::{
     DecoderGenerator, DecoderLanguageModel, DecodingStrategy, Device, GenerationConfig,
-    ModelArchitecture, ModelType, SamplingParams, SpeculationParams, TokenType, WgpuContext,
+    ModelArchitecture, ModelType, SamplingParams, SpeculationParams, TokenType, WeightsBuild,
+    WgpuContext,
+    generator::{LoadedWeights, load_build},
     models::{Gpt2Model, LlamaModel, PhiModel, Qwen3_5Model, QwenModel},
     registry,
 };
@@ -43,11 +45,7 @@ pub async fn run(
 
     // Resolve model
     let device = if gpu { Device::Wgpu } else { Device::Cpu };
-    if gpu && let Some(mt) = ModelType::from_cli_name(model) {
-        super::util::check_gpu_capacity(mt, gguf, placement)?;
-    }
-
-    let model_type = ModelType::from_cli_name(model)
+    let (model_type, named) = ModelType::parse_name(model)
         .ok_or_else(|| anyhow!(model_not_found_error(model, Some("decoder"))))?;
 
     if !is_supported_decoder_architecture(model_type.architecture()) {
@@ -58,14 +56,32 @@ pub async fn run(
         ));
     }
 
-    // A path is loaded as it is; the registry copy would go unread. With
-    // --gguf the loader fetches the GGUF itself, and the full-precision weights
-    // this would download go unread too.
-    if model_path.is_none() && !gguf && !registry::is_model_downloaded(model)? {
+    // The build to load: one named (`-gguf`, `-full`), else `--gguf`, else
+    // Kjarni's choice from what is on disk.
+    let mtp = draft == Some(MTP_DRAFT);
+    let mut load_config = placement
+        .load(LoadConfigBuilder::new().prefer_gguf(gguf))
+        .build()
+        .into_inner();
+    load_config.multi_token_prediction = mtp;
+    if named != WeightsBuild::Auto {
+        load_config.build = named;
+    }
+    let model_dir = model_type.cache_dir(&registry::cache_dir());
+    let build = model_type.resolve_build(&model_dir, load_build(&load_config));
+    load_config.build = build;
+    let build_name = model_type.build_name(build);
+
+    if gpu && model_path.is_none() {
+        super::util::check_gpu_capacity(model_type, build == WeightsBuild::Gguf, placement)?;
+    }
+
+    // A path is loaded as it is; the registry copy would go unread.
+    if model_path.is_none() && !model_type.has_build(&model_dir, build) {
         if !quiet {
-            eprintln!("Model '{}' not found locally. Downloading...", model);
+            eprintln!("Model '{build_name}' not found locally. Downloading...");
         }
-        registry::download_model(model, false, quiet).await?;
+        registry::download_model(&build_name, false, quiet).await?;
         if !quiet {
             eprintln!();
         }
@@ -83,16 +99,7 @@ pub async fn run(
     // quantised model: the registry has no GGUF entries, so `llama3.2-3b-instruct`
     // resolves to the 6GB bf16 copy and decode streams four times the weights a
     // Q4_K_M file would.
-    let mtp = draft == Some(MTP_DRAFT);
-    let placed = placement != kjarni_cli::Placement::default();
-    let load_cfg = (gguf || mtp || placed).then(|| {
-        let mut config = placement
-            .load(LoadConfigBuilder::new().prefer_gguf(gguf))
-            .build()
-            .into_inner();
-        config.multi_token_prediction = mtp;
-        config
-    });
+    let load_cfg = Some(load_config);
 
     let folder = model_path.map(std::path::Path::new).filter(|p| p.is_dir());
     let loaded_model: Arc<dyn DecoderLanguageModel> = if let Some(dir) = folder {
@@ -148,6 +155,11 @@ pub async fn run(
     };
 
     let mut generator = DecoderGenerator::new(loaded_model)?;
+    let weights = match model_path {
+        Some(path) => LoadedWeights::of_path(std::path::Path::new(path), gguf, device),
+        None => LoadedWeights::of_registry(model_type, &model_dir, build, device),
+    };
+    super::util::report_weights(&weights, quiet);
 
     // A draft model proposes several tokens and the target verifies them in one
     // pass. Decode is bandwidth bound, so reading the target's weights once for
@@ -207,6 +219,7 @@ pub async fn run(
         let output = generator.generate(&prompt_text, &config, None).await?;
         println!("{}", output);
     } else {
+        let mut speed = super::util::ReplySpeed::start();
         let stream = generator
             .generate_stream(&prompt_text, &config, None)
             .await?;
@@ -223,6 +236,7 @@ pub async fn run(
                 continue;
             }
 
+            speed.token();
             print!("{}", token.text);
             stdout.flush()?;
             generated_any = true;
@@ -231,6 +245,8 @@ pub async fn run(
         if generated_any {
             println!();
         }
+        stdout.flush()?;
+        speed.report(quiet);
     }
 
     Ok(())

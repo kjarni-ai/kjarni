@@ -39,6 +39,7 @@ impl KjarniConfig {
                 .as_ref()
                 .and_then(|s| parse_quantize(s)),
             use_gguf: self.load.prefer_gguf,
+            build: Default::default(),
             max_batch_size: self.load.max_batch_size,
             max_sequence_length: self.load.max_sequence_length,
             // Download progress follows the caller's own quiet setting, which the

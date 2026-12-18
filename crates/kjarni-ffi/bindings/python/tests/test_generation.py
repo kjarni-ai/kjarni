@@ -253,5 +253,17 @@ class ChatTest(unittest.TestCase):
             Chat("qwen2.5-0.5b-instruct", mode="sleepy")
 
 
+@heavy
+class WeightsTest(unittest.TestCase):
+    def test_a_chat_says_what_it_runs_and_falls_back_to_the_cpu(self):
+        # One byte of free VRAM: the chat runs on the CPU and says why.
+        chat = Chat("qwen2.5-0.5b-instruct-gguf", device="gpu", quiet=True, fallback=True, free_memory=1)
+        self.assertEqual(chat.weights_name, "qwen2.5-0.5b-instruct-gguf")
+        self.assertEqual(chat.weights_precision, "Q4_K_M")
+        self.assertTrue(chat.is_gguf)
+        self.assertFalse(chat.on_gpu)
+        self.assertTrue(chat.fallback_reason.endswith("running on the CPU, which is slower"), chat.fallback_reason)
+
+
 if __name__ == "__main__":
     unittest.main()

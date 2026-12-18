@@ -1554,6 +1554,32 @@ enum KjarniErrorCode kjarni_chat_new_with_draft(const struct KjarniChatConfig *c
                                                 struct KjarniChat **out);
 
 /**
+ * `kjarni_chat_new`, allowed to fall back when the model would not fit on
+ * the GPU: its GGUF on the GPU, and if that would not fit either, the CPU.
+ * Decided before loading, from `free_memory` bytes of free VRAM, or with 0
+ * from what `nvidia-smi` reports; when neither is known the model loads as
+ * asked. A build named in the model name (`-full`, `-gguf`) is kept and only
+ * the device changes. `kjarni_chat_weights_name`, `kjarni_chat_on_gpu` and
+ * `kjarni_chat_fallback_reason` say what was chosen and why.
+ *
+ * # Safety
+ * As `kjarni_chat_new`.
+ */
+enum KjarniErrorCode kjarni_chat_new_fitted(const struct KjarniChatConfig *config,
+                                            uint64_t free_memory,
+                                            struct KjarniChat **out);
+
+/**
+ * Why the chat runs other weights or another device than asked for, when it
+ * was made with `kjarni_chat_new_fitted` and fell back; empty otherwise.
+ * Sized and copied as `kjarni_chat_model_name`.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+ */
+uintptr_t kjarni_chat_fallback_reason(const struct KjarniChat *chat, char *buf, uintptr_t buf_len);
+
+/**
  * Free a Chat instance.
  */
 void kjarni_chat_free(struct KjarniChat *chat);
@@ -1677,6 +1703,45 @@ void kjarni_chat_conversation_clear(struct KjarniChatConversation *convo, int32_
  * If `buf` is NULL or `buf_len` is 0, returns the required buffer size.
  */
 uintptr_t kjarni_chat_model_name(const struct KjarniChat *chat, char *buf, uintptr_t buf_len);
+
+/**
+ * The name that loads exactly the weights this chat runs, such as
+ * `qwen3.5-4b-gguf` or `qwen3.5-4b-full`, or the folder or file name of a
+ * model loaded by path. Sized and copied as `kjarni_chat_model_name`.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+ */
+uintptr_t kjarni_chat_weights_name(const struct KjarniChat *chat, char *buf, uintptr_t buf_len);
+
+/**
+ * The precision of the weights this chat runs, on disk: a GGUF's
+ * quantisation, such as `Q4_K_M`, or the original weights' type, such as
+ * `BF16`; empty when unknown. Sized and copied as `kjarni_chat_model_name`.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+ */
+uintptr_t kjarni_chat_weights_precision(const struct KjarniChat *chat,
+                                        char *buf,
+                                        uintptr_t buf_len);
+
+/**
+ * 1 when this chat runs a GGUF, 0 when it runs the original weights or
+ * `chat` is null.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle.
+ */
+int32_t kjarni_chat_weights_is_gguf(const struct KjarniChat *chat);
+
+/**
+ * 1 when this chat runs on the GPU, 0 on the CPU or when `chat` is null.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle.
+ */
+int32_t kjarni_chat_on_gpu(const struct KjarniChat *chat);
 
 /**
  * Get the context window size.

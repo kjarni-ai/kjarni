@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797606779302,
+  "lastUpdate": 1797619086518,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11172,6 +11172,66 @@ window.BENCHMARK_DATA = {
             "value": 38.69,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1899382ec85921fd168a236ecb56e597329f96df",
+          "message": "Go: read an error's message on the call's thread, and keep C strings off the stack (#488)",
+          "timestamp": "2026-12-18T18:16:04Z",
+          "tree_id": "15300cfc03837303172062aa2337c955d4c8f900",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/1899382ec85921fd168a236ecb56e597329f96df"
+        },
+        "date": 1797619085532,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 503.97,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.28,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.008"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 495.2,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.945"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 34.26,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.913"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 707.11,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.013"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 28.19,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.989"
           }
         ]
       }

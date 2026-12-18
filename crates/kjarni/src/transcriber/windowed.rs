@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use kjarni_models::models::qwen3_asr::{AsrOptions, Qwen3AsrModel};
+use kjarni_models::models::silero_vad::{self, SileroVad, VadStream};
 use kjarni_models::models::whisper::{
     AudioChunk, WHISPER_CHUNK_SAMPLES, WHISPER_SAMPLE_RATE, WhisperModel, WhisperTranscriberConfig,
 };
@@ -366,6 +367,68 @@ impl Vad {
     }
 }
 
+/// What tells a live session's speech from silence: loudness, or Silero VAD.
+pub(super) enum Gate {
+    Loudness(Vad),
+    Silero {
+        model: Arc<SileroVad>,
+        stream: Box<VadStream>,
+        /// Speech starts at this probability...
+        threshold: f32,
+        /// ...and lasts while it stays at this or above, as in Silero's own
+        /// `VADIterator`.
+        neg_threshold: f32,
+        speaking: bool,
+    },
+}
+
+impl Default for Gate {
+    fn default() -> Self {
+        Gate::Loudness(Vad::default())
+    }
+}
+
+impl Gate {
+    pub(super) fn silero(model: Arc<SileroVad>, threshold: f32) -> Self {
+        Gate::Silero {
+            model,
+            stream: Box::default(),
+            threshold,
+            neg_threshold: (threshold - 0.15).max(0.01),
+            speaking: false,
+        }
+    }
+
+    /// Samples in a frame.
+    fn frame(&self) -> usize {
+        match self {
+            Gate::Loudness(_) => FRAME,
+            Gate::Silero { .. } => silero_vad::FRAME_SAMPLES,
+        }
+    }
+
+    /// For each whole frame completed by `samples`, whether it is speech.
+    fn frames(&mut self, samples: &[f32]) -> Vec<bool> {
+        match self {
+            Gate::Loudness(vad) => vad.frames(samples),
+            Gate::Silero {
+                model,
+                stream,
+                threshold,
+                neg_threshold,
+                speaking,
+            } => stream
+                .push(model, samples)
+                .into_iter()
+                .map(|p| {
+                    *speaking = p >= *threshold || (*speaking && p >= *neg_threshold);
+                    *speaking
+                })
+                .collect(),
+        }
+    }
+}
+
 /// The first and last sample of speech in `samples`, by loudness alone.
 fn speech_span(samples: &[f32]) -> Option<(usize, usize)> {
     let flags = Vad::default().frames(samples);
@@ -409,7 +472,7 @@ fn cut_point(samples: &[f32], at: usize, next: usize) -> usize {
 /// A live session on Whisper or Qwen3-ASR, fed 16 kHz mono audio.
 pub(super) struct Windowed {
     ear: Ear,
-    vad: Vad,
+    gate: Gate,
     /// Audio since the start of the current piece.
     buf: Vec<f32>,
     /// Where `buf` starts, in samples from the start of the session.
@@ -442,7 +505,7 @@ impl Windowed {
     pub(super) fn new(ear: Ear) -> Self {
         Self {
             ear,
-            vad: Vad::default(),
+            gate: Gate::default(),
             buf: Vec::new(),
             buf_at: 0,
             speech: false,
@@ -456,6 +519,11 @@ impl Windowed {
             last: Vec::new(),
             final_start: 0.0,
         }
+    }
+
+    /// Tells speech from silence with `gate` instead of loudness.
+    pub(super) fn set_gate(&mut self, gate: Gate) {
+        self.gate = gate;
     }
 
     fn secs(samples: usize) -> f32 {
@@ -485,8 +553,9 @@ impl Windowed {
     fn take(&mut self, samples: &[f32]) -> Result<Update> {
         self.buf.extend_from_slice(samples);
         self.fresh += samples.len();
-        for speech in self.vad.frames(samples) {
-            self.judged += FRAME as u64;
+        let frame = self.gate.frame();
+        for speech in self.gate.frames(samples) {
+            self.judged += frame as u64;
             if speech {
                 self.speech = true;
                 self.quiet_frames = 0;
@@ -508,7 +577,7 @@ impl Windowed {
             self.speech_frames = 0;
             return Ok(Update::default());
         }
-        if Self::secs(self.quiet_frames * FRAME) >= PAUSE_SECS {
+        if Self::secs(self.quiet_frames * frame) >= PAUSE_SECS {
             return self.end_piece();
         }
         if Self::secs(self.fresh) < STEP_SECS {
@@ -565,7 +634,7 @@ impl Windowed {
     /// all of it final and starts afresh.
     fn end_piece(&mut self) -> Result<Update> {
         let mut finals = Vec::new();
-        if Self::secs(self.speech_frames * FRAME) >= MIN_PIECE_SPEECH_SECS {
+        if Self::secs(self.speech_frames * self.gate.frame()) >= MIN_PIECE_SPEECH_SECS {
             let tail = (TAIL_SECS * RATE as f32) as u64;
             let upto = (self.speech_end + tail).saturating_sub(self.buf_at) as usize;
             let upto = upto.clamp(1, self.buf.len());

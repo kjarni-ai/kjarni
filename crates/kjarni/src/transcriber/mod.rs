@@ -17,7 +17,7 @@
 mod aligner;
 mod builder;
 mod kyutai_engine;
-mod live;
+pub(crate) mod live;
 mod model;
 mod presets;
 pub(crate) mod speakers;

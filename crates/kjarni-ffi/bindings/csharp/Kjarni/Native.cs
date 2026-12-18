@@ -1102,6 +1102,32 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniVadConfig
+        {
+            public float Threshold;
+            public uint MinSpeechMs;
+            public uint MinSilenceMs;
+            public uint SpeechPadMs;
+            public float MaxSpeechSecs;
+            public int Quiet;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniSpeechSegment
+        {
+            public float Start;
+            public float End;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniSpeechDetection
+        {
+            public IntPtr Segments;
+            public UIntPtr Len;
+            public float DurationSecs;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniStringArray
         {
             public IntPtr Strings;
@@ -1431,6 +1457,55 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_diarization_free(KjarniDiarization diarization);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniVadConfig kjarni_vad_config_default();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_vad_new(
+            ref KjarniVadConfig config,
+            out IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_vad_free(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_vad_detect_file(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            out KjarniSpeechDetection result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_vad_detect_audio(
+            IntPtr handle,
+            float[] samples,
+            UIntPtr len,
+            uint sampleRate,
+            out KjarniSpeechDetection result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_speech_detection_free(KjarniSpeechDetection detection);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_vad_stream_new(
+            IntPtr vad,
+            uint sampleRate,
+            out IntPtr stream);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_vad_stream_push(
+            IntPtr stream,
+            float[] samples,
+            UIntPtr len,
+            out KjarniFloatArray result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_vad_stream_finish(
+            IntPtr stream,
+            out KjarniFloatArray result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_vad_stream_free(IntPtr stream);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniSpeakerConfig kjarni_speaker_config_default();

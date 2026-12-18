@@ -250,6 +250,18 @@ var (
 	_diarizationToRttmSym    uintptr
 	_diarizationFreeSym      uintptr
 
+	// Voice detection. Optional: a library from before it leaves these zero
+	// and NewVoiceDetector reports it.
+	_vadNewSym              uintptr
+	_vadFreeSym             uintptr
+	_vadDetectFileSym       uintptr
+	_vadDetectAudioSym      uintptr
+	_speechDetectionFreeSym uintptr
+	_vadStreamNewSym        uintptr
+	_vadStreamPushSym       uintptr
+	_vadStreamFinishSym     uintptr
+	_vadStreamFreeSym       uintptr
+
 	// Text to speech. Optional too: a library from before it leaves these
 	// zero and NewSpeaker reports it.
 	_speakerNewSym           uintptr
@@ -574,6 +586,16 @@ func initFFI() error {
 	_diarizerDiarizeAudioSym, _ = symbol(handle, "kjarni_diarizer_diarize_audio")
 	_diarizationToRttmSym, _ = symbol(handle, "kjarni_diarization_to_rttm")
 	_diarizationFreeSym, _ = symbol(handle, "kjarni_diarization_free")
+
+	_vadNewSym, _ = symbol(handle, "kjarni_vad_new")
+	_vadFreeSym, _ = symbol(handle, "kjarni_vad_free")
+	_vadDetectFileSym, _ = symbol(handle, "kjarni_vad_detect_file")
+	_vadDetectAudioSym, _ = symbol(handle, "kjarni_vad_detect_audio")
+	_speechDetectionFreeSym, _ = symbol(handle, "kjarni_speech_detection_free")
+	_vadStreamNewSym, _ = symbol(handle, "kjarni_vad_stream_new")
+	_vadStreamPushSym, _ = symbol(handle, "kjarni_vad_stream_push")
+	_vadStreamFinishSym, _ = symbol(handle, "kjarni_vad_stream_finish")
+	_vadStreamFreeSym, _ = symbol(handle, "kjarni_vad_stream_free")
 
 	_speakerNewSym, _ = symbol(handle, "kjarni_speaker_new")
 	_speakerFreeSym, _ = symbol(handle, "kjarni_speaker_free")

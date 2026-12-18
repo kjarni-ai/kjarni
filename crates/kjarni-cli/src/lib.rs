@@ -590,6 +590,37 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// When anyone speaks in a recording
+    ///
+    /// Each stretch of speech as `00:00:01.20 - 00:00:04.85`, by Silero VAD
+    /// (a 2 MB download on first use), which tells speech from silence,
+    /// music and noise.
+    Vad {
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
+        file: String,
+
+        /// How sure the model must be that a moment is speech, from 0 to 1;
+        /// higher takes less noise for speech and misses more quiet speech
+        #[arg(long, default_value_t = 0.5)]
+        threshold: f32,
+
+        /// Speech ends only after this many milliseconds of silence
+        #[arg(long, value_name = "MS", default_value_t = 100)]
+        min_silence_ms: u32,
+
+        /// Milliseconds added before and after each stretch of speech
+        #[arg(long, value_name = "MS", default_value_t = 30)]
+        speech_pad_ms: u32,
+
+        /// Output format: text or json
+        #[arg(short, long, default_value = "text")]
+        format: String,
+
+        /// No download progress
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Transcribe audio to text
     Transcribe {
         /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
@@ -2518,6 +2549,28 @@ mod tests {
                 assert_eq!(format, "rttm");
             }
             _ => panic!("Expected Diarize command"),
+        }
+    }
+
+    #[test]
+    fn vad_takes_a_file_thresholds_and_a_format() {
+        let cli = parse_args(&["vad", "talk.mp3", "--threshold", "0.7", "-f", "json"]).unwrap();
+        match cli.command {
+            Commands::Vad {
+                file,
+                threshold,
+                min_silence_ms,
+                speech_pad_ms,
+                format,
+                quiet,
+            } => {
+                assert_eq!(file, "talk.mp3");
+                assert_eq!(threshold, 0.7);
+                assert_eq!((min_silence_ms, speech_pad_ms), (100, 30));
+                assert_eq!(format, "json");
+                assert!(!quiet);
+            }
+            _ => panic!("Expected Vad command"),
         }
     }
 

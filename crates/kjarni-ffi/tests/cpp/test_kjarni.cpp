@@ -76,6 +76,8 @@ static_assert(std::is_move_constructible_v<kjarni::Summarizer>);
 static_assert(std::is_move_constructible_v<kjarni::Translator>);
 static_assert(std::is_move_constructible_v<kjarni::Pronouncer>);
 static_assert(std::is_move_constructible_v<kjarni::Diarizer>);
+static_assert(std::is_move_constructible_v<kjarni::VoiceDetector>);
+static_assert(std::is_move_constructible_v<kjarni::VoiceStream>);
 static_assert(std::is_move_constructible_v<kjarni::Speaker>);
 static_assert(std::is_move_constructible_v<kjarni::Speech>);
 static_assert(std::is_move_constructible_v<kjarni::ImageIndex>);
@@ -94,6 +96,8 @@ static_assert(!std::is_copy_constructible_v<kjarni::Summarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Translator>);
 static_assert(!std::is_copy_constructible_v<kjarni::Pronouncer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Diarizer>);
+static_assert(!std::is_copy_constructible_v<kjarni::VoiceDetector>);
+static_assert(!std::is_copy_constructible_v<kjarni::VoiceStream>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speaker>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speech>);
 static_assert(!std::is_copy_constructible_v<kjarni::ImageIndex>);
@@ -1046,6 +1050,57 @@ void test_diarizer() {
     ok(single.has_value() && single->speakers == 1, "a limit of one names one speaker");
 }
 
+// ─── Voice detector ──────────────────────────────────────────────
+
+// Silero VAD's own segments for two_speakers.flac, from the official
+// get_speech_timestamps (silero-vad 6.3) with its defaults, in samples at
+// 16 kHz (the Rust tests pin the same values).
+void test_voice_detector() {
+    section("voice detector");
+
+    auto vad = kjarni::VoiceDetector::create();
+    if (!vad) { ok(false, "voice detector loads"); return; }
+
+    const auto flac = (repo_root() / "crates/kjarni/tests/fixtures/two_speakers.flac").string();
+    auto got = vad->detect_file(flac);
+    ok(got.has_value() && got->segments.size() == 13 && std::abs(got->duration_secs - 35.0f) < 0.05f,
+       "thirteen stretches of speech in 35 s");
+    if (got && !got->segments.empty()) {
+        ok(std::abs(got->segments[0].start - 4640 / 16000.0f) < 1e-4f &&
+               std::abs(got->segments[0].end - 35296 / 16000.0f) < 1e-4f,
+           "the first matches Silero's own");
+        ok(got->speech_secs() > 0 && got->speech_secs() < got->duration_secs, "speech is part of the recording");
+    }
+
+    const std::vector<float> silence(32000, 0.0f);
+    auto quiet = vad->detect(silence, 16000);
+    ok(quiet.has_value() && quiet->segments.empty() && quiet->duration_secs == 2.0f, "silence has no speech");
+
+    auto missing = vad->detect_file("/no/such/file.wav");
+    ok(!missing.has_value() && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a missing file is an invalid config");
+    ok(!kjarni::VoiceDetector::create({.threshold = 2.0f}).has_value(), "a threshold above 1 fails");
+
+    auto stream = vad->stream(16000);
+    if (!stream) { ok(false, "a stream starts"); return; }
+    { auto gone = std::move(*vad); }
+    std::vector<float> audio(5000);
+    for (std::size_t i = 0; i < audio.size(); ++i) audio[i] = std::sin(static_cast<float>(i) * 0.05f) * 0.1f;
+    std::size_t frames = 0;
+    bool in_range = true;
+    for (std::size_t at = 0; at < audio.size(); at += 700) {
+        const auto n = std::min<std::size_t>(700, audio.size() - at);
+        auto probs = stream->push(std::span<const float>(audio).subspan(at, n));
+        if (!probs) { ok(false, "a push succeeds"); return; }
+        frames += probs->size();
+        for (float p : *probs) in_range = in_range && p >= 0 && p <= 1;
+    }
+    auto last = stream->finish();
+    ok(frames == 5000 / 512 && last.has_value() && last->size() == 1,
+       "one probability per 512 samples, after the detector is gone");
+    ok(in_range, "probabilities are between 0 and 1");
+}
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 // The tiny random Kokoro kjarni-models tests with: voices `tiny_a` and
@@ -1427,6 +1482,7 @@ int main() {
     test_translator();
     test_pronouncer();
     test_diarizer();
+    test_voice_detector();
     test_speaker();
     test_speaker_streaming();
     test_image_index();

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **When anyone is speaking: Silero VAD** (#354). `kjarni vad talk.mp3` prints
+  each stretch of speech; `--format json` gives it with the total speech, and
+  `--threshold`, `--min-silence-ms` and `--speech-pad-ms` change Silero's
+  defaults. In code, `VoiceDetector` finds the speech in a file or in samples
+  at any rate, and its `stream()` gives a probability of speech for every
+  32 ms of audio pushed into it; in C `kjarni_vad_new`, `kjarni_vad_detect_file`
+  and `kjarni_vad_stream_push`, with the same in every binding. The model is
+  2 MB and runs on one CPU thread at several hundred times real time; its
+  probabilities match the official model's to 1e-5 and its segments are the
+  official `get_speech_timestamps`'s, sample for sample.
+  `LiveTranscription::with_voice_detector` makes a live Whisper or Qwen3-ASR
+  session tell speech from silence with it instead of by loudness.
+
 - **Go: errors keep their message, and strings reach Kjarni intact** under
   load. An error's message is read on the thread the call ran on; before, a
   goroutine that moved threads in between read nothing or another thread's

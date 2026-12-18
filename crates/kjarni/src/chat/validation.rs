@@ -80,6 +80,16 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
+        ModelArchitecture::SileroVad => {
+            return Err(ChatError::IncompatibleModel {
+                model: cli_name.to_string(),
+                reason: format!(
+                    "Model architecture '{}' finds speech in audio and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            });
+        }
+
         ModelArchitecture::NemotronDiarization => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
@@ -150,6 +160,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
         // These shouldn't happen given the architecture check above, but be explicit
         ModelTask::Embedding
         | ModelTask::SpeakerDiarization
+        | ModelTask::VoiceActivityDetection
         | ModelTask::ForcedAlignment
         | ModelTask::TextToSpeech
         | ModelTask::ImageEmbedding

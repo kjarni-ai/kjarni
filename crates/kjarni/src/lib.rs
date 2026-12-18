@@ -23,6 +23,7 @@ pub mod summarizer;
 pub mod transcriber;
 pub mod translator;
 mod utils;
+pub mod vad;
 
 pub use kjarni_transformers::PoolingStrategy;
 // Re-export main API

@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797496366932,
+  "lastUpdate": 1797589653101,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11016,6 +11016,54 @@ window.BENCHMARK_DATA = {
             "value": 27.19,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.011"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "101134946+etolip@users.noreply.github.com",
+            "name": "pilote",
+            "username": "etolip"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "caa3fc192c863f1625f9859aca73ce922315a2bd",
+          "message": "fix(rag): log DocumentLoader progress with log::debug! instead of stderr (#484)",
+          "timestamp": "2026-12-18T10:02:22Z",
+          "tree_id": "ebb500f42098509c16105d48b25b795bfc6caa5f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/caa3fc192c863f1625f9859aca73ce922315a2bd"
+        },
+        "date": 1797589652158,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 689.96,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 1.003"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.41,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.995"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 591.49,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.002"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 24.78,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.989"
           }
         ]
       }

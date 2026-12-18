@@ -1,7 +1,8 @@
+import json
 import unittest
 
 from _support import heavy
-from kjarni import Chat, Summarizer, Translator, Pronouncer, KjarniException
+from kjarni import Chat, Grammar, Summarizer, Translator, Pronouncer, KjarniException
 from kjarni._ffi import KjarniError
 
 ARTICLE = (
@@ -41,7 +42,7 @@ class GenerationSeedTest(unittest.TestCase):
     def test_layout_matches_the_c_struct(self):
         import ctypes
         from kjarni.chat import KjarniGenerationConfig
-        self.assertEqual(ctypes.sizeof(KjarniGenerationConfig), 40)
+        self.assertEqual(ctypes.sizeof(KjarniGenerationConfig), 56)
         self.assertEqual(KjarniGenerationConfig.seed.offset, 32)
 
     def test_default_draws_a_fresh_seed(self):
@@ -56,6 +57,31 @@ class GenerationSeedTest(unittest.TestCase):
         self.assertEqual(cfg.do_sample, -1)
         with self.assertRaises(ValueError):
             _generation_config(None, None, None, None, None, None, None, -1)
+
+
+class OutputFormatTest(unittest.TestCase):
+    """The output format's place in the C struct and its conversion; no model needed."""
+
+    def test_layout_matches_the_c_struct(self):
+        from kjarni.chat import KjarniGenerationConfig
+        self.assertEqual(KjarniGenerationConfig.output_format.offset, 40)
+        self.assertEqual(KjarniGenerationConfig.output_spec.offset, 48)
+
+    def test_each_format_reaches_the_config(self):
+        from kjarni.chat import _generation_config
+        none = (None,) * 8
+        for given, format, spec in [
+            ("json", 1, None),
+            ({"type": "array"}, 2, b'{"type": "array"}'),
+            (Grammar('start: "yes"'), 3, b'start: "yes"'),
+        ]:
+            cfg = _generation_config(*none, given)._obj
+            self.assertEqual((cfg.output_format, cfg.output_spec), (format, spec))
+        plain = _generation_config(*none[:-1], 7)._obj
+        self.assertEqual((plain.output_format, plain.output_spec), (0, None))
+        for wrong in ["yaml", 3]:
+            with self.assertRaises(ValueError):
+                _generation_config(*none, wrong)
 
 
 @heavy
@@ -136,6 +162,38 @@ class ChatTest(unittest.TestCase):
         reply = self.chat.send("What is the capital of France? Answer in one word.",
                                do_sample=False, max_new_tokens=16)
         self.assertIn("paris", reply.lower())
+
+    def test_a_reply_is_held_to_a_schema(self):
+        schema = {
+            "type": "object",
+            "properties": {"city": {"type": "string", "maxLength": 20}, "country": {"enum": ["France", "Spain"]}},
+            "required": ["city", "country"],
+            "additionalProperties": False,
+        }
+        ask = "Tell me about the capital of France in a sentence."
+        options = dict(do_sample=False, max_new_tokens=60, output_format=schema)
+        sent = self.chat.send(ask, **options)
+        self.assertEqual(json.loads(sent)["country"], "France")
+        self.assertEqual(self.chat.stream(ask, **options), sent)
+        for reply in [
+            self.chat.send_with_history([], ask, **options),
+            self.chat.stream_with_history([], ask, **options),
+            self.chat.conversation().send(ask, **options),
+            self.chat.conversation().stream(ask, **options),
+        ]:
+            self.assertEqual(set(json.loads(reply)), {"city", "country"})
+
+    def test_a_reply_is_held_to_a_grammar_or_any_json(self):
+        reply = self.chat.send("Is Paris in France?", output_format=Grammar('start: "yes" | "no"'))
+        self.assertIn(reply, ["yes", "no"])
+        reply = self.chat.send("Describe Paris.", do_sample=False, max_new_tokens=120, output_format="json")
+        self.assertIsInstance(json.loads(reply), dict)
+
+    def test_an_invalid_schema_is_refused(self):
+        with self.assertRaises(KjarniException) as e:
+            self.chat.send("Hi", output_format={"type": "nonsense"})
+        self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
+        self.assertIn("nonsense", str(e.exception))
 
     def test_stream_matches_send(self):
         prompt = "Name a primary colour. One word."

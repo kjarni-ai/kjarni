@@ -449,6 +449,23 @@ typedef struct KjarniGenerationConfig {
    * same tokens. -1 (any negative value) = a fresh seed each generation.
    */
   int64_t seed;
+  /**
+   * What the reply is held to: 0 = nothing, 1 = any JSON object, 2 = JSON
+   * valid under the JSON Schema in output_spec, 3 = the grammar in
+   * output_spec, in llguidance's Lark dialect. Tokens that cannot continue
+   * it are never chosen. A model that reasons in a `<think>` block first
+   * does so freely, and the reply is held from where the block closes; a
+   * grammar applies from the start and says itself what may come first.
+   * The reply can still end early at max_new_tokens.
+   */
+  int32_t output_format;
+  /**
+   * The JSON Schema or the grammar for output_format 2 and 3, as UTF-8. Read
+   * during the call only. An invalid one gives KJARNI_ERROR_CODE_INVALID_CONFIG
+   * with the reason in kjarni_last_error_message, before anything is
+   * generated.
+   */
+  const char *output_spec;
 } KjarniGenerationConfig;
 
 /**

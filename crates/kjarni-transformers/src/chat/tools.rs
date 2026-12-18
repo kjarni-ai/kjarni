@@ -306,6 +306,24 @@ pub fn parse_tool_calls(text: &str, tools: &[ToolSpec]) -> ParsedReply {
     reply
 }
 
+/// Where the first tool-call block that cannot be read opens in `text`, or
+/// `None` when [`parse_tool_calls`] reads every block.
+pub fn malformed_call_start(text: &str, tools: &[ToolSpec]) -> Option<usize> {
+    let mut at = 0;
+    while let Some(start) = text[at..].find(OPEN).map(|i| at + i) {
+        let after = start + OPEN.len();
+        let (end, next) = match text[after..].find(CLOSE) {
+            Some(i) => (after + i, after + i + CLOSE.len()),
+            None => (text.len(), text.len()),
+        };
+        if parse_block(&text[after..end], tools).is_none() {
+            return Some(start);
+        }
+        at = next;
+    }
+    None
+}
+
 fn parse_block(body: &str, tools: &[ToolSpec]) -> Option<ToolCall> {
     let body = body.trim();
     if body.starts_with("<function=") {
@@ -412,6 +430,19 @@ mod tests {
             "Read a file.",
             json!({"type": "object", "properties": {"path": {"type": "string"}, "limit": {"type": "integer"}}, "required": ["path"]}),
         )
+    }
+
+    #[test]
+    fn finds_where_the_first_unreadable_call_opens() {
+        let tools = [read_file()];
+        let good = "<tool_call>\n{\"name\": \"read_file\", \"arguments\": {\"path\": \"a\"}}\n</tool_call>";
+        assert_eq!(malformed_call_start("No calls.", &tools), None);
+        assert_eq!(malformed_call_start(good, &tools), None);
+        let text = format!("Þá: {good}\n<tool_call>{{oops}}</tool_call><tool_call>");
+        let start = malformed_call_start(&text, &tools).unwrap();
+        assert_eq!(&text[..start], format!("Þá: {good}\n"));
+        // Cut off before its closing tag.
+        assert_eq!(malformed_call_start("ab<tool_call>{\"na", &tools), Some(2));
     }
 
     #[test]

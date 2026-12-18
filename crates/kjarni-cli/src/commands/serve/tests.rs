@@ -1370,6 +1370,32 @@ mod with_models {
         assert!(value["city"].is_string(), "{reply}");
     }
 
+    /// A schema the grammar engine does not take is the request's fault,
+    /// streamed or not, and the answer names the field and the reason.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
+    async fn an_invalid_schema_is_a_400_with_the_reason() {
+        let app = app();
+        for stream in [false, true] {
+            let (status, body) = post(
+                app.clone(),
+                "/v1/chat/completions",
+                json!({
+                    "model": CHAT_MODEL,
+                    "messages": [{ "role": "user", "content": "hi" }],
+                    "response_format": { "type": "json_schema", "json_schema": { "name": "x", "schema": { "type": "nonsense" } } },
+                    "stream": stream,
+                }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(body["error"]["param"], "response_format", "{body}");
+            assert_eq!(body["error"]["type"], "invalid_request_error", "{body}");
+            let message = body["error"]["message"].as_str().unwrap();
+            assert!(message.contains("nonsense"), "{message}");
+        }
+    }
+
     /// The data lines of a server-sent event stream.
     fn sse_data(body: &[u8]) -> Vec<String> {
         String::from_utf8(body.to_vec())

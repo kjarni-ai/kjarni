@@ -95,16 +95,24 @@ var client = chat.AsChatClient();
 ### What maps, and what doesn't
 
 `ChatOptions` is honoured where Kjarni's sampler has an equivalent: `Temperature` (0 selects
-greedy decoding), `TopP`, `TopK` and `MaxOutputTokens`.
+greedy decoding), `TopP`, `TopK`, `MaxOutputTokens`, `Seed`, and `ResponseFormat`.
+
+With a JSON `ResponseFormat` the model can only write JSON, valid under the schema when there is one,
+so `GetResponseAsync<T>`, from the `Microsoft.Extensions.AI` package, gives back your own type:
+
+```csharp
+record Invoice(string Number, string Vendor, decimal Amount);
+
+var invoice = await client.GetResponseAsync<Invoice>("Invoice 2291 from Acme, 1,250 EUR");
+Console.WriteLine(invoice.Result.Vendor);   // Acme
+```
 
 Everything else is deliberately explicit rather than silently ignored:
 
 - **`Tools` throws `NotSupportedException`.** Tool calling is not implemented, and accepting the
   option would leave you believing your functions had been offered to the model.
-- **`ResponseFormat = Json` throws.** There is no constrained decoding; ask for JSON in the
-  prompt and validate the result.
 - **`ChatRole.Tool` throws.** Folding tool output in as user text would misrepresent the transcript.
-- **`Seed`, `StopSequences`, `FrequencyPenalty` and `PresencePenalty` are ignored.** Mapping a
+- **`StopSequences`, `FrequencyPenalty` and `PresencePenalty` are ignored.** Mapping a
   frequency penalty onto Kjarni's repetition penalty would change output in ways you did not ask for.
 
 Generation is compute-bound and the native model is not re-entrant, so calls are serialized per

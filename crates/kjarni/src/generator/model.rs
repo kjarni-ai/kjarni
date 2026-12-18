@@ -13,7 +13,10 @@ use kjarni_transformers::tensor::DType;
 use kjarni_transformers::traits::Device;
 
 use crate::common::DownloadPolicy;
-use crate::generation::{GenerationOverrides, ResolvedGenerationConfig, resolve_generation_config};
+use crate::generation::{
+    GenerationOverrides, InvalidConstraint, OutputConstraint, ResolvedGenerationConfig,
+    resolve_generation_config,
+};
 use crate::{DecoderGenerator, DecoderLanguageModel, TokenType};
 
 use super::builder::GeneratorBuilder;
@@ -411,7 +414,8 @@ impl Generator {
         let stream = self
             .decoder
             .generate_stream(prompt, config.as_ref(), None)
-            .await?;
+            .await
+            .map_err(generation_error)?;
 
         pin_mut!(stream);
 
@@ -464,7 +468,7 @@ impl Generator {
             let stream = match decoder.generate_stream(&prompt, &config, None).await {
                 Ok(s) => s,
                 Err(e) => {
-                    let _ = tx.send(Err(GeneratorError::GenerationFailed(e))).await;
+                    let _ = tx.send(Err(generation_error(e))).await;
                     return;
                 }
             };
@@ -541,6 +545,20 @@ impl Generator {
         self.decoder.model.vocab_size()
     }
 
+    /// Checks that a reply can be constrained to `constraint`, without
+    /// generating anything: [`GeneratorError::InvalidConfig`] with the reason
+    /// when its JSON schema or grammar is invalid.
+    pub fn check_constraint(&self, constraint: &OutputConstraint) -> GeneratorResult<()> {
+        self.decoder
+            .check_constraint(constraint)
+            .map_err(generation_error)
+    }
+
+    /// What replies are constrained to when a call does not say.
+    pub(crate) fn default_constraint(&self) -> Option<&OutputConstraint> {
+        self.user_overrides.constraint.as_ref()
+    }
+
     /// How many tokens `text` is as a prompt to this model, counted the way
     /// generation counts it, beginning-of-sequence token included.
     pub fn count_tokens(&self, text: &str) -> GeneratorResult<usize> {
@@ -573,6 +591,15 @@ impl Generator {
 
     pub fn gpu_context(&self) -> Option<&Arc<WgpuContext>> {
         self.context.as_ref()
+    }
+}
+
+/// A failed generation as an error: a constraint the grammar engine does not
+/// take is the caller's, and anything else is generation's.
+fn generation_error(e: anyhow::Error) -> GeneratorError {
+    match e.downcast::<InvalidConstraint>() {
+        Ok(invalid) => GeneratorError::InvalidConfig(invalid.to_string()),
+        Err(e) => GeneratorError::GenerationFailed(e),
     }
 }
 

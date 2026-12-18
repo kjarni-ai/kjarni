@@ -1234,6 +1234,34 @@ void test_quantized_chat() {
     ok(tokens.has_value() && *tokens == 5, "tokens are counted as the tokenizer counts them");
 }
 
+void test_output_format() {
+    section("output format");
+
+    ok(kjarni_generation_config_default().output_format == 0, "the C default leaves replies free");
+    kjarni::Generation g = kjarni::Generation::greedy(60);
+    ok(g.to_c().output_format == 0 && !g.to_c().output_spec, "so does the C++ default");
+    g.output = kjarni::OutputFormat::json();
+    ok(g.to_c().output_format == 1 && !g.to_c().output_spec, "any JSON needs no schema");
+    g.output = kjarni::OutputFormat::lark("start: \"yes\" | \"no\"");
+    ok(g.to_c().output_format == 3 && std::string_view(g.to_c().output_spec) == "start: \"yes\" | \"no\"",
+       "a grammar reaches the C config");
+
+    auto chat = kjarni::Chat::create({.model = "qwen2.5-0.5b-instruct", .quantized = true});
+    if (!chat) { ok(false, "quantized qwen loads"); return; }
+    auto answer = chat->send("Is Paris in France?", g);
+    ok(answer && (*answer == "yes" || *answer == "no"), "a reply is held to a grammar");
+
+    g.output = kjarni::OutputFormat::json_schema(
+        R"({"type": "object", "properties": {"country": {"enum": ["France", "Spain"]}},
+            "required": ["country"], "additionalProperties": false})");
+    auto reply = chat->send("Tell me about the capital of France in a sentence.", g);
+    ok(reply && *reply == R"({"country": "France"})", "a reply is held to a schema");
+
+    g.output = kjarni::OutputFormat::json_schema(R"({"type": "nonsense"})");
+    auto refused = chat->send("Hi", g);
+    ok(!refused && contains(refused.error().message(), "nonsense"), "an invalid schema is refused with the reason");
+}
+
 // ─── Version ─────────────────────────────────────────────────────
 
 void test_conversation() {
@@ -1396,6 +1424,7 @@ int main() {
     test_speaker_streaming();
     test_image_index();
     test_quantized_chat();
+    test_output_format();
     test_conversation();
     test_chat_placement_defaults();
     test_generation_seed();

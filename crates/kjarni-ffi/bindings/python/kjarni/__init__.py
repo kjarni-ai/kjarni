@@ -17,7 +17,7 @@ from .reranker import Reranker, RerankResult
 from .ner import EntityRecognizer, Entity
 from .indexer import Indexer, IndexStats, IndexInfo, SyncStats, Progress, CancelToken
 from .searcher import Searcher, SearchResult, SearchMode
-from .chat import Chat, Conversation, Turn
+from .chat import Chat, Conversation, Grammar, Turn
 from . import models
 from .models import DownloadProgress
 from .transcriber import Transcriber, Transcript, Segment, Word, TranscriptionProgress, TranscriptionStage, LiveTranscription, LiveWord, segments_to_srt, segments_to_vtt
@@ -50,6 +50,7 @@ __all__ = [
     "Chat",
     "Conversation",
     "Turn",
+    "Grammar",
     "Summarizer",
     "Translator",
     "Pronouncer",

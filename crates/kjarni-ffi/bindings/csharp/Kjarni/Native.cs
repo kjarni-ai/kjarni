@@ -812,6 +812,8 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public int MaxNewTokens;
             public int DoSample;
             public long Seed;
+            public int OutputFormat;
+            public IntPtr OutputSpec;
         }
 
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]

@@ -242,6 +242,21 @@ Sampling settings are keyword arguments: `temperature`, `top_k`, `top_p`, `min_p
 sampled output repeat: the same seed, prompt, model and device give the same
 tokens. Return `False` from a stream callback to stop generating.
 
+`output_format` holds the reply to a format the model cannot leave: a JSON Schema as a
+dict, `"json"` for any JSON object, or a `Grammar`:
+
+```python
+import json
+
+schema = {
+    "type": "object",
+    "properties": {"vendor": {"type": "string"}, "amount": {"type": "number"}},
+    "required": ["vendor", "amount"],
+    "additionalProperties": False,
+}
+json.loads(chat.send("Invoice 2291 from Acme, 1,250 EUR", output_format=schema))
+```
+
 ## Speech, summaries, translation and photos
 
 ```python

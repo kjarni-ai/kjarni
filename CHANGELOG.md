@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+- **Replies in a fixed format from every binding** (#196). A chat's reply can
+  be held to a JSON Schema, any JSON object, or a Lark grammar, as `kjarni
+  serve` and Rust already could: `output_format=` in Python,
+  `GenerationConfig.Output` in C# and Go, `Generation::output` in C++, and
+  `output_format` with `output_spec` at the end of `KjarniGenerationConfig` in
+  C. In Kjarni.Extensions.AI a JSON `ResponseFormat` is honoured instead of
+  refused, so `GetResponseAsync<T>` returns a typed result. A model that
+  reasons first does so freely, and the format holds from where its think
+  block closes.
+
+- **An invalid schema is refused before generating** (#196), with the grammar
+  engine's reason: a 400 naming `response_format` (or `tools`) from `kjarni
+  serve`, `InvalidConfig` from the library and the bindings.
+  `Chat::check_constraint` checks one without generating.
+
+- **The agent repairs a tool call it cannot read** (#196). The call is
+  generated again from where it opened, held to the tools' format and
+  argument schemas, instead of being reported back to the model as an error.
+
 - **Silent document loading by default** (#483). `DocumentLoader` in
   `kjarni-rag` now logs file splitting and PDF reading at `debug` level
   instead of printing to stderr with `eprintln!`, so indexing from library

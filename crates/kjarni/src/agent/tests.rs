@@ -13,6 +13,10 @@ use super::*;
 struct ScriptedModel {
     replies: Mutex<VecDeque<String>>,
     prompts: Mutex<Vec<String>>,
+    /// What `stream_tool_call` answers, in order; `None` when it has none.
+    calls: Mutex<VecDeque<String>>,
+    /// The prompts `stream_tool_call` was given, and whether inside a think block.
+    call_prompts: Mutex<Vec<(String, bool)>>,
 }
 
 impl ScriptedModel {
@@ -20,7 +24,15 @@ impl ScriptedModel {
         Arc::new(Self {
             replies: Mutex::new(replies.iter().map(|s| s.to_string()).collect()),
             prompts: Mutex::new(Vec::new()),
+            calls: Mutex::new(VecDeque::new()),
+            call_prompts: Mutex::new(Vec::new()),
         })
+    }
+
+    fn with_calls(replies: &[&str], calls: &[&str]) -> Arc<Self> {
+        let model = Self::new(replies);
+        *model.calls.lock().unwrap() = calls.iter().map(|s| s.to_string()).collect();
+        model
     }
 
     fn prompts(&self) -> Vec<String> {
@@ -50,6 +62,20 @@ impl AgentModel for ScriptedModel {
             .map(|c| Ok(c.iter().collect()))
             .collect();
         Ok(Box::pin(futures::stream::iter(pieces)))
+    }
+
+    async fn stream_tool_call(
+        &self,
+        prompt: String,
+        tools: &[ToolSpec],
+        thinking: bool,
+    ) -> anyhow::Result<Option<TextStream>> {
+        assert!(!tools.is_empty());
+        let Some(call) = self.calls.lock().unwrap().pop_front() else {
+            return Ok(None);
+        };
+        self.call_prompts.lock().unwrap().push((prompt, thinking));
+        Ok(Some(Box::pin(futures::stream::iter([Ok(call)]))))
     }
 
     fn count_tokens(&self, text: &str) -> anyhow::Result<usize> {
@@ -332,6 +358,82 @@ async fn always_approves_later_calls_of_the_same_tool() {
         std::fs::read_to_string(dir.path().join("b.txt")).unwrap(),
         "2"
     );
+}
+
+#[tokio::test]
+async fn an_unreadable_call_is_generated_again_from_where_it_opened() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("a.txt"), "apples").unwrap();
+    let model = ScriptedModel::with_calls(
+        &[
+            "I will look.\n<tool_call>{oops}</tool_call>",
+            "It says apples.",
+        ],
+        &[&call("read_file", &[("path", "a.txt")])],
+    );
+    let mut agent = agent_in(dir.path(), model.clone());
+    let mut events = Recorder::default();
+
+    let reply = agent.send("What is in a.txt?", &mut events).await.unwrap();
+
+    assert_eq!(reply.text, "It says apples.");
+    assert_eq!((reply.steps, reply.tool_calls), (2, 1));
+    // The history has the prose and the good call, and no trace of the bad one.
+    let written = &agent.messages()[1].content;
+    assert!(
+        written.starts_with("I will look.\n<tool_call>"),
+        "{written}"
+    );
+    assert!(!written.contains("oops"), "{written}");
+    assert!(agent.messages()[2].content.contains("apples"));
+    // The model continues its own reply.
+    let asked = model.call_prompts.lock().unwrap().clone();
+    assert_eq!(asked.len(), 1);
+    assert_eq!(asked[0].0, format!("{}I will look.\n", model.prompts()[0]));
+    assert!(!asked[0].1);
+    assert_eq!(events.text.matches("I will look.").count(), 1);
+}
+
+#[tokio::test]
+async fn a_call_unreadable_inside_a_think_block_may_finish_thinking() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = ScriptedModel::with_calls(
+        &["<think>\nHmm <tool_call>{oops}</tool_call>", "Done."],
+        &[&format!(
+            "so.\n</think>\n{}",
+            call("list_directory", &[("path", ".")])
+        )],
+    );
+    let mut agent = agent_in(dir.path(), model.clone());
+    agent.set_thinking(Some(true));
+
+    let reply = agent.send("Go", &mut Recorder::default()).await.unwrap();
+
+    assert_eq!((reply.steps, reply.tool_calls), (2, 1));
+    let (prompt, thinking) = model.call_prompts.lock().unwrap()[0].clone();
+    assert!(thinking);
+    assert!(prompt.ends_with("<think>\nHmm "), "{prompt}");
+    assert!(!prompt.ends_with("<think>\n<think>\nHmm "), "{prompt}");
+}
+
+#[tokio::test]
+async fn a_call_still_unreadable_after_a_second_try_is_reported_to_the_model() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = ScriptedModel::with_calls(
+        &["<tool_call>{oops}</tool_call>", "Sorry."],
+        &["<tool_call>{again"],
+    );
+    let mut agent = agent_in(dir.path(), model);
+
+    let reply = agent.send("Go", &mut Recorder::default()).await.unwrap();
+
+    assert_eq!(reply.text, "Sorry.");
+    let result = &agent.messages()[2].content;
+    assert!(
+        result.starts_with("Error: this tool call could not be read"),
+        "{result}"
+    );
+    assert!(result.contains("{oops}"), "{result}");
 }
 
 #[tokio::test]
@@ -618,6 +720,48 @@ async fn a_real_model_reads_a_file_and_answers_from_it() {
     );
     assert!(!reply.text.contains("<tool_call>"), "{}", reply.text);
     assert!(!reply.stopped_early);
+}
+
+/// Asked to continue a reply with a call, a real model writes one that reads:
+/// the [`Chat`](crate::chat::Chat) side of repairing an unreadable call.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "downloads qwen3.5-0.8b"]
+async fn a_real_model_writes_a_readable_call_when_held_to_one() {
+    use futures::StreamExt;
+
+    let chat = crate::chat::Chat::builder("qwen3.5-0.8b")
+        .temperature(0.0)
+        .max_tokens(200)
+        .cpu()
+        .quiet()
+        .with_load_config(|c| c.prefer_gguf(true))
+        .build()
+        .await
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let specs: Vec<ToolSpec> = tools::builtin(Arc::new(tools::Workspace::new(dir.path())), None)
+        .iter()
+        .map(|t| t.spec().clone())
+        .collect();
+    let mut conversation = Conversation::new();
+    conversation.set_tools(specs.clone());
+    conversation.push_user("Write a haiku about autumn.");
+    let prompt = chat.render(&conversation).unwrap() + "I will look in the notes.\n";
+    let pieces: Vec<_> = chat
+        .stream_tool_call(prompt, &specs, false)
+        .await
+        .unwrap()
+        .expect("Chat can hold a reply to a call")
+        .collect()
+        .await;
+    let text: String = pieces.into_iter().map(Result::unwrap).collect();
+    let parsed = parse_tool_calls(&text, &specs);
+    assert!(parsed.malformed.is_empty(), "{text}");
+    assert!(!parsed.tool_calls.is_empty(), "{text}");
+    assert!(
+        specs.iter().any(|s| s.name == parsed.tool_calls[0].name),
+        "{text}"
+    );
 }
 
 /// `search_documents` indexes the working folder on its first call, names

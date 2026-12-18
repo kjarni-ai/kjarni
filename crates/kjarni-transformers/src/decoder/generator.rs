@@ -11,7 +11,7 @@ use crate::common::{
     CancellationToken, GenerationConfig, StreamedToken, TokenType, apply_no_repeat_ngram,
     apply_repetition_penalty_mut, generation_rng, sample_token_with,
 };
-use crate::constraint::{ConstrainedOutput, ConstraintCompiler};
+use crate::constraint::{ConstrainedOutput, ConstraintCompiler, OutputConstraint};
 use crate::cpu::decoder::DraftModelContext;
 use crate::decoder::prelude::*;
 use crate::models::base::AutoregressiveLoop;
@@ -233,21 +233,28 @@ impl DecoderGenerator {
         let Some(constraint) = &config.constraint else {
             return Ok(None);
         };
-        let compiler = {
-            let mut slot = self
-                .constraints
-                .lock()
-                .map_err(|_| anyhow!("constraint cache poisoned"))?;
-            match slot.as_ref() {
-                Some(c) => c.clone(),
-                None => {
-                    let c = Arc::new(compiler_for(self.model.as_ref())?);
-                    *slot = Some(c.clone());
-                    c
-                }
-            }
-        };
-        compiler.start(constraint).map(Some)
+        self.constraint_compiler()?.start(constraint).map(Some)
+    }
+
+    /// The model's vocabulary prepared for constraining, made on first use.
+    fn constraint_compiler(&self) -> Result<Arc<ConstraintCompiler>> {
+        let mut slot = self
+            .constraints
+            .lock()
+            .map_err(|_| anyhow!("constraint cache poisoned"))?;
+        if let Some(compiler) = slot.as_ref() {
+            return Ok(compiler.clone());
+        }
+        let compiler = Arc::new(compiler_for(self.model.as_ref())?);
+        *slot = Some(compiler.clone());
+        Ok(compiler)
+    }
+
+    /// Checks that an output can be constrained to `constraint`: fails with
+    /// [`InvalidConstraint`](crate::constraint::InvalidConstraint) when its
+    /// schema or grammar is invalid, without generating anything.
+    pub fn check_constraint(&self, constraint: &OutputConstraint) -> Result<()> {
+        self.constraint_compiler()?.start(constraint).map(drop)
     }
 
     pub fn stop_sequences(&self) -> Vec<String> {

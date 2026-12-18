@@ -6,7 +6,7 @@ use crate::{KjarniDevice, KjarniErrorCode, get_runtime};
 use futures::StreamExt;
 use kjarni::chat::Chat;
 use kjarni::chat::types::{ChatError, ChatMode};
-use kjarni::generation::GenerationOverrides;
+use kjarni::generation::{GenerationOverrides, OutputConstraint};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::ptr;
 
@@ -67,6 +67,19 @@ pub struct KjarniGenerationConfig {
     /// Seeds the sampler, so the same seed, prompt, model and device give the
     /// same tokens. -1 (any negative value) = a fresh seed each generation.
     pub seed: i64,
+    /// What the reply is held to: 0 = nothing, 1 = any JSON object, 2 = JSON
+    /// valid under the JSON Schema in output_spec, 3 = the grammar in
+    /// output_spec, in llguidance's Lark dialect. Tokens that cannot continue
+    /// it are never chosen. A model that reasons in a `<think>` block first
+    /// does so freely, and the reply is held from where the block closes; a
+    /// grammar applies from the start and says itself what may come first.
+    /// The reply can still end early at max_new_tokens.
+    pub output_format: i32,
+    /// The JSON Schema or the grammar for output_format 2 and 3, as UTF-8. Read
+    /// during the call only. An invalid one gives KJARNI_ERROR_CODE_INVALID_CONFIG
+    /// with the reason in kjarni_last_error_message, before anything is
+    /// generated.
+    pub output_spec: *const c_char,
 }
 
 /// Token callback for streaming. Return false to stop generation.
@@ -120,11 +133,56 @@ pub extern "C" fn kjarni_generation_config_default() -> KjarniGenerationConfig {
         max_new_tokens: -1,
         do_sample: -1,
         seed: -1,
+        output_format: 0,
+        output_spec: ptr::null(),
     }
 }
+
+/// The output constraint `config` asks for.
+///
+/// # Safety
+/// `config.output_spec` must be null or a valid NUL-terminated string.
+unsafe fn output_constraint(
+    config: &KjarniGenerationConfig,
+) -> Result<Option<OutputConstraint>, KjarniErrorCode> {
+    let invalid = |reason: String| {
+        set_last_error(reason);
+        KjarniErrorCode::InvalidConfig
+    };
+    let spec = || {
+        if config.output_spec.is_null() {
+            return Err(invalid(format!(
+                "output_format {} needs output_spec",
+                config.output_format
+            )));
+        }
+        unsafe { CStr::from_ptr(config.output_spec) }
+            .to_str()
+            .map_err(|_| KjarniErrorCode::InvalidUtf8)
+    };
+    match config.output_format {
+        0 => Ok(None),
+        1 => Ok(Some(OutputConstraint::JsonObject)),
+        2 => {
+            let schema: serde_json::Value = serde_json::from_str(spec()?)
+                .map_err(|e| invalid(format!("output_spec is not JSON: {e}")))?;
+            Ok(Some(OutputConstraint::JsonSchema(schema)))
+        }
+        3 => Ok(Some(OutputConstraint::Lark(spec()?.to_string()))),
+        other => Err(invalid(format!(
+            "output_format must be 0 to 3, not {other}"
+        ))),
+    }
+}
+
 /// Convert FFI generation config to Rust GenerationOverrides.
-fn to_overrides(config: &KjarniGenerationConfig) -> GenerationOverrides {
-    GenerationOverrides {
+///
+/// # Safety
+/// `config.output_spec` must be null or a valid NUL-terminated string.
+unsafe fn to_overrides(
+    config: &KjarniGenerationConfig,
+) -> Result<GenerationOverrides, KjarniErrorCode> {
+    Ok(GenerationOverrides {
         temperature: if config.temperature >= 0.0 {
             Some(config.temperature)
         } else {
@@ -161,8 +219,33 @@ fn to_overrides(config: &KjarniGenerationConfig) -> GenerationOverrides {
             _ => None,
         },
         seed: u64::try_from(config.seed).ok(),
+        constraint: unsafe { output_constraint(config)? },
         ..Default::default()
+    })
+}
+
+/// The overrides `gen_config` asks for, none when it is null. Its output
+/// constraint is checked here, so an invalid one is refused before a
+/// conversation's history changes.
+///
+/// # Safety
+/// `gen_config` must be null or valid, with `output_spec` null or a valid
+/// NUL-terminated string.
+unsafe fn read_overrides(
+    chat: &Chat,
+    gen_config: *const KjarniGenerationConfig,
+) -> Result<GenerationOverrides, KjarniErrorCode> {
+    if gen_config.is_null() {
+        return Ok(GenerationOverrides::default());
     }
+    let overrides = unsafe { to_overrides(&*gen_config)? };
+    if let Some(constraint) = &overrides.constraint {
+        chat.check_constraint(constraint).map_err(|e| {
+            set_last_error(e.to_string());
+            chat_error_to_code(&e)
+        })?;
+    }
+    Ok(overrides)
 }
 
 /// Convert FFI mode int to ChatMode.
@@ -409,14 +492,13 @@ pub unsafe extern "C" fn kjarni_chat_send(
                     Err(_) => return KjarniErrorCode::InvalidUtf8,
                 };
 
-                let result = get_runtime().block_on(async {
-                    if gen_config.is_null() {
-                        chat_ref.send(message).await
-                    } else {
-                        let overrides = to_overrides(&*gen_config);
-                        chat_ref.send_with_config(message, &overrides).await
-                    }
-                });
+                let overrides = match read_overrides(chat_ref, gen_config) {
+                    Ok(overrides) => overrides,
+                    Err(code) => return code,
+                };
+
+                let result = get_runtime()
+                    .block_on(async { chat_ref.send_with_config(message, &overrides).await });
 
                 match result {
                     Ok(response) => match CString::new(response) {
@@ -484,15 +566,13 @@ pub unsafe extern "C" fn kjarni_chat_stream(
                     Err(_) => return KjarniErrorCode::InvalidUtf8,
                 };
 
-                let result = get_runtime().block_on(async {
-                    let stream_result = if gen_config.is_null() {
-                        chat_ref.stream(message).await
-                    } else {
-                        let overrides = to_overrides(&*gen_config);
-                        chat_ref.stream_with_config(message, overrides).await
-                    };
+                let overrides = match read_overrides(chat_ref, gen_config) {
+                    Ok(overrides) => overrides,
+                    Err(code) => return code,
+                };
 
-                    let mut stream = stream_result?;
+                let result = get_runtime().block_on(async {
+                    let mut stream = chat_ref.stream_with_config(message, overrides).await?;
 
                     while let Some(token_result) = stream.next().await {
                         // Check cancellation
@@ -588,6 +668,11 @@ pub unsafe extern "C" fn kjarni_chat_send_with_history(
                     }
                 }
 
+                let overrides = match read_overrides(chat_ref, gen_config) {
+                    Ok(overrides) => overrides,
+                    Err(code) => return code,
+                };
+
                 let result = get_runtime().block_on(async {
                     if gen_config.is_null() {
                         chat_ref.send_with_history(&history, message).await
@@ -595,7 +680,6 @@ pub unsafe extern "C" fn kjarni_chat_send_with_history(
                         let mut conversation = chat_ref.history_to_conversation(&history);
                         conversation.push_user(message);
                         let prompt = chat_ref.format_prompt(&conversation);
-                        let overrides = to_overrides(&*gen_config);
                         chat_ref.generate(&prompt, &overrides).await
                     }
                 });
@@ -694,6 +778,11 @@ pub unsafe extern "C" fn kjarni_chat_stream_with_history(
                     }
                 }
 
+                let overrides = match read_overrides(chat_ref, gen_config) {
+                    Ok(overrides) => overrides,
+                    Err(code) => return code,
+                };
+
                 let result = get_runtime().block_on(async {
                     let stream_result = if gen_config.is_null() {
                         chat_ref.stream_with_history(&history, message).await
@@ -701,7 +790,6 @@ pub unsafe extern "C" fn kjarni_chat_stream_with_history(
                         let mut conversation = chat_ref.history_to_conversation(&history);
                         conversation.push_user(message);
                         let prompt = chat_ref.format_prompt(&conversation);
-                        let overrides = to_overrides(&*gen_config);
                         chat_ref.generate_stream(prompt, overrides).await
                     };
 
@@ -817,18 +905,17 @@ pub unsafe extern "C" fn kjarni_chat_conversation_send(
                     Err(_) => return KjarniErrorCode::InvalidUtf8,
                 };
 
+                let overrides = match read_overrides(chat_ref, gen_config) {
+                    Ok(overrides) => overrides,
+                    Err(code) => return code,
+                };
+
                 // Add user message to history
                 convo_ref.history.push_user(message);
 
                 // Build prompt from full history
                 let conversation = chat_ref.history_to_conversation(&convo_ref.history);
                 let prompt = chat_ref.format_prompt(&conversation);
-
-                let overrides = if gen_config.is_null() {
-                    GenerationOverrides::default()
-                } else {
-                    to_overrides(&*gen_config)
-                };
 
                 let result =
                     get_runtime().block_on(async { chat_ref.generate(&prompt, &overrides).await });
@@ -908,18 +995,17 @@ pub unsafe extern "C" fn kjarni_chat_conversation_stream(
                     Err(_) => return KjarniErrorCode::InvalidUtf8,
                 };
 
+                let overrides = match read_overrides(chat_ref, gen_config) {
+                    Ok(overrides) => overrides,
+                    Err(code) => return code,
+                };
+
                 // Add user message
                 convo_ref.history.push_user(message);
 
                 // Build prompt
                 let conversation = chat_ref.history_to_conversation(&convo_ref.history);
                 let prompt = chat_ref.format_prompt(&conversation);
-
-                let overrides = if gen_config.is_null() {
-                    GenerationOverrides::default()
-                } else {
-                    to_overrides(&*gen_config)
-                };
 
                 let result = get_runtime().block_on(async {
                     let mut stream = chat_ref.generate_stream(prompt, overrides).await?;
@@ -1259,16 +1345,193 @@ mod quantized_tests {
     }
 
     #[test]
+    fn the_output_format_reaches_the_overrides() {
+        let constraint = |format: i32, spec: Option<&str>| {
+            let spec = spec.map(|s| CString::new(s).unwrap());
+            let mut config = kjarni_generation_config_default();
+            config.output_format = format;
+            config.output_spec = spec.as_ref().map_or(ptr::null(), |s| s.as_ptr());
+            unsafe { to_overrides(&config) }.map(|o| o.constraint)
+        };
+        assert_eq!(constraint(0, None).unwrap(), None);
+        assert_eq!(constraint(0, Some("ignored")).unwrap(), None);
+        assert_eq!(
+            constraint(1, None).unwrap(),
+            Some(OutputConstraint::JsonObject)
+        );
+        assert_eq!(
+            constraint(2, Some(r#"{"type": "array"}"#)).unwrap(),
+            Some(OutputConstraint::JsonSchema(
+                serde_json::json!({"type": "array"})
+            ))
+        );
+        assert_eq!(
+            constraint(3, Some("start: \"yes\"")).unwrap(),
+            Some(OutputConstraint::Lark("start: \"yes\"".into()))
+        );
+        for (format, spec, reason) in [
+            (2, None, "output_format 2 needs output_spec"),
+            (3, None, "output_format 3 needs output_spec"),
+            (2, Some("{oops"), "output_spec is not JSON"),
+            (4, None, "output_format must be 0 to 3, not 4"),
+            (-1, None, "output_format must be 0 to 3, not -1"),
+        ] {
+            assert_eq!(
+                constraint(format, spec),
+                Err(KjarniErrorCode::InvalidConfig),
+                "{format} {spec:?}"
+            );
+            assert!(last_error().contains(reason), "{}", last_error());
+        }
+    }
+
+    /// Real model: the reply is JSON valid under the schema from every call
+    /// that generates, and an invalid schema is refused with a conversation's
+    /// history as it was.
+    #[test]
+    fn replies_are_held_to_a_schema() {
+        let dir = kjarni::common::default_cache_dir().join("Qwen_Qwen2.5-0.5B-Instruct");
+        if !dir.join("config.json").exists() {
+            eprintln!("skipping: run `kjarni model download qwen2.5-0.5b-instruct`");
+            return;
+        }
+        extern "C" fn collect(text: *const c_char, out: *mut c_void) -> bool {
+            let (text, out) = unsafe { (CStr::from_ptr(text), &mut *out.cast::<String>()) };
+            out.push_str(text.to_str().unwrap());
+            true
+        }
+        let mut config = kjarni_chat_config_default();
+        let path = CString::new(dir.to_str().unwrap()).unwrap();
+        config.model_path = path.as_ptr();
+        config.quiet = 1;
+        let mut chat = ptr::null_mut();
+        let mut convo = ptr::null_mut();
+        let schema = CString::new(
+            r#"{"type": "object", "properties": {"city": {"type": "string", "maxLength": 20}, "country": {"enum": ["France", "Spain"]}}, "required": ["city", "country"], "additionalProperties": false}"#,
+        )
+        .unwrap();
+        let invalid = CString::new(r#"{"type": "nonsense"}"#).unwrap();
+        let mut constrained = kjarni_generation_config_default();
+        constrained.do_sample = 0;
+        constrained.max_new_tokens = 60;
+        constrained.output_format = 2;
+        constrained.output_spec = schema.as_ptr();
+        let msg = CString::new("Tell me about the capital of France in a sentence.").unwrap();
+        let check = |text: &str| {
+            let value: serde_json::Value =
+                serde_json::from_str(text).unwrap_or_else(|e| panic!("{e}: {text}"));
+            assert_eq!(value["country"], "France", "{text}");
+            assert_eq!(value.as_object().unwrap().len(), 2, "{text}");
+        };
+        let take = |reply: *mut c_char| unsafe {
+            let text = CStr::from_ptr(reply).to_str().unwrap().to_string();
+            crate::kjarni_string_free(reply);
+            text
+        };
+        unsafe {
+            assert_eq!(
+                kjarni_chat_new(&config, &mut chat),
+                KjarniErrorCode::Ok,
+                "{}",
+                last_error()
+            );
+            let mut reply = ptr::null_mut();
+            let m = msg.as_ptr();
+            let ok = |code| assert_eq!(code, KjarniErrorCode::Ok, "{}", last_error());
+            ok(kjarni_chat_send(chat, m, &constrained, &mut reply));
+            let sent = take(reply);
+            check(&sent);
+            ok(kjarni_chat_send_with_history(
+                chat,
+                ptr::null(),
+                ptr::null(),
+                0,
+                m,
+                &constrained,
+                &mut reply,
+            ));
+            check(&take(reply));
+            let mut streamed = String::new();
+            let out = (&raw mut streamed).cast::<c_void>();
+            ok(kjarni_chat_stream(
+                chat,
+                m,
+                &constrained,
+                Some(collect),
+                out,
+                ptr::null(),
+            ));
+            assert_eq!(std::mem::take(&mut streamed), sent);
+            ok(kjarni_chat_stream_with_history(
+                chat,
+                ptr::null(),
+                ptr::null(),
+                0,
+                m,
+                &constrained,
+                Some(collect),
+                out,
+                ptr::null(),
+            ));
+            check(&std::mem::take(&mut streamed));
+
+            ok(kjarni_chat_conversation_new(chat, &mut convo));
+            ok(kjarni_chat_conversation_send(
+                convo,
+                m,
+                &constrained,
+                &mut reply,
+            ));
+            check(&take(reply));
+            ok(kjarni_chat_conversation_stream(
+                convo,
+                m,
+                &constrained,
+                Some(collect),
+                out,
+                ptr::null(),
+            ));
+            check(&std::mem::take(&mut streamed));
+
+            let before = kjarni_chat_conversation_len(convo);
+            constrained.output_spec = invalid.as_ptr();
+            for code in [
+                kjarni_chat_send(chat, m, &constrained, &mut reply),
+                kjarni_chat_stream(chat, m, &constrained, Some(collect), out, ptr::null()),
+                kjarni_chat_conversation_send(convo, m, &constrained, &mut reply),
+                kjarni_chat_conversation_stream(
+                    convo,
+                    m,
+                    &constrained,
+                    Some(collect),
+                    out,
+                    ptr::null(),
+                ),
+            ] {
+                assert_eq!(code, KjarniErrorCode::InvalidConfig);
+                assert!(last_error().contains("nonsense"), "{}", last_error());
+            }
+            assert_eq!(kjarni_chat_conversation_len(convo), before);
+            assert!(streamed.is_empty());
+            kjarni_chat_conversation_free(convo);
+            kjarni_chat_free(chat);
+        }
+    }
+
+    #[test]
     fn the_seed_reaches_the_overrides_and_negative_means_none() {
         let mut config = kjarni_generation_config_default();
         assert_eq!(config.seed, -1);
-        assert_eq!(to_overrides(&config).seed, None);
+        assert_eq!(unsafe { to_overrides(&config) }.unwrap().seed, None);
         config.seed = 0;
-        assert_eq!(to_overrides(&config).seed, Some(0));
+        assert_eq!(unsafe { to_overrides(&config) }.unwrap().seed, Some(0));
         config.seed = i64::MAX;
-        assert_eq!(to_overrides(&config).seed, Some(i64::MAX as u64));
+        assert_eq!(
+            unsafe { to_overrides(&config) }.unwrap().seed,
+            Some(i64::MAX as u64)
+        );
         config.seed = -5;
-        assert_eq!(to_overrides(&config).seed, None);
+        assert_eq!(unsafe { to_overrides(&config) }.unwrap().seed, None);
     }
 
     #[test]

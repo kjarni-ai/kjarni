@@ -1,7 +1,8 @@
 """High-level Chat API."""
 
+import json
 import os
-from typing import Callable, Iterable, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, NamedTuple, Optional, Tuple, Union
 from ctypes import (
     c_void_p, c_char_p, c_int, c_int32, c_int64, c_float, c_size_t, c_bool, byref, POINTER, Structure,
     CFUNCTYPE, create_string_buffer,
@@ -36,6 +37,8 @@ class KjarniGenerationConfig(Structure):
         ("max_new_tokens", c_int32),
         ("do_sample", c_int32),
         ("seed", c_int64),
+        ("output_format", c_int32),
+        ("output_spec", c_char_p),
     ]
 
 
@@ -100,6 +103,32 @@ class Turn(NamedTuple):
     content: str
 
 
+class Grammar(NamedTuple):
+    """A grammar for `output_format`, in llguidance's Lark dialect.
+
+    Example:
+        >>> chat.send("Is the sky blue?", output_format=Grammar('start: "yes" | "no"'))
+    """
+    lark: str
+
+
+#: What a reply is held to: "json" for any JSON object, a JSON Schema as a dict,
+#: or a `Grammar`.
+OutputFormat = Union[str, Dict[str, Any], Grammar]
+
+
+def _output_format(output_format: OutputFormat) -> Tuple[int, Optional[bytes]]:
+    """The C config's output_format and output_spec."""
+    if isinstance(output_format, Grammar):
+        return 3, output_format.lark.encode("utf-8")
+    if isinstance(output_format, dict):
+        return 2, json.dumps(output_format).encode("utf-8")
+    if output_format == "json":
+        return 1, None
+    raise ValueError(
+        f'unknown output_format {output_format!r}; expected "json", a JSON Schema as a dict or a Grammar')
+
+
 def _generation_config(
     temperature: Optional[float],
     top_k: Optional[int],
@@ -109,9 +138,11 @@ def _generation_config(
     max_new_tokens: Optional[int],
     do_sample: Optional[bool],
     seed: Optional[int] = None,
+    output_format: Optional[OutputFormat] = None,
 ):
     """A config pointer for the given overrides, or None when there are none."""
-    overrides = (temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed)
+    overrides = (temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed,
+                 output_format)
     if all(v is None for v in overrides):
         return None
     cfg = _lib.kjarni_generation_config_default()
@@ -133,6 +164,8 @@ def _generation_config(
         if not 0 <= seed < 2**63:
             raise ValueError("seed must be between 0 and 2**63 - 1")
         cfg.seed = seed
+    if output_format is not None:
+        cfg.output_format, cfg.output_spec = _output_format(output_format)
     return byref(cfg)
 
 
@@ -276,9 +309,24 @@ class Chat:
     def send(self, message: str, *, temperature: Optional[float] = None, top_k: Optional[int] = None,
              top_p: Optional[float] = None, min_p: Optional[float] = None,
              repetition_penalty: Optional[float] = None, max_new_tokens: Optional[int] = None,
-             do_sample: Optional[bool] = None, seed: Optional[int] = None) -> str:
-        """Send one message and return the whole reply. Keeps no history."""
-        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed)
+             do_sample: Optional[bool] = None, seed: Optional[int] = None,
+             output_format: Optional[OutputFormat] = None) -> str:
+        """Send one message and return the whole reply. Keeps no history.
+
+        `output_format` holds the reply to a format: "json" for any JSON object, a
+        JSON Schema as a dict, or a `Grammar`. Every method that replies takes it.
+        A model that reasons in a `<think>` block first does so freely, and the
+        reply is held from where the block closes. It can still be cut short by
+        `max_new_tokens`. An invalid schema raises `KjarniException`.
+
+        Example:
+            >>> schema = {"type": "object", "properties": {"city": {"type": "string"}},
+            ...           "required": ["city"], "additionalProperties": False}
+            >>> json.loads(chat.send("What is the capital of France?", output_format=schema))
+            {'city': 'Paris'}
+        """
+        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed,
+                                 output_format)
         out = c_void_p()
         check_error(_lib.kjarni_chat_send(self._handle, message.encode("utf-8"), gen, byref(out)))
         return take_string(out)
@@ -287,12 +335,14 @@ class Chat:
                temperature: Optional[float] = None, top_k: Optional[int] = None,
                top_p: Optional[float] = None, min_p: Optional[float] = None,
                repetition_penalty: Optional[float] = None, max_new_tokens: Optional[int] = None,
-               do_sample: Optional[bool] = None, seed: Optional[int] = None) -> str:
+               do_sample: Optional[bool] = None, seed: Optional[int] = None,
+               output_format: Optional[OutputFormat] = None) -> str:
         """Stream a reply, calling `on_token` with each piece; return False from it to stop.
 
         Returns the text generated, including the piece that stopped it.
         """
-        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed)
+        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed,
+                                 output_format)
         s = _Stream(on_token)
         err = _lib.kjarni_chat_stream(self._handle, message.encode("utf-8"), gen, s.callback, None, None)
         return s.finish(err)
@@ -301,13 +351,15 @@ class Chat:
                           temperature: Optional[float] = None, top_k: Optional[int] = None,
                           top_p: Optional[float] = None, min_p: Optional[float] = None,
                           repetition_penalty: Optional[float] = None, max_new_tokens: Optional[int] = None,
-                          do_sample: Optional[bool] = None, seed: Optional[int] = None) -> str:
+                          do_sample: Optional[bool] = None, seed: Optional[int] = None,
+                          output_format: Optional[OutputFormat] = None) -> str:
         """Reply to `message` given prior `(role, content)` turns, oldest first.
 
         For callers that own the transcript and replay it every turn. A system turn
         replaces the system prompt given at construction.
         """
-        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed)
+        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed,
+                                 output_format)
         h = _History(history)
         out = c_void_p()
         check_error(_lib.kjarni_chat_send_with_history(
@@ -319,9 +371,11 @@ class Chat:
                             temperature: Optional[float] = None, top_k: Optional[int] = None,
                             top_p: Optional[float] = None, min_p: Optional[float] = None,
                             repetition_penalty: Optional[float] = None, max_new_tokens: Optional[int] = None,
-                            do_sample: Optional[bool] = None, seed: Optional[int] = None) -> str:
+                            do_sample: Optional[bool] = None, seed: Optional[int] = None,
+                            output_format: Optional[OutputFormat] = None) -> str:
         """`send_with_history`, streamed through `on_token`."""
-        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed)
+        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed,
+                                 output_format)
         h = _History(history)
         s = _Stream(on_token)
         err = _lib.kjarni_chat_stream_with_history(
@@ -353,9 +407,11 @@ class Conversation:
     def send(self, message: str, *, temperature: Optional[float] = None, top_k: Optional[int] = None,
              top_p: Optional[float] = None, min_p: Optional[float] = None,
              repetition_penalty: Optional[float] = None, max_new_tokens: Optional[int] = None,
-             do_sample: Optional[bool] = None, seed: Optional[int] = None) -> str:
+             do_sample: Optional[bool] = None, seed: Optional[int] = None,
+             output_format: Optional[OutputFormat] = None) -> str:
         """Send a message and return the whole reply. Both are added to the history."""
-        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed)
+        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed,
+                                 output_format)
         out = c_void_p()
         check_error(_lib.kjarni_chat_conversation_send(self._handle, message.encode("utf-8"), gen, byref(out)))
         return take_string(out)
@@ -364,9 +420,11 @@ class Conversation:
                temperature: Optional[float] = None, top_k: Optional[int] = None,
                top_p: Optional[float] = None, min_p: Optional[float] = None,
                repetition_penalty: Optional[float] = None, max_new_tokens: Optional[int] = None,
-               do_sample: Optional[bool] = None, seed: Optional[int] = None) -> str:
+               do_sample: Optional[bool] = None, seed: Optional[int] = None,
+               output_format: Optional[OutputFormat] = None) -> str:
         """Stream a reply through `on_token`, as `Chat.stream` does, and add both to the history."""
-        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed)
+        gen = _generation_config(temperature, top_k, top_p, min_p, repetition_penalty, max_new_tokens, do_sample, seed,
+                                 output_format)
         s = _Stream(on_token)
         err = _lib.kjarni_chat_conversation_stream(self._handle, message.encode("utf-8"), gen, s.callback, None, None)
         return s.finish(err)

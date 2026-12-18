@@ -567,7 +567,33 @@ private:
 
 // ─── Chat ────────────────────────────────────────────────────────
 
-/// Sampling controls. Defaults come from the model.
+/// What a reply is held to; tokens that cannot continue it are never chosen.
+///
+/// A model that reasons in a `<think>` block first does so freely, and the
+/// reply is held from where the block closes; a grammar applies from the
+/// start. The reply can still be cut short by `Generation::max_new_tokens`.
+class OutputFormat {
+public:
+    /// Any JSON object.
+    [[nodiscard]] static OutputFormat json() { return OutputFormat(1, {}); }
+    /// JSON valid under a JSON Schema, given as JSON text. Generating with an
+    /// invalid schema gives an error that says why.
+    [[nodiscard]] static OutputFormat json_schema(std::string schema) {
+        return OutputFormat(2, std::move(schema));
+    }
+    /// A grammar in llguidance's Lark dialect, such as `start: "yes" | "no"`.
+    [[nodiscard]] static OutputFormat lark(std::string grammar) {
+        return OutputFormat(3, std::move(grammar));
+    }
+
+private:
+    friend struct Generation;
+    OutputFormat(int kind, std::string spec) : kind_(kind), spec_(std::move(spec)) {}
+    int kind_;
+    std::string spec_;
+};
+
+/// Generation controls. Defaults come from the model.
 struct Generation {
     std::optional<float> temperature;
     std::optional<int> top_k;
@@ -576,6 +602,8 @@ struct Generation {
     /// Seeds the sampler, so the same seed, prompt, model and device give the
     /// same tokens. Unset, or negative, draws a fresh seed for every reply.
     std::optional<std::int64_t> seed;
+    /// Holds the reply to a format. Unset leaves it free.
+    std::optional<OutputFormat> output;
 
     /// Deterministic output: same prompt, same answer.
     ///
@@ -588,6 +616,8 @@ struct Generation {
         return g;
     }
 
+    /// The C settings, which point into this object's `output`: use them
+    /// while it lives.
     [[nodiscard]] KjarniGenerationConfig to_c() const noexcept {
         KjarniGenerationConfig cfg = kjarni_generation_config_default();
         if (temperature) {
@@ -598,6 +628,10 @@ struct Generation {
         if (top_p) cfg.top_p = *top_p;
         if (max_new_tokens) cfg.max_new_tokens = *max_new_tokens;
         if (seed) cfg.seed = *seed;
+        if (output) {
+            cfg.output_format = output->kind_;
+            if (output->kind_ != 1) cfg.output_spec = output->spec_.c_str();
+        }
         return cfg;
     }
 };

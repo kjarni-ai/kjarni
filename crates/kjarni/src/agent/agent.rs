@@ -7,7 +7,9 @@ use std::sync::Arc;
 use async_trait::async_trait;
 use futures::StreamExt;
 use kjarni_transformers::chat::tools::displayable_prefix_len;
-use kjarni_transformers::{Conversation, Message, Role, ToolCall, ToolSpec, parse_tool_calls};
+use kjarni_transformers::{
+    Conversation, Message, Role, ToolCall, ToolSpec, malformed_call_start, parse_tool_calls,
+};
 
 use super::memory::{Memory, MemoryEntry};
 use super::model::AgentModel;
@@ -322,7 +324,8 @@ impl Agent {
         for _ in 0..self.config.max_steps {
             self.fold_if_needed(events).await?;
             let prompt = self.model.render(&self.conversation())?;
-            let raw = self.generate(prompt, events).await?;
+            let raw = self.generate(prompt.clone(), events).await?;
+            let raw = self.repair_call(prompt, raw).await;
             reply.steps += 1;
 
             let parsed = parse_tool_calls(&raw, &self.specs);
@@ -422,6 +425,59 @@ impl Agent {
             events.text(&text[shown..]).await;
         }
         Ok(strip_stop_sequences(&text).to_string())
+    }
+
+    /// `raw`, or, when a tool call in it cannot be read, what came before that
+    /// call with the call generated again, held to the tools' format. `raw` is
+    /// kept when the model cannot do that or the new call is no better.
+    async fn repair_call(&self, prompt: String, raw: String) -> String {
+        let Some(start) = malformed_call_start(&raw, &self.specs) else {
+            return raw;
+        };
+        let before = &raw[..start];
+        // A model repeats in its reply the `<think>` its prompt ended with.
+        let opened = prompt.trim_end().ends_with("<think>");
+        let written = if opened {
+            without_think_tag(before)
+        } else {
+            before
+        };
+        let thinking = opened && !written.contains("</think>");
+        match self.constrained_call(prompt + written, thinking).await {
+            Ok(Some(call)) => {
+                let repaired = format!("{before}{}", without_think_tag(&call));
+                let parsed = parse_tool_calls(&repaired, &self.specs);
+                if parsed.malformed.is_empty() && !parsed.tool_calls.is_empty() {
+                    repaired
+                } else {
+                    raw
+                }
+            }
+            Ok(None) => raw,
+            Err(e) => {
+                log::warn!("could not generate the tool call again: {e:#}");
+                raw
+            }
+        }
+    }
+
+    async fn constrained_call(
+        &self,
+        prompt: String,
+        thinking: bool,
+    ) -> anyhow::Result<Option<String>> {
+        let Some(mut stream) = self
+            .model
+            .stream_tool_call(prompt, &self.specs, thinking)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let mut text = String::new();
+        while let Some(piece) = stream.next().await {
+            text.push_str(&piece?);
+        }
+        Ok(Some(strip_stop_sequences(&text).to_string()))
     }
 
     async fn run(&mut self, call: &ToolCall, events: &mut dyn AgentEvents) -> ToolOutcome {
@@ -587,6 +643,14 @@ fn strip_stop_sequences(text: &str) -> &str {
         }
     }
     text
+}
+
+/// `text` without an opening `<think>` tag.
+fn without_think_tag(text: &str) -> &str {
+    match text.strip_prefix("<think>") {
+        Some(rest) => rest.trim_start_matches('\n'),
+        None => text,
+    }
 }
 
 /// `text` without a leading `<think>...</think>` block.

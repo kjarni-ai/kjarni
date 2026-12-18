@@ -42,7 +42,30 @@ type GenerationConfig struct {
 	// Seed seeds the sampler, so the same seed, prompt, model and device give
 	// the same tokens. Nil draws a fresh seed for every reply.
 	Seed *int64
+	// Output holds the reply to a format: JSONOutput, JSONSchemaOutput or
+	// LarkOutput. Nil leaves it free.
+	Output *OutputFormat
 }
+
+// OutputFormat is what a reply is held to; tokens that cannot continue it are
+// never chosen. A model that reasons in a <think> block first does so freely,
+// and the reply is held from where the block closes; a Lark grammar applies
+// from the start. The reply can still be cut short by MaxNewTokens.
+type OutputFormat struct {
+	kind int32
+	spec string
+}
+
+// JSONOutput holds the reply to any JSON object.
+func JSONOutput() *OutputFormat { return &OutputFormat{kind: 1} }
+
+// JSONSchemaOutput holds the reply to JSON valid under a JSON Schema, given as
+// JSON text. Generating with an invalid schema returns an error saying why.
+func JSONSchemaOutput(schema string) *OutputFormat { return &OutputFormat{kind: 2, spec: schema} }
+
+// LarkOutput holds the reply to a grammar in llguidance's Lark dialect, such
+// as `start: "yes" | "no"`.
+func LarkOutput(grammar string) *OutputFormat { return &OutputFormat{kind: 3, spec: grammar} }
 
 // DefaultGenerationConfig keeps every model default.
 func DefaultGenerationConfig() GenerationConfig {
@@ -111,6 +134,9 @@ type ffiGenerationConfig struct {
 	MaxNewTokens    int32
 	DoSample        int32
 	Seed            int64
+	OutputFormat    int32
+	_               int32 // padding
+	OutputSpec      uintptr
 }
 
 // ChatOption configures NewChat.
@@ -285,12 +311,9 @@ func (c *Chat) SendWithConfig(message string, config *GenerationConfig) (string,
 	msgPtr, keepMsg := cString(message)
 	defer keepMsg()
 
-	var configPtr uintptr
-	var ffiConfig ffiGenerationConfig
-	if config != nil {
-		ffiConfig = toFFIGenConfig(*config)
-		configPtr = uintptr(unsafe.Pointer(&ffiConfig))
-	}
+	ffiConfig, keepConfig := toFFIGenConfig(config)
+	defer keepConfig()
+	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 
 	var resultPtr uintptr
 	r1, _, _ := purego.SyscallN(
@@ -333,12 +356,9 @@ func (c *Chat) StreamWithConfig(message string, config *GenerationConfig, onToke
 	msgPtr, keepMsg := cString(message)
 	defer keepMsg()
 
-	var configPtr uintptr
-	var ffiConfig ffiGenerationConfig
-	if config != nil {
-		ffiConfig = toFFIGenConfig(*config)
-		configPtr = uintptr(unsafe.Pointer(&ffiConfig))
-	}
+	ffiConfig, keepConfig := toFFIGenConfig(config)
+	defer keepConfig()
+	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 
 	cb, userData, release := registerStream(onToken)
 	defer release()
@@ -476,12 +496,9 @@ func (cc *ChatConversation) SendWithConfig(message string, config *GenerationCon
 	msgPtr, keepMsg := cString(message)
 	defer keepMsg()
 
-	var configPtr uintptr
-	var ffiConfig ffiGenerationConfig
-	if config != nil {
-		ffiConfig = toFFIGenConfig(*config)
-		configPtr = uintptr(unsafe.Pointer(&ffiConfig))
-	}
+	ffiConfig, keepConfig := toFFIGenConfig(config)
+	defer keepConfig()
+	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 
 	var resultPtr uintptr
 	r1, _, _ := purego.SyscallN(
@@ -576,8 +593,13 @@ func (cc *ChatConversation) Close() error {
 	return nil
 }
 
-func toFFIGenConfig(config GenerationConfig) ffiGenerationConfig {
-	return ffiGenerationConfig{
+// toFFIGenConfig is config as the C API takes it, nil for nil. Call keep once
+// the native call has returned.
+func toFFIGenConfig(config *GenerationConfig) (c *ffiGenerationConfig, keep func()) {
+	if config == nil {
+		return nil, func() {}
+	}
+	c = &ffiGenerationConfig{
 		Temperature:     config.Temperature,
 		TopK:            config.TopK,
 		TopP:            config.TopP,
@@ -586,6 +608,17 @@ func toFFIGenConfig(config GenerationConfig) ffiGenerationConfig {
 		MaxNewTokens:    config.MaxNewTokens,
 		DoSample:        config.DoSample,
 		Seed:            ffiSeed(config.Seed),
+	}
+	keepSpec := func() {}
+	if config.Output != nil {
+		c.OutputFormat = config.Output.kind
+		if config.Output.kind != 1 {
+			c.OutputSpec, keepSpec = cString(config.Output.spec)
+		}
+	}
+	return c, func() {
+		keepSpec()
+		runtime.KeepAlive(c)
 	}
 }
 
@@ -644,12 +677,9 @@ func (c *Chat) SendWithHistory(turns []ChatTurn, message string, config *Generat
 	defer keepHistory()
 	msgPtr, keepMsg := cString(message)
 	defer keepMsg()
-	var configPtr uintptr
-	var ffiConfig ffiGenerationConfig
-	if config != nil {
-		ffiConfig = toFFIGenConfig(*config)
-		configPtr = uintptr(unsafe.Pointer(&ffiConfig))
-	}
+	ffiConfig, keepConfig := toFFIGenConfig(config)
+	defer keepConfig()
+	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 
 	var resultPtr uintptr
 	r1, _, _ := purego.SyscallN(_chatSendWithHistorySym, c.handle, roles, contents, uintptr(len(turns)),
@@ -673,12 +703,9 @@ func (c *Chat) StreamWithHistory(turns []ChatTurn, message string, config *Gener
 	defer keepHistory()
 	msgPtr, keepMsg := cString(message)
 	defer keepMsg()
-	var configPtr uintptr
-	var ffiConfig ffiGenerationConfig
-	if config != nil {
-		ffiConfig = toFFIGenConfig(*config)
-		configPtr = uintptr(unsafe.Pointer(&ffiConfig))
-	}
+	ffiConfig, keepConfig := toFFIGenConfig(config)
+	defer keepConfig()
+	configPtr := uintptr(unsafe.Pointer(ffiConfig))
 	cb, userData, release := registerStream(onToken)
 	defer release()
 

@@ -600,14 +600,45 @@ var (
 	_searchResultsFreeSym      uintptr
 )
 
-// convert Go string to null-terminated C string, returns pointer and cleanup func
+// cString copies s into a nul-terminated C string and returns its address and
+// a function to call once C is done with it.
+//
+// The bytes are on the heap, which does not move, and the returned function
+// keeps them alive until it runs. Inlined into its caller, cString's buffer
+// could be placed on the caller's stack instead, and Go moves a goroutine's
+// stack when it grows or shrinks, leaving the address C was given pointing at
+// old memory.
+//
+//go:noinline
 func cString(s string) (uintptr, func()) {
 	b := append([]byte(s), 0)
 	ptr := unsafe.Pointer(&b[0])
-	// prevent GC from collecting the slice while we use the pointer
 	return uintptr(ptr), func() {
-		_ = b
+		runtime.KeepAlive(b)
 	}
+}
+
+// testHookBeforeMessage runs between a failed call and reading its message;
+// tests yield there to give the scheduler a chance to move the goroutine.
+var testHookBeforeMessage = func() {}
+
+// ffiCall calls a C function and, when it returns a non-zero error code, reads
+// that error's message on the same OS thread. Kjarni keeps the message per
+// thread, and Go may move a goroutine to another thread between two calls, so
+// reading it in a later call can find nothing. The error is nil when the code
+// is 0. Pointers passed as uintptr stay alive and in place for the call, as
+// with purego.SyscallN.
+//
+//go:uintptrescapes
+func ffiCall(fn uintptr, args ...uintptr) (uintptr, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	r1, _, _ := purego.SyscallN(fn, args...)
+	if code := int32(r1); code != 0 {
+		testHookBeforeMessage()
+		return r1, lastError(code)
+	}
+	return r1, nil
 }
 
 // get last error message from FFI

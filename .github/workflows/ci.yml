@@ -119,8 +119,8 @@ jobs:
           $CLI model download nemotron-diarization
           $CLI model download opus-mt-en-de
           $CLI model download distilbart-cnn
-          $CLI model download qwen2.5-0.5b-instruct
-          $CLI model download qwen2.5-1.5b
+          $CLI model download qwen2.5-0.5b-instruct-full
+          $CLI model download qwen2.5-1.5b-full
           $CLI model download clip-vit-base-32
 
       - uses: actions/setup-python@v7

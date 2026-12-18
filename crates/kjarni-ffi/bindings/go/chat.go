@@ -190,8 +190,6 @@ func WithNCPUMoE(layers int) ChatOption {
 	}
 }
 
-// WithCPUEmbeddings, with the GPU, keeps the token embedding table in RAM and
-// looks tokens up on the CPU. Qwen 3.5 models for now.
 // WithGPUFallback lets a chat on the GPU fall back when the model would not fit
 // in free VRAM: its GGUF on the GPU, and if that would not fit either, the CPU.
 // freeMemory is free VRAM in bytes to decide by; 0 asks nvidia-smi, and when
@@ -205,6 +203,8 @@ func WithGPUFallback(freeMemory uint64) ChatOption {
 	}
 }
 
+// WithCPUEmbeddings, with the GPU, keeps the token embedding table in RAM and
+// looks tokens up on the CPU. Qwen 3.5 models for now.
 func WithCPUEmbeddings(cpuEmbeddings bool) ChatOption {
 	return func(o *chatOptions) {
 		o.cpuEmbeddings = cpuEmbeddings
@@ -423,7 +423,6 @@ func (c *Chat) ModelName() string {
 	return string(buf[:needed])
 }
 
-// returns the model's context window size
 // WeightsName is the name that loads exactly the weights this chat runs, such
 // as "qwen3.5-4b-gguf" or "qwen3.5-4b-full"; for a model loaded by path, its
 // folder or file name.
@@ -479,6 +478,7 @@ func (c *Chat) flag(sym uintptr) bool {
 	return int32(r) != 0
 }
 
+// returns the model's context window size
 func (c *Chat) ContextSize() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

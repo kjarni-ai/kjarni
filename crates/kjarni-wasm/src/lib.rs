@@ -835,6 +835,100 @@ impl WasmTranscriber {
     }
 }
 
+// ─── WasmPitchStream ─────────────────────────────────────────────
+
+/// Which piano keys are played, live, with Basic Pitch, on the CPU.
+///
+/// Push 22,050 Hz mono samples as they arrive (an `AudioContext` opened with
+/// `sampleRate: 22050` resamples the microphone); each push says how many new
+/// frames are ready, one per 256 samples (11.6 ms), and [`Self::onsets`] and
+/// [`Self::notes`] give them, 88 values a frame from A0 (MIDI 21) up.
+#[wasm_bindgen]
+pub struct WasmPitchStream {
+    model: kjarni_models::models::basic_pitch::BasicPitch,
+    stream: kjarni_models::models::basic_pitch::PitchStream,
+    first: usize,
+    onsets: Vec<f32>,
+    notes: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl WasmPitchStream {
+    /// Loads Basic Pitch from `model.safetensors` (kjarni-ai/basic-pitch,
+    /// 155 KB). Each frame is returned `lag` frames after it is heard; 10
+    /// matches the model on recordings, 2 to 4 answer sooner with nearly the
+    /// same onsets.
+    #[wasm_bindgen]
+    pub fn load(weights: &[u8], lag: u32) -> Result<WasmPitchStream, JsValue> {
+        WasmPitchStream::load_core(weights, lag as usize)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Adds samples; returns how many new frames are ready.
+    #[wasm_bindgen]
+    pub fn push(&mut self, samples: &[f32]) -> Result<u32, JsValue> {
+        self.push_core(samples)
+            .map(|n| n as u32)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// The index of the first frame the last push made ready; frame `i` is
+    /// centred `(i * 256 + 188) / 22050` seconds into the stream.
+    #[wasm_bindgen(js_name = firstFrame)]
+    pub fn first_frame(&self) -> u32 {
+        self.first as u32
+    }
+
+    /// The probability each key starts sounding, `frames × 88`, for the
+    /// frames the last push made ready.
+    #[wasm_bindgen]
+    pub fn onsets(&self) -> Vec<f32> {
+        self.onsets.clone()
+    }
+
+    /// The probability each key is sounding, `frames × 88`.
+    #[wasm_bindgen]
+    pub fn notes(&self) -> Vec<f32> {
+        self.notes.clone()
+    }
+}
+
+/// The pitch stream's logic, in plain Rust, so it can be asserted on the host.
+impl WasmPitchStream {
+    pub fn load_core(weights: &[u8], lag: usize) -> anyhow::Result<WasmPitchStream> {
+        let t0 = now_ms();
+        let model = kjarni_models::models::basic_pitch::BasicPitch::from_bytes(weights)?;
+        klog!("WasmPitchStream::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmPitchStream {
+            model,
+            stream: kjarni_models::models::basic_pitch::PitchStream::with_lag(lag),
+            first: 0,
+            onsets: Vec::new(),
+            notes: Vec::new(),
+        })
+    }
+
+    pub fn push_core(&mut self, samples: &[f32]) -> anyhow::Result<usize> {
+        self.first = self.stream.frames();
+        self.onsets.clear();
+        self.notes.clear();
+        let Some(p) = self.stream.push(&self.model, samples)? else {
+            return Ok(0);
+        };
+        self.onsets.extend(p.onset.iter());
+        self.notes.extend(p.note.iter());
+        Ok(p.note.nrows())
+    }
+
+    pub fn onsets_core(&self) -> &[f32] {
+        &self.onsets
+    }
+
+    pub fn notes_core(&self) -> &[f32] {
+        &self.notes
+    }
+}
+
 // ─── WasmSpeaker ─────────────────────────────────────────────────
 
 /// Text to speech with Kokoro, on the CPU, in the page.

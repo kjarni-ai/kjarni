@@ -226,6 +226,11 @@ impl BasicPitch {
         Self::from_pretrained(&model_dir)
     }
 
+    /// Loads the model from `model.safetensors` in memory, as a page fetches it.
+    pub fn from_bytes(safetensors: &[u8]) -> Result<Self> {
+        Self::from_weights(&ModelWeights::from_safetensors_bytes(safetensors, "{}")?)
+    }
+
     pub fn from_weights(weights: &ModelWeights) -> Result<Self> {
         let (rs, cqt_real) = tensor(weights, names::CQT_REAL)?;
         let (is, cqt_imag) = tensor(weights, names::CQT_IMAG)?;

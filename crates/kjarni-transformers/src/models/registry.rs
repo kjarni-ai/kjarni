@@ -73,8 +73,8 @@ pub enum ModelArchitecture {
     /// 16 kHz audio.
     SileroVad,
 
-    /// Basic Pitch: which of the 88 piano keys sound and start, every
-    /// 11.6 ms of 22,050 Hz audio.
+    /// Basic Pitch: which notes, A0 to C8, sound and start, every 11.6 ms of
+    /// 22,050 Hz audio, on any instrument.
     BasicPitch,
 
     /// Qwen3-ForcedAligner: Qwen3-ASR's network with a head that gives, for a
@@ -1400,7 +1400,7 @@ impl ModelType {
                     gguf_url: None,
                     preprocessor_url: None,
                 },
-                description: "Spotify's Basic Pitch: which piano keys are played and when, every 11.6 ms, in a 155 KB model.",
+                description: "Spotify's Basic Pitch: which notes are played and when, on piano, guitar, voice and more, every 11.6 ms, in a 155 KB model.",
                 size_mb: 1,
                 params_millions: 1,
             },

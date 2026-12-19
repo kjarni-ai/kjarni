@@ -1,6 +1,7 @@
 //! Basic Pitch (Spotify, ICASSP 2022, Apache-2.0): which notes are sounding in
-//! 22,050 Hz mono audio, for each of the 88 piano keys, every 256 samples
-//! (about 11.6 ms).
+//! 22,050 Hz mono audio, on piano, guitar, voice and other instruments, for
+//! each note from A0 to C8 (the 88 piano keys), every 256 samples (about
+//! 11.6 ms).
 //!
 //! The network reads a window of audio as a constant-Q transform (36 bins an
 //! octave over 9 octaves), normalised to the window's own range, stacks it at

@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-- **Which piano keys are played: Basic Pitch** (Spotify, Apache-2.0), in
-  `kjarni-models` for now. `BasicPitch::window` gives, for 22,050 Hz audio,
-  the probability that each of the 88 keys is sounding and starting every
-  11.6 ms, plus a pitch contour; it matches the original ONNX model run with
-  onnxruntime to 1e-3. `PitchStream` takes audio as it arrives and returns
+- **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
+  (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
+  gives, for 22,050 Hz audio, the probability that each note from A0 to C8
+  is sounding and starting every 11.6 ms, plus a pitch contour; it matches
+  the original ONNX model run with onnxruntime to 1e-3. `PitchStream` takes audio as it arrives and returns
   each frame once it has heard enough after it (10 frames by default, or
   `with_lag` for less), computing only the new frames. In the browser,
   `WasmPitchStream` does the same for 22,050 Hz samples pushed from the page,

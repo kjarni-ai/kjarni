@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- **Which piano keys are played: Basic Pitch** (Spotify, Apache-2.0), in
+  `kjarni-models` for now. `BasicPitch::window` gives, for 22,050 Hz audio,
+  the probability that each of the 88 keys is sounding and starting every
+  11.6 ms, plus a pitch contour; it matches the original ONNX model run with
+  onnxruntime to 1e-3. `PitchStream` takes audio as it arrives and returns
+  each frame once it has heard enough after it (10 frames by default, or
+  `with_lag` for less), computing only the new frames.
+
 ## 0.9.4
 
 - **When anyone is speaking: Silero VAD** (#354). `kjarni vad talk.mp3` prints

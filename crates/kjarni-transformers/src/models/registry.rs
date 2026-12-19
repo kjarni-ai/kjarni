@@ -73,6 +73,10 @@ pub enum ModelArchitecture {
     /// 16 kHz audio.
     SileroVad,
 
+    /// Basic Pitch: which of the 88 piano keys sound and start, every
+    /// 11.6 ms of 22,050 Hz audio.
+    BasicPitch,
+
     /// Qwen3-ForcedAligner: Qwen3-ASR's network with a head that gives, for a
     /// transcript and its audio, when each word starts and ends.
     Qwen3ForcedAligner,
@@ -112,6 +116,7 @@ impl ModelArchitecture {
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
             Self::SileroVad => "Silero VAD",
+            Self::BasicPitch => "Basic Pitch",
             Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
             Self::Kokoro => "Kokoro (TTS)",
         }
@@ -131,7 +136,8 @@ impl ModelArchitecture {
             | Self::Mpnet
             | Self::Clip
             | Self::NemotronDiarization
-            | Self::SileroVad => "encoder",
+            | Self::SileroVad
+            | Self::BasicPitch => "encoder",
 
             // Seq2Seq
             Self::T5
@@ -193,6 +199,9 @@ pub enum ModelTask {
 
     /// When anyone is speaking in a recording.
     VoiceActivityDetection,
+
+    /// Which notes are played in a recording, and when.
+    MusicTranscription,
 
     /// When each word of a known transcript is spoken.
     ForcedAlignment,
@@ -268,6 +277,7 @@ pub enum ModelType {
     KyutaiStt1bEnFr,
     NemotronDiarization,
     SileroVad,
+    BasicPitch,
     Qwen3ForcedAligner0_6B,
     Kokoro82M,
     DistilGpt2,
@@ -432,6 +442,7 @@ impl ModelType {
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
             Self::SileroVad => "silero-vad",
+            Self::BasicPitch => "basic-pitch",
             Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
             Self::Kokoro82M => "kokoro-82m",
 
@@ -452,6 +463,7 @@ impl ModelType {
         "Seq2Seq",
         "Speaker Diarization",
         "Voice Activity Detection",
+        "Music Transcription",
         "Forced Alignment",
         "Text to Speech",
         "Embedding",
@@ -477,6 +489,7 @@ impl ModelType {
             // Audio in, speaker labels out
             ModelTask::SpeakerDiarization => "Speaker Diarization",
             ModelTask::VoiceActivityDetection => "Voice Activity Detection",
+            ModelTask::MusicTranscription => "Music Transcription",
 
             ModelTask::ForcedAlignment => "Forced Alignment",
 
@@ -1377,6 +1390,21 @@ impl ModelType {
                 params_millions: 1,
             },
 
+            Self::BasicPitch => ModelInfo {
+                architecture: ModelArchitecture::BasicPitch,
+                task: ModelTask::MusicTranscription,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/basic-pitch/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/basic-pitch/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Spotify's Basic Pitch: which piano keys are played and when, every 11.6 ms, in a 155 KB model.",
+                size_mb: 1,
+                params_millions: 1,
+            },
+
             Self::Qwen3ForcedAligner0_6B => ModelInfo {
                 architecture: ModelArchitecture::Qwen3ForcedAligner,
                 task: ModelTask::ForcedAlignment,
@@ -1599,6 +1627,7 @@ impl ModelType {
                 Some(Self::NemotronDiarization)
             }
             "silero-vad" | "snakers4/silero-vad" | "silero" => Some(Self::SileroVad),
+            "basic-pitch" | "spotify/basic-pitch" => Some(Self::BasicPitch),
             "qwen3-forced-aligner-0.6b"
             | "qwen/qwen3-forcedaligner-0.6b"
             | "qwen/qwen3-forcedaligner-0.6b-hf" => Some(Self::Qwen3ForcedAligner0_6B),
@@ -1685,6 +1714,7 @@ impl ModelType {
             Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
             Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
             Self::SileroVad => "kjarni-ai_silero-vad".to_string(),
+            Self::BasicPitch => "kjarni-ai_basic-pitch".to_string(),
             Self::Qwen3ForcedAligner0_6B => "Qwen_Qwen3-ForcedAligner-0.6B-hf".to_string(),
             Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
             Self::Gpt2 => "gpt2_resolve".to_string(),
@@ -2732,6 +2762,7 @@ mod tests {
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
             ("silero-vad", "kjarni-ai_silero-vad"),
+            ("basic-pitch", "kjarni-ai_basic-pitch"),
             (
                 "qwen3-forced-aligner-0.6b",
                 "Qwen_Qwen3-ForcedAligner-0.6B-hf",
@@ -2784,6 +2815,7 @@ mod tests {
                         ModelTask::ImageEmbedding
                             | ModelTask::SpeakerDiarization
                             | ModelTask::VoiceActivityDetection
+                            | ModelTask::MusicTranscription
                             | ModelTask::TextToSpeech
                     ),
                     "{} has no tokenizer but reads text",

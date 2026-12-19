@@ -50,7 +50,7 @@ namespace Kjarni
     }
 
     /// <summary>
-    /// When anyone speaks in a recording, with Silero VAD (2 MB, one CPU thread).
+    /// When anyone speaks in a recording, with Silero VAD (1.2 MB, one CPU thread).
     /// </summary>
     /// <example>
     /// <code>
@@ -65,7 +65,7 @@ namespace Kjarni
         private bool _disposed;
         private readonly float _threshold;
 
-        /// <summary>Load the model, downloading it (2 MB) on first use.</summary>
+        /// <summary>Load the model, downloading it (1.2 MB) on first use.</summary>
         /// <param name="threshold">Speech starts where the probability reaches this, from 0 to 1; higher takes less noise for speech and misses more quiet speech.</param>
         /// <param name="minSpeechMs">Speech shorter than this is dropped.</param>
         /// <param name="minSilenceMs">Speech ends only after this much silence.</param>

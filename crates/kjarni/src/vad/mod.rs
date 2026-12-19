@@ -9,7 +9,7 @@
 //! }
 //! ```
 //!
-//! The model is Silero VAD (2 MB, MIT): a probability of speech for every
+//! The model is Silero VAD (1.2 MB, MIT): a probability of speech for every
 //! 32 ms of audio, from one CPU thread at several hundred times real time.
 
 use std::path::{Path, PathBuf};

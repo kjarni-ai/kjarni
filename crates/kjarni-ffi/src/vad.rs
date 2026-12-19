@@ -1,6 +1,6 @@
 //! When anyone speaks (Silero VAD) over the C ABI.
 //!
-//! A detector handle owns the loaded model (2 MB). A recording comes back as
+//! A detector handle owns the loaded model (1.2 MB). A recording comes back as
 //! speech segments in seconds; a stream gives a probability of speech for
 //! every 32 ms of audio pushed into it.
 
@@ -110,7 +110,7 @@ fn fail(e: TranscriberError) -> KjarniErrorCode {
     error_code(&e)
 }
 
-/// Create a voice detector. Downloads Silero VAD (2 MB) on first use.
+/// Create a voice detector. Downloads Silero VAD (1.2 MB) on first use.
 ///
 /// # Safety
 ///

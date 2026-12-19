@@ -1996,12 +1996,12 @@ private:
     float threshold_;
 };
 
-/// When anyone speaks in a recording, with Silero VAD (2 MB, one CPU thread).
+/// When anyone speaks in a recording, with Silero VAD (1.2 MB, one CPU thread).
 class VoiceDetector {
 public:
     using Options = VoiceDetectorOptions;
 
-    /// Loads the model, downloading it (2 MB) on first use.
+    /// Loads the model, downloading it (1.2 MB) on first use.
     [[nodiscard]] static Result<VoiceDetector> create(const VoiceDetectorOptions& opts = {}) {
         KjarniVadConfig cfg = kjarni_vad_config_default();
         cfg.threshold = opts.threshold;

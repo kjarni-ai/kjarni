@@ -1371,7 +1371,7 @@ impl ModelType {
                     gguf_url: None,
                     preprocessor_url: None,
                 },
-                description: "Silero VAD: when someone is speaking, per 32 ms of audio, in a 2 MB model that runs on one CPU thread.",
+                description: "Silero VAD: when someone is speaking, per 32 ms of audio, in a 1.2 MB model that runs on one CPU thread.",
                 size_mb: 2,
                 params_millions: 1,
             },

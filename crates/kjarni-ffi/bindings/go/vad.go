@@ -54,7 +54,7 @@ func (d *SpeechDetection) SpeechSecs() float32 {
 }
 
 // VoiceDetector finds when anyone speaks in a recording or a stream, with
-// Silero VAD (2 MB, one CPU thread).
+// Silero VAD (1.2 MB, one CPU thread).
 type VoiceDetector struct {
 	handle    uintptr
 	threshold float32
@@ -66,7 +66,7 @@ func errNoVad() error {
 	return errors.New("this Kjarni library has no voice detection; update it")
 }
 
-// NewVoiceDetector loads Silero VAD, downloading it (2 MB) on first use.
+// NewVoiceDetector loads Silero VAD, downloading it (1.2 MB) on first use.
 // WithSpeechThreshold, WithMinSpeech, WithMinSilence, WithSpeechPad and
 // WithMaxSpeech change Silero's defaults; WithQuiet hides download progress.
 func NewVoiceDetector(opts ...Option) (*VoiceDetector, error) {

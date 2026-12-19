@@ -129,7 +129,7 @@ class VoiceStream:
 
 
 class VoiceDetector:
-    """When anyone speaks in a recording, with Silero VAD (2 MB, one CPU thread).
+    """When anyone speaks in a recording, with Silero VAD (1.2 MB, one CPU thread).
 
     Example:
         >>> vad = VoiceDetector()
@@ -140,7 +140,7 @@ class VoiceDetector:
     def __init__(self, threshold: float = 0.5, min_speech_ms: int = 250,
                  min_silence_ms: int = 100, speech_pad_ms: int = 30,
                  max_speech_secs: Optional[float] = None, quiet: bool = False):
-        """Load the model, downloading it (2 MB) on first use.
+        """Load the model, downloading it (1.2 MB) on first use.
 
         Args:
             threshold: Speech starts where the probability reaches this, from 0 to 1;

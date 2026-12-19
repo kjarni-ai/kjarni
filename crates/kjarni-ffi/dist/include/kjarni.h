@@ -3526,7 +3526,7 @@ enum KjarniErrorCode kjarni_translator_translate(const struct KjarniTranslator *
 struct KjarniVadConfig kjarni_vad_config_default(void);
 
 /**
- * Create a voice detector. Downloads Silero VAD (2 MB) on first use.
+ * Create a voice detector. Downloads Silero VAD (1.2 MB) on first use.
  *
  * # Safety
  *

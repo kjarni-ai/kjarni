@@ -451,6 +451,7 @@ impl ModelType {
         "Generation (Decoder)",
         "Seq2Seq",
         "Speaker Diarization",
+        "Voice Activity Detection",
         "Forced Alignment",
         "Text to Speech",
         "Embedding",
@@ -1371,7 +1372,7 @@ impl ModelType {
                     gguf_url: None,
                     preprocessor_url: None,
                 },
-                description: "Silero VAD: when someone is speaking, per 32 ms of audio, in a 2 MB model that runs on one CPU thread.",
+                description: "Silero VAD: when someone is speaking, per 32 ms of audio, in a 1.2 MB model that runs on one CPU thread.",
                 size_mb: 2,
                 params_millions: 1,
             },
@@ -1683,7 +1684,7 @@ impl ModelType {
             Self::WhisperLargeV3 => "openai_whisper-large-v3".to_string(),
             Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
             Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
-            Self::SileroVad => "snakers4_silero-vad".to_string(),
+            Self::SileroVad => "kjarni-ai_silero-vad".to_string(),
             Self::Qwen3ForcedAligner0_6B => "Qwen_Qwen3-ForcedAligner-0.6B-hf".to_string(),
             Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
             Self::Gpt2 => "gpt2_resolve".to_string(),
@@ -2730,6 +2731,7 @@ mod tests {
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
+            ("silero-vad", "kjarni-ai_silero-vad"),
             (
                 "qwen3-forced-aligner-0.6b",
                 "Qwen_Qwen3-ForcedAligner-0.6B-hf",
@@ -2765,8 +2767,8 @@ mod tests {
         }
     }
 
-    /// Text models need a vocabulary; a vision tower or a speaker diarizer
-    /// does not, which is why `tokenizer_url` became optional. Any other model
+    /// Text models need a vocabulary; a vision tower, a speaker diarizer or a
+    /// voice detector does not, which is why `tokenizer_url` became optional. Any other model
     /// dropping its tokenizer would fail much later, at load.
     #[test]
     fn only_image_models_may_omit_a_tokenizer() {
@@ -2781,6 +2783,7 @@ mod tests {
                         info.task,
                         ModelTask::ImageEmbedding
                             | ModelTask::SpeakerDiarization
+                            | ModelTask::VoiceActivityDetection
                             | ModelTask::TextToSpeech
                     ),
                     "{} has no tokenizer but reads text",

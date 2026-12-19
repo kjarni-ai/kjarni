@@ -593,7 +593,7 @@ pub enum Commands {
     /// When anyone speaks in a recording
     ///
     /// Each stretch of speech as `00:00:01.20 - 00:00:04.85`, by Silero VAD
-    /// (a 2 MB download on first use), which tells speech from silence,
+    /// (a 1.2 MB download on first use), which tells speech from silence,
     /// music and noise.
     Vad {
         /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)

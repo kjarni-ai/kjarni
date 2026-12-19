@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.4
 
 - **When anyone is speaking: Silero VAD** (#354). `kjarni vad talk.mp3` prints
   each stretch of speech; `--format json` gives it with the total speech, and
@@ -9,7 +9,7 @@
   at any rate, and its `stream()` gives a probability of speech for every
   32 ms of audio pushed into it; in C `kjarni_vad_new`, `kjarni_vad_detect_file`
   and `kjarni_vad_stream_push`, with the same in every binding. The model is
-  2 MB and runs on one CPU thread at several hundred times real time; its
+  1.2 MB and runs on one CPU thread at several hundred times real time; its
   probabilities match the official model's to 1e-5 and its segments are the
   official `get_speech_timestamps`'s, sample for sample.
   `LiveTranscription::with_voice_detector` makes a live Whisper or Qwen3-ASR
@@ -62,7 +62,8 @@
   serve` and Rust already could: `output_format=` in Python,
   `GenerationConfig.Output` in C# and Go, `Generation::output` in C++, and
   `output_format` with `output_spec` at the end of `KjarniGenerationConfig` in
-  C. In Kjarni.Extensions.AI a JSON `ResponseFormat` is honoured instead of
+  C; C and C++ programs that use that struct must be recompiled against the
+  new header. In Kjarni.Extensions.AI a JSON `ResponseFormat` is honoured instead of
   refused, so `GetResponseAsync<T>` returns a typed result. A model that
   reasons first does so freely, and the format holds from where its think
   block closes.

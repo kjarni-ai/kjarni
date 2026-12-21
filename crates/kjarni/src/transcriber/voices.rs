@@ -405,7 +405,7 @@ mod tests {
     /// heard one voice throughout: split in two, Kennedy (0 to 11 s and from
     /// 29.5 s) and the LibriVox reader (11 to 29 s) come apart again.
     #[tokio::test]
-    #[ignore = "requires model weights"]
+    #[ignore = "downloads nemotron-diarization and ecapa-voxceleb"]
     async fn one_voice_heard_as_one_splits_into_the_two_speakers() {
         use kjarni_transformers::audio::{AudioLoaderConfig, load_audio};
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))

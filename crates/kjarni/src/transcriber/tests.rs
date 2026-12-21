@@ -511,7 +511,7 @@ mod tests {
     /// embeddings themselves matching SpeechBrain's (kjarni-models' ecapa
     /// tests).
     #[tokio::test]
-    #[ignore = "requires model weights"]
+    #[ignore = "downloads whisper-small, nemotron-diarization and ecapa-voxceleb"]
     async fn a_voice_is_recognised_in_another_recording() {
         let transcriber = Transcriber::builder("whisper-small")
             .cpu()

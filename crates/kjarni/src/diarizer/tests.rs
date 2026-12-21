@@ -102,7 +102,7 @@ async fn a_shared_model_takes_a_limit_per_use() {
 /// Kennedy alone in `speech.wav` is recognised in `two_speakers.flac`, and
 /// an exact count of 3 splits a third voice off the two the model hears.
 #[tokio::test]
-#[ignore = "requires model weights"]
+#[ignore = "downloads nemotron-diarization and ecapa-voxceleb"]
 async fn voices_name_speakers_and_an_exact_count_splits_them() {
     let diarizer = Diarizer::builder().quiet().build().await.unwrap();
     let alone = diarizer.diarize_file(fixture("speech.wav")).unwrap();

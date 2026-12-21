@@ -450,12 +450,13 @@ pub fn endpoint_for(task: ModelTask) -> &'static str {
         ModelTask::SpeechToText => "audio",
         ModelTask::TextToSpeech => "audio",
         // Image search runs through `kjarni image`, and speaker labels, word
-        // times and speech detection come with a transcription rather than
+        // times, speech detection and notes come with a transcription rather than
         // from an endpoint of their own.
         ModelTask::ImageEmbedding
         | ModelTask::SpeakerDiarization
         | ModelTask::ForcedAlignment
         | ModelTask::VoiceActivityDetection
+        | ModelTask::MusicTranscription
         | ModelTask::SpeakerEmbedding => "none",
         ModelTask::Seq2Seq | ModelTask::TextToText => "summarize",
     }

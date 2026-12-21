@@ -8,6 +8,7 @@ pub mod llama;
 // it earns nothing in a browser. Left native-only.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod bart;
+pub mod basic_pitch;
 pub mod ecapa;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod gpt2;

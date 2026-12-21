@@ -117,6 +117,7 @@ jobs:
           $CLI model download byt5-g2p
           $CLI model download kokoro-82m
           $CLI model download nemotron-diarization
+          $CLI model download basic-pitch
           $CLI model download ecapa-voxceleb
           $CLI model download opus-mt-en-de
           $CLI model download distilbart-cnn

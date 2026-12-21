@@ -2,7 +2,10 @@ package kjarni
 
 import (
 	"errors"
+	"fmt"
+	"math"
 	"runtime"
+	"sort"
 	"sync"
 	"unsafe"
 )
@@ -41,6 +44,50 @@ type Transcript struct {
 	Language     string
 	DurationSecs float32
 	Segments     []Segment
+	// Voices are each speaker's voice, with WithSpeakers, for those heard
+	// alone for at least a second.
+	Voices []SpeakerVoice
+}
+
+// VoiceEmbeddingDim is the count of numbers in a voice embedding.
+const VoiceEmbeddingDim = 192
+
+// SameSpeakerThreshold is the VoiceSimilarity above which two voices are
+// taken for the same speaker. Measured on LibriSpeech test-clean: 1% of
+// different speakers' 3 s clips score above it.
+const SameSpeakerThreshold float32 = 0.30
+
+// SpeakerVoice is a speaker's voice in a transcript, to recognise them in
+// another.
+type SpeakerVoice struct {
+	// Speaker is the speaker, as numbered in segments and words.
+	Speaker int
+	// Embedding is ECAPA-TDNN's 192 numbers for the voice; compare two with
+	// VoiceSimilarity, or pass them back with WithKnownVoices.
+	Embedding []float32
+	// SpeechSecs is the seconds of the speaker's speech, heard alone, it was
+	// taken from.
+	SpeechSecs float32
+	// Name is the known voice it matched, or nil.
+	Name *string
+}
+
+// VoiceSimilarity is how alike two voice embeddings are, from -1 to 1
+// (cosine similarity); 0 when their lengths differ or either is all zeros.
+func VoiceSimilarity(a, b []float32) float32 {
+	if len(a) != len(b) {
+		return 0
+	}
+	var dot, na, nb float64
+	for i := range a {
+		dot += float64(a[i]) * float64(b[i])
+		na += float64(a[i]) * float64(a[i])
+		nb += float64(b[i]) * float64(b[i])
+	}
+	if na == 0 || nb == 0 {
+		return 0
+	}
+	return float32(dot / math.Sqrt(na*nb))
 }
 
 // ToSRT formats the transcript as SubRip (.srt) subtitle text. A transcript
@@ -175,7 +222,18 @@ type ffiTranscriberConfig struct {
 	Speakers       int32
 	Prompt         uintptr
 	MaxSpeakers    int32
-	_              int32 // padding
+	NumSpeakers    int32
+	// Known voices: names, embeddings one after another, and their count.
+	KnownVoiceNames      uintptr
+	KnownVoiceEmbeddings uintptr
+	KnownVoicesLen       uintptr
+}
+
+type ffiSpeakerVoice struct {
+	Speaker    int32
+	SpeechSecs float32
+	Name       uintptr
+	Embedding  [VoiceEmbeddingDim]float32
 }
 
 type ffiTranscriptionSegment struct {
@@ -204,6 +262,8 @@ type ffiTranscription struct {
 	Len          uintptr
 	Words        uintptr
 	WordsLen     uintptr
+	Voices       uintptr
+	VoicesLen    uintptr
 }
 
 // speakerCode is a speaker as the C API takes it: -1 for none.
@@ -273,7 +333,27 @@ func NewTranscriber(model string, opts ...Option) (*Transcriber, error) {
 		Speakers:       boolToInt(o.speakers),
 		Prompt:         prompt,
 		MaxSpeakers:    int32(o.maxSpeakers),
+		NumSpeakers:    int32(o.numSpeakers),
 	}
+	var names []uintptr
+	var numbers []float32
+	for _, name := range sortedNames(o.knownVoices) {
+		embedding := o.knownVoices[name]
+		if len(embedding) != VoiceEmbeddingDim {
+			return nil, fmt.Errorf("the voice %q has %d numbers, not %d", name, len(embedding), VoiceEmbeddingDim)
+		}
+		ptr, keep := cString(name)
+		defer keep()
+		names = append(names, ptr)
+		numbers = append(numbers, embedding...)
+	}
+	if len(names) > 0 {
+		config.KnownVoiceNames = uintptr(unsafe.Pointer(&names[0]))
+		config.KnownVoiceEmbeddings = uintptr(unsafe.Pointer(&numbers[0]))
+		config.KnownVoicesLen = uintptr(len(names))
+	}
+	defer runtime.KeepAlive(names)
+	defer runtime.KeepAlive(numbers)
 	var handle uintptr
 	r1, ffiErr := ffiCall(_transcriberNewSym, uintptr(unsafe.Pointer(&config)), uintptr(unsafe.Pointer(&handle)))
 	if code := int32(r1); code != 0 {
@@ -362,5 +442,31 @@ func takeTranscription(raw ffiTranscription) *Transcript {
 			}
 		}
 	}
+	if raw.VoicesLen > 0 {
+		voices := unsafe.Slice((*ffiSpeakerVoice)(unsafe.Pointer(raw.Voices)), raw.VoicesLen)
+		for _, v := range voices {
+			voice := SpeakerVoice{
+				Speaker:    int(v.Speaker),
+				Embedding:  append([]float32(nil), v.Embedding[:]...),
+				SpeechSecs: v.SpeechSecs,
+			}
+			if v.Name != 0 {
+				name := goString(v.Name)
+				voice.Name = &name
+			}
+			out.Voices = append(out.Voices, voice)
+		}
+	}
 	return out
+}
+
+// sortedNames are the keys of voices in order, so a config is the same from
+// run to run.
+func sortedNames(voices map[string][]float32) []string {
+	names := make([]string, 0, len(voices))
+	for name := range voices {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }

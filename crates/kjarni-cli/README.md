@@ -370,10 +370,11 @@ curl http://127.0.0.1:8080/v1/rerank -H "Content-Type: application/json" \
 curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@speech.wav -F response_format=srt
 ```
 
-`/v1/audio/transcriptions` takes OpenAI's fields and three more. `speakers=true`
+`/v1/audio/transcriptions` takes OpenAI's fields and four more. `speakers=true`
 says who speaks: `verbose_json` gives each segment a `speaker` (0 for the first
 voice heard), and SRT and WebVTT name them. `max_speakers=N` keeps at most N
-voices and turns speakers on. `timestamp_granularities[]=word` adds `words` to
+voices, and `num_speakers=N` names exactly N, splitting voices the diarizer
+heard as one; either turns speakers on. `timestamp_granularities[]=word` adds `words` to
 `verbose_json`, each with `word`, `start` and `end`, and its `speaker` and
 `probability` where there is one. `prompt` gives Whisper and Qwen3-ASR names
 and terms to expect.

@@ -287,6 +287,50 @@ func TestTranscriberSpeakers(t *testing.T) {
 	}
 }
 
+func TestTranscriberRecognisesAVoice(t *testing.T) {
+	skipHeavy(t)
+	// Kennedy alone in speech.wav, then in two_speakers.flac: his voice
+	// matches speaker 0 there (0.9896 in the Rust tests), not the reader.
+	tr, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithSpeakers(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+	alone, err := tr.TranscribeFile(repoFixture(t, "crates/kjarni/tests/fixtures/speech.wav"))
+	if err != nil || len(alone.Voices) != 1 {
+		t.Fatalf("speech.wav: %v, voices %v", err, alone)
+	}
+	kennedy := alone.Voices[0].Embedding
+	two := repoFixture(t, "crates/kjarni/tests/fixtures/two_speakers.flac")
+	got, err := tr.TranscribeFile(two)
+	if err != nil || len(got.Voices) != 2 {
+		t.Fatalf("two_speakers.flac: %v, %d voices", err, len(got.Voices))
+	}
+	if s := VoiceSimilarity(kennedy, got.Voices[0].Embedding); s < 0.9886 || s > 0.9906 {
+		t.Errorf("Kennedy against Kennedy: %v, not 0.9896", s)
+	}
+	if s := VoiceSimilarity(kennedy, got.Voices[1].Embedding); s >= SameSpeakerThreshold {
+		t.Errorf("Kennedy against the reader: %v", s)
+	}
+
+	named, err := NewTranscriber("", WithLanguage("en"), WithQuiet(true), WithSpeakers(true),
+		WithKnownVoices(map[string][]float32{"Kennedy": kennedy}))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer named.Close()
+	n, err := named.TranscribeFile(two)
+	if err != nil {
+		t.Fatalf("TranscribeFile: %v", err)
+	}
+	if len(n.Voices) != 2 || n.Voices[0].Name == nil || *n.Voices[0].Name != "Kennedy" || n.Voices[1].Name != nil {
+		t.Errorf("names: %+v", n.Voices)
+	}
+	if _, err := NewTranscriber("", WithQuiet(true), WithNumSpeakers(2)); err == nil {
+		t.Error("num speakers without speakers was accepted")
+	}
+}
+
 func TestTranscriberMaxSpeakersAndPrompt(t *testing.T) {
 	skipHeavy(t)
 	speakers := repoFixture(t, "crates/kjarni/tests/fixtures/two_speakers.flac")

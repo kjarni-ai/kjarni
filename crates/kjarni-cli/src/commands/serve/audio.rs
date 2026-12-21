@@ -231,6 +231,7 @@ async fn run(
     let mut file: Option<(Option<String>, Vec<u8>)> = None;
     let (mut model, mut language, mut prompt, mut format) = (None, None, None, Format::Json);
     let (mut speakers, mut max_speakers, mut words) = (false, None, false);
+    let mut num_speakers = None;
     while let Some(field) = form.next_field().await.map_err(bad_form)? {
         match field.name().unwrap_or_default() {
             "file" => {
@@ -250,6 +251,12 @@ async fn run(
                     &field.text().await.map_err(bad_form)?,
                 )?)
             }
+            "num_speakers" => {
+                num_speakers = Some(count(
+                    "num_speakers",
+                    &field.text().await.map_err(bad_form)?,
+                )?)
+            }
             "timestamp_granularities[]" | "timestamp_granularities" => {
                 words |= wants_words(&field.text().await.map_err(bad_form)?)?
             }
@@ -265,8 +272,8 @@ async fn run(
     };
     let extension = audio_format(file_name.as_deref(), &bytes)?;
 
-    // A speaker limit asks for speakers, as `kjarni transcribe --max-speakers` does.
-    let speakers = speakers || max_speakers.is_some();
+    // A speaker count asks for speakers, as `kjarni transcribe --max-speakers` does.
+    let speakers = speakers || max_speakers.is_some() || num_speakers.is_some();
     let model = resolve(model.as_deref(), &app.models.defaults.transcribe)?;
     let transcriber = app.models.transcriber(&model).await?;
     let diarizer = match speakers {
@@ -287,7 +294,9 @@ async fn run(
         .with_word_timestamps(words)
         .with_aligner(aligner.as_deref())
         .with_speakers(diarizer.as_deref(), max_speakers)
-        .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?;
+        .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?
+        .with_num_speakers(num_speakers)
+        .map_err(|e| ApiError::invalid("num_speakers", e.to_string()))?;
 
     let result = tokio::task::spawn_blocking(move || {
         let mut temp = tempfile::Builder::new()

@@ -376,9 +376,56 @@ mod tests {
         assert!(OutputFormat::Srt.needs_timestamps());
         assert!(OutputFormat::Vtt.needs_timestamps());
 
-        let err = OutputFormat::parse("json").unwrap_err().to_string();
+        assert_eq!(OutputFormat::parse("json").unwrap(), OutputFormat::Json);
+        assert!(OutputFormat::Json.needs_timestamps());
+
+        let err = OutputFormat::parse("xml").unwrap_err().to_string();
         assert!(err.contains("Unknown format"));
-        assert!(err.contains("text, srt, vtt"));
+        assert!(err.contains("text, srt, vtt, json"));
+    }
+
+    /// A transcript's voices, saved with `--format json` and given names,
+    /// come back as known voices; voices left without a name are skipped.
+    #[test]
+    fn json_voices_come_back_as_known_voices() {
+        use kjarni::transcriber::SpeakerVoice;
+        let voice = |speaker: usize, x: f32| SpeakerVoice {
+            speaker,
+            embedding: vec![x; 192],
+            speech_secs: 4.5,
+            name: None,
+        };
+        let result = TranscriptionResult {
+            text: " Hi.".into(),
+            segments: vec![TranscriptionSegment {
+                start: 0.0,
+                end: 1.0,
+                text: " Hi.".into(),
+                speaker: Some(1),
+                ..Default::default()
+            }],
+            language: "en".into(),
+            duration_secs: 1.0,
+            voices: vec![voice(0, 0.5), voice(1, -0.25)],
+        };
+        let out = render_output(&result, OutputFormat::Json, false);
+        let mut json: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(json["segments"][0]["speaker"], 1);
+        assert_eq!(json["voices"][1]["speech_secs"], 4.5);
+        assert_eq!(json["voices"][0]["name"], serde_json::Value::Null);
+        json["voices"][1]["name"] = "Anna".into();
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("voices.json");
+        std::fs::write(&file, json.to_string()).unwrap();
+        let known = read_known_voices(file.to_str().unwrap()).unwrap();
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].name, "Anna");
+        assert_eq!(known[0].embedding, vec![-0.25; 192]);
+
+        std::fs::write(&file, r#"[{"name": "A", "embedding": "no"}]"#).unwrap();
+        let err = read_known_voices(file.to_str().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("no list of numbers"), "{err}");
     }
 
     #[test]

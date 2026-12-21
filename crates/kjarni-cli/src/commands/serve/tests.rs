@@ -1820,6 +1820,8 @@ mod with_models {
             ("speakers", "yes"),
             ("max_speakers", "0"),
             ("max_speakers", "two"),
+            ("num_speakers", "0"),
+            ("num_speakers", "two"),
             ("timestamp_granularities[]", "sentence"),
         ] {
             let (status, body) = send(app(), upload("speech.wav", &[(field, value)])).await;

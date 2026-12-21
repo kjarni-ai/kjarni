@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797895775713,
+  "lastUpdate": 1797896815956,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11460,6 +11460,66 @@ window.BENCHMARK_DATA = {
             "value": 27.06,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "293f912b0bb30b4d542059ab4e3d9cb361d367bc",
+          "message": "Add Basic Pitch: which notes are played, per window and live (#492)\n\n* Add Basic Pitch: piano keys sounding and starting, per window and streaming\n\n* Add WasmPitchStream: live Basic Pitch in the browser\n\n* Describe Basic Pitch as notes on any instrument, not only piano keys\n\n* Download Basic Pitch before the tests, so parallel tests do not race to fetch it",
+          "timestamp": "2026-12-21T23:07:10Z",
+          "tree_id": "1924f74fbbb2b7f728f5e9faf73d8f51289784bc",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/293f912b0bb30b4d542059ab4e3d9cb361d367bc"
+        },
+        "date": 1797896815458,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 500.81,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.88,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 414.35,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.089"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 29.25,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.052"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 627.3,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.68,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.013"
           }
         ]
       }

@@ -1,0 +1,30 @@
+{
+ "all-MiniLM-L6-v2-q8": {
+  "file": {
+   "path": "all-MiniLM-L6-v2-q8.kjq",
+   "repo": "olafuraron/all-MiniLM-L6-v2-q8",
+   "revision": "6f7b1896d2b3acca2d78b58354cbb0b56e658adf"
+  }
+ },
+ "distilbert-sentiment-q8": {
+  "file": {
+   "path": "distilbert-sentiment-q8.kjq",
+   "repo": "olafuraron/distilbert-sentiment-q8",
+   "revision": "59cdc9d372756bfd253ecd94217bc96895f04652"
+  }
+ },
+ "ms-marco-MiniLM-L-6-v2-q8": {
+  "file": {
+   "path": "ms-marco-MiniLM-L-6-v2-q8.kjq",
+   "repo": "olafuraron/ms-marco-MiniLM-L-6-v2-q8",
+   "revision": "583089c5270667eb5f0f8616c253fc261e93ae46"
+  }
+ },
+ "qwen05b-q8": {
+  "file": {
+   "path": "qwen05b-q8.kjq",
+   "repo": "olafuraron/qwen05b-q8",
+   "revision": "2d04984c0289bb5c809c95fdc8ada71bc240cb94"
+  }
+ }
+}

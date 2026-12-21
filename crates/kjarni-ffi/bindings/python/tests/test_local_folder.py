@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 
 from _support import TempDir, heavy  # noqa: F401  (puts the package on sys.path)
-from _support import SPEECH_WAV
+from _support import SPEECH_WAV, hf_folder
 from kjarni import Chat, Classifier, Embedder, KjarniException, Reranker, Summarizer, Transcriber, Translator
 from kjarni._ffi import KjarniError
 
@@ -61,14 +61,6 @@ class LocalFolderTest(unittest.TestCase):
             self.assertIn("config.json", str(ctx.exception))
 
 
-def hf_snapshot(repo: str):
-    """The folder of `repo` in the Hugging Face cache, if it is there."""
-    home = Path(os.environ.get("HF_HOME", Path.home() / ".cache" / "huggingface"))
-    snapshots = home / "hub" / ("models--" + repo.replace("/", "--")) / "snapshots"
-    found = sorted(snapshots.glob("*/config.json")) if snapshots.exists() else []
-    return found[0].parent if found else None
-
-
 @heavy
 class ChatFromFolderTest(unittest.TestCase):
     QUESTION = "What is the capital of Iceland?"
@@ -85,9 +77,12 @@ class ChatFromFolderTest(unittest.TestCase):
         self.assertEqual(chat.send(self.QUESTION, do_sample=False, max_new_tokens=24), self.by_name)
 
     def test_chat_from_a_hub_folder_uses_its_template_and_matches_by_name(self):
-        folder = hf_snapshot("Qwen/Qwen2.5-0.5B-Instruct")
-        if folder is None:
-            self.skipTest("Qwen/Qwen2.5-0.5B-Instruct is not in the Hugging Face cache")
+        folder = hf_folder(
+            "Qwen/Qwen2.5-0.5B-Instruct",
+            "7ae557604adf67be50417f59c2c2f167def9a775",
+            ["config.json", "generation_config.json", "merges.txt", "model.safetensors",
+             "tokenizer.json", "tokenizer_config.json", "vocab.json"],
+        )
         chat = Chat(model_path=str(folder), quiet=True)
         self.assertEqual(chat.send(self.QUESTION, do_sample=False, max_new_tokens=24), self.by_name)
 
@@ -144,9 +139,12 @@ class Seq2SeqFromFolderTest(unittest.TestCase):
         self.assertEqual(by_path.text, by_name.text)
 
     def test_translator_from_a_hub_marian_folder_picks_its_target(self):
-        folder = hf_snapshot("Helsinki-NLP/opus-mt-en-ROMANCE")
-        if folder is None:
-            self.skipTest("Helsinki-NLP/opus-mt-en-ROMANCE is not in the Hugging Face cache")
+        folder = hf_folder(
+            "Helsinki-NLP/opus-mt-en-ROMANCE",
+            "f8f3a28e8b6272d0ccc0290b832f699e154ae431",
+            ["config.json", "pytorch_model.bin", "source.spm", "target.spm", "vocab.json",
+             "tokenizer_config.json"],
+        )
         t = Translator(model_path=folder, source="en", quiet=True)
         # transformers 4.57, MarianMTModel.generate with the model's own config
         self.assertEqual(t.translate("Where is the library?", target="es"), "¿Dónde está la biblioteca?")

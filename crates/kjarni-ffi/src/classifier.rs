@@ -516,15 +516,16 @@ mod batch_tests {
     /// Real model: the batch must equal classifying each text alone.
     #[test]
     fn batch_matches_single_calls() {
+        crate::test_models::ensure("distilbert-sentiment", false);
         let mut config = kjarni_classifier_config_default();
         let name = CString::new("distilbert-sentiment").unwrap();
         config.model_name = name.as_ptr();
         config.quiet = 1;
         let mut handle = ptr::null_mut();
-        if unsafe { kjarni_classifier_new(&config, &mut handle) } != KjarniErrorCode::Ok {
-            eprintln!("skipping: distilbert-sentiment is not available");
-            return;
-        }
+        assert_eq!(
+            unsafe { kjarni_classifier_new(&config, &mut handle) },
+            KjarniErrorCode::Ok
+        );
         let texts: Vec<CString> = [
             "Great product!",
             "Awful, broke at once.",

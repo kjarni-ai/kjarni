@@ -696,6 +696,7 @@ async fn a_real_model_reads_a_file_and_answers_from_it() {
     let workspace = Arc::new(tools::Workspace::new(&dir));
     let agent_config = AgentConfig {
         workdir: Some(dir.display().to_string()),
+        date: Some("2026-12-10".into()),
         ..Default::default()
     };
     let mut agent = Agent::new(
@@ -710,8 +711,9 @@ async fn a_real_model_reads_a_file_and_answers_from_it() {
         .unwrap();
     assert!(
         events.calls.iter().any(|c| c.starts_with("read_file")),
-        "{:?}",
-        events.calls
+        "{:?} REPLY {:?}",
+        events.calls,
+        reply.text
     );
     assert!(
         reply.text.to_lowercase().contains("heron"),

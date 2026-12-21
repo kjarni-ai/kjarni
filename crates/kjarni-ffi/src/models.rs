@@ -481,17 +481,16 @@ mod tests {
 
     /// A model already in the cache downloads nothing and reports nothing.
     #[test]
+    #[ignore = "downloads whisper-small"]
     fn a_downloaded_model_is_not_fetched_again() {
+        crate::test_models::ensure("whisper-small", false);
         unsafe {
             let mut yes = 0;
             assert_eq!(
                 kjarni_model_is_downloaded(c"whisper-small".as_ptr(), &mut yes),
                 KjarniErrorCode::Ok
             );
-            if yes == 0 {
-                eprintln!("skipping: whisper-small is not downloaded");
-                return;
-            }
+            assert_eq!(yes, 1, "whisper-small was just downloaded");
             extern "C" fn count(_: *const c_char, _: u64, _: u64, _: u64, user_data: *mut c_void) {
                 unsafe { *(user_data as *mut usize) += 1 };
             }

@@ -232,8 +232,6 @@ impl CpuDecoder for LlamaCpuDecoder {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use ndarray::ArrayView1;
 
     use super::*;
@@ -256,17 +254,10 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct"]
     fn test_gguf_safetensors_alignment_parity() -> Result<()> {
-        let gguf_path =
-            Path::new("/home/olafurj/.cache/kjarni/olafuraron_distilbart-cnn-12-6/model-q4_k.gguf");
-        let st_path = Path::new("/home/olafurj/.cache/kjarni/olafuraron_distilbart-cnn-12-6");
-
-        if !gguf_path.exists() || !st_path.exists() {
-            return Ok(());
-        }
-
-        let gguf_weights = ModelWeights::new(gguf_path)?;
-        let st_weights = ModelWeights::new(st_path)?;
+        let gguf_weights = ModelWeights::new(&crate::test_models::llama32_1b_q4km())?;
+        let st_weights = ModelWeights::new(&crate::test_models::llama32_1b())?;
 
         let tensors_to_check = [
             ("model.layers.0.self_attn.q_proj.weight", true),
@@ -318,18 +309,14 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads llama-3.2-1b-instruct and llama-3.2-3b-instruct"]
     fn test_gguf_and_safetensors_load_identical_configs() -> Result<()> {
-        let gguf_1b_path = Path::new(
-            "/home/olafurj/.cache/kjarni/llama-3.2-1b-instruct-q4_k_m/Llama-3.2-1B-Instruct-Q4_K_M.gguf",
-        );
-        let st_1b_path = Path::new("/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-1B-Instruct");
+        let gguf_1b_path = &crate::test_models::llama32_1b_q4km();
+        let st_1b_path = &crate::test_models::llama32_1b();
+        let gguf_3b_path = &crate::test_models::llama32_3b_q4km();
+        let st_3b_path = &crate::test_models::llama32_3b();
 
-        let gguf_3b_path = Path::new(
-            "/home/olafurj/.cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-        );
-        let st_3b_path = Path::new("/home/olafurj/.cache/kjarni/meta-llama_Llama-3.2-3B-Instruct");
-
-        if gguf_1b_path.exists() && st_1b_path.exists() {
+        {
             let model_gguf = LlamaModel::from_pretrained(
                 gguf_1b_path,
                 Device::Cpu,
@@ -377,7 +364,7 @@ mod tests {
 
         clear_mmap_cache();
 
-        if gguf_3b_path.exists() && st_3b_path.exists() {
+        {
             let model_gguf = LlamaModel::from_pretrained(
                 gguf_3b_path,
                 Device::Cpu,

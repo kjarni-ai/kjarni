@@ -1,0 +1,10 @@
+[Unit]
+Description=Kjarni nightly tests (test-everything.sh --publish)
+
+[Service]
+Type=oneshot
+# The repository's path: change it to where your clone is.
+ExecStart=%h/dev/edgebert/scripts/nightly/nightly.sh
+# A full run takes several hours; coverage about twice that.
+TimeoutStartSec=20h
+Nice=5

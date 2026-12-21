@@ -366,16 +366,17 @@ mod batch_consistency_tests {
     /// The C batch call must honour `normalize = 0`, as the single call does.
     #[test]
     fn batch_respects_normalize_setting() {
+        crate::test_models::ensure("minilm-l6-v2", false);
         let mut config = kjarni_embedder_config_default();
         let name = CString::new("minilm-l6-v2").unwrap();
         config.model_name = name.as_ptr();
         config.normalize = 0;
         config.quiet = 1;
         let mut handle = std::ptr::null_mut();
-        if unsafe { kjarni_embedder_new(&config, &mut handle) } != KjarniErrorCode::Ok {
-            eprintln!("skipping: minilm-l6-v2 is not available");
-            return;
-        }
+        assert_eq!(
+            unsafe { kjarni_embedder_new(&config, &mut handle) },
+            KjarniErrorCode::Ok
+        );
         let text = CString::new("refunds take thirty days").unwrap();
         let ptrs = [text.as_ptr()];
         unsafe {

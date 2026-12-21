@@ -30,8 +30,7 @@ async fn exact_context() -> Result<Arc<WgpuContext>> {
 }
 
 fn gguf_path() -> std::path::PathBuf {
-    std::path::PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".cache/kjarni/llama-3.2-3b-instruct-q4_k_m/Llama-3.2-3B-Instruct-Q4_K_M.gguf")
+    crate::test_models::llama32_3b_q4km()
 }
 
 /// Runs both paths over `m` rows of one real Q4_K tensor. `None` when the model or
@@ -137,7 +136,7 @@ async fn q4k_gemv_matches_cpu() -> Result<()> {
         "blk.0.attn_output.weight",
     ] {
         match run_q4k(1, t).await? {
-            None => println!("  skipping {t}"),
+            None => println!("  {t}: not Q4_K in this file, not compared"),
             Some((gpu, cpu, shape)) => report(t, &gpu, &cpu, &shape),
         }
     }
@@ -158,7 +157,7 @@ async fn q4k_batched_matches_cpu() -> Result<()> {
             "blk.3.ffn_down.weight", // K = 8192
         ] {
             match run_q4k(m, t).await? {
-                None => println!("  skipping {t}"),
+                None => println!("  {t}: not Q4_K in this file, not compared"),
                 Some((gpu, cpu, shape)) => report(t, &gpu, &cpu, &shape),
             }
         }
@@ -174,10 +173,6 @@ async fn q4k_batched_matches_cpu() -> Result<()> {
 #[ignore = "GPU required"]
 async fn q4k_gemv_rows_short_of_a_workgroup() -> Result<()> {
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let name = "blk.0.ffn_gate.weight";
     if weights.tensor_dtype(name)? != DType::Q4_K {
@@ -249,10 +244,6 @@ async fn q4k_gemv_rows_short_of_a_workgroup() -> Result<()> {
 #[ignore = "GPU required"]
 async fn q4k_packed_matches_expanded() -> Result<()> {
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let context = WgpuContext::new().await?;
     let linear = GpuLinearLayer::new(&context);
@@ -323,10 +314,6 @@ async fn q4k_packed_matches_expanded() -> Result<()> {
 #[ignore = "GPU required"]
 async fn packed_gemv_bandwidth() -> Result<()> {
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let context = WgpuContext::new().await?;
     let linear = GpuLinearLayer::new(&context);
@@ -402,10 +389,6 @@ async fn q6k_packed_matches_cpu_and_expanded() -> Result<()> {
     use crate::cpu::kernels::q_common::BlockQ6_K;
 
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let context = WgpuContext::new().await?;
     let linear = GpuLinearLayer::new(&context);
@@ -493,12 +476,7 @@ async fn q6k_packed_matches_cpu_and_expanded() -> Result<()> {
 #[tokio::test]
 #[ignore = "GPU required"]
 async fn fused_row_range_uploads_the_same_rows_the_cpu_slices() -> Result<()> {
-    let dir = std::path::PathBuf::from(std::env::var("HOME").unwrap())
-        .join(".cache/kjarni/microsoft_Phi-3.5-mini-instruct");
-    if !dir.exists() {
-        println!("Skipping: Phi-3.5-mini not present");
-        return Ok(());
-    }
+    let dir = crate::test_models::phi35_mini();
     let weights = ModelWeights::new(&dir)?;
     let fused = "model.layers.0.self_attn.qkv_proj.weight";
     let hidden = 3072usize;
@@ -808,10 +786,6 @@ async fn gemm_matches_cpu() -> Result<()> {
 #[ignore = "GPU required"]
 async fn q6k_batched_matches_expanded() -> Result<()> {
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let context = exact_context().await?;
     let linear = GpuLinearLayer::new(&context);
@@ -1081,10 +1055,6 @@ fn relative_error(got: &[f32], want: &[f32]) -> f32 {
 #[ignore = "GPU required"]
 async fn q4k_int8_gemv_matches_its_rounding() -> Result<()> {
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let context = WgpuContext::new().await?;
     if !context.int8_activations {
@@ -1158,10 +1128,6 @@ async fn q4k_int8_gemv_matches_its_rounding() -> Result<()> {
 #[ignore = "GPU required"]
 async fn q4k_int8_gemv_partial_workgroups_and_zero_blocks() -> Result<()> {
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let name = "blk.0.ffn_gate.weight";
     if weights.tensor_dtype(name)? != DType::Q4_K {
@@ -1229,10 +1195,6 @@ async fn q4k_int8_gemv_partial_workgroups_and_zero_blocks() -> Result<()> {
 #[ignore = "GPU required"]
 async fn swiglu_q4k_int8_matches_its_rounding() -> Result<()> {
     let path = gguf_path();
-    if !path.exists() {
-        println!("Skipping: model not present");
-        return Ok(());
-    }
     let weights = ModelWeights::new(&path)?;
     let (gate, up) = ("blk.0.ffn_gate.weight", "blk.0.ffn_up.weight");
     if weights.tensor_dtype(gate)? != DType::Q4_K || weights.tensor_dtype(up)? != DType::Q4_K {

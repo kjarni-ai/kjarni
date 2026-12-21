@@ -2,11 +2,12 @@
 //! renders, the ids of that prompt and the greedy reply, against transformers
 //! 4.57 with the same folder in float32 on the CPU.
 //!
-//! Runs when `KJARNI_CHAT_REFERENCE` names the file the reference script
-//! writes:
+//! Golden values: `tests/golden/chat.json`, from `scripts/references/chat.py`.
 //!
-//!     KJARNI_CHAT_REFERENCE=ref.json \
-//!         cargo test --release -p kjarni --test chat_from_folder -- --nocapture
+//!     cargo test --release -p kjarni --test chat_from_folder -- --ignored --nocapture
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use kjarni::chat::Chat;
 use kjarni_transformers::{Conversation, Message};
@@ -26,16 +27,13 @@ fn conversation(messages: &Value) -> Conversation {
 }
 
 #[tokio::test]
+#[ignore = "downloads four chat models"]
 async fn chat_from_a_folder_matches_transformers() {
-    let Ok(path) = std::env::var("KJARNI_CHAT_REFERENCE") else {
-        eprintln!("skipping: KJARNI_CHAT_REFERENCE not set");
-        return;
-    };
-    let reference: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let reference: Value = golden::load("chat");
     let mut failures = Vec::new();
     for (name, model) in reference["models"].as_object().unwrap() {
         let mut builder = Chat::builder("custom")
-            .model_path(model["dir"].as_str().unwrap())
+            .model_path(golden::path(&model["dir"]))
             .cpu()
             .greedy()
             .max_tokens(24)

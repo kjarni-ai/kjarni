@@ -7,24 +7,22 @@
 // the thing only a browser can answer, which is whether the shaders agree with
 // the CPU.
 //
-//   KJARNI_KJQ_DIR=/tmp/kjq KJARNI_PKG_DIR=../../pkg-gpu node run-gpu.mjs
-//   KJARNI_WEBGPU=native KJARNI_KJQ_DIR=/tmp/kjq node run-gpu.mjs   # on the GPU
+//   node run-gpu.mjs                        # SwiftShader, Vulkan on the CPU
+//   KJARNI_WEBGPU=native node run-gpu.mjs   # on the machine's GPU
+//
+// Needs `crates/kjarni-wasm/pkg-gpu` (wasm-pack build with --features wasm-gpu).
+// The .kjq models are the pinned ones in tests/golden/kjq.json.
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { kjqPath } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
-const modelDir = process.env.KJARNI_KJQ_DIR;
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
-
-if (!modelDir) {
-  console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
-  process.exit(2);
-}
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -38,7 +36,15 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   let file;
   if (url.pathname.startsWith("/pkg/")) file = join(pkgDir, basename(url.pathname));
-  else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/models/")) {
+    try {
+      file = await kjqPath(basename(url.pathname));
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+      return;
+    }
+  }
   else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
   else file = join(here, "harness-gpu.html");
 

@@ -84,23 +84,17 @@ mod seq2seq_tests {
         assert!(is_seq2seq_model("not-a-real-model").is_err());
     }
 
-    fn model_available(model: &str) -> bool {
-        let cache_dir = dirs::cache_dir().expect("no cache dir").join("kjarni");
-
-        if let Some(model_type) = kjarni_transformers::models::ModelType::from_cli_name(model) {
-            model_type.is_downloaded(&cache_dir)
-        } else {
-            false
-        }
+    /// Downloads `name` from the registry unless it is cached; a failed download fails the test.
+    async fn ensure_downloaded(name: &str) {
+        crate::registry::download_model(name, false, true)
+            .await
+            .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
     #[tokio::test]
-    #[ignore]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_t5_translation() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping test: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let generator = Seq2SeqGenerator::builder("flan-t5-base")
             .cpu()
@@ -119,12 +113,9 @@ mod seq2seq_tests {
     }
 
     #[tokio::test]
-    #[ignore]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_t5_summarization() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping test: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let generator = Seq2SeqGenerator::builder("flan-t5-base")
             .cpu()
@@ -143,12 +134,9 @@ mod seq2seq_tests {
         println!("T5 summary output: {}", output);
     }
     #[tokio::test]
-    #[ignore]
+    #[ignore = "downloads distilbart-cnn"]
     async fn test_bart_summarization() {
-        if !model_available("distilbart-cnn") {
-            eprintln!("Skipping test: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let generator = Seq2SeqGenerator::builder("distilbart-cnn")
             .cpu()
@@ -174,12 +162,9 @@ mod seq2seq_tests {
     }
 
     #[tokio::test]
-    #[ignore]
+    #[ignore = "downloads distilbart-cnn"]
     async fn test_bart_with_length_constraints() {
-        if !model_available("distilbart-cnn") {
-            eprintln!("Skipping test: distilbart-cnn not downloaded");
-            return;
-        }
+        ensure_downloaded("distilbart-cnn").await;
 
         let generator = Seq2SeqGenerator::builder("distilbart-cnn")
             .min_length(20)
@@ -208,10 +193,7 @@ mod seq2seq_tests {
     async fn test_streaming_generation() {
         use futures::StreamExt;
 
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping test: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let generator = Seq2SeqGenerator::builder("flan-t5-base")
             .cpu()
@@ -266,11 +248,9 @@ mod seq2seq_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_generate_convenience_function() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping test: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let output = generate("flan-t5-base", "translate English to German: Thank you")
             .await
@@ -281,11 +261,9 @@ mod seq2seq_tests {
     }
 
     #[tokio::test]
+    #[ignore = "downloads flan-t5-base"]
     async fn test_concurrent_generation() {
-        if !model_available("flan-t5-base") {
-            eprintln!("Skipping test: flan-t5-base not downloaded");
-            return;
-        }
+        ensure_downloaded("flan-t5-base").await;
 
         let generator = std::sync::Arc::new(
             Seq2SeqGenerator::builder("flan-t5-base")

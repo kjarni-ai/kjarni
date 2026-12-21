@@ -10,18 +10,23 @@
 //! which measures at a median of 286 tokens on ordinary prose, so most chunks
 //! anyone indexes land above the reference limit.
 //!
-//! These tests need `minilm-l6-v2` in the cache and skip without it.
+//! These tests download `minilm-l6-v2` into the Kjarni cache if it is not there.
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
+
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
 
 use std::path::{Path, PathBuf};
 
 use kjarni_models::SentenceEncoder;
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::traits::Device;
 
-fn model_dir() -> Option<PathBuf> {
-    let dir = kjarni_transformers::models::get_default_cache_dir()
-        .join("sentence-transformers_all-MiniLM-L6-v2");
-    dir.join("model.safetensors").exists().then_some(dir)
+fn model_dir() -> PathBuf {
+    registry::ensure(ModelType::MiniLML6V2)
 }
 
 fn try_at_length(dir: &Path, max_seq_len: Option<usize>) -> anyhow::Result<SentenceEncoder> {
@@ -84,14 +89,11 @@ fn long_document() -> String {
 
 #[tokio::test]
 async fn default_truncation_now_follows_sentence_bert_config() {
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: minilm-l6-v2 not cached");
-        return;
-    };
-    if !dir.join("sentence_bert_config.json").exists() {
-        eprintln!("skipping: sentence_bert_config.json not downloaded for this model");
-        return;
-    }
+    let dir = model_dir();
+    assert!(
+        dir.join("sentence_bert_config.json").exists(),
+        "the registry download fetches sentence_bert_config.json"
+    );
 
     let doc = long_document();
     let default = at_length(&dir, None).encode(&doc).await.unwrap();
@@ -114,10 +116,7 @@ async fn default_truncation_now_follows_sentence_bert_config() {
 
 #[tokio::test]
 async fn truncation_length_changes_embeddings_past_the_limit() {
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: minilm-l6-v2 not cached");
-        return;
-    };
+    let dir = model_dir();
 
     let short = "The replacement bearing is machined from hafnium alloy.";
     let e256 = at_length(&dir, Some(256));
@@ -165,10 +164,7 @@ async fn truncation_length_changes_embeddings_past_the_limit() {
 /// default because it is predictable, not because it retrieves better.
 #[tokio::test]
 async fn report_retrieval_tradeoff_between_256_and_512() {
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: minilm-l6-v2 not cached");
-        return;
-    };
+    let dir = model_dir();
 
     let doc = long_document();
     let tail_query = "What material is the replacement bearing made from?";
@@ -199,10 +195,7 @@ async fn report_retrieval_tradeoff_between_256_and_512() {
 /// which the final token carries no positional information.
 #[tokio::test]
 async fn requesting_more_positions_than_the_model_has_is_refused() {
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: minilm-l6-v2 not cached");
-        return;
-    };
+    let dir = model_dir();
 
     // 512 is the height of MiniLM's position table, so this is the last valid value.
     assert!(
@@ -237,20 +230,14 @@ async fn kjq_and_native_agree_on_a_long_input() {
     use kjarni_transformers::pipeline::EncoderLoader;
     use kjarni_transformers::weights::kjq;
 
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: minilm-l6-v2 not cached");
-        return;
-    };
-    let Some(bytes) = fixture_kjq() else {
-        eprintln!("skipping: no .kjq fixture available");
-        return;
-    };
+    let dir = model_dir();
+    let bytes = fixture_kjq();
 
     let unpacked = kjq::unpack(&bytes).expect("unpack .kjq");
-    if !unpacked.config_json.contains("max_seq_length") {
-        eprintln!("skipping: fixture predates the packed max_seq_length field");
-        return;
-    }
+    assert!(
+        unpacked.config_json.contains("max_seq_length"),
+        "the published .kjq carries max_seq_length"
+    );
 
     let from_kjq: SentenceEncoder = EncoderLoader::load_from_bytes(
         &unpacked.safetensors,
@@ -298,14 +285,8 @@ async fn kjq_and_native_agree_on_a_long_input() {
     );
 }
 
-/// The `.kjq` used by the agreement test, from `KJARNI_KJQ_DIR` or the site checkout.
-fn fixture_kjq() -> Option<Vec<u8>> {
-    if let Ok(dir) = std::env::var("KJARNI_KJQ_DIR") {
-        return std::fs::read(std::path::Path::new(&dir).join("all-MiniLM-L6-v2-q8.kjq")).ok();
-    }
-    std::fs::read(
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../web.kjarni.ai/src/static/models/all-MiniLM-L6-v2-q8.kjq"),
-    )
-    .ok()
+/// The published `.kjq` the agreement test uses, pinned in `tests/golden/kjq.json`.
+fn fixture_kjq() -> Vec<u8> {
+    let path = golden::path(&golden::load("kjq")["all-MiniLM-L6-v2-q8"]);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
 }

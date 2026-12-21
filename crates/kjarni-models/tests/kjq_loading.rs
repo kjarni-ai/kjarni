@@ -5,75 +5,25 @@
 //! `kjarni-wasm` could read it, using its own copy of the encoder stack. These tests
 //! cover the engine reading the same file, which is what lets that duplicate go.
 //!
-//! Fixtures come from `KJARNI_KJQ_DIR` when set (CI exports them from the cached
-//! weights with `scripts/quantize_model.py`), otherwise from the sibling website
-//! checkout. They skip rather than fail when neither is present, so a bare checkout
-//! still runs green.
-//!
-//! Do not let the skip lull you: before CI exported the fixtures, all four of these
-//! passed green in CI while testing nothing at all.
+//! The files are the published ones, pinned in `tests/golden/kjq.json` and
+//! downloaded once; a missing file fails the test.
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
+
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
 
 use kjarni_models::SentenceEncoder;
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::pipeline::EncoderLoader;
 use kjarni_transformers::traits::Device;
 use kjarni_transformers::weights::kjq;
 
-/// The model the live demo downloads, in the sibling website checkout.
-const KJQ: &str = "../../../web.kjarni.ai/src/static/models/all-MiniLM-L6-v2-q8.kjq";
-
-/// Full-precision weights for the same model, if they have been fetched.
-const F32_CACHE: &str = "sentence-transformers_all-MiniLM-L6-v2";
-
-/// Reads a `.kjq` fixture.
-///
-/// `KJARNI_KJQ_DIR` wins when set: CI has no sibling website checkout, so it exports
-/// the fixtures from cached weights with `scripts/quantize_model.py` and points the
-/// variable at that directory. A fixture missing from an explicitly configured
-/// directory is a broken CI step, not an absent optional file, so it fails loudly
-/// instead of skipping.
-///
-/// The files live on Hugging Face, since `qwen05b-q8.kjq` is over GitHub's 100MB
-/// per-file limit. Fixtures arrive one of two ways, and both are cheap:
-///
-/// ```text
-/// python crates/kjarni-wasm/scripts/quantize_model.py \
-///     --model-dir ~/.cache/kjarni/sentence-transformers_all-MiniLM-L6-v2 \
-///     --output /tmp/kjq/all-MiniLM-L6-v2-q8.kjq
-/// KJARNI_KJQ_DIR=/tmp/kjq cargo test --release
-/// ```
-///
-/// or download them from <https://huggingface.co/olafuraron>. CI takes the first
-/// route, building them from weights it already caches.
-fn fixture(rel: &str) -> Option<Vec<u8>> {
-    if let Ok(dir) = std::env::var("KJARNI_KJQ_DIR") {
-        let dir = std::path::Path::new(&dir);
-        // A directory that does not exist means the variable is pointed somewhere
-        // wrong, and every fixture would silently skip. That is worth failing on.
-        assert!(
-            dir.is_dir(),
-            "KJARNI_KJQ_DIR is set to {} which is not a directory",
-            dir.display()
-        );
-
-        let name = std::path::Path::new(rel).file_name().expect("fixture name");
-        let path = dir.join(name);
-        return match std::fs::read(&path) {
-            Ok(bytes) => Some(bytes),
-            // One fixture missing from a valid directory is normal: they are built
-            // per model, and a run that only quantised the encoder has no decoder
-            // fixture. Fall through to the caller's skip rather than failing the
-            // whole suite for a file this test alone needs.
-            Err(_) => {
-                eprintln!(
-                    "fixture {} not present in {}",
-                    name.display(),
-                    dir.display()
-                );
-                None
-            }
-        };
-    }
-    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(rel)).ok()
+/// A published `.kjq` file, pinned in `tests/golden/kjq.json`, downloaded once.
+fn published_kjq(name: &str) -> Vec<u8> {
+    let path = golden::path(&golden::load("kjq")[name]);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
 }
 
 const TEXTS: [&str; 4] = [
@@ -93,8 +43,8 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
     dot / (na.sqrt() * nb.sqrt())
 }
 
-fn kjq_bytes() -> Option<Vec<u8>> {
-    fixture(KJQ)
+fn kjq_bytes() -> Vec<u8> {
+    published_kjq("all-MiniLM-L6-v2-q8")
 }
 
 fn load_from_kjq(bytes: &[u8]) -> SentenceEncoder {
@@ -112,10 +62,7 @@ fn load_from_kjq(bytes: &[u8]) -> SentenceEncoder {
 
 #[tokio::test]
 async fn engine_loads_a_kjq_model_and_encodes() {
-    let Some(bytes) = kjq_bytes() else {
-        eprintln!("skipping: {KJQ} not present");
-        return;
-    };
+    let bytes = kjq_bytes();
 
     let encoder = load_from_kjq(&bytes);
     let v = encoder.encode("Hello world").await.expect("encode");
@@ -136,10 +83,7 @@ async fn engine_loads_a_kjq_model_and_encodes() {
 #[tokio::test]
 async fn kjq_preserves_semantic_ranking() {
     // What the demos depend on is the ordering, not the exact floats.
-    let Some(bytes) = kjq_bytes() else {
-        eprintln!("skipping: {KJQ} not present");
-        return;
-    };
+    let bytes = kjq_bytes();
     let encoder = load_from_kjq(&bytes);
 
     let query = encoder.encode("How do I get my money back?").await.unwrap();
@@ -167,18 +111,8 @@ async fn int8_quantization_stays_within_a_known_bound() {
     // rather than a comfortable round number: if a change to the exporter or to
     // dequantization makes this worse, that should show up as a failure here rather
     // than as vaguely worse search results in the browser.
-    let Some(bytes) = kjq_bytes() else {
-        eprintln!("skipping: {KJQ} not present");
-        return;
-    };
-    let cache = kjarni_transformers::models::get_default_cache_dir().join(F32_CACHE);
-    if !cache.join("model.safetensors").exists() {
-        eprintln!(
-            "skipping: full-precision weights not cached at {}",
-            cache.display()
-        );
-        return;
-    }
+    let bytes = kjq_bytes();
+    let cache = registry::ensure(ModelType::MiniLML6V2);
 
     let quantized = load_from_kjq(&bytes);
     let full = SentenceEncoder::from_pretrained(&cache, Device::Cpu, None, None, None)
@@ -200,14 +134,8 @@ async fn int8_quantization_stays_within_a_known_bound() {
 
 // ─── Decoder loading ─────────────────────────────────────────────
 
-/// A `.kjq` chat model, if one has been exported.
-const CHAT_KJQ: &str = "../../../web.kjarni.ai/src/static/models/qwen05b-q8.kjq";
-
 #[tokio::test]
-#[cfg_attr(
-    debug_assertions,
-    ignore = "decoder generation is orders of magnitude slower unoptimised; run with --release"
-)]
+#[ignore = "downloads qwen05b-q8.kjq (530 MB)"]
 async fn decoder_loads_from_kjq_bytes_and_generates() {
     // The browser has no filesystem, so the file-backed loaders cannot be used.
     // `load_from_kjq` is the call it makes: a KJQ8 container keeps its weights in
@@ -215,10 +143,7 @@ async fn decoder_loads_from_kjq_bytes_and_generates() {
     // and fails with a bare "tensor not found".
     use kjarni_transformers::pipeline::DecoderLoader;
 
-    let Some(bytes) = fixture(CHAT_KJQ) else {
-        eprintln!("skipping: {CHAT_KJQ} not present");
-        return;
-    };
+    let bytes = published_kjq("qwen05b-q8");
 
     let unpacked = kjq::unpack(&bytes).expect("unpack .kjq");
 

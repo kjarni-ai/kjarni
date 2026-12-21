@@ -6,23 +6,20 @@
 // npm README tells people to import, including the Web Worker it starts: a worker
 // script on another origin is refused unless the wrapper works around it.
 //
-//   KJARNI_KJQ_DIR=/tmp/kjq node wrapper.mjs
+//   node wrapper.mjs
 //
-// Needs `crates/kjarni-wasm/ts/dist` and `ts/pkg` (npm run build in ts/).
+// Needs `crates/kjarni-wasm/ts/dist` and `ts/pkg` (npm run build in ts/). The
+// .kjq model is the pinned one in tests/golden/kjq.json, downloaded once.
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { kjqPath } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
-const tsDir = process.env.KJARNI_TS_DIR ?? join(here, "../../ts");
-const modelDir = process.env.KJARNI_KJQ_DIR;
-if (!modelDir) {
-  console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
-  process.exit(2);
-}
+const tsDir = join(here, "../../ts");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -54,7 +51,15 @@ const files = (cors) => async (req, res) => {
   let file;
   if (url.pathname.startsWith("/dist/")) file = join(tsDir, "dist", basename(url.pathname));
   else if (url.pathname.startsWith("/pkg/")) file = join(tsDir, "pkg", basename(url.pathname));
-  else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/models/")) {
+    try {
+      file = await kjqPath(basename(url.pathname));
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+      return;
+    }
+  }
   const headers = cors ? { "access-control-allow-origin": "*" } : {};
   if (!file) {
     res.writeHead(200, { ...headers, "content-type": MIME[".html"] });

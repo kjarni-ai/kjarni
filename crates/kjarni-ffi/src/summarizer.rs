@@ -202,23 +202,6 @@ mod tests {
         (dir, path)
     }
 
-    /// A snapshot of `repo` in the Hugging Face cache that has `file`.
-    fn cached(repo: &str, file: &str) -> Option<std::ffi::CString> {
-        let home = std::env::var_os("HF_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| {
-                std::env::var_os("HOME")
-                    .map(|h| std::path::Path::new(&h).join(".cache/huggingface"))
-            })?;
-        let snapshots = home.join(format!("hub/models--{}/snapshots", repo.replace('/', "--")));
-        std::fs::read_dir(snapshots)
-            .ok()?
-            .flatten()
-            .map(|e| e.path())
-            .find(|p| p.join(file).exists())
-            .map(|p| std::ffi::CString::new(p.to_str().unwrap()).unwrap())
-    }
-
     #[test]
     fn a_folder_of_another_family_is_invalid_config() {
         let (_dir, path) = folder_of("marian");
@@ -236,13 +219,20 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "downloads distilbart-cnn-12-6"]
     fn summarizes_from_a_folder_with_pytorch_weights() {
-        let Some(path) = cached("sshleifer/distilbart-cnn-12-6", "pytorch_model.bin") else {
-            eprintln!(
-                "skipping: distilbart-cnn-12-6 with pytorch_model.bin not in the Hugging Face cache"
-            );
-            return;
-        };
+        let dir = crate::test_models::golden::model(
+            "sshleifer/distilbart-cnn-12-6",
+            "a4f8f3ea906ed274767e9906dbaede7531d660ff",
+            &[
+                "config.json",
+                "pytorch_model.bin",
+                "merges.txt",
+                "vocab.json",
+                "tokenizer_config.json",
+            ],
+        );
+        let path = std::ffi::CString::new(dir.to_str().unwrap()).unwrap();
         unsafe {
             let mut config = kjarni_summarizer_config_default();
             config.model_path = path.as_ptr();
@@ -293,11 +283,9 @@ mod tests {
     }
 
     #[test]
-    fn summarizes_when_the_model_is_present() {
-        if !kjarni::registry::is_model_downloaded("distilbart-cnn").unwrap_or(false) {
-            eprintln!("skipping: distilbart-cnn is not downloaded");
-            return;
-        }
+    #[ignore = "downloads distilbart-cnn"]
+    fn summarizes_distilbart_cnn() {
+        crate::test_models::ensure("distilbart-cnn", false);
         unsafe {
             let mut config = kjarni_summarizer_config_default();
             config.quiet = 1;

@@ -6,20 +6,18 @@
 //! as `intermediate_size`, would otherwise only show up on whichever batch sizes
 //! pick the buffered path.
 //!
-//! `#[ignore]`d: needs models from the local cache, and `test-everything.sh`
-//! passes `--include-ignored`.
+//! `#[ignore]`d: each test downloads its model, and the nightly
+//! `test-everything.sh` runs ignored tests.
+
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
 
 use kjarni_models::SentenceEncoder;
 use kjarni_transformers::cpu::encoder::traits::EncoderLanguageModel;
-use kjarni_transformers::models::get_default_cache_dir;
 use kjarni_transformers::traits::Device;
 
 async fn paths_agree(model: &str, expect_dim: usize) {
-    let dir = get_default_cache_dir().join(model);
-    assert!(
-        dir.join("model.safetensors").exists(),
-        "{model} is not in the model cache; this test only runs deliberately"
-    );
+    let dir = registry::ensure_folder(model);
     let encoder =
         SentenceEncoder::from_pretrained(&dir, Device::Cpu, None, None, None).expect("load");
 
@@ -100,19 +98,19 @@ async fn paths_agree(model: &str, expect_dim: usize) {
 }
 
 #[tokio::test]
-#[ignore = "needs minilm in the local model cache"]
+#[ignore = "downloads minilm"]
 async fn minilm_paths_agree() {
     paths_agree("sentence-transformers_all-MiniLM-L6-v2", 384).await;
 }
 
 #[tokio::test]
-#[ignore = "needs roberta-base in the local model cache"]
+#[ignore = "downloads roberta-base"]
 async fn roberta_paths_agree() {
     paths_agree("SamLowe_roberta-base-go_emotions", 768).await;
 }
 
 #[tokio::test]
-#[ignore = "needs mpnet-base-v2 in the local model cache"]
+#[ignore = "downloads mpnet-base-v2"]
 async fn mpnet_paths_agree() {
     paths_agree("sentence-transformers_all-mpnet-base-v2", 768).await;
 }

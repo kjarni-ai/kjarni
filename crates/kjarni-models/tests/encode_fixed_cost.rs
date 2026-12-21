@@ -5,20 +5,19 @@
 //! embed, buffer creation and forward, so the fixed part can be named rather than
 //! guessed at.
 
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use std::time::Instant;
 
 use kjarni_models::SentenceEncoder;
 use kjarni_transformers::cpu::encoder::traits::EncoderLanguageModel;
-use kjarni_transformers::models::get_default_cache_dir;
 use kjarni_transformers::traits::Device;
 
 #[tokio::test]
 #[cfg_attr(debug_assertions, ignore = "timings are meaningless unoptimised")]
 async fn where_a_small_encode_goes() {
-    let dir = get_default_cache_dir().join("sentence-transformers_all-MiniLM-L6-v2");
-    if !dir.join("model.safetensors").exists() {
-        return;
-    }
+    let dir = registry::ensure_folder("sentence-transformers_all-MiniLM-L6-v2");
     let encoder =
         SentenceEncoder::from_pretrained(&dir, Device::Cpu, None, None, None).expect("load");
     let ops = encoder.encoder_cpu_ops().expect("cpu ops");

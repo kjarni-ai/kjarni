@@ -6,39 +6,32 @@
 //! the tower isolates one from the other, so a failure says which half is wrong.
 //!
 //! Fixtures come from `bench/clip_reference.py`, which writes raw f32 arrays
-//! beside a fixed PNG. Point `KJARNI_CLIP_FIXTURES` at that directory to run.
+//! beside a fixed PNG, committed in `tests/fixtures/clip`.
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use kjarni_models::models::clip::{ClipConfig, ClipTextModel, ClipVisionModel};
 use ndarray::Array3;
 use std::path::PathBuf;
 
-/// Committed fixtures, so these run with no environment set and no PyTorch.
-///
-/// `KJARNI_CLIP_FIXTURES` overrides, which is what `bench/clip_reference.py`
-/// writes when regenerating.
-fn fixtures() -> Option<PathBuf> {
-    if let Ok(dir) = std::env::var("KJARNI_CLIP_FIXTURES") {
-        let dir = PathBuf::from(dir);
-        assert!(
-            dir.is_dir(),
-            "KJARNI_CLIP_FIXTURES is set to {} which is not a directory",
-            dir.display()
-        );
-        return Some(dir);
-    }
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/clip");
-    dir.is_dir().then_some(dir)
+/// The committed fixtures, from `bench/clip_reference.py` (see their README).
+fn fixtures() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/clip")
 }
 
-fn model_dir() -> Option<PathBuf> {
-    let dir = std::env::var("KJARNI_CLIP_MODEL")
-        .map(PathBuf::from)
-        .ok()
-        .or_else(|| {
-            let home = std::env::var("HOME").ok()?;
-            Some(PathBuf::from(home).join(".cache/kjarni/laion_CLIP-ViT-B-32-laion2B-s34B-b79K"))
-        })?;
-    dir.is_dir().then_some(dir)
+/// CLIP ViT-B/32, pinned: the model the fixtures were made with.
+fn model_dir() -> PathBuf {
+    golden::model(
+        "kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K",
+        "62a0d1dc58d80853cc6d589bde7b5cdd5962ea26",
+        &[
+            "config.json",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "tokenizer.json",
+        ],
+    )
 }
 
 fn read_f32(path: &PathBuf) -> Vec<f32> {
@@ -67,6 +60,7 @@ fn cosine(a: &[f32], b: &[f32]) -> f32 {
 /// twelve pre-norm blocks, pooled class token, post-norm and projection, all
 /// against a reference that used none of our code.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn vision_tower_matches_huggingface_on_reference_pixels() {
     matches_huggingface_on_reference_pixels(false);
 }
@@ -88,10 +82,7 @@ fn load(dir: &std::path::Path, gpu: bool) -> ClipVisionModel {
 }
 
 fn matches_huggingface_on_reference_pixels(gpu: bool) {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
-        return;
-    };
+    let (fx, dir) = (fixtures(), model_dir());
 
     let model = load(&dir, gpu);
     let cfg = model.config();
@@ -131,6 +122,7 @@ fn matches_huggingface_on_reference_pixels(gpu: bool) {
 /// vectors. The reference image goes in the middle, between two others, so an
 /// off-by-one in either direction shows.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn a_batch_embeds_each_image_as_it_would_alone() {
     a_batch_is_each_image_alone(false);
 }
@@ -143,10 +135,7 @@ fn on_the_gpu_a_batch_embeds_each_image_as_it_would_alone() {
 }
 
 fn a_batch_is_each_image_alone(gpu: bool) {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
-        return;
-    };
+    let (fx, dir) = (fixtures(), model_dir());
 
     let model = load(&dir, gpu);
     let edge = model.config().vision_config.image_size;
@@ -180,11 +169,9 @@ fn a_batch_is_each_image_alone(gpu: bool) {
 /// bilinear, or a half-pixel offset, changes every value a little and nothing
 /// crashes.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn preprocessing_matches_huggingface() {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
-        return;
-    };
+    let (fx, dir) = (fixtures(), model_dir());
 
     let model = ClipVisionModel::from_dir(&dir).expect("load CLIP vision tower");
     let meta: serde_json::Value =
@@ -230,11 +217,9 @@ fn preprocessing_matches_huggingface() {
 /// so this runs preprocessing and the tower back to back and checks the result
 /// still lands on HuggingFace's embedding.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn embedding_raw_rgb_matches_huggingface() {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
-        return;
-    };
+    let (fx, dir) = (fixtures(), model_dir());
 
     let model = ClipVisionModel::from_dir(&dir).expect("load CLIP vision tower");
     let meta: serde_json::Value =
@@ -266,16 +251,11 @@ fn embedding_raw_rgb_matches_huggingface() {
 /// would leave a failure ambiguous, the same reason preprocessing is split from
 /// the vision tower above.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn text_tower_matches_huggingface() {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
-        return;
-    };
+    let (fx, dir) = (fixtures(), model_dir());
     let ref_path = fx.join("text_reference.json");
-    if !ref_path.exists() {
-        eprintln!("skipping: no text_reference.json; rerun bench/clip_reference.py");
-        return;
-    }
+    assert!(ref_path.exists(), "{} is committed", ref_path.display());
 
     let config = ClipConfig::from_json(
         &std::fs::read_to_string(dir.join("config.json")).expect("config.json"),
@@ -314,15 +294,13 @@ fn text_tower_matches_huggingface() {
 /// spaces, and nothing above would catch that. This is the check that the shared
 /// space is actually shared.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn image_and_text_land_in_the_same_space() {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
-        return;
-    };
-    if !fx.join("text_reference.json").exists() {
-        eprintln!("skipping: no text_reference.json");
-        return;
-    }
+    let (fx, dir) = (fixtures(), model_dir());
+    assert!(
+        fx.join("text_reference.json").exists(),
+        "text_reference.json is committed"
+    );
 
     let image = read_f32(&fx.join("image_embeds.f32"));
     let text0 = read_f32(&fx.join("text_0.f32"));
@@ -353,17 +331,12 @@ fn image_and_text_land_in_the_same_space() {
 /// something else. Cases cover the things that actually differ between BPE
 /// implementations rather than just a happy-path caption.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn tokenizer_matches_huggingface() {
-    let Some(fx) = fixtures() else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES");
-        return;
-    };
-    let Some(dir) = model_dir() else { return };
+    let fx = fixtures();
+    let dir = model_dir();
     let ref_path = fx.join("tokenizer_reference.json");
-    if !ref_path.exists() {
-        eprintln!("skipping: no tokenizer_reference.json; rerun bench/clip_reference.py");
-        return;
-    }
+    assert!(ref_path.exists(), "{} is committed", ref_path.display());
 
     let tokenizer = kjarni_models::models::clip::ClipTokenizer::from_json_str(
         &std::fs::read_to_string(dir.join("tokenizer.json")).expect("tokenizer.json"),
@@ -404,15 +377,13 @@ fn tokenizer_matches_huggingface() {
 /// and uses nothing but our own code, which is the only way to know the pieces
 /// are wired together rather than merely correct in isolation.
 #[test]
+#[ignore = "downloads clip-vit-base-32"]
 fn a_caption_can_be_compared_to_an_image_end_to_end() {
-    let (Some(fx), Some(dir)) = (fixtures(), model_dir()) else {
-        eprintln!("skipping: set KJARNI_CLIP_FIXTURES and download clip-vit-base-32");
-        return;
-    };
-    if !fx.join("text_reference.json").exists() {
-        eprintln!("skipping: no text_reference.json");
-        return;
-    }
+    let (fx, dir) = (fixtures(), model_dir());
+    assert!(
+        fx.join("text_reference.json").exists(),
+        "text_reference.json is committed"
+    );
 
     let config = ClipConfig::from_json(
         &std::fs::read_to_string(dir.join("config.json")).expect("config.json"),

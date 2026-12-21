@@ -228,22 +228,27 @@ async fn test_ffn_parity_with_transpose_false() -> Result<()> {
 #[ignore = "GPU required"]
 #[tokio::test]
 async fn test_gpu_ffn_parity_encode() -> Result<()> {
+    use ndarray_rand::rand::{SeedableRng, rngs::StdRng};
     let context = WgpuContext::new().await?;
     let (batch_size, seq_len, hidden_size, intermediate_size) = (2, 16, 128, 512);
     let activation = Activation::Gelu;
 
-    let fc1_w_cpu = Array2::from_shape_fn((hidden_size, intermediate_size), |(i, j)| {
-        (i + j) as f32 * 0.01
-    })
-    .as_standard_layout()
-    .to_owned();
-    let fc1_b_cpu = Array1::from_shape_fn(intermediate_size, |i| i as f32 * 0.01);
-    let fc2_w_cpu = Array2::from_shape_fn((intermediate_size, hidden_size), |(i, j)| {
-        (i + j) as f32 * -0.01
-    })
-    .as_standard_layout()
-    .to_owned();
-    let fc2_b_cpu = Array1::from_shape_fn(hidden_size, |i| i as f32 * -0.01);
+    // Weights the size a trained layer has, so outputs are near 1 and each is
+    // not the difference of sums in the millions, where f32 rounding in a
+    // different summation order exceeds any relative tolerance.
+    let mut rng = StdRng::seed_from_u64(1000);
+    let fc1_w_cpu = Array2::random_using(
+        (hidden_size, intermediate_size),
+        Uniform::new(-0.09, 0.09),
+        &mut rng,
+    );
+    let fc1_b_cpu = Array1::random_using(intermediate_size, Uniform::new(-0.1, 0.1), &mut rng);
+    let fc2_w_cpu = Array2::random_using(
+        (intermediate_size, hidden_size),
+        Uniform::new(-0.045, 0.045),
+        &mut rng,
+    );
+    let fc2_b_cpu = Array1::random_using(hidden_size, Uniform::new(-0.1, 0.1), &mut rng);
 
     let cpu_ffn = CpuFeedForward::new(
         fc1_w_cpu.clone(),
@@ -257,7 +262,11 @@ async fn test_gpu_ffn_parity_encode() -> Result<()> {
         &context, &fc1_w_cpu, &fc1_b_cpu, &fc2_w_cpu, &fc2_b_cpu,
     )?;
 
-    let input_cpu = Array3::random((batch_size, seq_len, hidden_size), Uniform::new(-1.5, 1.5));
+    let input_cpu = Array3::random_using(
+        (batch_size, seq_len, hidden_size),
+        Uniform::new(-1.5, 1.5),
+        &mut rng,
+    );
     let input_gpu = GpuTensor::from_ndarray(&context, &input_cpu)?;
 
     let expected_cpu = cpu_ffn.forward(&input_cpu)?;

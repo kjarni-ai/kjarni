@@ -1,8 +1,10 @@
 //! flan-t5-base loaded from its `spiece.model`, without tokenizer.json, gives
-//! what transformers 4.57 gives for the same folder. Skips when flan-t5-base is
-//! not in the Hugging Face cache.
+//! what transformers 4.57 gives for the same folder, pinned to one revision.
 //!
 //!     cargo test --release -p kjarni-models --test t5_sentencepiece -- --ignored
+
+#[path = "../../../tests/support/golden.rs"]
+mod golden;
 
 use std::path::{Path, PathBuf};
 
@@ -12,31 +14,24 @@ use kjarni_transformers::encoder_decoder::{EncoderDecoderGenerator, EncoderDecod
 use kjarni_transformers::pipeline::Seq2SeqLoader;
 use kjarni_transformers::traits::Device;
 
-/// flan-t5-base's cached files in a folder of their own, the weights linked,
-/// and tokenizer.json left out unless `with_json`.
-fn cached_flan_t5(with_json: bool) -> Option<tempfile::TempDir> {
-    let home = std::env::var_os("HF_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::var_os("HOME").map(|h| Path::new(&h).join(".cache/huggingface")))?;
-    let snapshot = std::fs::read_dir(home.join("hub/models--google--flan-t5-base/snapshots"))
-        .ok()?
-        .flatten()
-        .next()?
-        .path();
-    let dir = tempfile::tempdir().unwrap();
-    for entry in std::fs::read_dir(&snapshot).ok()?.flatten() {
-        let name = entry.file_name();
-        if name == "tokenizer.json" && !with_json {
-            continue;
-        }
-        let src = std::fs::canonicalize(entry.path()).unwrap();
-        let dst = dir.path().join(&name);
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&src, &dst).unwrap();
-        #[cfg(not(unix))]
-        std::fs::copy(&src, &dst).unwrap();
+/// flan-t5-base, pinned, with tokenizer.json left out unless `with_json`.
+fn flan_t5(with_json: bool) -> PathBuf {
+    let mut files = vec![
+        "config.json",
+        "generation_config.json",
+        "model.safetensors",
+        "special_tokens_map.json",
+        "spiece.model",
+        "tokenizer_config.json",
+    ];
+    if with_json {
+        files.push("tokenizer.json");
     }
-    dir.path().join("spiece.model").exists().then_some(dir)
+    golden::model(
+        "google/flan-t5-base",
+        "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+        &files,
+    )
 }
 
 async fn greedy(dir: &Path, prompts: &[&str]) -> Vec<String> {
@@ -60,12 +55,9 @@ async fn greedy(dir: &Path, prompts: &[&str]) -> Vec<String> {
 }
 
 #[tokio::test]
-#[ignore = "needs google/flan-t5-base in the Hugging Face cache"]
+#[ignore = "downloads flan-t5-base"]
 async fn flan_t5_from_spiece_model_generates_what_transformers_does() {
-    let Some(dir) = cached_flan_t5(false) else {
-        eprintln!("skipping: google/flan-t5-base not in the Hugging Face cache");
-        return;
-    };
+    let dir = flan_t5(false);
     // transformers: T5ForConditionalGeneration.generate(num_beams=1,
     // do_sample=False, max_new_tokens=40) with AutoTokenizer on the same folder.
     let cases = [
@@ -88,13 +80,13 @@ async fn flan_t5_from_spiece_model_generates_what_transformers_does() {
         ),
     ];
     let prompts: Vec<&str> = cases.iter().map(|(p, _)| *p).collect();
-    let got = greedy(dir.path(), &prompts).await;
+    let got = greedy(&dir, &prompts).await;
     for ((prompt, want), got) in cases.iter().zip(&got) {
         assert_eq!(got.trim(), *want, "{prompt}");
     }
 
     // On the prompts where both tokenizers agree, so do the generations.
-    let with_json = cached_flan_t5(true).unwrap();
-    let published = greedy(with_json.path(), &prompts[..3]).await;
+    let with_json = flan_t5(true);
+    let published = greedy(&with_json, &prompts[..3]).await;
     assert_eq!(published, got[..3]);
 }

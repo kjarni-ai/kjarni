@@ -36,10 +36,10 @@ fn status_bytes(key: &str) -> u64 {
     kb * 1024
 }
 
-fn file_bytes(dir: &Path) -> Option<u64> {
+fn file_bytes(dir: &Path) -> u64 {
     std::fs::metadata(dir.join("model.safetensors"))
-        .ok()
-        .map(|m| m.len())
+        .unwrap_or_else(|e| panic!("{}: {e}", dir.display()))
+        .len()
 }
 
 /// Within this of the weight file: room for buffers, the tokenizer and
@@ -127,6 +127,7 @@ fn f32_embedding_table_is_not_copied() {
 }
 
 #[test]
+#[ignore = "downloads whisper-small and distilbart-cnn"]
 fn models_hold_one_copy_of_their_weights() {
     // A plain test holding the lock around its own runtime: the lock is not
     // held across an await in the test harness's runtime.
@@ -136,15 +137,15 @@ fn models_hold_one_copy_of_their_weights() {
         .build()
         .unwrap()
         .block_on(async {
+            for name in ["whisper-small", "distilbart-cnn"] {
+                kjarni::registry::download_model(name, false, true)
+                    .await
+                    .unwrap();
+            }
             let cache = kjarni_transformers::models::get_default_cache_dir();
             let whisper_dir = cache.join("openai_whisper-small");
             let bart_dir = cache.join("olafuraron_distilbart-cnn-12-6");
-            let (Some(whisper_file), Some(bart_file)) =
-                (file_bytes(&whisper_dir), file_bytes(&bart_dir))
-            else {
-                eprintln!("skipping: needs whisper-small and distilbart-cnn downloaded");
-                return;
-            };
+            let (whisper_file, bart_file) = (file_bytes(&whisper_dir), file_bytes(&bart_dir));
 
             let before = rss_bytes();
             let peak_before = peak_bytes();

@@ -10,24 +10,22 @@
 //!
 //!     cargo test --release -p kjarni-models --test bos_token
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
 use std::sync::Arc;
 
 use kjarni_models::models::llama::LlamaModel;
 use kjarni_models::models::qwen::QwenModel;
 use kjarni_transformers::common::GenerationConfig;
 use kjarni_transformers::decoder::generator::DecoderGenerator;
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::pipeline::DecoderLoader;
 use kjarni_transformers::tensor::DType;
 use kjarni_transformers::traits::Device;
 
 const PROMPT: &str = "The capital of Iceland is";
-
-fn cached(name: &str) -> Option<PathBuf> {
-    let d = kjarni_transformers::models::get_default_cache_dir().join(name);
-    d.join("model.safetensors").exists().then_some(d)
-}
 
 fn f32_config() -> ModelLoadConfig {
     ModelLoadConfig {
@@ -37,11 +35,9 @@ fn f32_config() -> ModelLoadConfig {
 }
 
 #[test]
+#[ignore = "downloads qwen2.5-0.5b-instruct"]
 fn qwen_prompt_gets_no_bos_under_the_default_config() {
-    let Some(dir) = cached("Qwen_Qwen2.5-0.5B-Instruct") else {
-        eprintln!("skipping: qwen2.5-0.5b not cached");
-        return;
-    };
+    let dir = registry::ensure(ModelType::Qwen2_5_0_5B_Instruct);
     let model: QwenModel =
         DecoderLoader::load_from_pretrained(&dir, Device::Cpu, None, Some(f32_config()), None)
             .expect("load qwen");
@@ -55,11 +51,9 @@ fn qwen_prompt_gets_no_bos_under_the_default_config() {
 }
 
 #[test]
+#[ignore = "downloads llama-3.2-1b-instruct"]
 fn llama_prompt_starts_with_begin_of_text() {
-    let Some(dir) = cached("meta-llama_Llama-3.2-1B-Instruct") else {
-        eprintln!("skipping: llama-3.2-1b-instruct not cached");
-        return;
-    };
+    let dir = registry::ensure(ModelType::Llama3_2_1B_Instruct);
     let model: LlamaModel =
         DecoderLoader::load_from_pretrained(&dir, Device::Cpu, None, Some(f32_config()), None)
             .expect("load llama");

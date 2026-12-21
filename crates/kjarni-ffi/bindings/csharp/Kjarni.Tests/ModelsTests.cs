@@ -24,7 +24,7 @@ namespace Kjarni.Tests
         public void ADownloadedModelIsNotFetchedAgain()
         {
             Heavy.SkipIfSet();
-            Skip.IfNot(Models.IsDownloaded("whisper-small"), "whisper-small is not downloaded");
+            Models.Download("whisper-small");
             var reports = new List<DownloadProgress>();
             Models.Download("whisper-small", reports.Add);
             Assert.Empty(reports);

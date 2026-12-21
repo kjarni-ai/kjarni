@@ -921,11 +921,9 @@ mod tests {
     /// The real model, when it is cached: a second of silence transcribes without
     /// error and reports its duration.
     #[test]
-    fn transcribes_pcm_when_the_model_is_present() {
-        if !kjarni::registry::is_model_downloaded("whisper-small").unwrap_or(false) {
-            eprintln!("skipping: whisper-small is not downloaded");
-            return;
-        }
+    #[ignore = "downloads whisper-small"]
+    fn transcribes_pcm_with_whisper_small() {
+        crate::test_models::ensure("whisper-small", false);
         unsafe {
             let mut config = kjarni_transcriber_config_default();
             config.quiet = 1;
@@ -952,11 +950,9 @@ mod tests {
     /// A call reports its stages to the callback, with its user data, and a
     /// cancelled token stops it with `KJARNI_ERROR_CANCELLED`.
     #[test]
+    #[ignore = "downloads whisper-small"]
     fn a_call_reports_progress_and_stops_when_cancelled() {
-        if !kjarni::registry::is_model_downloaded("whisper-small").unwrap_or(false) {
-            eprintln!("skipping: whisper-small is not downloaded");
-            return;
-        }
+        crate::test_models::ensure("whisper-small", false);
         extern "C" fn record(
             stage: KjarniTranscriptionStage,
             _current: usize,

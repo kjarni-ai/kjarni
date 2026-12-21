@@ -3,7 +3,7 @@
 Loads the built WASM bundle in a real Chromium and checks it works.
 
 ```bash
-KJARNI_KJQ_DIR=/tmp/kjq node run.mjs
+node run.mjs
 ```
 
 ## Why this exists
@@ -45,7 +45,7 @@ own origin, as a bundler does, and from a second origin with CORS headers, as
 jsDelivr does. Build the wrapper first (`npm run build` in `ts/`), then:
 
 ```bash
-KJARNI_KJQ_DIR=/tmp/kjq node wrapper.mjs
+node wrapper.mjs
 ```
 
 Before the wrapper handled the second case, it failed like this:
@@ -59,23 +59,17 @@ FAIL  Kjarni.load and similarity, from another origin, as a CDN serves it
 
 ## Setup
 
-Needs `crates/kjarni-wasm/pkg` (from `wasm-pack build --target web`) and a
-directory of `.kjq` fixtures:
+Needs `crates/kjarni-wasm/pkg` (from `wasm-pack build --target web`), and for
+`run-gpu.mjs` `crates/kjarni-wasm/pkg-gpu` (the same with
+`-- --no-default-features --features wasm-gpu`):
 
 ```bash
-python ../../scripts/quantize_model.py \
-    --model-dir ~/.cache/kjarni/sentence-transformers_all-MiniLM-L6-v2 \
-    --output /tmp/kjq/all-MiniLM-L6-v2-q8.kjq
-
 npm install && npx playwright install chromium
 ```
 
-Models are served from a local directory rather than fetched from Hugging Face:
-this job is about the bundle, and a network hiccup should not turn into a red
-build.
-
-`KJARNI_PKG_DIR` overrides which bundle is loaded, which is how the stale-bundle
-behaviour above was verified.
+The `.kjq` models are the published ones pinned in `tests/golden/kjq.json`.
+`models.mjs` downloads each once into `~/.cache/kjarni-test-models`, the cache the
+Rust tests use, and a failed download fails the run.
 
 `run-gpu.mjs` runs on SwiftShader by default, which refuses most of Kjarni's
 shaders for their workgroup size and so mostly checks that the refusal is
@@ -85,10 +79,10 @@ is the run that checks the shaders, Kokoro's decoder among them:
 ```bash
 RUSTFLAGS="-C target-feature=+simd128" wasm-pack build --release --target web \
     --out-dir pkg-gpu -- --no-default-features --features wasm-gpu
-KJARNI_WEBGPU=native KJARNI_KJQ_DIR=/tmp/kjq node run-gpu.mjs
+KJARNI_WEBGPU=native node run-gpu.mjs
 ```
 
-It needs `ms-marco-MiniLM-L-6-v2-q8.kjq` in the fixtures as well.
+The cross-encoder it needs, `ms-marco-MiniLM-L-6-v2-q8.kjq`, is pinned with the others.
 
 ## No test framework
 

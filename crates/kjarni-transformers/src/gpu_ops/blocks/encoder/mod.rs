@@ -232,15 +232,8 @@ mod tests {
     async fn test_bart_weights_loading_parity() -> Result<()> {
         let ctx = Arc::new(WgpuContext::new().await?);
 
-        let model_path =
-            std::path::Path::new("/home/olafurj/.cache/kjarni/olafuraron_distilbart-cnn-12-6");
-
-        if !model_path.exists() {
-            println!("Skipping test: Model path not found at {:?}", model_path);
-            return Ok(());
-        }
-
-        let weights = crate::weights::ModelWeights::new(model_path)?;
+        let model_path = crate::test_models::distilbart_cnn();
+        let weights = crate::weights::ModelWeights::new(&model_path)?;
         let tensor_name = "model.encoder.layers.0.self_attn.q_proj.weight";
 
         println!("Testing parity for tensor: {}", tensor_name);

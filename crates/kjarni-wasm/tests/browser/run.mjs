@@ -6,10 +6,10 @@
 // ship green today, which is how the live site served a bundle without
 // classification or chat for days.
 //
-//   KJARNI_KJQ_DIR=/tmp/kjq node run.mjs
+//   node run.mjs
 //
-// Needs `crates/kjarni-wasm/pkg` to exist (wasm-pack build --target web) and a
-// directory of .kjq fixtures.
+// Needs `crates/kjarni-wasm/pkg` to exist (wasm-pack build --target web). The
+// .kjq models are the pinned ones in tests/golden/kjq.json, downloaded once.
 
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
@@ -17,10 +17,10 @@ import { existsSync } from "node:fs";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
+import { kjqPath } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg");
-const modelDir = process.env.KJARNI_KJQ_DIR;
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
 // Kokoro's English dictionaries and byt5-g2p-tiny, where `kjarni model
 // download kokoro` and `kjarni model download byt5-g2p-tiny` put them. The
@@ -32,12 +32,6 @@ const g2pDir = process.env.KJARNI_G2P_DIR ?? join(cache, "kjarni-ai_g2p_multilin
 // error, and the page must load without any.
 const haveFallback = existsSync(join(lexiconDir, "lexicon_en.json")) &&
   ["model.safetensors", "config.json", "tokenizer_config.json"].every((f) => existsSync(join(g2pDir, f)));
-
-if (!modelDir) {
-  console.error("KJARNI_KJQ_DIR must point at a directory of .kjq fixtures.");
-  console.error("Build one with scripts/quantize_model.py; see tests/browser/README.md.");
-  process.exit(2);
-}
 
 // instantiateStreaming refuses anything that is not application/wasm, and the
 // module graph will not load without the right JS type either.
@@ -53,7 +47,15 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   let file;
   if (url.pathname.startsWith("/pkg/")) file = join(pkgDir, basename(url.pathname));
-  else if (url.pathname.startsWith("/models/")) file = join(modelDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/models/")) {
+    try {
+      file = await kjqPath(basename(url.pathname));
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+      return;
+    }
+  }
   else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
   else if (url.pathname === "/lexicon/lexicon_en.json") file = join(lexiconDir, "lexicon_en.json");
   else if (url.pathname.startsWith("/g2p/")) file = join(g2pDir, basename(url.pathname));

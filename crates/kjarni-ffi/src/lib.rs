@@ -20,6 +20,8 @@ mod reranker;
 mod searcher;
 mod speaker;
 mod summarizer;
+#[cfg(test)]
+mod test_models;
 mod transcriber;
 mod translator;
 mod vad;

@@ -101,6 +101,7 @@ rubato = "0.14"         # High-quality resampling
 env_logger = "0.10"
 approx = "0.5.1"
 tempfile = "3.23.0"
+sha2 = "0.10"
 
 [features]
 # Compile the wgpu compute stack for the browser. Off by default: it pulls

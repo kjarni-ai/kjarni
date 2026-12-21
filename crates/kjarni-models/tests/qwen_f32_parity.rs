@@ -21,7 +21,10 @@
 //!
 //!     cargo test --release -p kjarni-models --test qwen_f32_parity -- --nocapture
 
-use std::path::PathBuf;
+#[path = "../../../tests/support/registry.rs"]
+mod registry;
+
+use kjarni_transformers::models::ModelType;
 
 use kjarni_models::models::qwen::QwenModel;
 use kjarni_transformers::WgpuContext;
@@ -35,22 +38,18 @@ use kjarni_transformers::traits::Device;
 const PROMPT: &str = "The capital of Iceland is";
 const MAX_NEW_TOKENS: usize = 16;
 
-fn model_dir() -> Option<PathBuf> {
-    let d = kjarni_transformers::models::get_default_cache_dir().join("Qwen_Qwen2.5-0.5B-Instruct");
-    d.join("model.safetensors").exists().then_some(d)
-}
-
 /// The text PyTorch produces for the same prompt, f32, penalty 1.0.
-fn torch_reference() -> Option<String> {
+fn torch_reference() -> String {
     let path =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../bench/torch_f32_parity.json");
-    let raw = std::fs::read_to_string(path).ok()?;
-    let v: serde_json::Value = serde_json::from_str(&raw).ok()?;
-    Some(v.get("text")?.as_str()?.to_string())
+    let raw = std::fs::read_to_string(&path)
+        .unwrap_or_else(|e| panic!("{} is committed: {e}", path.display()));
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    v["text"].as_str().unwrap().to_string()
 }
 
 #[tokio::test]
-#[cfg_attr(debug_assertions, ignore = "generation is far too slow unoptimised")]
+#[ignore = "downloads qwen2.5-0.5b-instruct"]
 async fn qwen_f32_matches_pytorch() {
     matches_pytorch_on(Device::Cpu).await;
 }
@@ -64,15 +63,8 @@ async fn qwen_f32_matches_pytorch_on_gpu() {
 }
 
 async fn matches_pytorch_on(device: Device) {
-    let Some(dir) = model_dir() else {
-        eprintln!("skipping: qwen2.5-0.5b not cached");
-        return;
-    };
-    let Some(reference) = torch_reference() else {
-        eprintln!("skipping: bench/torch_f32_parity.json not present");
-        eprintln!("  regenerate with: cd bench && .venv/bin/python qwen_f32_parity.py");
-        return;
-    };
+    let dir = registry::ensure(ModelType::Qwen2_5_0_5B_Instruct);
+    let reference = torch_reference();
 
     // f32 explicitly. `None` would mean "detect from file", which is bf16 here.
     let cfg = ModelLoadConfig {

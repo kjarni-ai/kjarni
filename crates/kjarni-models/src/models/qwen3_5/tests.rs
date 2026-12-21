@@ -26,19 +26,13 @@ const GREEDY: [u32; 24] = [
     13, 198, 760, 6511, 314, 9338, 369,
 ];
 
-fn model_dir() -> Option<PathBuf> {
-    let snapshots =
-        dirs::home_dir()?.join(".cache/huggingface/hub/models--Qwen--Qwen3.5-0.8B/snapshots");
-    std::fs::read_dir(snapshots)
-        .ok()?
-        .flatten()
-        .map(|e| e.path())
-        .next()
+/// Qwen3.5-0.8B from the registry, downloaded if it is not cached.
+fn model_dir() -> PathBuf {
+    crate::test_models::registry::ensure(kjarni_transformers::models::ModelType::Qwen3_5_0_8B)
 }
 
-fn load() -> Option<Qwen3_5Model> {
-    let dir = model_dir()?;
-    Some(Qwen3_5Model::from_pretrained(&dir, Device::Cpu, None, None, None).expect("loads"))
+fn load() -> Qwen3_5Model {
+    Qwen3_5Model::from_pretrained(&model_dir(), Device::Cpu, None, None, None).expect("loads")
 }
 
 /// Logits for every position of `ids`, continuing `cache`.
@@ -63,9 +57,9 @@ fn argmax(row: ndarray::ArrayView1<f32>) -> u32 {
 }
 
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn prefill_logits_match_transformers() {
-    let Some(model) = load() else { return };
+    let model = load();
     let mut cache = model.new_cache(1, 64, 1).unwrap();
     let l = logits(&model, &PROMPT_IDS, cache.as_mut());
     let last = l.row(PROMPT_IDS.len() - 1);
@@ -79,9 +73,9 @@ fn prefill_logits_match_transformers() {
 }
 
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn greedy_decoding_token_by_token_matches_transformers() {
-    let Some(model) = load() else { return };
+    let model = load();
     let mut cache = model.new_cache(1, 64, 1).unwrap();
     let mut next = argmax(logits(&model, &PROMPT_IDS, cache.as_mut()).row(PROMPT_IDS.len() - 1));
     let mut out = vec![next];
@@ -96,15 +90,18 @@ fn greedy_decoding_token_by_token_matches_transformers() {
 /// processor leaves as it is. transformers 5.16.1, f32, answers "A red
 /// circle." to the chat prompt below.
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn an_image_prompt_matches_transformers() {
     use super::vision::{ImageProcessorConfig, Qwen3_5Vision, image_placeholder};
     use kjarni_transformers::weights::ModelWeights;
-    let Some(dir) = model_dir() else { return };
+    let dir = model_dir();
     let model = Qwen3_5Model::from_pretrained(&dir, Device::Cpu, None, None, None).unwrap();
     let vision = Qwen3_5Vision::load(&ModelWeights::new(&dir).unwrap()).unwrap();
     let processor = ImageProcessorConfig::from_json(
-        &std::fs::read_to_string(dir.join("preprocessor_config.json")).unwrap(),
+        &std::fs::read_to_string(
+            crate::test_models::qwen3_5_0_8b_extras().join("preprocessor_config.json"),
+        )
+        .unwrap(),
     )
     .unwrap();
     let mut pixels = Vec::with_capacity(256 * 256 * 3);
@@ -215,9 +212,9 @@ fn assert_close(got: ndarray::ArrayView1<f32>, want: &[f32], tol: f32) {
 }
 
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn a_long_prompt_matches_transformers() {
-    let Some(model) = load() else { return };
+    let model = load();
     let ids = long_ids(&model);
     let mut cache = model.new_cache(1, 512, 1).unwrap();
     let l = logits(&model, &ids, cache.as_mut());
@@ -237,9 +234,9 @@ fn a_long_prompt_matches_transformers() {
 /// A prompt prefilled in two pieces ends in the same state as one prefilled
 /// whole, so the convolution window and recurrent state carry across calls.
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn prefilling_in_pieces_matches_prefilling_whole() {
-    let Some(model) = load() else { return };
+    let model = load();
     let ids = long_ids(&model);
     let mut cache = model.new_cache(1, 512, 1).unwrap();
     logits(&model, &ids[..201], cache.as_mut());
@@ -250,9 +247,9 @@ fn prefilling_in_pieces_matches_prefilling_whole() {
 /// Cutting the cache back to a snapshot and continuing gives what a fresh
 /// cache gives, which is what prefix reuse across chat turns relies on.
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn continuing_from_a_snapshot_matches_starting_fresh() {
-    let Some(model) = load() else { return };
+    let model = load();
     let ids = long_ids(&model);
     let mut cache = model.new_cache(1, 512, 1).unwrap();
     logits(&model, &ids[..201], cache.as_mut());
@@ -269,10 +266,10 @@ fn continuing_from_a_snapshot_matches_starting_fresh() {
 /// from there gives what a fresh cache gives. The next chat turn shares the
 /// prompt only up to the generation header, so this is the point it reuses.
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn continuing_from_just_before_a_prefill_end_matches_starting_fresh() {
     use super::cache::SNAPSHOT_TAIL;
-    let Some(model) = load() else { return };
+    let model = load();
     let ids = long_ids(&model);
     let mut cache = model.new_cache(1, 512, 1).unwrap();
     logits(&model, &ids[..201], cache.as_mut());
@@ -286,14 +283,13 @@ fn continuing_from_just_before_a_prefill_end_matches_starting_fresh() {
 /// The model's own Jinja template, as a folder load renders it, and the
 /// built-in one a registry load uses give the same prompts.
 #[test]
-#[ignore = "needs Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+#[ignore = "downloads qwen3.5-0.8b"]
 fn the_folder_template_and_the_built_in_one_agree() {
     use kjarni_transformers::{
         ChatTemplate, Conversation, chat::jinja::JinjaChatTemplate,
         chat::qwen3_5::Qwen3_5ChatTemplate,
     };
-    let Some(dir) = model_dir() else { return };
-    let jinja = JinjaChatTemplate::from_dir(&dir)
+    let jinja = JinjaChatTemplate::from_dir(&crate::test_models::qwen3_5_0_8b_extras())
         .unwrap()
         .expect("has a template");
     let built_in = Qwen3_5ChatTemplate::new();
@@ -314,11 +310,11 @@ fn the_folder_template_and_the_built_in_one_agree() {
 mod four_b {
     use super::*;
 
-    fn load() -> Option<Qwen3_5Model> {
-        let dir = dirs::home_dir()?.join(".cache/kjarni/Qwen_Qwen3.5-4B");
-        dir.join("config.json").is_file().then(|| {
-            Qwen3_5Model::from_pretrained(&dir, Device::Cpu, None, None, None).expect("loads")
-        })
+    fn load() -> Qwen3_5Model {
+        let dir = crate::test_models::registry::ensure(
+            kjarni_transformers::models::ModelType::Qwen3_5_4B,
+        );
+        Qwen3_5Model::from_pretrained(&dir, Device::Cpu, None, None, None).expect("loads")
     }
 
     fn greedy(model: &Qwen3_5Model, ids: &[u32], n: usize) -> (Array2<f32>, Vec<u32>) {
@@ -364,9 +360,9 @@ mod four_b {
     ];
 
     #[test]
-    #[ignore = "needs Qwen/Qwen3.5-4B in ~/.cache/kjarni and about 17 GB of RAM"]
+    #[ignore = "downloads qwen3.5-4b; needs about 17 GB of RAM"]
     fn matches_transformers() {
-        let Some(model) = load() else { return };
+        let model = load();
         let (l, out) = greedy(&model, &PROMPT_IDS, SHORT_GREEDY.len());
         assert_close(l.row(PROMPT_IDS.len() - 1), &SHORT_LAST8, 1e-3);
         assert_eq!(out, SHORT_GREEDY);
@@ -602,14 +598,9 @@ mod tiny_moe {
 mod q4_k_m {
     use super::*;
 
-    fn load(folder: &str) -> Option<Qwen3_5Model> {
-        let path = dirs::home_dir()?
-            .join(".cache/kjarni")
-            .join(folder)
-            .join("model.gguf");
-        path.is_file().then(|| {
-            Qwen3_5Model::from_pretrained(&path, Device::Cpu, None, None, None).expect("loads")
-        })
+    fn load(folder: &str) -> Qwen3_5Model {
+        let path = crate::test_models::registry::ensure_gguf_folder(folder);
+        Qwen3_5Model::from_pretrained(&path, Device::Cpu, None, None, None).expect("loads")
     }
 
     fn greedy(model: &Qwen3_5Model, ids: &[u32], n: usize) -> Vec<u32> {
@@ -624,22 +615,18 @@ mod q4_k_m {
     }
 
     #[test]
-    #[ignore = "needs `kjarni model download qwen3.5-0.8b --gguf`"]
+    #[ignore = "downloads qwen3.5-0.8b GGUF"]
     fn the_0_8b_continues_the_long_prompt_as_transformers_does() {
-        let Some(model) = load("Qwen_Qwen3.5-0.8B") else {
-            return;
-        };
+        let model = load("Qwen_Qwen3.5-0.8B");
         let ids = long_ids(&model);
         assert_eq!(greedy(&model, &ids, LONG_GREEDY.len()), LONG_GREEDY);
     }
 
     /// 32 value heads over 16 key heads, so this reads llama.cpp's tiled order.
     #[test]
-    #[ignore = "needs `kjarni model download qwen3.5-4b --gguf`"]
+    #[ignore = "downloads qwen3.5-4b GGUF"]
     fn the_4b_continues_both_prompts_as_transformers_does() {
-        let Some(model) = load("Qwen_Qwen3.5-4B") else {
-            return;
-        };
+        let model = load("Qwen_Qwen3.5-4B");
         let ids = long_ids(&model);
         assert_eq!(greedy(&model, &ids, 16), four_b::LONG_GREEDY);
         // " Paris.\n", where the f32 model's continuation and this one part ways.
@@ -1053,30 +1040,22 @@ mod gpu {
         }
     }
 
-    async fn load_real(path: Option<PathBuf>) -> Option<(Qwen3_5Model, GpuDecoderBackend)> {
-        let path = path.filter(|p| p.exists())?;
+    async fn load_real(path: PathBuf) -> (Qwen3_5Model, GpuDecoderBackend) {
         let ctx = WgpuContext::new().await.unwrap();
         let model =
             Qwen3_5Model::from_pretrained(&path, Device::Wgpu, Some(ctx.clone()), None, None)
                 .expect("loads");
-        Some((model, GpuDecoderBackend::new(ctx).unwrap()))
+        (model, GpuDecoderBackend::new(ctx).unwrap())
     }
 
-    fn gguf(folder: &str) -> Option<PathBuf> {
-        Some(
-            dirs::home_dir()?
-                .join(".cache/kjarni")
-                .join(folder)
-                .join("model.gguf"),
-        )
+    fn gguf(folder: &str) -> PathBuf {
+        crate::test_models::registry::ensure_gguf_folder(folder)
     }
 
     #[tokio::test]
-    #[ignore = "needs a GPU and Qwen/Qwen3.5-0.8B in the Hugging Face cache"]
+    #[ignore = "GPU required; downloads qwen3.5-0.8b"]
     async fn the_0_8b_matches_transformers_on_the_gpu() {
-        let Some((m, backend)) = load_real(model_dir()).await else {
-            return;
-        };
+        let (m, backend) = load_real(model_dir()).await;
         let mut cache = m.new_cache(1, 64, 1).unwrap();
         let l = logits(&m, &backend, &PROMPT_IDS, cache.as_mut()).await;
         let last = l.row(PROMPT_IDS.len() - 1);
@@ -1098,11 +1077,9 @@ mod gpu {
     }
 
     #[tokio::test]
-    #[ignore = "needs a GPU and `kjarni model download qwen3.5-4b --gguf`"]
+    #[ignore = "GPU required; downloads qwen3.5-4b GGUF"]
     async fn the_4b_gguf_continues_both_prompts_as_transformers_does_on_the_gpu() {
-        let Some((m, backend)) = load_real(gguf("Qwen_Qwen3.5-4B")).await else {
-            return;
-        };
+        let (m, backend) = load_real(gguf("Qwen_Qwen3.5-4B")).await;
         let ids = long_ids(&m);
         assert_eq!(greedy(&m, &backend, &ids, 16).await, four_b::LONG_GREEDY);
         assert_eq!(
@@ -1120,7 +1097,7 @@ mod gpu {
     #[ignore = "a profile: needs a GPU, the 4B GGUF and the profiling feature"]
     async fn profile_the_4b_on_the_gpu() {
         let folder = std::env::var("PROFILE_MODEL").unwrap_or("Qwen_Qwen3.5-4B".into());
-        let path = gguf(&folder).unwrap();
+        let path = gguf(&folder);
         let ctx = WgpuContext::new().await.unwrap();
         let m = Qwen3_5Model::from_pretrained(&path, Device::Wgpu, Some(ctx.clone()), None, None)
             .unwrap();
@@ -1201,11 +1178,9 @@ mod gpu {
     /// readback timeout. It runs, and gives the logits of the same tokens
     /// prefilled 256 at a time.
     #[tokio::test]
-    #[ignore = "needs a GPU and `kjarni model download qwen3.5-4b --gguf`"]
+    #[ignore = "GPU required; downloads qwen3.5-4b GGUF"]
     async fn the_4b_prefills_7000_tokens_after_2000_on_the_gpu() {
-        let Some((m, backend)) = load_real(gguf("Qwen_Qwen3.5-4B")).await else {
-            return;
-        };
+        let (m, backend) = load_real(gguf("Qwen_Qwen3.5-4B")).await;
         let ids: Vec<u32> = long_ids(&m).into_iter().cycle().take(9060).collect();
         let prompt =
             |tokens: &[u32]| Array2::from_shape_vec((1, tokens.len()), tokens.to_vec()).unwrap();

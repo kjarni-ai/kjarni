@@ -73,6 +73,10 @@ pub enum ModelArchitecture {
     /// 16 kHz audio.
     SileroVad,
 
+    /// ECAPA-TDNN: a vector per voice, close for the same speaker across
+    /// recordings.
+    EcapaTdnn,
+
     /// Qwen3-ForcedAligner: Qwen3-ASR's network with a head that gives, for a
     /// transcript and its audio, when each word starts and ends.
     Qwen3ForcedAligner,
@@ -112,6 +116,7 @@ impl ModelArchitecture {
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
             Self::SileroVad => "Silero VAD",
+            Self::EcapaTdnn => "ECAPA-TDNN",
             Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
             Self::Kokoro => "Kokoro (TTS)",
         }
@@ -131,7 +136,8 @@ impl ModelArchitecture {
             | Self::Mpnet
             | Self::Clip
             | Self::NemotronDiarization
-            | Self::SileroVad => "encoder",
+            | Self::SileroVad
+            | Self::EcapaTdnn => "encoder",
 
             // Seq2Seq
             Self::T5
@@ -193,6 +199,9 @@ pub enum ModelTask {
 
     /// When anyone is speaking in a recording.
     VoiceActivityDetection,
+
+    /// A vector per voice, to recognise a speaker again.
+    SpeakerEmbedding,
 
     /// When each word of a known transcript is spoken.
     ForcedAlignment,
@@ -268,6 +277,7 @@ pub enum ModelType {
     KyutaiStt1bEnFr,
     NemotronDiarization,
     SileroVad,
+    EcapaVoxceleb,
     Qwen3ForcedAligner0_6B,
     Kokoro82M,
     DistilGpt2,
@@ -432,6 +442,7 @@ impl ModelType {
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
             Self::SileroVad => "silero-vad",
+            Self::EcapaVoxceleb => "ecapa-voxceleb",
             Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
             Self::Kokoro82M => "kokoro-82m",
 
@@ -452,6 +463,7 @@ impl ModelType {
         "Seq2Seq",
         "Speaker Diarization",
         "Voice Activity Detection",
+        "Speaker Embedding",
         "Forced Alignment",
         "Text to Speech",
         "Embedding",
@@ -477,6 +489,7 @@ impl ModelType {
             // Audio in, speaker labels out
             ModelTask::SpeakerDiarization => "Speaker Diarization",
             ModelTask::VoiceActivityDetection => "Voice Activity Detection",
+            ModelTask::SpeakerEmbedding => "Speaker Embedding",
 
             ModelTask::ForcedAlignment => "Forced Alignment",
 
@@ -1377,6 +1390,21 @@ impl ModelType {
                 params_millions: 1,
             },
 
+            Self::EcapaVoxceleb => ModelInfo {
+                architecture: ModelArchitecture::EcapaTdnn,
+                task: ModelTask::SpeakerEmbedding,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/ecapa-voxceleb/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/ecapa-voxceleb/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "SpeechBrain's ECAPA-TDNN: a 192-number vector per voice, to recognise the same speaker across recordings.",
+                size_mb: 83,
+                params_millions: 21,
+            },
+
             Self::Qwen3ForcedAligner0_6B => ModelInfo {
                 architecture: ModelArchitecture::Qwen3ForcedAligner,
                 task: ModelTask::ForcedAlignment,
@@ -1599,6 +1627,9 @@ impl ModelType {
                 Some(Self::NemotronDiarization)
             }
             "silero-vad" | "snakers4/silero-vad" | "silero" => Some(Self::SileroVad),
+            "ecapa-voxceleb" | "ecapa" | "speechbrain/spkrec-ecapa-voxceleb" => {
+                Some(Self::EcapaVoxceleb)
+            }
             "qwen3-forced-aligner-0.6b"
             | "qwen/qwen3-forcedaligner-0.6b"
             | "qwen/qwen3-forcedaligner-0.6b-hf" => Some(Self::Qwen3ForcedAligner0_6B),
@@ -1685,6 +1716,7 @@ impl ModelType {
             Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
             Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
             Self::SileroVad => "kjarni-ai_silero-vad".to_string(),
+            Self::EcapaVoxceleb => "kjarni-ai_ecapa-voxceleb".to_string(),
             Self::Qwen3ForcedAligner0_6B => "Qwen_Qwen3-ForcedAligner-0.6B-hf".to_string(),
             Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
             Self::Gpt2 => "gpt2_resolve".to_string(),
@@ -2732,6 +2764,7 @@ mod tests {
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
             ("silero-vad", "kjarni-ai_silero-vad"),
+            ("ecapa-voxceleb", "kjarni-ai_ecapa-voxceleb"),
             (
                 "qwen3-forced-aligner-0.6b",
                 "Qwen_Qwen3-ForcedAligner-0.6B-hf",
@@ -2784,6 +2817,7 @@ mod tests {
                         ModelTask::ImageEmbedding
                             | ModelTask::SpeakerDiarization
                             | ModelTask::VoiceActivityDetection
+                            | ModelTask::SpeakerEmbedding
                             | ModelTask::TextToSpeech
                     ),
                     "{} has no tokenizer but reads text",

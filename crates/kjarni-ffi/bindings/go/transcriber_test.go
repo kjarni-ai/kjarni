@@ -182,6 +182,12 @@ func TestNativeStructSizes(t *testing.T) {
 	if s := unsafe.Sizeof(ffiSpeakerVoice{}); s != 784 {
 		t.Errorf("voice is %d bytes, not 784", s)
 	}
+	if s := unsafe.Sizeof(ffiDiarizerConfig{}); s != 48 {
+		t.Errorf("diarizer config is %d bytes, not 48", s)
+	}
+	if s := unsafe.Sizeof(ffiDiarization{}); s != 48 {
+		t.Errorf("diarization is %d bytes, not 48", s)
+	}
 	if o := unsafe.Offsetof(ffiTranscriberConfig{}.NumSpeakers); o != 60 {
 		t.Errorf("num_speakers is at %d, not 60", o)
 	}

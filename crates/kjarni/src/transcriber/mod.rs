@@ -23,8 +23,8 @@ mod presets;
 pub(crate) mod speakers;
 mod subtitle;
 mod types;
-mod validation;
-mod voices;
+pub(crate) mod validation;
+pub(crate) mod voices;
 mod windowed;
 
 #[cfg(test)]

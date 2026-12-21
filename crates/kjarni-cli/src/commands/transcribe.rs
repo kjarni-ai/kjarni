@@ -266,31 +266,35 @@ fn transcript_json(result: &TranscriptionResult) -> serde_json::Value {
             })
         })
         .collect();
-    let voices: Vec<_> = result
-        .voices
+    json!({
+        "text": result.text,
+        "language": result.language,
+        "duration_secs": result.duration_secs,
+        "segments": segments,
+        "voices": voices_json(&result.voices),
+    })
+}
+
+/// Speakers' voices as JSON: speaker, name, seconds of speech and embedding,
+/// the shape `--known-voices` reads back.
+pub(crate) fn voices_json(voices: &[kjarni::transcriber::SpeakerVoice]) -> serde_json::Value {
+    voices
         .iter()
         .map(|v| {
-            json!({
+            serde_json::json!({
                 "speaker": v.speaker,
                 "name": v.name,
                 "speech_secs": v.speech_secs,
                 "embedding": v.embedding,
             })
         })
-        .collect();
-    json!({
-        "text": result.text,
-        "language": result.language,
-        "duration_secs": result.duration_secs,
-        "segments": segments,
-        "voices": voices,
-    })
+        .collect()
 }
 
 /// Known voices from `file`: a list of `{"name", "embedding"}`, or a
 /// transcript from `--format json` whose voices have names. Voices without a
 /// name are left out.
-fn read_known_voices(file: &str) -> Result<Vec<KnownVoice>> {
+pub(crate) fn read_known_voices(file: &str) -> Result<Vec<KnownVoice>> {
     let text = std::fs::read_to_string(file)
         .map_err(|e| anyhow!("Cannot read known voices from {file}: {e}"))?;
     let value: serde_json::Value =

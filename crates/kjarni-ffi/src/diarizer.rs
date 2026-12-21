@@ -7,6 +7,7 @@
 
 use crate::error::set_last_error;
 use crate::transcriber::error_code;
+use crate::transcriber::{KjarniSpeakerVoice, free_voices, read_known_voices, voices_to_c};
 use crate::{KjarniErrorCode, get_runtime, owned_c_string};
 use kjarni::diarizer::{Diarization, Diarizer, SpeakerTurn};
 use kjarni::transcriber::TranscriberError;
@@ -22,6 +23,18 @@ pub struct KjarniDiarizerConfig {
     pub max_speakers: usize,
     /// Non-zero suppresses download progress.
     pub quiet: i32,
+    /// Exactly this many speakers, for a recording known to have that many:
+    /// fewer are kept as `max_speakers` does, and when too few are heard,
+    /// voices are told apart by their embeddings and split. 0 for as many as
+    /// are heard. Not with `max_speakers`.
+    pub num_speakers: usize,
+    /// `known_voices_len` names to give speakers whose voices match, as in
+    /// `KjarniTranscriberConfig`. Null when `known_voices_len` is 0.
+    pub known_voice_names: *const *const c_char,
+    /// `known_voices_len` embeddings of `KJARNI_VOICE_EMBEDDING_DIM` numbers
+    /// each, one after another.
+    pub known_voice_embeddings: *const f32,
+    pub known_voices_len: usize,
 }
 
 /// Get default diarizer configuration: no speaker limit.
@@ -30,6 +43,10 @@ pub extern "C" fn kjarni_diarizer_config_default() -> KjarniDiarizerConfig {
     KjarniDiarizerConfig {
         max_speakers: 0,
         quiet: 0,
+        num_speakers: 0,
+        known_voice_names: ptr::null(),
+        known_voice_embeddings: ptr::null(),
+        known_voices_len: 0,
     }
 }
 
@@ -55,6 +72,9 @@ pub struct KjarniDiarization {
     pub speakers: usize,
     /// The recording's length in seconds.
     pub duration_secs: f32,
+    /// Each speaker's voice, for those heard alone for at least a second.
+    pub voices: *mut KjarniSpeakerVoice,
+    pub voices_len: usize,
 }
 
 impl KjarniDiarization {
@@ -64,6 +84,8 @@ impl KjarniDiarization {
             len: 0,
             speakers: 0,
             duration_secs: 0.0,
+            voices: ptr::null_mut(),
+            voices_len: 0,
         }
     }
 
@@ -78,6 +100,7 @@ impl KjarniDiarization {
             })
             .collect();
         let len = turns.len();
+        let (voices, voices_len) = voices_to_c(&d.voices);
         Self {
             turns: if len == 0 {
                 ptr::null_mut()
@@ -87,6 +110,8 @@ impl KjarniDiarization {
             len,
             speakers: d.speakers,
             duration_secs: d.duration_secs,
+            voices,
+            voices_len,
         }
     }
 
@@ -94,7 +119,8 @@ impl KjarniDiarization {
     ///
     /// # Safety
     ///
-    /// `turns` must be null with `len` 0, or point to `len` turns.
+    /// `turns` must be null with `len` 0, or point to `len` turns, and
+    /// `voices` likewise with `voices_len`.
     unsafe fn to_result(&self) -> Diarization {
         let turns = if self.turns.is_null() || self.len == 0 {
             &[][..]
@@ -112,6 +138,23 @@ impl KjarniDiarization {
                 .collect(),
             speakers: self.speakers,
             duration_secs: self.duration_secs,
+            voices: if self.voices.is_null() || self.voices_len == 0 {
+                Vec::new()
+            } else {
+                unsafe { std::slice::from_raw_parts(self.voices, self.voices_len) }
+                    .iter()
+                    .map(|v| kjarni::transcriber::SpeakerVoice {
+                        speaker: v.speaker as usize,
+                        embedding: v.embedding.to_vec(),
+                        speech_secs: v.speech_secs,
+                        name: (!v.name.is_null()).then(|| {
+                            unsafe { CStr::from_ptr(v.name) }
+                                .to_string_lossy()
+                                .into_owned()
+                        }),
+                    })
+                    .collect()
+            },
         }
     }
 }
@@ -151,6 +194,18 @@ pub unsafe extern "C" fn kjarni_diarizer_new(
                 let mut builder = Diarizer::builder();
                 if config.max_speakers > 0 {
                     builder = builder.max_speakers(config.max_speakers);
+                }
+                if config.num_speakers > 0 {
+                    builder = builder.num_speakers(config.num_speakers);
+                }
+                match read_known_voices(
+                    config.known_voice_names,
+                    config.known_voice_embeddings,
+                    config.known_voices_len,
+                ) {
+                    Ok(voices) if !voices.is_empty() => builder = builder.known_voices(voices),
+                    Ok(_) => {}
+                    Err(e) => return e,
                 }
                 if config.quiet != 0 {
                     builder = builder.quiet();
@@ -307,6 +362,7 @@ pub unsafe extern "C" fn kjarni_diarization_free(diarization: KjarniDiarization)
                 diarization.len,
             ));
         }
+        free_voices(diarization.voices, diarization.voices_len);
     })
 }
 
@@ -365,6 +421,7 @@ mod tests {
                 .collect(),
             speakers: 2,
             duration_secs: 35.0,
+            voices: Vec::new(),
         });
         unsafe {
             assert_eq!(std::slice::from_raw_parts(d.turns, d.len), &turns[..]);
@@ -378,6 +435,15 @@ mod tests {
             crate::kjarni_string_free(rttm);
             kjarni_diarization_free(d);
         }
+    }
+
+    /// The sizes the C#, Go and Python bindings mirror by hand.
+    #[test]
+    #[cfg(target_pointer_width = "64")]
+    fn struct_sizes_match_the_bindings() {
+        assert_eq!(std::mem::size_of::<KjarniDiarizerConfig>(), 48);
+        assert_eq!(std::mem::size_of::<KjarniDiarization>(), 48);
+        assert_eq!(std::mem::size_of::<KjarniSpeakerTurn>(), 16);
     }
 
     /// The handle gives what the library gives, from a file and from
@@ -444,6 +510,32 @@ mod tests {
             assert_eq!(one.speakers, 1);
             kjarni_diarization_free(one);
             kjarni_diarizer_free(handle);
+
+            // An exact count of 3 splits a third voice off the two heard.
+            config.max_speakers = 0;
+            config.num_speakers = 3;
+            assert_eq!(
+                kjarni_diarizer_new(&config, &mut handle),
+                KjarniErrorCode::Ok
+            );
+            let mut three = KjarniDiarization::empty();
+            assert_eq!(
+                kjarni_diarizer_diarize_file(
+                    handle,
+                    path("two_speakers.flac").as_ptr(),
+                    &mut three
+                ),
+                KjarniErrorCode::Ok
+            );
+            assert_eq!((three.speakers, three.voices_len), (3, 3));
+            kjarni_diarization_free(three);
+            kjarni_diarizer_free(handle);
+
+            config.max_speakers = 2;
+            assert_eq!(
+                kjarni_diarizer_new(&config, &mut handle),
+                KjarniErrorCode::InvalidConfig
+            );
         }
     }
 }

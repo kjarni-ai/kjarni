@@ -245,24 +245,9 @@ impl KjarniTranscription {
                 })
             })
             .collect();
-        let voices: Vec<KjarniSpeakerVoice> = result
-            .voices
-            .iter()
-            .map(|v| {
-                let mut embedding = [0.0; KJARNI_VOICE_EMBEDDING_DIM];
-                let n = v.embedding.len().min(KJARNI_VOICE_EMBEDDING_DIM);
-                embedding[..n].copy_from_slice(&v.embedding[..n]);
-                KjarniSpeakerVoice {
-                    speaker: v.speaker as i32,
-                    speech_secs: v.speech_secs,
-                    name: v.name.as_deref().map_or(ptr::null_mut(), Self::c_string),
-                    embedding,
-                }
-            })
-            .collect();
         let (segments, len) = into_c_array(segments);
         let (words, words_len) = into_c_array(words);
-        let (voices, voices_len) = into_c_array(voices);
+        let (voices, voices_len) = voices_to_c(&result.voices);
         Self {
             text: Self::c_string(&result.text),
             language: Self::c_string(&result.language),
@@ -285,21 +270,36 @@ impl KjarniTranscription {
 unsafe fn known_voices(
     config: &KjarniTranscriberConfig,
 ) -> Result<Vec<kjarni::transcriber::KnownVoice>, KjarniErrorCode> {
-    let n = config.known_voices_len;
+    unsafe {
+        read_known_voices(
+            config.known_voice_names,
+            config.known_voice_embeddings,
+            config.known_voices_len,
+        )
+    }
+}
+
+/// `n` known voices: names, and embeddings of `KJARNI_VOICE_EMBEDDING_DIM`
+/// numbers one after another.
+///
+/// # Safety
+///
+/// With `n` above 0, `names` must hold `n` C strings and `embeddings`
+/// `n * KJARNI_VOICE_EMBEDDING_DIM` floats.
+pub(crate) unsafe fn read_known_voices(
+    names: *const *const c_char,
+    embeddings: *const f32,
+    n: usize,
+) -> Result<Vec<kjarni::transcriber::KnownVoice>, KjarniErrorCode> {
     if n == 0 {
         return Ok(Vec::new());
     }
-    if config.known_voice_names.is_null() || config.known_voice_embeddings.is_null() {
+    if names.is_null() || embeddings.is_null() {
         set_last_error("known_voices_len is set but a known-voice pointer is null");
         return Err(KjarniErrorCode::NullPointer);
     }
-    let names = unsafe { std::slice::from_raw_parts(config.known_voice_names, n) };
-    let numbers = unsafe {
-        std::slice::from_raw_parts(
-            config.known_voice_embeddings,
-            n * KJARNI_VOICE_EMBEDDING_DIM,
-        )
-    };
+    let names = unsafe { std::slice::from_raw_parts(names, n) };
+    let numbers = unsafe { std::slice::from_raw_parts(embeddings, n * KJARNI_VOICE_EMBEDDING_DIM) };
     let mut voices = Vec::with_capacity(n);
     for (i, &name) in names.iter().enumerate() {
         let name = match unsafe { opt_str(name) } {
@@ -318,6 +318,40 @@ unsafe fn known_voices(
         });
     }
     Ok(voices)
+}
+
+/// `voices` as a C array, freed with [`free_voices`]; null when empty.
+pub(crate) fn voices_to_c(
+    voices: &[kjarni::transcriber::SpeakerVoice],
+) -> (*mut KjarniSpeakerVoice, usize) {
+    into_c_array(
+        voices
+            .iter()
+            .map(|v| {
+                let mut embedding = [0.0; KJARNI_VOICE_EMBEDDING_DIM];
+                let n = v.embedding.len().min(KJARNI_VOICE_EMBEDDING_DIM);
+                embedding[..n].copy_from_slice(&v.embedding[..n]);
+                KjarniSpeakerVoice {
+                    speaker: v.speaker as i32,
+                    speech_secs: v.speech_secs,
+                    name: v
+                        .name
+                        .as_deref()
+                        .map_or(ptr::null_mut(), KjarniTranscription::c_string),
+                    embedding,
+                }
+            })
+            .collect(),
+    )
+}
+
+/// Frees an array from [`voices_to_c`] and its names.
+///
+/// # Safety
+///
+/// `voices` and `len` must come from one [`voices_to_c`] call, not freed before.
+pub(crate) unsafe fn free_voices(voices: *mut KjarniSpeakerVoice, len: usize) {
+    unsafe { free_c_array(voices, len, |v| free_c_string(v.name)) }
 }
 
 /// A speaker as C sees it: -1 for none.
@@ -385,9 +419,7 @@ pub unsafe extern "C" fn kjarni_transcription_free(transcription: KjarniTranscri
         free_c_array(transcription.words, transcription.words_len, |w| {
             free_c_string(w.text)
         });
-        free_c_array(transcription.voices, transcription.voices_len, |v| {
-            free_c_string(v.name)
-        });
+        free_voices(transcription.voices, transcription.voices_len);
     })
 }
 

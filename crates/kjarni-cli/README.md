@@ -385,10 +385,13 @@ curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@meeting.mp3 \
 ```
 
 `/v1/audio/diarizations` says who speaks when without a transcript. It takes
-the same upload, with `max_speakers=N` and `response_format` `json` (each turn's
-`start`, `end` and `speaker`, 0 for the first voice heard) or `rttm`.
+the same upload, with `max_speakers=N` or `num_speakers=N` and `response_format`
+`json` (each turn's `start`, `end` and `speaker`, 0 for the first voice heard,
+and each speaker's voice embedding under `voices`) or `rttm`. `verbose_json`
+transcripts with speakers have `voices` too.
 `kjarni diarize meeting.wav` does the same from the command line, with
-`--format json` or `--format rttm`.
+`--format json` or `--format rttm`, `--num-speakers N`, and
+`--known-voices FILE` to name speakers from an earlier `--format json`.
 
 ```bash
 curl http://127.0.0.1:8080/v1/audio/diarizations -F file=@meeting.mp3 -F response_format=rttm

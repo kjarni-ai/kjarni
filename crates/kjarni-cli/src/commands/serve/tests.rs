@@ -1838,6 +1838,7 @@ mod with_models {
         for (field, value) in [
             ("max_speakers", "0"),
             ("max_speakers", "two"),
+            ("num_speakers", "0"),
             ("response_format", "srt"),
         ] {
             let request = upload_to("/v1/audio/diarizations", "speech.wav", &[(field, value)]);

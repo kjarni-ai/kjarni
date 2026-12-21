@@ -335,25 +335,12 @@ func NewTranscriber(model string, opts ...Option) (*Transcriber, error) {
 		MaxSpeakers:    int32(o.maxSpeakers),
 		NumSpeakers:    int32(o.numSpeakers),
 	}
-	var names []uintptr
-	var numbers []float32
-	for _, name := range sortedNames(o.knownVoices) {
-		embedding := o.knownVoices[name]
-		if len(embedding) != VoiceEmbeddingDim {
-			return nil, fmt.Errorf("the voice %q has %d numbers, not %d", name, len(embedding), VoiceEmbeddingDim)
-		}
-		ptr, keep := cString(name)
-		defer keep()
-		names = append(names, ptr)
-		numbers = append(numbers, embedding...)
+	known, err := newKnownVoices(o.knownVoices)
+	if err != nil {
+		return nil, err
 	}
-	if len(names) > 0 {
-		config.KnownVoiceNames = uintptr(unsafe.Pointer(&names[0]))
-		config.KnownVoiceEmbeddings = uintptr(unsafe.Pointer(&numbers[0]))
-		config.KnownVoicesLen = uintptr(len(names))
-	}
-	defer runtime.KeepAlive(names)
-	defer runtime.KeepAlive(numbers)
+	defer known.release()
+	config.KnownVoiceNames, config.KnownVoiceEmbeddings, config.KnownVoicesLen = known.pointers()
 	var handle uintptr
 	r1, ffiErr := ffiCall(_transcriberNewSym, uintptr(unsafe.Pointer(&config)), uintptr(unsafe.Pointer(&handle)))
 	if code := int32(r1); code != 0 {
@@ -442,22 +429,69 @@ func takeTranscription(raw ffiTranscription) *Transcript {
 			}
 		}
 	}
-	if raw.VoicesLen > 0 {
-		voices := unsafe.Slice((*ffiSpeakerVoice)(unsafe.Pointer(raw.Voices)), raw.VoicesLen)
-		for _, v := range voices {
-			voice := SpeakerVoice{
-				Speaker:    int(v.Speaker),
-				Embedding:  append([]float32(nil), v.Embedding[:]...),
-				SpeechSecs: v.SpeechSecs,
-			}
-			if v.Name != 0 {
-				name := goString(v.Name)
-				voice.Name = &name
-			}
-			out.Voices = append(out.Voices, voice)
+	out.Voices = takeVoices(raw.Voices, raw.VoicesLen)
+	return out
+}
+
+// takeVoices copies out n voices at ptr; the library frees them.
+func takeVoices(ptr, n uintptr) []SpeakerVoice {
+	if n == 0 || ptr == 0 {
+		return nil
+	}
+	var out []SpeakerVoice
+	for _, v := range unsafe.Slice((*ffiSpeakerVoice)(unsafe.Pointer(ptr)), n) {
+		voice := SpeakerVoice{
+			Speaker:    int(v.Speaker),
+			Embedding:  append([]float32(nil), v.Embedding[:]...),
+			SpeechSecs: v.SpeechSecs,
 		}
+		if v.Name != 0 {
+			name := goString(v.Name)
+			voice.Name = &name
+		}
+		out = append(out, voice)
 	}
 	return out
+}
+
+// knownVoices holds known voices as the C arrays the library reads, until
+// release.
+type knownVoices struct {
+	names   []uintptr
+	numbers []float32
+	keep    []func()
+}
+
+func newKnownVoices(voices map[string][]float32) (*knownVoices, error) {
+	k := &knownVoices{}
+	for _, name := range sortedNames(voices) {
+		embedding := voices[name]
+		if len(embedding) != VoiceEmbeddingDim {
+			k.release()
+			return nil, fmt.Errorf("the voice %q has %d numbers, not %d", name, len(embedding), VoiceEmbeddingDim)
+		}
+		ptr, keep := cString(name)
+		k.keep = append(k.keep, keep)
+		k.names = append(k.names, ptr)
+		k.numbers = append(k.numbers, embedding...)
+	}
+	return k, nil
+}
+
+// pointers are the names, the embeddings and how many, for a config.
+func (k *knownVoices) pointers() (uintptr, uintptr, uintptr) {
+	if len(k.names) == 0 {
+		return 0, 0, 0
+	}
+	return uintptr(unsafe.Pointer(&k.names[0])), uintptr(unsafe.Pointer(&k.numbers[0])), uintptr(len(k.names))
+}
+
+func (k *knownVoices) release() {
+	for _, keep := range k.keep {
+		keep()
+	}
+	runtime.KeepAlive(k.names)
+	runtime.KeepAlive(k.numbers)
 }
 
 // sortedNames are the keys of voices in order, so a config is the same from

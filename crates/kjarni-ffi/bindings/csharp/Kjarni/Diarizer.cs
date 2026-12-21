@@ -22,6 +22,12 @@ namespace Kjarni
         /// <summary>The recording's length in seconds.</summary>
         public float DurationSecs { get; }
 
+        /// <summary>
+        /// Each speaker's voice, for those heard alone for at least a second: compare them with
+        /// <see cref="SpeakerVoice.Similarity"/>, or pass them back as <c>knownVoices</c>.
+        /// </summary>
+        public IReadOnlyList<SpeakerVoice> Voices { get; init; } = Array.Empty<SpeakerVoice>();
+
         internal Diarization(IReadOnlyList<SpeakerTurn> turns, int speakers, float durationSecs)
         {
             Turns = turns;
@@ -75,7 +81,10 @@ namespace Kjarni
                     var t = Marshal.PtrToStructure<Native.KjarniSpeakerTurn>(native.Turns + i * size);
                     turns[i] = new SpeakerTurn(t.Start, t.End, (int)t.Speaker);
                 }
-                return new Diarization(turns, (int)native.Speakers, native.DurationSecs);
+                return new Diarization(turns, (int)native.Speakers, native.DurationSecs)
+                {
+                    Voices = KnownVoiceArrays.Read(native.Voices, native.VoicesLen),
+                };
             }
             finally
             {
@@ -100,17 +109,39 @@ namespace Kjarni
         private IntPtr _handle;
         private bool _disposed;
 
-        /// <summary>Load the model, downloading it (about 400 MB) on first use.</summary>
+        /// <summary>Load the models, downloading them (about 480 MB) on first use.</summary>
         /// <param name="maxSpeakers">At most this many speakers, the ones heard longest; speech the model gives to anyone else goes to the kept speaker heard nearest it.</param>
         /// <param name="quiet">Suppress download progress.</param>
-        public Diarizer(int? maxSpeakers = null, bool quiet = false)
+        /// <param name="numSpeakers">Exactly this many speakers, for a recording known to have that many: when too few are heard, voices are told apart by their sound and split. Not with <paramref name="maxSpeakers"/>.</param>
+        /// <param name="knownVoices">Names for voices, each embedding from an earlier <see cref="SpeakerVoice.Embedding"/>; a speaker whose voice matches one gets its name in <see cref="SpeakerVoice.Name"/>.</param>
+        public Diarizer(
+            int? maxSpeakers = null,
+            bool quiet = false,
+            int? numSpeakers = null,
+            IReadOnlyDictionary<string, float[]>? knownVoices = null)
         {
             if (maxSpeakers is < 1)
                 throw new ArgumentOutOfRangeException(nameof(maxSpeakers), "maxSpeakers must be at least 1");
+            if (numSpeakers is < 1)
+                throw new ArgumentOutOfRangeException(nameof(numSpeakers), "numSpeakers must be at least 1");
             var config = Native.kjarni_diarizer_config_default();
             config.MaxSpeakers = (UIntPtr)(maxSpeakers ?? 0);
             config.Quiet = quiet ? 1 : 0;
+            config.NumSpeakers = (UIntPtr)(numSpeakers ?? 0);
+            using var known = new KnownVoiceArrays(knownVoices, nameof(knownVoices));
+            config.KnownVoiceNames = known.Names;
+            config.KnownVoiceEmbeddings = known.Embeddings;
+            config.KnownVoicesLen = known.Count;
             Native.CheckError(Native.kjarni_diarizer_new(ref config, out _handle));
+        }
+
+        /// <summary>
+        /// The 0.9.4 signature, for programs built against it. Both arguments are required here, so a
+        /// call that leaves either out uses the constructor above.
+        /// </summary>
+        public Diarizer(int? maxSpeakers, bool quiet)
+            : this(maxSpeakers, quiet, null, null)
+        {
         }
 
         /// <summary>Who speaks when in an audio file (WAV, MP3, FLAC, OGG and others).</summary>

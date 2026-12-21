@@ -580,8 +580,21 @@ pub enum Commands {
         #[arg(long, value_name = "N")]
         max_speakers: Option<usize>,
 
+        /// Exactly this many speakers, for a recording known to have that
+        /// many: fewer voices are kept as --max-speakers does, and when too
+        /// few are heard, voices are told apart by their sound and split,
+        /// past the diarizer's 8 too
+        #[arg(long, value_name = "N", conflicts_with = "max_speakers")]
+        num_speakers: Option<usize>,
+
+        /// Name speakers after known voices: a JSON file of
+        /// `[{"name": ..., "embedding": [...]}]`, or earlier `--format json`
+        /// output with names filled in under "voices"
+        #[arg(long, value_name = "FILE")]
+        known_voices: Option<String>,
+
         /// Output format: text, json (speakers numbered from 0, as in the
-        /// API) or rttm
+        /// API, and each speaker's voice embedding) or rttm
         #[arg(short, long, default_value = "text")]
         format: String,
 
@@ -2536,11 +2549,14 @@ mod tests {
             Commands::Diarize {
                 file,
                 max_speakers,
+                num_speakers,
+                known_voices,
                 format,
                 quiet,
             } => {
                 assert_eq!(file, "meeting.wav");
                 assert_eq!(max_speakers, None);
+                assert_eq!((num_speakers, known_voices), (None, None));
                 assert_eq!(format, "text");
                 assert!(!quiet);
             }
@@ -2566,6 +2582,22 @@ mod tests {
             }
             _ => panic!("Expected Diarize command"),
         }
+        let cli = parse_args(&["diarize", "meeting.wav", "--num-speakers", "10"]).unwrap();
+        match cli.command {
+            Commands::Diarize { num_speakers, .. } => assert_eq!(num_speakers, Some(10)),
+            _ => panic!("Expected Diarize command"),
+        }
+        assert!(
+            parse_args(&[
+                "diarize",
+                "a.wav",
+                "--num-speakers",
+                "2",
+                "--max-speakers",
+                "2"
+            ])
+            .is_err()
+        );
     }
 
     #[test]

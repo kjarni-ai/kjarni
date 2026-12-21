@@ -565,6 +565,24 @@ typedef struct KjarniDiarizerConfig {
    * Non-zero suppresses download progress.
    */
   int32_t quiet;
+  /**
+   * Exactly this many speakers, for a recording known to have that many:
+   * fewer are kept as `max_speakers` does, and when too few are heard,
+   * voices are told apart by their embeddings and split. 0 for as many as
+   * are heard. Not with `max_speakers`.
+   */
+  uintptr_t num_speakers;
+  /**
+   * `known_voices_len` names to give speakers whose voices match, as in
+   * `KjarniTranscriberConfig`. Null when `known_voices_len` is 0.
+   */
+  const char *const *known_voice_names;
+  /**
+   * `known_voices_len` embeddings of `KJARNI_VOICE_EMBEDDING_DIM` numbers
+   * each, one after another.
+   */
+  const float *known_voice_embeddings;
+  uintptr_t known_voices_len;
 } KjarniDiarizerConfig;
 
 /**
@@ -581,6 +599,31 @@ typedef struct KjarniSpeakerTurn {
    */
   uintptr_t speaker;
 } KjarniSpeakerTurn;
+
+/**
+ * A speaker's voice in a transcript. `name` is owned by the enclosing
+ * [`KjarniTranscription`].
+ */
+typedef struct KjarniSpeakerVoice {
+  /**
+   * The speaker, as numbered in segments and words.
+   */
+  int32_t speaker;
+  /**
+   * Seconds of the speaker's speech, heard alone, the embedding was taken
+   * from.
+   */
+  float speech_secs;
+  /**
+   * The known voice it matched, or null.
+   */
+  char *name;
+  /**
+   * ECAPA-TDNN's numbers for the voice; compare two with
+   * [`kjarni_voice_similarity`].
+   */
+  float embedding[KJARNI_VOICE_EMBEDDING_DIM];
+} KjarniSpeakerVoice;
 
 /**
  * Who speaks when. Free with [`kjarni_diarization_free`].
@@ -600,6 +643,11 @@ typedef struct KjarniDiarization {
    * The recording's length in seconds.
    */
   float duration_secs;
+  /**
+   * Each speaker's voice, for those heard alone for at least a second.
+   */
+  struct KjarniSpeakerVoice *voices;
+  uintptr_t voices_len;
 } KjarniDiarization;
 
 /**
@@ -1260,31 +1308,6 @@ typedef struct KjarniTranscriptionWord {
    */
   uintptr_t segment;
 } KjarniTranscriptionWord;
-
-/**
- * A speaker's voice in a transcript. `name` is owned by the enclosing
- * [`KjarniTranscription`].
- */
-typedef struct KjarniSpeakerVoice {
-  /**
-   * The speaker, as numbered in segments and words.
-   */
-  int32_t speaker;
-  /**
-   * Seconds of the speaker's speech, heard alone, the embedding was taken
-   * from.
-   */
-  float speech_secs;
-  /**
-   * The known voice it matched, or null.
-   */
-  char *name;
-  /**
-   * ECAPA-TDNN's numbers for the voice; compare two with
-   * [`kjarni_voice_similarity`].
-   */
-  float embedding[KJARNI_VOICE_EMBEDDING_DIM];
-} KjarniSpeakerVoice;
 
 /**
  * A transcript. Free with [`kjarni_transcription_free`].

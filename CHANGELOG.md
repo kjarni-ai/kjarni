@@ -15,6 +15,10 @@
   words and voices, and `--known-voices FILE` reads names back from one. In C
   the transcript's `voices` and `kjarni_voice_similarity`, and the config's
   `known_voice_names` and `known_voice_embeddings`; the same in every binding.
+  The diarizer on its own gives the same: `Diarization` has `voices`,
+  `DiarizerBuilder::known_voices` names them, `kjarni diarize --format json`
+  prints them and takes `--known-voices FILE`, and the server's
+  `/v1/audio/diarizations` and `verbose_json` transcripts return them.
 
 - **An exact number of speakers** (#323). `num_speakers(n)`,
   `--num-speakers N`, the server's `num_speakers` field and `num_speakers` in
@@ -24,11 +28,15 @@
   until there are `n`, past the diarizer's 8 too. On LibriSpeech mixes of 3
   and 5 speakers the diarizer was already right; on two of 10 speakers, where
   it hears 8, words given the right speaker went from 78.2% to 80.0% and from
-  82.8% to 87.7%. Live transcription takes `n` as the most speakers.
+  82.8% to 87.7%. Live transcription takes `n` as the most speakers. The
+  diarizer on its own takes it too: `DiarizerBuilder::num_speakers`,
+  `kjarni diarize --num-speakers N` and `num_speakers` on
+  `/v1/audio/diarizations`.
 
 - **C structs grew at the end.** `KjarniTranscriberConfig` (now 88 bytes;
   `num_speakers` fills what was padding) and `KjarniTranscription` (now 72
-  bytes): a C or C++ program must be recompiled against the new header.
+  bytes), `KjarniDiarizerConfig` (now 48) and `KjarniDiarization` (now 48): a
+  C or C++ program must be recompiled against the new header.
 
 ## 0.9.4
 

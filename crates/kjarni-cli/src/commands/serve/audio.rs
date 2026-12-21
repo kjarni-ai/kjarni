@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use kjarni::speaker::SpeakOptions;
 use kjarni::transcriber::{Task, TranscriptionResult};
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::AppState;
 use super::error::{ApiError, ApiJson};
@@ -202,6 +202,9 @@ pub fn render(result: &TranscriptionResult, format: Format, task: Task, words: b
                     .collect();
                 body["words"] = json!(words);
             }
+            if !result.voices.is_empty() {
+                body["voices"] = voices(&result.voices);
+            }
             Json(body).into_response()
         }
     }
@@ -324,6 +327,7 @@ pub async fn diarizations(
     let bad_form =
         |e: axum::extract::multipart::MultipartError| ApiError::bad_request(e.body_text());
     let (mut file, mut max_speakers, mut rttm) = (None, None, false);
+    let mut num_speakers = None;
     while let Some(field) = form.next_field().await.map_err(bad_form)? {
         match field.name().unwrap_or_default() {
             "file" => {
@@ -333,6 +337,12 @@ pub async fn diarizations(
             "max_speakers" => {
                 max_speakers = Some(count(
                     "max_speakers",
+                    &field.text().await.map_err(bad_form)?,
+                )?)
+            }
+            "num_speakers" => {
+                num_speakers = Some(count(
+                    "num_speakers",
                     &field.text().await.map_err(bad_form)?,
                 )?)
             }
@@ -364,7 +374,9 @@ pub async fn diarizations(
         .diarizer()
         .await?
         .with_max_speakers(max_speakers)
-        .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?;
+        .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?
+        .with_num_speakers(num_speakers)
+        .map_err(|e| ApiError::invalid("num_speakers", e.to_string()))?;
 
     let result = tokio::task::spawn_blocking(move || {
         let mut temp = tempfile::Builder::new()
@@ -400,8 +412,24 @@ pub async fn diarizations(
         "duration": result.duration_secs,
         "speakers": result.speakers,
         "segments": segments,
+        "voices": voices(&result.voices),
     }))
     .into_response())
+}
+
+/// Speakers' voices: speaker, name, seconds of speech and embedding.
+fn voices(voices: &[kjarni::transcriber::SpeakerVoice]) -> Value {
+    voices
+        .iter()
+        .map(|v| {
+            json!({
+                "speaker": v.speaker,
+                "name": v.name,
+                "speech_secs": v.speech_secs,
+                "embedding": v.embedding,
+            })
+        })
+        .collect()
 }
 
 /// A `response_format` `/v1/audio/speech` can give. MP3, Opus, AAC and FLAC

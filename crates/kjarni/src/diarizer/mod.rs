@@ -11,7 +11,9 @@
 //!
 //! The model is Nemotron 3 Diarization, the one
 //! [`TranscriberBuilder::speakers`](crate::transcriber::TranscriberBuilder::speakers)
-//! uses. It tells up to 8 voices apart.
+//! uses. It tells up to 8 voices apart; [`DiarizerBuilder::num_speakers`]
+//! splits voices past that. Each speaker's voice comes back too, to recognise
+//! them in another recording.
 
 use std::fmt::Write as _;
 use std::path::Path;
@@ -25,6 +27,7 @@ use crate::transcriber::{
     DIARIZER_SAMPLE_RATE, TranscriberError, TranscriberResult, failed_or_cancelled,
     resample_linear, validate_audio_path,
 };
+use crate::transcriber::{KnownVoice, SpeakerVoice};
 
 #[cfg(test)]
 mod tests;
@@ -49,6 +52,10 @@ pub struct Diarization {
     pub speakers: usize,
     /// The recording's length in seconds.
     pub duration_secs: f32,
+    /// Each speaker's voice, for those heard alone for at least a second:
+    /// compare them across recordings with
+    /// [`voice_similarity`](crate::transcriber::voice_similarity).
+    pub voices: Vec<SpeakerVoice>,
 }
 
 impl Diarization {
@@ -79,6 +86,8 @@ impl Diarization {
 #[derive(Debug, Clone, Default)]
 pub struct DiarizerBuilder {
     max_speakers: Option<usize>,
+    num_speakers: Option<usize>,
+    known_voices: Vec<KnownVoice>,
     quiet: bool,
 }
 
@@ -88,6 +97,25 @@ impl DiarizerBuilder {
     /// it in time.
     pub fn max_speakers(mut self, n: usize) -> Self {
         self.max_speakers = Some(n);
+        self
+    }
+
+    /// Exactly `n` speakers, for a recording known to have that many: with
+    /// too many voices heard, the `n` heard longest are kept as
+    /// [`max_speakers`](Self::max_speakers) does; with too few, voices are
+    /// told apart by their sound and split, past the model's 8 too. Not with
+    /// `max_speakers`.
+    pub fn num_speakers(mut self, n: usize) -> Self {
+        self.num_speakers = Some(n);
+        self
+    }
+
+    /// Voices to recognise: a speaker whose voice matches one gets its name in
+    /// [`SpeakerVoice::name`], as
+    /// [`TranscriberBuilder::known_voices`](crate::transcriber::TranscriberBuilder::known_voices)
+    /// does.
+    pub fn known_voices(mut self, voices: Vec<KnownVoice>) -> Self {
+        self.known_voices = voices;
         self
     }
 
@@ -104,8 +132,16 @@ impl DiarizerBuilder {
                 "max_speakers must be at least 1".into(),
             ));
         }
+        crate::transcriber::validation::validate_num_speakers(
+            true,
+            self.max_speakers,
+            self.num_speakers,
+        )?;
+        crate::transcriber::validation::validate_known_voices(&self.known_voices)?;
         let mut diarizer = Diarizer::load(self.quiet).await?;
         diarizer.max_speakers = self.max_speakers;
+        diarizer.num_speakers = self.num_speakers;
+        diarizer.known_voices = std::sync::Arc::new(self.known_voices);
         Ok(diarizer)
     }
 }
@@ -130,10 +166,34 @@ impl Diarizer {
                 "max_speakers must be at least 1".into(),
             ));
         }
+        crate::transcriber::validation::validate_num_speakers(true, n, self.num_speakers)?;
         Ok(Diarizer {
-            model: self.model.clone(),
-            encoder: self.encoder.clone(),
             max_speakers: n,
+            ..self.clone()
+        })
+    }
+
+    /// Exactly this many speakers, if set.
+    pub fn num_speakers(&self) -> Option<usize> {
+        self.num_speakers
+    }
+
+    /// This diarizer naming exactly `n` speakers, or as many as it hears for
+    /// `None`, sharing its models, as [`DiarizerBuilder::num_speakers`] does.
+    pub fn with_num_speakers(&self, n: Option<usize>) -> TranscriberResult<Diarizer> {
+        crate::transcriber::validation::validate_num_speakers(true, self.max_speakers, n)?;
+        Ok(Diarizer {
+            num_speakers: n,
+            ..self.clone()
+        })
+    }
+
+    /// This diarizer naming the speakers whose voices match `voices`.
+    pub fn with_known_voices(&self, voices: Vec<KnownVoice>) -> TranscriberResult<Diarizer> {
+        crate::transcriber::validation::validate_known_voices(&voices)?;
+        Ok(Diarizer {
+            known_voices: std::sync::Arc::new(voices),
+            ..self.clone()
         })
     }
 
@@ -173,14 +233,18 @@ impl Diarizer {
             .model
             .speaker_probabilities(&audio)
             .map_err(failed_or_cancelled)?;
-        let probs = match self.max_speakers {
+        let probs = match self.num_speakers.or(self.max_speakers) {
             Some(n) => fold_speakers(probs, n),
             None => probs,
         };
-        Ok(diarization(
-            &probs,
-            samples.len() as f32 / sample_rate as f32,
-        ))
+        let probs = match self.num_speakers {
+            Some(n) => crate::transcriber::voices::split_speakers(&self.encoder, probs, &audio, n)?,
+            None => probs,
+        };
+        let (mut d, order) = diarization(&probs, samples.len() as f32 / sample_rate as f32);
+        d.voices = crate::transcriber::voices::voices(&self.encoder, &probs, &audio, &order)?;
+        crate::transcriber::voices::name_voices(&mut d.voices, &self.known_voices);
+        Ok(d)
     }
 }
 
@@ -228,8 +292,9 @@ fn fold_speakers(probs: Array2<f32>, n: usize) -> Array2<f32> {
 }
 
 /// The turns in `probs`, `[frames, speakers]` at 100 frames a second,
-/// speakers renumbered in the order they are first heard.
-fn diarization(probs: &Array2<f32>, duration_secs: f32) -> Diarization {
+/// speakers renumbered in the order they are first heard, and the column of
+/// `probs` for each in that order.
+fn diarization(probs: &Array2<f32>, duration_secs: f32) -> (Diarization, Vec<usize>) {
     let segments = kjarni_models::models::nemotron_diarization::segments(&probs.view(), ACTIVE);
     let mut order: Vec<usize> = Vec::new();
     let mut turns: Vec<SpeakerTurn> = segments
@@ -250,9 +315,11 @@ fn diarization(probs: &Array2<f32>, duration_secs: f32) -> Diarization {
         })
         .collect();
     turns.sort_by(|a, b| a.start.total_cmp(&b.start).then(a.speaker.cmp(&b.speaker)));
-    Diarization {
+    let d = Diarization {
         turns,
         speakers: order.len(),
         duration_secs,
-    }
+        voices: Vec::new(),
+    };
+    (d, order)
 }

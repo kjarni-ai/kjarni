@@ -1078,6 +1078,25 @@ void test_diarizer() {
     if (!one) { ok(false, "a limited diarizer loads"); return; }
     auto single = one->diarize_file(flac);
     ok(single.has_value() && single->speakers == 1, "a limit of one names one speaker");
+
+    const auto wav = (repo_root() / "crates/kjarni/tests/fixtures/speech.wav").string();
+    auto alone = d->diarize_file(wav);
+    ok(alone.has_value() && alone->voices.size() == 1, "one voice in speech.wav");
+    if (alone && alone->voices.size() == 1) {
+        auto named = kjarni::Diarizer::create({.known_voices = {{"Kennedy", alone->voices[0].embedding}}});
+        auto heard = named ? named->diarize_file(flac) : kjarni::Result<kjarni::Diarization>{};
+        ok(heard.has_value() && heard->voices.size() == 2 && heard->voices[0].name == "Kennedy" &&
+               !heard->voices[1].name,
+           "a known voice names Kennedy in another recording");
+    }
+    auto three = kjarni::Diarizer::create({.num_speakers = 3});
+    auto split = three ? three->diarize_file(flac) : kjarni::Result<kjarni::Diarization>{};
+    const float secs[] = {12.32f, 13.81f, 1.5f};
+    bool close = split.has_value() && split->speakers == 3 && split->voices.size() == 3;
+    for (std::size_t i = 0; close && i < 3; ++i) close = std::abs(split->voices[i].speech_secs - secs[i]) < 0.05f;
+    ok(close, "an exact count of three splits a third voice off");
+    auto both = kjarni::Diarizer::create({.max_speakers = 2, .num_speakers = 2});
+    ok(!both.has_value(), "num_speakers with max_speakers is refused");
 }
 
 // ─── Voice detector ──────────────────────────────────────────────

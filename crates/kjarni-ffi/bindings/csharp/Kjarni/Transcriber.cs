@@ -314,26 +314,10 @@ namespace Kjarni
             config.Speakers = speakers ? 1 : 0;
             config.MaxSpeakers = maxSpeakers;
             config.NumSpeakers = numSpeakers;
-            var known = knownVoices ?? new Dictionary<string, float[]>();
-            var names = new IntPtr[known.Count];
-            var numbers = new float[known.Count * SpeakerVoice.EmbeddingDim];
-            int k = 0;
-            foreach (var (name, embedding) in known)
-            {
-                if (embedding == null || embedding.Length != SpeakerVoice.EmbeddingDim)
-                    throw new ArgumentException(
-                        $"the voice \"{name}\" needs {SpeakerVoice.EmbeddingDim} numbers", nameof(knownVoices));
-                Array.Copy(embedding, 0, numbers, k * SpeakerVoice.EmbeddingDim, SpeakerVoice.EmbeddingDim);
-                names[k++] = Native.Utf8OrNull(name);
-            }
-            var namesPin = GCHandle.Alloc(names, GCHandleType.Pinned);
-            var numbersPin = GCHandle.Alloc(numbers, GCHandleType.Pinned);
-            config.KnownVoicesLen = (UIntPtr)known.Count;
-            if (known.Count > 0)
-            {
-                config.KnownVoiceNames = namesPin.AddrOfPinnedObject();
-                config.KnownVoiceEmbeddings = numbersPin.AddrOfPinnedObject();
-            }
+            using var known = new KnownVoiceArrays(knownVoices, nameof(knownVoices));
+            config.KnownVoiceNames = known.Names;
+            config.KnownVoiceEmbeddings = known.Embeddings;
+            config.KnownVoicesLen = known.Count;
 
             var modelPtr = Native.Utf8OrNull(model);
             var languagePtr = Native.Utf8OrNull(language);
@@ -353,9 +337,6 @@ namespace Kjarni
                 Marshal.FreeCoTaskMem(languagePtr);
                 Marshal.FreeCoTaskMem(modelPathPtr);
                 Marshal.FreeCoTaskMem(promptPtr);
-                foreach (var name in names) Marshal.FreeCoTaskMem(name);
-                namesPin.Free();
-                numbersPin.Free();
             }
         }
 
@@ -570,17 +551,9 @@ namespace Kjarni
                         Words = words[i],
                     };
                 }
-                var voices = new SpeakerVoice[(int)raw.VoicesLen];
-                var voiceSize = Marshal.SizeOf<Native.KjarniSpeakerVoice>();
-                for (int i = 0; i < voices.Length; i++)
-                {
-                    var v = Marshal.PtrToStructure<Native.KjarniSpeakerVoice>(IntPtr.Add(raw.Voices, i * voiceSize));
-                    voices[i] = new SpeakerVoice(
-                        v.Speaker, v.Embedding, v.SpeechSecs, v.Name == IntPtr.Zero ? null : PtrToString(v.Name));
-                }
                 return new Transcript(PtrToString(raw.Text), PtrToString(raw.Language), raw.DurationSecs, segments)
                 {
-                    Voices = voices,
+                    Voices = KnownVoiceArrays.Read(raw.Voices, raw.VoicesLen),
                 };
             }
             finally
@@ -755,6 +728,72 @@ namespace Kjarni
         {
             if (_handle == IntPtr.Zero)
                 throw new ObjectDisposedException(nameof(LiveTranscription));
+        }
+    }
+
+    /// <summary>Known voices as the C arrays the library reads, pinned until disposed.</summary>
+    internal sealed class KnownVoiceArrays : IDisposable
+    {
+        private readonly IntPtr[] _names;
+        private GCHandle _namesPin;
+        private GCHandle _numbersPin;
+
+        internal IntPtr Names { get; }
+        internal IntPtr Embeddings { get; }
+        internal UIntPtr Count { get; }
+
+        internal KnownVoiceArrays(IReadOnlyDictionary<string, float[]>? voices, string paramName)
+        {
+            var known = voices ?? new Dictionary<string, float[]>();
+            _names = new IntPtr[known.Count];
+            var numbers = new float[known.Count * SpeakerVoice.EmbeddingDim];
+            int k = 0;
+            try
+            {
+                foreach (var (name, embedding) in known)
+                {
+                    if (embedding == null || embedding.Length != SpeakerVoice.EmbeddingDim)
+                        throw new ArgumentException(
+                            $"the voice \"{name}\" needs {SpeakerVoice.EmbeddingDim} numbers", paramName);
+                    Array.Copy(embedding, 0, numbers, k * SpeakerVoice.EmbeddingDim, SpeakerVoice.EmbeddingDim);
+                    _names[k++] = Native.Utf8OrNull(name);
+                }
+            }
+            catch
+            {
+                foreach (var name in _names) Marshal.FreeCoTaskMem(name);
+                throw;
+            }
+            _namesPin = GCHandle.Alloc(_names, GCHandleType.Pinned);
+            _numbersPin = GCHandle.Alloc(numbers, GCHandleType.Pinned);
+            Count = (UIntPtr)known.Count;
+            if (known.Count > 0)
+            {
+                Names = _namesPin.AddrOfPinnedObject();
+                Embeddings = _numbersPin.AddrOfPinnedObject();
+            }
+        }
+
+        /// <summary>The voices in a native array of <paramref name="len"/>.</summary>
+        internal static IReadOnlyList<SpeakerVoice> Read(IntPtr voices, UIntPtr len)
+        {
+            var result = new SpeakerVoice[(int)len];
+            var size = Marshal.SizeOf<Native.KjarniSpeakerVoice>();
+            for (int i = 0; i < result.Length; i++)
+            {
+                var v = Marshal.PtrToStructure<Native.KjarniSpeakerVoice>(IntPtr.Add(voices, i * size));
+                result[i] = new SpeakerVoice(
+                    v.Speaker, v.Embedding, v.SpeechSecs,
+                    v.Name == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(v.Name));
+            }
+            return result;
+        }
+
+        public void Dispose()
+        {
+            foreach (var name in _names) Marshal.FreeCoTaskMem(name);
+            if (_namesPin.IsAllocated) _namesPin.Free();
+            if (_numbersPin.IsAllocated) _numbersPin.Free();
         }
     }
 }

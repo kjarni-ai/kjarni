@@ -398,20 +398,9 @@ class Transcriber:
         config.max_speakers = max_speakers
         config.num_speakers = num_speakers
         if known_voices:
-            names = list(known_voices)
-            numbers = []
-            for name in names:
-                e = list(known_voices[name])
-                if len(e) != VOICE_EMBEDDING_DIM:
-                    raise ValueError(
-                        f"the voice {name!r} has {len(e)} numbers, not {VOICE_EMBEDDING_DIM}"
-                    )
-                numbers += e
-            self._known_names = (c_char_p * len(names))(*(n.encode("utf-8") for n in names))
-            self._known_numbers = (c_float * len(numbers))(*numbers)
-            config.known_voice_names = self._known_names
-            config.known_voice_embeddings = self._known_numbers
-            config.known_voices_len = len(names)
+            self._known = _known_voices(known_voices)
+            (config.known_voice_names, config.known_voice_embeddings,
+             config.known_voices_len) = self._known
         config.prompt = encode_or_none(prompt)
         if model:
             config.model_name = model.encode("utf-8")
@@ -545,18 +534,41 @@ class Transcriber:
                 Segment(s.start, s.end, _decode(s.text), speaker(s.speaker), words[i])
                 for i, s in ((i, raw.segments[i]) for i in range(raw.len))
             ]
-            voices = [
-                SpeakerVoice(
-                    v.speaker, list(v.embedding), v.speech_secs,
-                    None if v.name is None else _decode(v.name),
-                )
-                for v in (raw.voices[i] for i in range(raw.voices_len))
-            ]
+            voices = _read_voices(raw.voices, raw.voices_len)
             return Transcript(
                 _decode(raw.text), _decode(raw.language), raw.duration_secs, segments, voices
             )
         finally:
             _lib.kjarni_transcription_free(raw)
+
+
+def _known_voices(known_voices):
+    """Names and embeddings as C arrays, and how many: keep the arrays alive
+    while the library reads them."""
+    names = list(known_voices)
+    numbers = []
+    for name in names:
+        e = list(known_voices[name])
+        if len(e) != VOICE_EMBEDDING_DIM:
+            raise ValueError(
+                f"the voice {name!r} has {len(e)} numbers, not {VOICE_EMBEDDING_DIM}"
+            )
+        numbers += e
+    return (
+        (c_char_p * len(names))(*(n.encode("utf-8") for n in names)),
+        (c_float * len(numbers))(*numbers),
+        len(names),
+    )
+
+
+def _read_voices(voices, n):
+    return [
+        SpeakerVoice(
+            v.speaker, list(v.embedding), v.speech_secs,
+            None if v.name is None else _decode(v.name),
+        )
+        for v in (voices[i] for i in range(n))
+    ]
 
 
 def _float_buffer(samples):

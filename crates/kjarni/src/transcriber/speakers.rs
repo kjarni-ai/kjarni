@@ -28,6 +28,10 @@ pub struct Diarizer {
     /// The most speakers [`Diarizer::diarize_file`] names. A transcriber
     /// takes its own limit.
     pub(crate) max_speakers: Option<usize>,
+    /// Exactly this many speakers for [`Diarizer::diarize_file`].
+    pub(crate) num_speakers: Option<usize>,
+    /// Voices [`Diarizer::diarize_file`] names speakers after.
+    pub(crate) known_voices: Arc<Vec<super::KnownVoice>>,
 }
 
 impl Diarizer {
@@ -44,6 +48,8 @@ impl Diarizer {
             model: Arc::new(model),
             encoder: Arc::new(encoder),
             max_speakers: None,
+            num_speakers: None,
+            known_voices: Arc::new(Vec::new()),
         })
     }
 }

@@ -1098,6 +1098,10 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         {
             public UIntPtr MaxSpeakers;
             public int Quiet;
+            public UIntPtr NumSpeakers;
+            public IntPtr KnownVoiceNames;
+            public IntPtr KnownVoiceEmbeddings;
+            public UIntPtr KnownVoicesLen;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -1115,6 +1119,8 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public UIntPtr Len;
             public UIntPtr Speakers;
             public float DurationSecs;
+            public IntPtr Voices;
+            public UIntPtr VoicesLen;
         }
 
         [StructLayout(LayoutKind.Sequential)]

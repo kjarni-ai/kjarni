@@ -148,6 +148,9 @@ class SubtitleFormattingTest(unittest.TestCase):
         self.assertEqual(ctypes.sizeof(t.KjarniTranscription), 72)
         self.assertEqual(ctypes.sizeof(t.KjarniTranscriberConfig), 88)
         self.assertEqual(ctypes.sizeof(t.KjarniSpeakerVoice), 784)
+        from kjarni import diarizer as d
+        self.assertEqual(ctypes.sizeof(d.KjarniDiarizerConfig), 48)
+        self.assertEqual(ctypes.sizeof(d.KjarniDiarization), 48)
         self.assertEqual(t.KjarniTranscriberConfig.num_speakers.offset, 60)
 
     def test_cues_name_their_speaker(self):
@@ -273,9 +276,26 @@ class DiarizerTest(unittest.TestCase):
         self.assertEqual(one.speakers, 1)
         self.assertTrue(all(t.speaker == 0 for t in one.turns))
 
+    def test_voices_name_speakers_and_an_exact_count_splits_them(self):
+        alone = self.diarizer.diarize(SPEECH_WAV)
+        self.assertEqual(len(alone.voices), 1)
+        named = Diarizer(
+            quiet=True, known_voices={"Kennedy": alone.voices[0].embedding}
+        ).diarize(TWO_SPEAKERS)
+        self.assertEqual([v.name for v in named.voices], ["Kennedy", None])
+        three = Diarizer(num_speakers=3, quiet=True).diarize(TWO_SPEAKERS)
+        self.assertEqual(three.speakers, 3)
+        for voice, secs in zip(three.voices, [12.32, 13.81, 1.5]):
+            self.assertAlmostEqual(voice.speech_secs, secs, delta=0.05)
+        self.assertEqual(len(three.voices), 3)
+
     def test_bad_input(self):
         with self.assertRaises(ValueError):
             Diarizer(max_speakers=0)
+        with self.assertRaises(ValueError):
+            Diarizer(num_speakers=0)
+        with self.assertRaises(KjarniException):
+            Diarizer(num_speakers=2, max_speakers=2, quiet=True)
         with self.assertRaises(KjarniException):
             self.diarizer.diarize("/no/such/file.wav")
 

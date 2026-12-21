@@ -75,9 +75,9 @@ pub async fn run(
         // Refuse before the loader starts uploading; an out-of-VRAM upload loses
         // the device and takes the terminal with it.
         if model_path.is_none()
-            && let Some(mt) = kjarni::ModelType::from_cli_name(model)
+            && let Ok((mt, build)) = kjarni::registry::resolve_model_build(model, gguf)
         {
-            super::util::check_gpu_capacity(mt, gguf, placement)?;
+            super::util::check_gpu_capacity(mt, build == kjarni::WeightsBuild::Gguf, placement)?;
         }
         if let Some(free) = super::util::free_vram_bytes() {
             builder = builder.free_memory(free);
@@ -122,7 +122,7 @@ pub async fn run(
     if !quiet {
         println!(
             "{}",
-            format_welcome_message(chat.model_name(), &format!("{:?}", chat.device()))
+            format_welcome_message(&chat.weights().describe(), &format!("{:?}", chat.device()))
         );
     }
 
@@ -158,6 +158,7 @@ pub async fn run(
         convo.push_user(input);
 
         // Get the stream
+        let mut speed = super::util::ReplySpeed::start();
         let stream_result = convo.stream_next().await;
 
         let mut stream = match stream_result {
@@ -174,6 +175,7 @@ pub async fn run(
         while let Some(token_result) = stream.next().await {
             match token_result {
                 Ok(text) => {
+                    speed.token();
                     let out = printer.push(&text);
                     print!("{}{}", out.reasoning.dimmed(), out.answer);
                     stdout.flush()?;
@@ -196,7 +198,12 @@ pub async fn run(
             convo.push_assistant(full_response.trim());
         }
 
-        print!("{}", after_reply(interactive));
+        // The speed goes to stderr between the reply and the next prompt.
+        let after = after_reply(interactive);
+        print!("{}", &after[..1]);
+        stdout.flush()?;
+        speed.report(quiet);
+        print!("{}", &after[1..]);
     }
 
     if !quiet {

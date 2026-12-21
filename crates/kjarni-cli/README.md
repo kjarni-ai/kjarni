@@ -177,6 +177,32 @@ translates, and a Whisper or Qwen3-ASR folder transcribes. Weights may be safete
 
 ---
 
+## Pronunciation
+
+### Word to IPA
+```bash
+kjarni pronounce --lang eng-us barbecued       # ˈbɑɹbɪkˌjud
+kjarni pronounce --lang ice þjóðvegur          # θjouðvɛːɣʏr
+```
+
+`byt5-g2p` is CharsiuG2P's model for about 100 languages, and `--lang` takes its
+codes: `eng-us`, `eng-uk`, `ice`, `ger`, `fra`, `spa` and so on, with or without
+angle brackets. Decoding is greedy, so the IPA is what transformers gives with one beam.
+
+### Several words
+```bash
+kjarni pronounce -q --lang eng-us tomato library
+# tomato	toʊˈmɑtoʊ
+# library	ˈɫaɪbɹɛˌɹi
+cat words.txt | kjarni pronounce -q --lang ger --format jsonl
+```
+
+Words on stdin go one per line. `--format` is `text`, `json` or `jsonl`, and
+`--model-path` loads a ByT5 grapheme-to-phoneme model from a folder instead of the
+registry.
+
+---
+
 ## Text Encoding (Embeddings)
 
 ### Encode text
@@ -357,12 +383,25 @@ curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@meeting.mp3 \
   -F response_format=verbose_json -F speakers=true -F "timestamp_granularities[]=word"
 ```
 
+`/v1/audio/diarizations` says who speaks when without a transcript. It takes
+the same upload, with `max_speakers=N` and `response_format` `json` (each turn's
+`start`, `end` and `speaker`, 0 for the first voice heard) or `rttm`.
+`kjarni diarize meeting.wav` does the same from the command line, with
+`--format json` or `--format rttm`.
+
+```bash
+curl http://127.0.0.1:8080/v1/audio/diarizations -F file=@meeting.mp3 -F response_format=rttm
+```
+
 `/v1/audio/live` transcribes audio as it arrives, over a WebSocket, with
-`kyutai-stt-1b-en-fr`. Send binary messages of mono samples, 16-bit
-(`encoding=pcm_s16le`, the default) or 32-bit float (`pcm_f32le`), at the
-query's `sample_rate` (default 16000). Each word comes back as
-`{"type":"word","text":"Ask","start":3.12}`, about half a second after it is
-spoken. Send `{"type":"finish"}` for the remaining words and
+`kyutai-stt-1b-en-fr` unless `model` names another. Send binary messages of
+mono samples, 16-bit (`encoding=pcm_s16le`, the default) or 32-bit float
+(`pcm_f32le`), at the query's `sample_rate` (default 16000). Each word comes
+back as `{"type":"word","text":"Ask","start":3.12}`, about half a second
+after it is spoken with Kyutai. Whisper and Qwen3-ASR settle words a few
+seconds behind and send what they hear before that as
+`{"type":"tentative","words":[{"text":"what","start":3.4}]}`, which replaces
+the last such message. Send `{"type":"finish"}` for the remaining words and
 `{"type":"done"}`. Many clients share one model, stepped together; on the GPU
 `--live-streams N` (default 4) sets how many at once, each about 200 MB of
 GPU memory, and a client past that gets HTTP 503. With `--api-key`, send the

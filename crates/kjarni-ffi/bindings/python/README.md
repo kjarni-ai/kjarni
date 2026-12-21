@@ -175,6 +175,35 @@ for e in ner.recognize("Sarah Connor met Apple's CEO in San Francisco on Tuesday
 such as `vesteinn/IceBERT-ner` for Icelandic. The entities are those transformers'
 `pipeline("ner")` gives, and `text[e.start:e.end] == e.text`.
 
+## Pronunciation
+
+```python
+from kjarni import Pronouncer
+
+p = Pronouncer()  # byt5-g2p, CharsiuG2P's model for about 100 languages
+print(p.pronounce("barbecued", "eng-us"))                  # ˈbɑɹbɪkˌjud
+print(p.pronounce_batch(["þjóðvegur", "Reykjavík"], "ice"))  # ['θjouðvɛːɣʏr', 'reiːcaviːk']
+```
+
+The language is a CharsiuG2P code, such as `eng-us`, `eng-uk`, `ice`, `ger`, `fra`
+or `spa`. Decoding is greedy, so the IPA is what transformers gives with one beam.
+
+## Text to speech
+
+```python
+from kjarni import Speaker
+
+s = Speaker()  # kokoro-82m, af_heart by default
+speech = s.speak("Hello from Kjarni.")
+speech.save("hello.wav")
+print(speech.duration)
+```
+
+`a…` voices speak American English and `b…` British; `s.voices` lists them all, and
+`s.phonemes(text)` shows what Kokoro reads. Voices in other languages speak
+`s.speak_phonemes(...)`, not English text. `s.stream(text)` yields each piece as it
+is made.
+
 ## Indexing and search
 
 For a corpus that outlives the process, `Indexer` builds an on-disk index and
@@ -212,6 +241,21 @@ Sampling settings are keyword arguments: `temperature`, `top_k`, `top_p`, `min_p
 `repetition_penalty`, `max_new_tokens`, `do_sample`, and `seed`, which makes
 sampled output repeat: the same seed, prompt, model and device give the same
 tokens. Return `False` from a stream callback to stop generating.
+
+`output_format` holds the reply to a format the model cannot leave: a JSON Schema as a
+dict, `"json"` for any JSON object, or a `Grammar`:
+
+```python
+import json
+
+schema = {
+    "type": "object",
+    "properties": {"vendor": {"type": "string"}, "amount": {"type": "number"}},
+    "required": ["vendor", "amount"],
+    "additionalProperties": False,
+}
+json.loads(chat.send("Invoice 2291 from Acme, 1,250 EUR", output_format=schema))
+```
 
 ## Speech, summaries, translation and photos
 

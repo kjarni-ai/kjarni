@@ -8,12 +8,16 @@ use tokio::sync::mpsc;
 
 use kjarni_transformers::WgpuContext;
 use kjarni_transformers::models::base::ModelLoadConfig;
-use kjarni_transformers::models::{ModelArchitecture, ModelType};
+use kjarni_transformers::models::{ModelArchitecture, ModelType, WeightsBuild};
+use kjarni_transformers::pipeline::load_build;
 use kjarni_transformers::tensor::DType;
 use kjarni_transformers::traits::Device;
 
 use crate::common::DownloadPolicy;
-use crate::generation::{GenerationOverrides, ResolvedGenerationConfig, resolve_generation_config};
+use crate::generation::{
+    GenerationOverrides, InvalidConstraint, OutputConstraint, ResolvedGenerationConfig,
+    resolve_generation_config,
+};
 use crate::{DecoderGenerator, DecoderLanguageModel, TokenType};
 
 use super::builder::GeneratorBuilder;
@@ -34,6 +38,7 @@ pub struct Generator {
     device: Device,
     context: Option<Arc<WgpuContext>>,
     context_size: crate::context::ContextSize,
+    weights: super::LoadedWeights,
 }
 
 impl Generator {
@@ -82,7 +87,18 @@ impl Generator {
         load_config.quiet |= builder.quiet;
         load_config.multi_token_prediction |= builder.multi_token_prediction;
 
-        let device = builder.device.to_device();
+        let mut device = builder.device.to_device();
+        let fit = if builder.fallback && builder.model_path.is_none() && device == Device::Wgpu {
+            fit_registry_model(&builder.model, &cache_dir, load_config, builder.free_memory)
+        } else {
+            None
+        };
+        if let Some(plan) = &fit {
+            load_config.build = plan.build;
+            if !plan.gpu {
+                device = Device::Cpu;
+            }
+        }
         let context = if device == Device::Wgpu {
             if let Some(ctx) = builder.context.clone() {
                 Some(ctx)
@@ -97,9 +113,7 @@ impl Generator {
             None
         };
 
-        // A quantized request is served from the GGUF, which the loader fetches;
-        // downloading the safetensors here first cost a model's full-precision
-        // size (2.5GB for Llama 3.2 1B) for weights that were never read.
+        // A quantized request is served from the GGUF.
         let wants_gguf = load_config.use_gguf
             || matches!(
                 load_config.target_dtype,
@@ -131,38 +145,26 @@ impl Generator {
                 (model, None, name)
             }
             None => {
-                let model_type = ModelType::from_cli_name(&builder.model)
+                let (model_type, named) = ModelType::parse_name(&builder.model)
                     .ok_or_else(|| GeneratorError::UnknownModel(builder.model.clone()))?;
                 validate_for_generation(model_type)?;
 
-                let is_downloaded = wants_gguf || model_type.is_downloaded(&cache_dir);
-
-                if !is_downloaded {
-                    match builder.download_policy {
-                        DownloadPolicy::Never => {
-                            return Err(GeneratorError::ModelNotDownloaded(builder.model.clone()));
-                        }
-                        DownloadPolicy::IfMissing | DownloadPolicy::Eager => {
-                            if !builder.quiet {
-                                eprintln!("downloading model '{}'...", builder.model);
-                            }
-                            kjarni_transformers::models::download_model_files(
-                                &model_type.cache_dir(&cache_dir),
-                                &model_type.info().paths,
-                                kjarni_transformers::models::registry::WeightsFormat::SafeTensors,
-                                builder.quiet,
-                            )
-                            .await
-                            .map_err(|e| {
-                                GeneratorError::DownloadFailed {
-                                    model: builder.model.clone(),
-                                    source: e,
-                                }
-                            })?;
-                        }
-                    }
+                // A build in the name wins over the load config's.
+                if named != WeightsBuild::Auto {
+                    load_config.build = named;
+                }
+                let model_dir = model_type.cache_dir(&cache_dir);
+                let build = model_type.resolve_build(&model_dir, load_build(&load_config));
+                load_config.build = build;
+                if !model_type.has_build(&model_dir, build)
+                    && builder.download_policy == DownloadPolicy::Never
+                {
+                    return Err(GeneratorError::ModelNotDownloaded(
+                        model_type.build_name(build),
+                    ));
                 }
 
+                // The loader downloads what is missing of `build`.
                 let model =
                     Self::load_model(model_type, &cache_dir, device, context.clone(), load_config)
                         .await
@@ -235,13 +237,19 @@ impl Generator {
             None
         };
 
-        let weights = match (&builder.model_path, model_type) {
-            (Some(path), _) => crate::context::weight_bytes(path, load_config.use_gguf),
-            (None, Some(model_type)) => {
-                crate::context::weight_bytes(&model_type.cache_dir(&cache_dir), wants_gguf)
-            }
-            (None, None) => 0,
+        let loaded = match (&builder.model_path, model_type) {
+            (Some(path), _) => super::LoadedWeights::of_path(path, wants_gguf, device),
+            (None, Some(model_type)) => super::LoadedWeights::of_registry(
+                model_type,
+                &model_type.cache_dir(&cache_dir),
+                load_config.build,
+                device,
+            ),
+            (None, None) => super::LoadedWeights::of_path(std::path::Path::new(""), false, device),
         };
+        let mut loaded = loaded;
+        loaded.fallback = fit.and_then(|plan| plan.reason);
+        let weights = loaded.bytes;
         let facts = crate::context::ContextFacts {
             model_limit: model.context_size(),
             device,
@@ -249,6 +257,7 @@ impl Generator {
             kv_bytes_per_token: model.kv_bytes_per_token(),
             free_memory: builder
                 .free_memory
+                .filter(|_| device == Device::Wgpu)
                 .map(|free| free.saturating_sub(crate::context::gpu_weights_footprint(weights))),
         };
         let context_size = crate::context::choose_context(&facts, builder.context_tokens);
@@ -294,6 +303,7 @@ impl Generator {
             device,
             context,
             context_size,
+            weights: loaded,
         })
     }
 
@@ -411,7 +421,8 @@ impl Generator {
         let stream = self
             .decoder
             .generate_stream(prompt, config.as_ref(), None)
-            .await?;
+            .await
+            .map_err(generation_error)?;
 
         pin_mut!(stream);
 
@@ -464,7 +475,7 @@ impl Generator {
             let stream = match decoder.generate_stream(&prompt, &config, None).await {
                 Ok(s) => s,
                 Err(e) => {
-                    let _ = tx.send(Err(GeneratorError::GenerationFailed(e))).await;
+                    let _ = tx.send(Err(generation_error(e))).await;
                     return;
                 }
             };
@@ -526,6 +537,12 @@ impl Generator {
         self.device
     }
 
+    /// The weights this generator was loaded from: which build, at what
+    /// precision, from where, and on which device.
+    pub fn weights(&self) -> &super::LoadedWeights {
+        &self.weights
+    }
+
     pub fn context_size(&self) -> usize {
         self.decoder.model.context_size()
     }
@@ -539,6 +556,20 @@ impl Generator {
 
     pub fn vocab_size(&self) -> usize {
         self.decoder.model.vocab_size()
+    }
+
+    /// Checks that a reply can be constrained to `constraint`, without
+    /// generating anything: [`GeneratorError::InvalidConfig`] with the reason
+    /// when its JSON schema or grammar is invalid.
+    pub fn check_constraint(&self, constraint: &OutputConstraint) -> GeneratorResult<()> {
+        self.decoder
+            .check_constraint(constraint)
+            .map_err(generation_error)
+    }
+
+    /// What replies are constrained to when a call does not say.
+    pub(crate) fn default_constraint(&self) -> Option<&OutputConstraint> {
+        self.user_overrides.constraint.as_ref()
     }
 
     /// How many tokens `text` is as a prompt to this model, counted the way
@@ -576,6 +607,15 @@ impl Generator {
     }
 }
 
+/// A failed generation as an error: a constraint the grammar engine does not
+/// take is the caller's, and anything else is generation's.
+fn generation_error(e: anyhow::Error) -> GeneratorError {
+    match e.downcast::<InvalidConstraint>() {
+        Ok(invalid) => GeneratorError::InvalidConfig(invalid.to_string()),
+        Err(e) => GeneratorError::GenerationFailed(e),
+    }
+}
+
 #[allow(
     dead_code,
     reason = "not referenced yet; kept until the path that needs it lands"
@@ -601,6 +641,39 @@ pub async fn generate_with_config(
         .await?
         .generate(prompt)
         .await
+}
+
+/// Where registry model `name` runs when it may fall back to fit in free
+/// VRAM, or `None` when that cannot be told: not a registry model, or free
+/// VRAM unknown.
+fn fit_registry_model(
+    name: &str,
+    cache_dir: &std::path::Path,
+    load_config: ModelLoadConfig,
+    free_memory: Option<u64>,
+) -> Option<crate::context::FitPlan> {
+    let (model, named) = ModelType::parse_name(name)?;
+    let mut config = load_config;
+    if named != WeightsBuild::Auto {
+        config.build = named;
+    }
+    let dir = model.cache_dir(cache_dir);
+    let build = model.resolve_build(&dir, load_build(&config));
+    let free = free_memory.or_else(crate::context::free_vram_bytes)?;
+    let bytes = |b: WeightsBuild| {
+        if model.has_build(&dir, b) {
+            crate::context::weight_bytes(&dir, b == WeightsBuild::Gguf)
+        } else {
+            model.build_download_bytes(b)
+        }
+    };
+    Some(crate::context::fit_to_memory(
+        model,
+        build,
+        named != WeightsBuild::Auto,
+        free,
+        bytes,
+    ))
 }
 
 /// Load the decoder in a model folder, its architecture read from its

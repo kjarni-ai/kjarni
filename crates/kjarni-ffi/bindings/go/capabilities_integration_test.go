@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 // skipHeavy skips tests that need a model of several hundred megabytes on CI
@@ -456,9 +457,45 @@ func TestLiveTranscription(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewTranscriber: %v", err)
 	}
-	_, err = whisper.Live(16000)
-	wantCode(t, err, ErrInvalidConfig)
+	heard, err := whisper.Live(rate)
+	if err != nil {
+		t.Fatalf("Live: %v", err)
+	}
+	var finals []string
+	tentativePushes := 0
+	for i := 0; i < len(samples); i += rate / 50 {
+		got, err := heard.Push(samples[i:min(i+rate/50, len(samples))])
+		if err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+		tentative := false
+		for _, w := range got {
+			if w.IsFinal {
+				finals = append(finals, w.Text)
+			} else {
+				tentative = true
+			}
+		}
+		if tentative {
+			tentativePushes++
+		}
+	}
+	heardRest, err := heard.Finish()
+	if err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	for _, w := range heardRest {
+		finals = append(finals, w.Text)
+	}
+	heard.Close()
 	whisper.Close()
+	// whisper-small's final words with the clip pushed 20 ms at a time.
+	if got, want := strings.Join(finals, " "), "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country."; got != want {
+		t.Errorf("Whisper live = %q, want %q", got, want)
+	}
+	if tentativePushes == 0 {
+		t.Error("no push gave tentative words")
+	}
 
 	tr, err := NewTranscriber("kyutai-stt-1b-en-fr", WithQuiet(true))
 	if err != nil {
@@ -508,6 +545,58 @@ func TestLiveTranscription(t *testing.T) {
 	live.Close()
 	if _, err := live.Push(nil); err == nil {
 		t.Error("a closed session accepted a push")
+	}
+}
+
+// With speakers and one voice, every final word is speaker 0, and words wait
+// as not final until the speaker model has heard them.
+func TestLiveSpeakers(t *testing.T) {
+	skipHeavy(t)
+	samples, rate := readWav(t, repoFixture(t, "crates/kjarni/tests/fixtures/speech.wav"))
+	tr, err := NewTranscriber("kyutai-stt-1b-en-fr", WithQuiet(true), WithSpeakers(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+	live, err := tr.Live(rate)
+	if err != nil {
+		t.Fatalf("Live: %v", err)
+	}
+	defer live.Close()
+	var finals []LiveWord
+	waiting := 0
+	block := rate / 50
+	for i := 0; i < len(samples); i += block {
+		got, err := live.Push(samples[i:min(i+block, len(samples))])
+		if err != nil {
+			t.Fatalf("Push: %v", err)
+		}
+		for _, w := range got {
+			if w.IsFinal {
+				finals = append(finals, w)
+			} else {
+				waiting++
+			}
+		}
+	}
+	rest, err := live.Finish()
+	if err != nil {
+		t.Fatalf("Finish: %v", err)
+	}
+	finals = append(finals, rest...)
+	var text []string
+	for _, w := range finals {
+		text = append(text, w.Text)
+		if w.Speaker == nil || *w.Speaker != 0 {
+			t.Errorf("%q has speaker %v, want 0", w.Text, w.Speaker)
+		}
+	}
+	want := "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country."
+	if got := strings.Join(text, " "); got != want {
+		t.Errorf("transcript = %q, want %q", got, want)
+	}
+	if waiting == 0 {
+		t.Error("no word waited for its speaker")
 	}
 }
 
@@ -565,6 +654,101 @@ func TestTranslator(t *testing.T) {
 	defer bare.Close()
 	_, err = bare.Translate("hello")
 	wantCode(t, err, ErrInvalidConfig)
+}
+
+// The IPA is transformers' greedy output on the same checkpoint.
+func TestPronouncer(t *testing.T) {
+	skipHeavy(t)
+	if err := ensureInit(); err != nil {
+		t.Fatal(err)
+	}
+	if _pronouncerNewSym == 0 {
+		t.Skip("this Kjarni library has no kjarni_pronouncer_new")
+	}
+	p, err := NewPronouncer("", WithQuiet(true))
+	if err != nil {
+		t.Fatalf("NewPronouncer: %v", err)
+	}
+	defer p.Close()
+
+	if out, err := p.Pronounce("barbecued", "eng-us"); err != nil || out != "ˈbɑɹbɪkˌjud" {
+		t.Errorf("Pronounce = %q, %v", out, err)
+	}
+	all, err := p.PronounceBatch([]string{"þjóðvegur", "Reykjavík"}, "<ice>")
+	if err != nil || len(all) != 2 || all[0] != "θjouðvɛːɣʏr" || all[1] != "reiːcaviːk" {
+		t.Errorf("PronounceBatch = %q, %v", all, err)
+	}
+	if none, err := p.PronounceBatch(nil, "ice"); err != nil || len(none) != 0 {
+		t.Errorf("PronounceBatch(nil) = %q, %v", none, err)
+	}
+	_, err = p.Pronounce("barbecued", "")
+	wantCode(t, err, ErrInvalidConfig)
+
+	_, err = NewPronouncer("flan-t5-base", WithQuiet(true))
+	wantCode(t, err, ErrInvalidConfig)
+}
+
+func TestIndexSync(t *testing.T) {
+	if _indexerSyncSym == 0 {
+		t.Skip("this Kjarni library has no kjarni_indexer_sync")
+	}
+	docs := t.TempDir()
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(docs, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("cats.txt", "Cats are small carnivorous mammals that purr and chase mice.")
+	write("rust.md", "Rust is a systems programming language focused on memory safety.")
+	write("bread.txt", "Sourdough bread is leavened with a starter of wild yeast.")
+	index := filepath.Join(t.TempDir(), "index")
+
+	idx, err := NewIndexer(testModel, WithQuiet(true), WithExtensions("txt", "md"))
+	if err != nil {
+		t.Fatalf("NewIndexer: %v", err)
+	}
+	defer idx.Close()
+	sync := func() SyncStats {
+		t.Helper()
+		stats, err := idx.Sync(index, []string{docs})
+		if err != nil {
+			t.Fatalf("Sync: %v", err)
+		}
+		return *stats
+	}
+
+	if got, want := sync(), (SyncStats{FilesAdded: 3, ChunksAdded: 3}); got != want {
+		t.Errorf("first sync = %+v, want %+v", got, want)
+	}
+	if got, want := sync(), (SyncStats{FilesUnchanged: 3}); got != want {
+		t.Errorf("sync with nothing changed = %+v, want %+v", got, want)
+	}
+
+	cats := filepath.Join(docs, "cats.txt")
+	write("cats.txt", "Cats sleep most of the day.")
+	later := time.Now().Add(time.Minute)
+	if err := os.Chtimes(cats, later, later); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(docs, "bread.txt")); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := sync(), (SyncStats{FilesUpdated: 1, FilesRemoved: 1, FilesUnchanged: 1, ChunksAdded: 1}); got != want {
+		t.Errorf("sync after a change and a delete = %+v, want %+v", got, want)
+	}
+
+	s, err := NewSearcher(testModel, "", WithQuiet(true))
+	if err != nil {
+		t.Fatalf("NewSearcher: %v", err)
+	}
+	defer s.Close()
+	if gone, err := s.Search(index, "sourdough", Keyword); err != nil || len(gone) != 0 {
+		t.Errorf("deleted file still found: %v, %v", gone, err)
+	}
+	hits, err := s.Search(index, "cats", Keyword)
+	if err != nil || len(hits) != 1 || hits[0].Text != "Cats sleep most of the day." {
+		t.Errorf("changed file = %v, %v; want only its new text", hits, err)
+	}
 }
 
 func TestImageIndex(t *testing.T) {

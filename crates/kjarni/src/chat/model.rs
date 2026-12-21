@@ -4,8 +4,8 @@ use futures::{Stream, StreamExt};
 
 use kjarni_transformers::{ChatTemplate, Conversation, models::ModelType, traits::Device};
 
-use crate::generation::{GenerationOverrides, ResolvedGenerationConfig};
-use crate::generator::{Generator, GeneratorBuilder};
+use crate::generation::{GenerationOverrides, OutputConstraint, ResolvedGenerationConfig};
+use crate::generator::{Generator, GeneratorBuilder, GeneratorError};
 
 use super::builder::ChatBuilder;
 use super::conversation::ChatConversation;
@@ -175,6 +175,7 @@ impl Chat {
         if let Some(tokens) = builder.context_tokens {
             gen_builder = gen_builder.context_tokens(tokens);
         }
+        gen_builder = gen_builder.fallback(builder.fallback);
         if let Some(bytes) = builder.free_memory {
             gen_builder = gen_builder.free_memory(bytes);
         }
@@ -283,6 +284,24 @@ impl Chat {
     /// [`kjarni_transformers::tool_call_constraint`].
     pub fn tool_call_format(&self) -> kjarni_transformers::ToolCallFormat {
         self.chat_template().tool_call_format()
+    }
+
+    /// Checks that a reply can be constrained to `constraint`, without
+    /// generating anything: [`ChatError::InvalidConfig`] with the reason when
+    /// its JSON schema or grammar is invalid.
+    pub fn check_constraint(&self, constraint: &OutputConstraint) -> ChatResult<()> {
+        self.generator
+            .check_constraint(constraint)
+            .map_err(generation_error)
+    }
+
+    /// `overrides` for a reply to `prompt`; see [`constrain_after_thinking`].
+    fn overrides_for(&self, prompt: &str, overrides: &GenerationOverrides) -> GenerationOverrides {
+        constrain_after_thinking(
+            self.reply_prefix(prompt),
+            overrides,
+            self.generator.default_constraint(),
+        )
     }
 
     /// Whether the model's chat template has a format for tools and their
@@ -516,11 +535,12 @@ impl Chat {
         prompt: &str,
         runtime_overrides: &GenerationOverrides,
     ) -> ChatResult<String> {
+        let overrides = self.overrides_for(prompt, runtime_overrides);
         let response = self
             .generator
-            .generate_with_config(prompt, runtime_overrides)
+            .generate_with_config(prompt, &overrides)
             .await
-            .map_err(|e| ChatError::GenerationFailed(e.into()))?;
+            .map_err(generation_error)?;
 
         let prefix = reply_prefix(self.chat_template(), prompt).to_string();
         let mut cleaned = response.trim().to_string();
@@ -542,18 +562,16 @@ impl Chat {
         runtime_overrides: GenerationOverrides,
     ) -> ChatResult<std::pin::Pin<Box<dyn Stream<Item = ChatResult<String>> + Send>>> {
         let prefix = reply_prefix(self.chat_template(), &prompt).to_string();
+        let overrides = self.overrides_for(&prompt, &runtime_overrides);
         let inner_stream = self
             .generator
-            .stream_with_config(&prompt, runtime_overrides)
+            .stream_with_config(&prompt, overrides)
             .await
-            .map_err(|e| ChatError::GenerationFailed(e.into()))?;
+            .map_err(generation_error)?;
 
         // Map GeneratorResult<GeneratedToken> to ChatResult<String>
-        let mapped = inner_stream.map(|result| {
-            result
-                .map(|token| token.text)
-                .map_err(|e| ChatError::GenerationFailed(e.into()))
-        });
+        let mapped =
+            inner_stream.map(|result| result.map(|token| token.text).map_err(generation_error));
 
         let opening = (!prefix.is_empty()).then_some(Ok(prefix));
         Ok(Box::pin(futures::stream::iter(opening).chain(mapped)))
@@ -579,6 +597,12 @@ impl Chat {
         self.generator.device()
     }
 
+    /// The weights this chat was loaded from: which build, at what precision,
+    /// from where, and on which device.
+    pub fn weights(&self) -> &crate::generator::LoadedWeights {
+        self.generator.weights()
+    }
+
     /// Get the context window size.
     pub fn context_size(&self) -> usize {
         self.generator.context_size()
@@ -600,6 +624,33 @@ impl Chat {
     /// For advanced use cases that need direct access.
     pub fn generator(&self) -> &Generator {
         &self.generator
+    }
+}
+
+/// `overrides` for a reply that starts with `prefix`: when that opens a
+/// `<think>` block, the output constraint, the call's own or else `default`,
+/// holds from where the block closes, so the model can still reason first.
+pub(super) fn constrain_after_thinking(
+    prefix: &str,
+    overrides: &GenerationOverrides,
+    default: Option<&OutputConstraint>,
+) -> GenerationOverrides {
+    let mut overrides = overrides.clone();
+    if prefix.starts_with("<think>") {
+        overrides.constraint = overrides
+            .constraint
+            .take()
+            .or_else(|| default.cloned())
+            .map(OutputConstraint::after_thinking);
+    }
+    overrides
+}
+
+/// The generator's error as the chat's: settings it refuses stay the caller's.
+fn generation_error(e: GeneratorError) -> ChatError {
+    match e {
+        GeneratorError::InvalidConfig(reason) => ChatError::InvalidConfig(reason),
+        e => ChatError::GenerationFailed(e.into()),
     }
 }
 

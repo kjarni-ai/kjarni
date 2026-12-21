@@ -5,6 +5,7 @@ import wave
 from _support import GETTYSBURG, PHOTOS, SPEECH_WAV, TWO_SPEAKERS, TempDir, heavy
 from kjarni import (
     CancelToken,
+    Diarizer,
     ImageIndex,
     TranscriptionStage,
     KjarniException,
@@ -217,6 +218,49 @@ class SpeakerTest(unittest.TestCase):
         self.assertIn((" country.", 0), [(w.text, w.speaker) for w in words])
 
 
+# transformers 5.25.1's `extract_speaker_dict` on two_speakers.flac, as
+# (speaker, start, end): Kennedy, a LibriVox reader, then Kennedy again.
+TWO_SPEAKER_TURNS = [
+    (0, 0.32, 2.35), (0, 3.28, 4.77), (0, 5.36, 10.64), (1, 11.75, 13.40),
+    (1, 15.34, 29.00), (0, 29.81, 31.84), (0, 32.79, 34.16), (0, 34.88, 35.00),
+]
+
+
+@heavy
+class DiarizerTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.diarizer = Diarizer(quiet=True)
+
+    def test_turns_match_transformers(self):
+        d = self.diarizer.diarize(TWO_SPEAKERS)
+        self.assertEqual(d.speakers, 2)
+        self.assertAlmostEqual(d.duration, 35.0, delta=0.05)
+        self.assertEqual(len(d.turns), len(TWO_SPEAKER_TURNS))
+        for turn, (speaker, start, end) in zip(d.turns, TWO_SPEAKER_TURNS):
+            self.assertEqual(turn.speaker, speaker)
+            self.assertAlmostEqual(turn.start, start, delta=0.015)
+            self.assertAlmostEqual(turn.end, end, delta=0.015)
+        rttm = d.to_rttm("two_speakers").splitlines()
+        self.assertEqual(len(rttm), len(d.turns))
+        self.assertEqual(rttm[3].split()[:5], ["SPEAKER", "two_speakers", "1", "11.750", "1.650"])
+        self.assertEqual(rttm[3].split()[7], "speaker_2")
+
+    def test_samples_and_a_limit(self):
+        samples, rate = _wav_samples(SPEECH_WAV)
+        self.assertEqual(self.diarizer.diarize_audio(samples, rate),
+                         self.diarizer.diarize_audio(array.array("f", samples), rate))
+        one = Diarizer(max_speakers=1, quiet=True).diarize(TWO_SPEAKERS)
+        self.assertEqual(one.speakers, 1)
+        self.assertTrue(all(t.speaker == 0 for t in one.turns))
+
+    def test_bad_input(self):
+        with self.assertRaises(ValueError):
+            Diarizer(max_speakers=0)
+        with self.assertRaises(KjarniException):
+            self.diarizer.diarize("/no/such/file.wav")
+
+
 @heavy
 class TranscriberTest(unittest.TestCase):
     @classmethod
@@ -239,10 +283,18 @@ class TranscriberTest(unittest.TestCase):
         from_buffer = self.transcriber.transcribe(array.array("f", [0.0] * 8000), 8000)
         self.assertEqual(from_list.text, from_buffer.text)
 
-    def test_live_needs_a_streaming_model(self):
-        with self.assertRaises(KjarniException) as caught:
-            self.transcriber.live(16000)
-        self.assertIn("kyutai-stt-1b-en-fr", str(caught.exception))
+    def test_live_words_come_tentative_then_final(self):
+        samples, rate = _wav_samples(SPEECH_WAV)
+        block = rate // 50
+        finals, tentative_pushes = [], 0
+        with self.transcriber.live(rate) as live:
+            for i in range(0, len(samples), block):
+                got = live.push(array.array("f", samples[i:i + block]))
+                tentative_pushes += any(not w.is_final for w in got)
+                finals += [w for w in got if w.is_final]
+            finals += live.finish()
+        self.assertEqual(" ".join(w.text for w in finals), WHISPER_LIVE_KENNEDY)
+        self.assertGreater(tentative_pushes, 0)
 
     def test_bad_input(self):
         with self.assertRaises(ValueError):
@@ -250,6 +302,9 @@ class TranscriberTest(unittest.TestCase):
         with self.assertRaises(KjarniException):
             self.transcriber.transcribe_file("/no/such/file.wav")
 
+
+#: whisper-small's final words with the Kennedy clip pushed 20 ms at a time.
+WHISPER_LIVE_KENNEDY = "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country."
 
 KENNEDY = ("And so, my fellow Americans, ask not what your country can do for you. "
            "Ask what you can do for your country.")
@@ -284,6 +339,23 @@ class LiveTranscriptionTest(unittest.TestCase):
         self.assertIsInstance(words[0], LiveWord)
         self.assertGreater(pushes_with_words, 5)
         self.assertEqual([w.start for w in words], sorted(w.start for w in words))
+
+    def test_speakers_label_each_final_word(self):
+        # One voice: every final word is speaker 0, and words wait as not final
+        # until the speaker model has heard them.
+        transcriber = Transcriber("kyutai-stt-1b-en-fr", quiet=True, speakers=True)
+        samples, rate = _wav_samples(SPEECH_WAV)
+        block = rate // 50
+        finals, waiting = [], 0
+        with transcriber.live(rate) as live:
+            for i in range(0, len(samples), block):
+                got = live.push(array.array("f", samples[i:i + block]))
+                waiting += sum(not w.is_final for w in got)
+                finals += [w for w in got if w.is_final]
+            finals += live.finish()
+        self.assertEqual(" ".join(w.text for w in finals), KENNEDY)
+        self.assertEqual({w.speaker for w in finals}, {0})
+        self.assertGreater(waiting, 0)
 
     def test_closed_and_bad_input(self):
         with self.assertRaises(ValueError):

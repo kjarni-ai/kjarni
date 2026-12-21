@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
@@ -287,13 +288,6 @@ namespace Kjarni.Extensions.AI
                     "Kjarni does not support tool calling yet. Remove ChatOptions.Tools, or use " +
                     "a client that provides function invocation.");
             }
-
-            if (options.ResponseFormat is ChatResponseFormatJson)
-            {
-                throw new NotSupportedException(
-                    "Kjarni does not support structured output enforcement. Ask for JSON in the " +
-                    "prompt and validate the result, or use a client with native JSON mode.");
-            }
         }
 
         /// <summary>
@@ -314,7 +308,8 @@ namespace Kjarni.Extensions.AI
                     || options.TopP.HasValue
                     || options.TopK.HasValue
                     || options.MaxOutputTokens.HasValue
-                    || options.Seed.HasValue;
+                    || options.Seed.HasValue
+                    || options.ResponseFormat is ChatResponseFormatJson;
             if (!any) return null;
 
             var config = GenerationConfig.Default();
@@ -329,6 +324,12 @@ namespace Kjarni.Extensions.AI
             if (options.TopK is int k) config.TopK = k;
             if (options.MaxOutputTokens is int max) config.MaxNewTokens = max;
             if (options.Seed is long seed) config.Seed = seed;
+            if (options.ResponseFormat is ChatResponseFormatJson json)
+            {
+                config.Output = json.Schema is JsonElement schema
+                    ? OutputFormat.JsonSchema(schema.GetRawText())
+                    : OutputFormat.Json;
+            }
 
             return config;
         }

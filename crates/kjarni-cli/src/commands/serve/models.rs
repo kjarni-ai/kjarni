@@ -11,8 +11,9 @@ use kjarni::embedder::{Embedder, EmbedderBuilder};
 use kjarni::generator::Generator;
 use kjarni::ner::EntityRecognizer;
 use kjarni::reranker::{Reranker, RerankerBuilder};
+use kjarni::speaker::Speaker;
 use kjarni::summarizer::Summarizer;
-use kjarni::transcriber::{Diarizer, Transcriber};
+use kjarni::transcriber::{Aligner, Diarizer, Transcriber};
 use kjarni::translator::Translator;
 use kjarni::{ModelTask, ModelType};
 use tokio::sync::{OnceCell, Semaphore};
@@ -32,6 +33,7 @@ pub struct Defaults {
     pub translate: Option<String>,
     pub summarize: String,
     pub ner: String,
+    pub speak: String,
 }
 
 impl Default for Defaults {
@@ -46,6 +48,7 @@ impl Default for Defaults {
             translate: None,
             summarize: "distilbart-cnn".to_string(),
             ner: "distilbert-ner".to_string(),
+            speak: "kokoro-82m".to_string(),
         }
     }
 }
@@ -140,6 +143,8 @@ impl<T> Pool<T> {
 
 /// The speaker model's registry name.
 pub const SPEAKER_MODEL: &str = "nemotron-diarization";
+/// The model that times Qwen3-ASR's words.
+pub const ALIGNER_MODEL: &str = "qwen3-forced-aligner-0.6b";
 
 pub struct Models {
     pub defaults: Defaults,
@@ -157,9 +162,12 @@ pub struct Models {
     transcribers: Pool<Transcriber>,
     /// The speaker model, one for every transcriber.
     diarizers: Pool<Diarizer>,
+    /// Times Qwen3-ASR's words, one for every Qwen3-ASR transcriber.
+    aligners: Pool<Aligner>,
     translators: Pool<Translator>,
     summarizers: Pool<Summarizer>,
     recognizers: Pool<EntityRecognizer>,
+    speakers: Pool<Speaker>,
 }
 
 /// The registry name a request asked for, or the endpoint's default when it
@@ -182,8 +190,8 @@ pub fn resolve_in(
         None | Some("") | Some("default") => return Ok(default.to_string()),
         Some(name) => name,
     };
-    if let Some(model) = ModelType::from_cli_name(name) {
-        return Ok(model.cli_name().to_string());
+    if let Some((model, build)) = ModelType::parse_name(name) {
+        return Ok(model.build_name(build));
     }
     match kjarni::hub::HubRef::parse(name) {
         Some(_) if name == default => Ok(name.to_string()),
@@ -218,9 +226,11 @@ impl Models {
             rerankers: Pool::new(),
             transcribers: Pool::new(),
             diarizers: Pool::new(),
+            aligners: Pool::new(),
             translators: Pool::new(),
             summarizers: Pool::new(),
             recognizers: Pool::new(),
+            speakers: Pool::new(),
         }
     }
 
@@ -235,9 +245,11 @@ impl Models {
         names.extend(self.rerankers.loaded());
         names.extend(self.transcribers.loaded());
         names.extend(self.diarizers.loaded());
+        names.extend(self.aligners.loaded());
         names.extend(self.translators.loaded());
         names.extend(self.summarizers.loaded());
         names.extend(self.recognizers.loaded());
+        names.extend(self.speakers.loaded());
         names
     }
 
@@ -370,6 +382,17 @@ impl Models {
             .await
     }
 
+    /// The word aligner, loaded on the first request for Qwen3-ASR word times.
+    pub async fn aligner(&self) -> Result<Arc<Aligner>, ApiError> {
+        self.aligners
+            .get(ALIGNER_MODEL, || async move {
+                compute(Aligner::load(true))
+                    .await
+                    .map_err(|e| e.to_string())
+            })
+            .await
+    }
+
     pub async fn translator(&self, name: &str) -> Result<Arc<Translator>, ApiError> {
         let device = self.device;
         self.translators
@@ -399,6 +422,16 @@ impl Models {
             })
             .await
     }
+
+    pub async fn speaker(&self, name: &str) -> Result<Arc<Speaker>, ApiError> {
+        let device = self.device;
+        self.speakers
+            .get(name, || async move {
+                let builder = Speaker::builder(name).device(device).quiet();
+                compute(builder.build()).await.map_err(|e| e.to_string())
+            })
+            .await
+    }
 }
 
 /// The endpoint a registry model is for, as `/v1/models` reports it.
@@ -415,9 +448,14 @@ pub fn endpoint_for(task: ModelTask) -> &'static str {
         ModelTask::Summarization => "summarize",
         ModelTask::Translation => "translate",
         ModelTask::SpeechToText => "audio",
-        // Image search runs through `kjarni image`, and speaker labels come
-        // with a transcription rather than from an endpoint of their own.
-        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization => "none",
+        ModelTask::TextToSpeech => "audio",
+        // Image search runs through `kjarni image`, and speaker labels, word
+        // times and speech detection come with a transcription rather than
+        // from an endpoint of their own.
+        ModelTask::ImageEmbedding
+        | ModelTask::SpeakerDiarization
+        | ModelTask::ForcedAlignment
+        | ModelTask::VoiceActivityDetection => "none",
         ModelTask::Seq2Seq | ModelTask::TextToText => "summarize",
     }
 }

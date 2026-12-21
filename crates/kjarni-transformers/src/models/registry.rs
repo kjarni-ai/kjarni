@@ -69,6 +69,18 @@ pub enum ModelArchitecture {
     /// to eight speakers.
     NemotronDiarization,
 
+    /// Silero VAD: the probability that someone is speaking, per 32 ms of
+    /// 16 kHz audio.
+    SileroVad,
+
+    /// Qwen3-ForcedAligner: Qwen3-ASR's network with a head that gives, for a
+    /// transcript and its audio, when each word starts and ends.
+    Qwen3ForcedAligner,
+
+    /// Kokoro text to speech: StyleTTS 2 with an iSTFTNet vocoder, from IPA
+    /// phonemes and a voice.
+    Kokoro,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -99,6 +111,9 @@ impl ModelArchitecture {
             Self::Qwen3Asr => "Qwen3-ASR",
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
+            Self::SileroVad => "Silero VAD",
+            Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
+            Self::Kokoro => "Kokoro (TTS)",
         }
     }
 
@@ -111,9 +126,12 @@ impl ModelArchitecture {
             }
 
             // Encoders (Embeddings/Classifiers)
-            Self::Bert | Self::NomicBert | Self::Mpnet | Self::Clip | Self::NemotronDiarization => {
-                "encoder"
-            }
+            Self::Bert
+            | Self::NomicBert
+            | Self::Mpnet
+            | Self::Clip
+            | Self::NemotronDiarization
+            | Self::SileroVad => "encoder",
 
             // Seq2Seq
             Self::T5
@@ -121,7 +139,9 @@ impl ModelArchitecture {
             | Self::Marian
             | Self::Whisper
             | Self::Qwen3Asr
-            | Self::KyutaiStt => "encoder-decoder",
+            | Self::Qwen3ForcedAligner
+            | Self::KyutaiStt
+            | Self::Kokoro => "encoder-decoder",
         }
     }
 }
@@ -171,6 +191,15 @@ pub enum ModelTask {
     /// Who speaks when in a recording.
     SpeakerDiarization,
 
+    /// When anyone is speaking in a recording.
+    VoiceActivityDetection,
+
+    /// When each word of a known transcript is spoken.
+    ForcedAlignment,
+
+    /// Text (as phonemes) to speech.
+    TextToSpeech,
+
     /// General text-to-text transformation.
     TextToText,
 
@@ -218,6 +247,7 @@ pub enum ModelType {
     Llama3_1_8B_Instruct,
     DeepSeek_R1_Distill_Llama_8B,
     ByT5G2p,
+    ByT5G2pTiny,
     FlanT5Base,
     FlanT5Large,
     DistilBartCnn,
@@ -237,6 +267,9 @@ pub enum ModelType {
     Qwen3Asr1_7B,
     KyutaiStt1bEnFr,
     NemotronDiarization,
+    SileroVad,
+    Qwen3ForcedAligner0_6B,
+    Kokoro82M,
     DistilGpt2,
     Gpt2,
 
@@ -378,6 +411,7 @@ impl ModelType {
 
             // Seq2Seq
             Self::ByT5G2p => "byt5-g2p",
+            Self::ByT5G2pTiny => "byt5-g2p-tiny",
             Self::FlanT5Base => "flan-t5-base",
             Self::FlanT5Large => "flan-t5-large",
             Self::DistilBartCnn => "distilbart-cnn",
@@ -397,6 +431,9 @@ impl ModelType {
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
+            Self::SileroVad => "silero-vad",
+            Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
+            Self::Kokoro82M => "kokoro-82m",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -414,6 +451,9 @@ impl ModelType {
         "Generation (Decoder)",
         "Seq2Seq",
         "Speaker Diarization",
+        "Voice Activity Detection",
+        "Forced Alignment",
+        "Text to Speech",
         "Embedding",
         "Image Embedding",
         "Re-Ranker",
@@ -436,6 +476,11 @@ impl ModelType {
 
             // Audio in, speaker labels out
             ModelTask::SpeakerDiarization => "Speaker Diarization",
+            ModelTask::VoiceActivityDetection => "Voice Activity Detection",
+
+            ModelTask::ForcedAlignment => "Forced Alignment",
+
+            ModelTask::TextToSpeech => "Text to Speech",
 
             // Vector embedding
             ModelTask::Embedding => "Embedding",
@@ -982,6 +1027,22 @@ impl ModelType {
                 size_mb: 1200,
                 params_millions: 300,
             },
+            Self::ByT5G2pTiny => ModelInfo {
+                architecture: ModelArchitecture::T5,
+                task: ModelTask::Seq2Seq,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100/resolve/main/tokenizer_config.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "CharsiuG2P multilingual grapheme-to-phoneme model, 8-layer tiny version.",
+                size_mb: 29,
+                params_millions: 7,
+            },
             Self::FlanT5Base => ModelInfo {
                 architecture: ModelArchitecture::T5,
                 task: ModelTask::Seq2Seq,
@@ -1301,6 +1362,55 @@ impl ModelType {
                 params_millions: 100,
             },
 
+            Self::SileroVad => ModelInfo {
+                architecture: ModelArchitecture::SileroVad,
+                task: ModelTask::VoiceActivityDetection,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/silero-vad/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/silero-vad/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Silero VAD: when someone is speaking, per 32 ms of audio, in a 1.2 MB model that runs on one CPU thread.",
+                size_mb: 2,
+                params_millions: 1,
+            },
+
+            Self::Qwen3ForcedAligner0_6B => ModelInfo {
+                architecture: ModelArchitecture::Qwen3ForcedAligner,
+                task: ModelTask::ForcedAlignment,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/Qwen3-ForcedAligner-0.6B/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/Qwen3-ForcedAligner-0.6B/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/Qwen3-ForcedAligner-0.6B/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Qwen3-ForcedAligner 0.6B: when each word of a transcript is spoken, in 11 languages. Times Qwen3-ASR's words.",
+                size_mb: 1835,
+                params_millions: 918,
+            },
+
+            Self::Kokoro82M => ModelInfo {
+                architecture: ModelArchitecture::Kokoro,
+                task: ModelTask::TextToSpeech,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/Kokoro-82M/resolve/main/model.safetensors",
+                    // Kokoro reads phonemes through the vocab in config.json,
+                    // which also names the voices file the download fetches.
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/Kokoro-82M/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Kokoro 82M: speech from IPA phonemes, 24 kHz, in 54 voices across eight languages.",
+                size_mb: 355,
+                params_millions: 82,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
@@ -1400,7 +1510,14 @@ impl ModelType {
         }
     }
 
+    /// The model a name picks, with or without an ending that picks one of its
+    /// builds (see [`ModelType::parse_name`]).
     pub fn from_cli_name(name: &str) -> Option<ModelType> {
+        Self::parse_name(name).map(|(model, _)| model)
+    }
+
+    /// The model a name without a build ending picks: its CLI name or an alias.
+    pub(crate) fn from_base_name(name: &str) -> Option<ModelType> {
         use strum::IntoEnumIterator;
         let normalized = name.to_lowercase();
 
@@ -1452,6 +1569,9 @@ impl ModelType {
             | "distilbart-cnn-12-6" => Some(Self::DistilBartCnn),
             "bart-large-cnn" | "facebook/bart-large-cnn" => Some(Self::BartLargeCnn),
             "byt5-g2p" | "kjarni-ai/g2p_multilingual_byt5_small_100" => Some(Self::ByT5G2p),
+            "byt5-g2p-tiny" | "kjarni-ai/g2p_multilingual_byt5_tiny_8_layers_100" => {
+                Some(Self::ByT5G2pTiny)
+            }
             "opus-mt-en-de" | "helsinki-nlp/opus-mt-en-de" => Some(Self::OpusMtEnDe),
             "opus-mt-de-en" | "helsinki-nlp/opus-mt-de-en" => Some(Self::OpusMtDeEn),
             "opus-mt-fr-en" | "helsinki-nlp/opus-mt-fr-en" => Some(Self::OpusMtFrEn),
@@ -1478,6 +1598,11 @@ impl ModelType {
             "nemotron-diarization" | "nemotron-3-diarization" | "nvidia/nemotron-3-diarization" => {
                 Some(Self::NemotronDiarization)
             }
+            "silero-vad" | "snakers4/silero-vad" | "silero" => Some(Self::SileroVad),
+            "qwen3-forced-aligner-0.6b"
+            | "qwen/qwen3-forcedaligner-0.6b"
+            | "qwen/qwen3-forcedaligner-0.6b-hf" => Some(Self::Qwen3ForcedAligner0_6B),
+            "kokoro-82m" | "kokoro" | "hexgrad/kokoro-82m" => Some(Self::Kokoro82M),
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -1559,6 +1684,8 @@ impl ModelType {
             Self::WhisperLargeV3 => "openai_whisper-large-v3".to_string(),
             Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
             Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
+            Self::SileroVad => "kjarni-ai_silero-vad".to_string(),
+            Self::Qwen3ForcedAligner0_6B => "Qwen_Qwen3-ForcedAligner-0.6B-hf".to_string(),
             Self::DistilGpt2 => "distilgpt2_resolve".to_string(),
             Self::Gpt2 => "gpt2_resolve".to_string(),
             Self::ClipVitBase32 => "laion_CLIP-ViT-B-32-laion2B-s34B-b79K".to_string(),
@@ -1569,9 +1696,10 @@ impl ModelType {
         }
     }
 
-    /// Check if this model is downloaded in the given cache directory
+    /// Whether any build of the model is downloaded: its original weights or
+    /// its GGUF (see [`ModelType::has_build`]).
     pub fn is_downloaded(&self, base_dir: &Path) -> bool {
-        self.has_files(&self.cache_dir(base_dir))
+        self.has_build(&self.cache_dir(base_dir), super::WeightsBuild::Auto)
     }
 
     /// Whether `model_dir` holds what this model loads from: its config, its
@@ -1703,9 +1831,11 @@ pub async fn download_model_files(
 }
 
 /// Kyutai's `config.json` names its other files, which sit beside it: the
-/// Mimi audio codec and the SentencePiece tokenizer.
+/// Mimi audio codec and the SentencePiece tokenizer; Kokoro's names its
+/// voices and its English dictionaries.
 #[cfg(not(target_arch = "wasm32"))]
-const FILES_NAMED_BY_CONFIG: [&str; 2] = ["mimi_name", "tokenizer_name"];
+const FILES_NAMED_BY_CONFIG: [&str; 4] =
+    ["mimi_name", "tokenizer_name", "voices_name", "lexicon_name"];
 
 /// Fetches the files `config.json` names by [`FILES_NAMED_BY_CONFIG`] from beside
 /// `config_url`. Most configs name none.
@@ -2578,6 +2708,10 @@ mod tests {
             ("llama3.1-8b-instruct", "meta-llama_Llama-3.1-8B-Instruct"),
             ("deepseek-r1-8b", "deepseek-ai_DeepSeek-R1-Distill-Llama-8B"),
             ("byt5-g2p", "kjarni-ai_g2p_multilingual_byT5_small_100"),
+            (
+                "byt5-g2p-tiny",
+                "kjarni-ai_g2p_multilingual_byT5_tiny_8_layers_100",
+            ),
             ("flan-t5-base", "google_flan-t5-base"),
             ("flan-t5-large", "google_flan-t5-large"),
             ("distilbart-cnn", "olafuraron_distilbart-cnn-12-6"),
@@ -2597,6 +2731,12 @@ mod tests {
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
+            ("silero-vad", "kjarni-ai_silero-vad"),
+            (
+                "qwen3-forced-aligner-0.6b",
+                "Qwen_Qwen3-ForcedAligner-0.6B-hf",
+            ),
+            ("kokoro-82m", "kjarni-ai_Kokoro-82M"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),
@@ -2627,8 +2767,8 @@ mod tests {
         }
     }
 
-    /// Text models need a vocabulary; a vision tower or a speaker diarizer
-    /// does not, which is why `tokenizer_url` became optional. Any other model
+    /// Text models need a vocabulary; a vision tower, a speaker diarizer or a
+    /// voice detector does not, which is why `tokenizer_url` became optional. Any other model
     /// dropping its tokenizer would fail much later, at load.
     #[test]
     fn only_image_models_may_omit_a_tokenizer() {
@@ -2641,7 +2781,10 @@ mod tests {
                 assert!(
                     matches!(
                         info.task,
-                        ModelTask::ImageEmbedding | ModelTask::SpeakerDiarization
+                        ModelTask::ImageEmbedding
+                            | ModelTask::SpeakerDiarization
+                            | ModelTask::VoiceActivityDetection
+                            | ModelTask::TextToSpeech
                     ),
                     "{} has no tokenizer but reads text",
                     m.cli_name()

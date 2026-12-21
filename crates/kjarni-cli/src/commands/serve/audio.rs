@@ -1,5 +1,6 @@
 //! `/v1/audio/transcriptions` and `/v1/audio/translations` in OpenAI's format:
 //! a multipart upload in, the text out as JSON, plain text, SRT or WebVTT.
+//! `/v1/audio/speech` is the reverse: text in as JSON, audio out.
 
 use std::io::Write;
 use std::sync::Arc;
@@ -8,12 +9,14 @@ use axum::Json;
 use axum::extract::{Multipart, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
+use kjarni::speaker::SpeakOptions;
 use kjarni::transcriber::{Task, TranscriptionResult};
+use serde::Deserialize;
 use serde_json::json;
 
 use super::AppState;
-use super::error::ApiError;
-use super::models::resolve;
+use super::error::{ApiError, ApiJson};
+use super::models::{compute, resolve};
 
 use kjarni::transcriber::AUDIO_EXTENSIONS as FORMATS;
 
@@ -270,6 +273,10 @@ async fn run(
         true => Some(app.models.diarizer().await?),
         false => None,
     };
+    let aligner = match (words || speakers) && transcriber.needs_aligner() {
+        true => Some(app.models.aligner().await?),
+        false => None,
+    };
     // Translation is always into English; a language names the speech.
     let language = language.as_deref().map(str::trim).filter(|l| !l.is_empty());
     let job = transcriber
@@ -278,6 +285,7 @@ async fn run(
         .with_prompt(prompt.as_deref())
         .map_err(|e| ApiError::invalid("prompt", e.to_string()))?
         .with_word_timestamps(words)
+        .with_aligner(aligner.as_deref())
         .with_speakers(diarizer.as_deref(), max_speakers)
         .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?;
 
@@ -294,6 +302,146 @@ async fn run(
     .map_err(ApiError::internal)??;
 
     Ok(render(&result, format, task, words))
+}
+
+/// Who speaks when, from the same upload `/v1/audio/transcriptions` takes:
+/// `file`, and optionally `max_speakers` and `response_format` (`json`, the
+/// default, or `rttm`). JSON numbers speakers from 0, as `verbose_json`
+/// transcripts do.
+pub async fn diarizations(
+    State(app): State<Arc<AppState>>,
+    mut form: Multipart,
+) -> Result<Response, ApiError> {
+    let bad_form =
+        |e: axum::extract::multipart::MultipartError| ApiError::bad_request(e.body_text());
+    let (mut file, mut max_speakers, mut rttm) = (None, None, false);
+    while let Some(field) = form.next_field().await.map_err(bad_form)? {
+        match field.name().unwrap_or_default() {
+            "file" => {
+                let name = field.file_name().map(str::to_string);
+                file = Some((name, field.bytes().await.map_err(bad_form)?.to_vec()));
+            }
+            "max_speakers" => {
+                max_speakers = Some(count(
+                    "max_speakers",
+                    &field.text().await.map_err(bad_form)?,
+                )?)
+            }
+            "response_format" => {
+                rttm = match field.text().await.map_err(bad_form)?.trim() {
+                    "json" | "" => false,
+                    "rttm" => true,
+                    other => {
+                        return Err(ApiError::invalid(
+                            "response_format",
+                            format!("response_format must be json or rttm, not '{other}'"),
+                        ));
+                    }
+                }
+            }
+            // model: there is one speaker model.
+            _ => {}
+        }
+    }
+    let Some((file_name, bytes)) = file else {
+        return Err(ApiError::invalid(
+            "file",
+            "send the audio as a 'file' field",
+        ));
+    };
+    let extension = audio_format(file_name.as_deref(), &bytes)?;
+    let diarizer = app
+        .models
+        .diarizer()
+        .await?
+        .with_max_speakers(max_speakers)
+        .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?;
+
+    let result = tokio::task::spawn_blocking(move || {
+        let mut temp = tempfile::Builder::new()
+            .suffix(&format!(".{extension}"))
+            .tempfile()
+            .map_err(ApiError::internal)?;
+        temp.write_all(&bytes).map_err(ApiError::internal)?;
+        diarizer
+            .diarize_file(temp.path())
+            .map_err(|e| ApiError::bad_request(format!("could not diarize the audio: {e}")))
+    })
+    .await
+    .map_err(ApiError::internal)??;
+
+    if rttm {
+        let id = file_name
+            .as_deref()
+            .and_then(|n| std::path::Path::new(n).file_stem())
+            .and_then(|s| s.to_str())
+            .unwrap_or("audio");
+        return Ok((
+            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+            result.to_rttm(id),
+        )
+            .into_response());
+    }
+    let segments: Vec<_> = result
+        .turns
+        .iter()
+        .map(|t| json!({ "start": t.start, "end": t.end, "speaker": t.speaker }))
+        .collect();
+    Ok(Json(json!({
+        "duration": result.duration_secs,
+        "speakers": result.speakers,
+        "segments": segments,
+    }))
+    .into_response())
+}
+
+/// A `response_format` `/v1/audio/speech` can give. MP3, Opus, AAC and FLAC
+/// come with kjarni-ai/kjarni#445.
+fn speech_format(name: Option<&str>) -> Result<(&'static str, &'static str), ApiError> {
+    match name.unwrap_or("wav") {
+        "wav" => Ok(("wav", "audio/wav")),
+        "pcm" => Ok(("pcm", "audio/pcm")),
+        other => Err(ApiError::invalid(
+            "response_format",
+            format!(
+                "response_format must be wav or pcm for now, not '{other}'; mp3, opus, \
+                 aac and flac come with kjarni-ai/kjarni#445"
+            ),
+        )),
+    }
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SpeechRequest {
+    pub model: Option<String>,
+    pub input: String,
+    pub voice: Option<String>,
+    pub speed: Option<f32>,
+    pub response_format: Option<String>,
+}
+
+pub async fn speech(
+    State(app): State<Arc<AppState>>,
+    ApiJson(request): ApiJson<SpeechRequest>,
+) -> Result<Response, ApiError> {
+    if request.input.trim().is_empty() {
+        return Err(ApiError::invalid("input", "input must not be empty"));
+    }
+    let (format, content_type) = speech_format(request.response_format.as_deref())?;
+    let model = resolve(request.model.as_deref(), &app.models.defaults.speak)?;
+    let speaker = app.models.speaker(&model).await?;
+    let options = SpeakOptions {
+        voice: request.voice,
+        speed: request.speed,
+    };
+    let speech = compute(async { speaker.speak_with(&request.input, &options) })
+        .await
+        .map_err(|e| ApiError::bad_request(e.to_string()))?;
+    let bytes = match format {
+        "wav" => speech.to_wav(),
+        _ => speech.to_pcm16(),
+    };
+    Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
 }
 
 #[cfg(test)]
@@ -335,6 +483,16 @@ mod tests {
         assert!(!wants_words("").unwrap());
         assert!(wants_words("words").is_err());
         assert!(wants_words("word,sentence").is_err());
+    }
+
+    #[test]
+    fn speech_formats_default_to_wav_and_refuse_what_s_not_supported() {
+        assert_eq!(speech_format(None).unwrap(), ("wav", "audio/wav"));
+        assert_eq!(speech_format(Some("wav")).unwrap(), ("wav", "audio/wav"));
+        assert_eq!(speech_format(Some("pcm")).unwrap(), ("pcm", "audio/pcm"));
+        let err = speech_format(Some("mp3")).unwrap_err();
+        assert_eq!(err.param, Some("response_format"));
+        assert!(err.message.contains("#445"), "{}", err.message);
     }
 
     #[test]

@@ -539,6 +539,7 @@ mod model_names {
             &d.transcribe,
             &d.summarize,
             &d.ner,
+            &d.speak,
         ] {
             assert!(
                 kjarni::ModelType::from_cli_name(name).is_some(),
@@ -963,6 +964,24 @@ mod http {
         let body: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(body["error"]["param"], "file");
     }
+
+    /// Empty input and an unsupported format are refused before any model
+    /// loads.
+    #[tokio::test]
+    async fn speech_needs_text_and_a_supported_format() {
+        let (status, body) = post(app(), "/v1/audio/speech", json!({ "input": "" })).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["param"], "input");
+
+        let (status, body) = post(
+            app(),
+            "/v1/audio/speech",
+            json!({ "input": "Hello", "response_format": "mp3" }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["param"], "response_format");
+    }
 }
 
 /// These load real models, downloading them the first time, and check that
@@ -1351,6 +1370,32 @@ mod with_models {
         assert!(value["city"].is_string(), "{reply}");
     }
 
+    /// A schema the grammar engine does not take is the request's fault,
+    /// streamed or not, and the answer names the field and the reason.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads qwen2.5-0.5b-instruct"]
+    async fn an_invalid_schema_is_a_400_with_the_reason() {
+        let app = app();
+        for stream in [false, true] {
+            let (status, body) = post(
+                app.clone(),
+                "/v1/chat/completions",
+                json!({
+                    "model": CHAT_MODEL,
+                    "messages": [{ "role": "user", "content": "hi" }],
+                    "response_format": { "type": "json_schema", "json_schema": { "name": "x", "schema": { "type": "nonsense" } } },
+                    "stream": stream,
+                }),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(body["error"]["param"], "response_format", "{body}");
+            assert_eq!(body["error"]["type"], "invalid_request_error", "{body}");
+            let message = body["error"]["message"].as_str().unwrap();
+            assert!(message.contains("nonsense"), "{message}");
+        }
+    }
+
     /// The data lines of a server-sent event stream.
     fn sse_data(body: &[u8]) -> Vec<String> {
         String::from_utf8(body.to_vec())
@@ -1691,9 +1736,54 @@ mod with_models {
         assert!(srt.starts_with("1\n00:00:"), "{srt}");
     }
 
+    /// `/v1/audio/speech` gives back WAV bytes the library's own `Speaker`
+    /// would make for the same text and voice, and PCM for `response_format:
+    /// "pcm"`.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads kokoro-82m"]
+    async fn speech_matches_the_library() {
+        let request = Request::post("/v1/audio/speech")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "input": "Hello world.", "voice": "af_heart" }).to_string(),
+            ))
+            .unwrap();
+        let (status, bytes) = send(app(), request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(bytes.starts_with(b"RIFF"), "not a WAV file");
+
+        let speaker = kjarni::speaker::Speaker::builder("kokoro-82m")
+            .voice("af_heart")
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let want = speaker.speak("Hello world.").unwrap();
+        assert_eq!(bytes, want.to_wav());
+
+        let request = Request::post("/v1/audio/speech")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "input": "Hello world.",
+                    "voice": "af_heart",
+                    "response_format": "pcm",
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, pcm) = send(app(), request).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(pcm, want.to_pcm16());
+    }
+
     /// A multipart upload of `file` from the repository's fixtures, with
     /// `fields`.
     fn upload(file: &str, fields: &[(&str, &str)]) -> Request<Body> {
+        upload_to("/v1/audio/transcriptions", file, fields)
+    }
+
+    fn upload_to(route: &str, file: &str, fields: &[(&str, &str)]) -> Request<Body> {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../kjarni/tests/fixtures")
             .join(file);
@@ -1713,7 +1803,7 @@ mod with_models {
         );
         body.extend(std::fs::read(&path).unwrap());
         body.extend(format!("\r\n--{boundary}--\r\n").as_bytes());
-        Request::post("/v1/audio/transcriptions")
+        Request::post(route)
             .header(
                 header::CONTENT_TYPE,
                 format!("multipart/form-data; boundary={boundary}"),
@@ -1736,6 +1826,72 @@ mod with_models {
             let param = body["error"]["param"].as_str().unwrap();
             assert!(field.starts_with(param), "{field}: {body}");
         }
+    }
+
+    /// A bad limit or format is refused before the speaker model loads.
+    #[tokio::test]
+    async fn bad_diarization_fields_are_refused() {
+        for (field, value) in [
+            ("max_speakers", "0"),
+            ("max_speakers", "two"),
+            ("response_format", "srt"),
+        ] {
+            let request = upload_to("/v1/audio/diarizations", "speech.wav", &[(field, value)]);
+            let (status, body) = send(app(), request).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{field}={value}");
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["error"]["param"], field, "{body}");
+        }
+    }
+
+    /// Who speaks when, through the server: the turns the library gives, as
+    /// JSON and as RTTM, and one speaker at a limit of one.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads nemotron-diarization"]
+    async fn diarizations_match_the_library() {
+        let route = "/v1/audio/diarizations";
+        let (status, body) = send(app(), upload_to(route, "two_speakers.flac", &[])).await;
+        assert_eq!(status, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../kjarni/tests/fixtures/two_speakers.flac");
+        let want = kjarni::Diarizer::builder()
+            .quiet()
+            .build()
+            .await
+            .unwrap()
+            .diarize_file(&path)
+            .unwrap();
+        assert_eq!(body["speakers"], json!(want.speakers));
+        assert_eq!(body["duration"], json!(want.duration_secs));
+        let segments = body["segments"].as_array().unwrap();
+        assert_eq!(segments.len(), want.turns.len());
+        for (got, want) in segments.iter().zip(&want.turns) {
+            assert_eq!(got["start"], json!(want.start));
+            assert_eq!(got["end"], json!(want.end));
+            assert_eq!(got["speaker"], json!(want.speaker));
+        }
+
+        let (status, rttm) = send(
+            app(),
+            upload_to(route, "two_speakers.flac", &[("response_format", "rttm")]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            String::from_utf8(rttm).unwrap(),
+            want.to_rttm("two_speakers")
+        );
+
+        let (status, body) = send(
+            app(),
+            upload_to(route, "two_speakers.flac", &[("max_speakers", "1")]),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let body: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(body["speakers"], 1, "{body}");
     }
 
     /// Kennedy, a LibriVox reader, then Kennedy again, through the server: the

@@ -14,6 +14,8 @@ use crate::chat::qwen3_5::Qwen3_5ChatTemplate;
 use crate::common::HFGenerationDefaults;
 use crate::decoder::traits::{CpuDecoder, GpuDecoder};
 use crate::loaders::LoadedRoPE;
+#[cfg(not(target_arch = "wasm32"))]
+use crate::models::WeightsBuild;
 use crate::models::base::ModelLoadConfig;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::models::get_default_cache_dir;
@@ -60,6 +62,24 @@ pub trait DecoderModelFactory: Sized {
     }
 }
 
+/// The build a load config asks for, before what is on disk is looked at: its
+/// `build`, unless that is Kjarni's choice and the config asks for quantised
+/// weights (the GGUF) or for the multi-token-prediction head, which only the
+/// original weights carry.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn load_build(config: &ModelLoadConfig) -> WeightsBuild {
+    let quantized = config.use_gguf
+        || matches!(
+            config.target_dtype,
+            Some(DType::Q4_K) | Some(DType::Q6_K) | Some(DType::Q8_0)
+        );
+    match config.build {
+        WeightsBuild::Auto if quantized => WeightsBuild::Gguf,
+        WeightsBuild::Auto if config.multi_token_prediction => WeightsBuild::Full,
+        build => build,
+    }
+}
+
 pub struct DecoderLoader;
 
 impl DecoderLoader {
@@ -78,15 +98,16 @@ impl DecoderLoader {
 
         let config = load_config.unwrap_or_default();
 
-        let is_quantized_request = matches!(
-            config.target_dtype,
-            Some(DType::Q4_K) | Some(DType::Q6_K) | Some(DType::Q8_0)
-        ) || config.use_gguf;
-        let format = if is_quantized_request && info.paths.gguf_url.is_some() {
-            log::info!("Configuration requests quantization. Preferring GGUF format.");
-            WeightsFormat::GGUF
-        } else {
-            WeightsFormat::SafeTensors
+        // A model type loaded directly runs its original weights unless the
+        // config asks for another build; Kjarni's own choice is made by the
+        // name-based APIs above this one, which pass the build they chose.
+        let build = match load_build(&config) {
+            WeightsBuild::Auto => WeightsBuild::Full,
+            build => model_type.resolve_build(&model_dir, build),
+        };
+        let format = match build {
+            WeightsBuild::Gguf => WeightsFormat::GGUF,
+            _ => WeightsFormat::SafeTensors,
         };
 
         // The returned path is the weights file that was actually chosen, and it

@@ -16,6 +16,7 @@ use kjarni::agent::{
 };
 use kjarni::chat::Message;
 use kjarni::generation::{GenerationOverrides, OutputConstraint};
+use kjarni::generator::GeneratorError;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
@@ -356,6 +357,24 @@ pub fn response_constraint(format: Option<&Value>) -> Result<Option<OutputConstr
     }
 }
 
+/// Refuses `constraint` when the grammar engine cannot take its schema, with
+/// the engine's reason, as a fault in the request's `param`.
+async fn check_constraint(
+    decoder: Arc<LoadedDecoder>,
+    constraint: OutputConstraint,
+    param: &'static str,
+) -> Result<(), ApiError> {
+    // The first check prepares the model's vocabulary, which takes a moment.
+    let checked =
+        tokio::task::spawn_blocking(move || decoder.generator().check_constraint(&constraint))
+            .await
+            .map_err(ApiError::internal)?;
+    checked.map_err(|e| match e {
+        GeneratorError::InvalidConfig(reason) => ApiError::invalid(param, reason),
+        e => ApiError::internal(e),
+    })
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(untagged)]
 pub enum Content {
@@ -539,6 +558,7 @@ pub async fn start(
             return;
         };
         let generator = decoder.generator();
+        let mut speed = SpeedLog::start(generator.weights().summary(), prompt_tokens);
         let mut tokens = match generator.stream_with_config(&prompt, overrides).await {
             Ok(tokens) => tokens,
             Err(e) => {
@@ -561,6 +581,7 @@ pub async fn start(
                 }
             };
             count += 1;
+            speed.token();
             if token.is_special {
                 continue;
             }
@@ -569,6 +590,7 @@ pub async fn start(
                 return;
             }
             if stopped {
+                speed.log();
                 let _ = tx
                     .send(Piece::Done {
                         finish_reason: "stop",
@@ -586,6 +608,7 @@ pub async fn start(
         } else {
             "stop"
         };
+        speed.log();
         let _ = tx
             .send(Piece::Done {
                 finish_reason,
@@ -601,6 +624,37 @@ pub async fn start(
         prompt_tokens,
         pieces: rx,
     })
+}
+
+/// The line the server logs after a reply: the weights, the prompt and how
+/// fast the reply came.
+struct SpeedLog {
+    weights: String,
+    prompt_tokens: usize,
+    speed: crate::commands::util::ReplySpeed,
+}
+
+impl SpeedLog {
+    fn start(weights: String, prompt_tokens: usize) -> Self {
+        Self {
+            weights,
+            prompt_tokens,
+            speed: crate::commands::util::ReplySpeed::start(),
+        }
+    }
+
+    fn token(&mut self) {
+        self.speed.token();
+    }
+
+    fn log(&self) {
+        if let Some(speed) = self.speed.line() {
+            eprintln!(
+                "{} · prompt {} tokens · {speed}",
+                self.weights, self.prompt_tokens
+            );
+        }
+    }
 }
 
 /// Sends text on, trimmed when the run trims. False once the receiver is gone.
@@ -728,6 +782,7 @@ pub async fn chat_completions(
     // The reply opens inside a think block, so its reasoning comes back apart.
     let reasoning = chat.reply_prefix(&prompt).starts_with("<think>");
     // A forced call takes precedence over response_format, as in OpenAI's API.
+    let is_forced = forced.is_some();
     overrides.constraint = match forced {
         Some(required) => Some(
             tool_call_constraint(&tools, &required, chat.tool_call_format(), reasoning)
@@ -736,6 +791,14 @@ pub async fn chat_completions(
         None if reasoning => response.map(OutputConstraint::after_thinking),
         None => response,
     };
+    if let Some(constraint) = overrides.constraint.clone() {
+        let param = if is_forced {
+            "tools"
+        } else {
+            "response_format"
+        };
+        check_constraint(decoder.clone(), constraint, param).await?;
+    }
     let stops = request.stop.map(Stop::into_vec).unwrap_or_default();
     let mut run = start(decoder.clone(), model, prompt, overrides, stops, true).await?;
     run.id = new_id("chatcmpl");

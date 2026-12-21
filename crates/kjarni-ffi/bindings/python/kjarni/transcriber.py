@@ -4,8 +4,8 @@ import os
 from enum import IntEnum
 from typing import Callable, List, NamedTuple, Optional, Sequence, Union
 from ctypes import (
-    CFUNCTYPE, c_void_p, c_char_p, c_int, c_int32, c_float, c_size_t, c_uint32, byref, POINTER,
-    Structure,
+    CFUNCTYPE, c_bool, c_void_p, c_char_p, c_int, c_int8, c_int32, c_float, c_size_t, c_uint32, byref,
+    POINTER, Structure,
 )
 
 from ._ffi import _lib, check_error, encode_or_none, take_string, KjarniDevice
@@ -96,6 +96,8 @@ _lib.kjarni_transcription_to_vtt.argtypes = [
 class KjarniLiveWord(Structure):
     _fields_ = [
         ("start", c_float),
+        ("is_final", c_bool),
+        ("speaker", c_int8),
         ("text", c_char_p),
     ]
 
@@ -150,6 +152,13 @@ class LiveWord(NamedTuple):
     """A word heard live, and when it was spoken, in seconds from the session's start."""
     text: str
     start: float
+    #: Whether the word is settled. Words that are not come last in a push and
+    #: may still change: the next push's replace them.
+    is_final: bool = True
+    #: Who said it, with ``speakers=True``: numbered from 0 in the order the
+    #: session's words first name them. None without speakers, when no one was
+    #: heard, and on a word not final the diarizer has not heard to its end.
+    speaker: Optional[int] = None
 
 
 class Word(NamedTuple):
@@ -417,16 +426,23 @@ class Transcriber:
         """Start transcribing audio as it is recorded, such as from a microphone.
 
         Push mono samples at `sample_rate` as they arrive and get back the words
-        they complete, about half a second behind the speech. Needs a streaming
-        Kyutai model, such as "kyutai-stt-1b-en-fr" or a local Kyutai folder via
-        `model_path`; Whisper and Qwen3-ASR raise.
+        they complete. A Kyutai model, such as "kyutai-stt-1b-en-fr", gives each
+        word once, final, about half a second behind the speech. Whisper and
+        Qwen3-ASR give words tentative first and final a second or more later:
+        a push returns the newly final words, then the tentative ones, which
+        replace the previous push's.
+
+        With ``speakers=True`` each word gets a ``speaker``. A word stays not
+        final until the speaker model has heard to its end, about a second,
+        and its speaker then does not change.
 
         Example:
             >>> transcriber = Transcriber("kyutai-stt-1b-en-fr")
             >>> with transcriber.live(48000) as live:
             ...     for block in microphone_blocks():
             ...         for word in live.push(block):
-            ...             print(word.text, end=" ", flush=True)
+            ...             if word.is_final:
+            ...                 print(word.text, end=" ", flush=True)
         """
         if sample_rate <= 0:
             raise ValueError("sample_rate must be positive")
@@ -531,4 +547,12 @@ class LiveTranscription:
 
 
 def _live_words(raw: KjarniLiveWords) -> List[LiveWord]:
-    return [LiveWord(_decode(raw.words[i].text), raw.words[i].start) for i in range(raw.len)]
+    return [
+        LiveWord(
+            _decode(w.text),
+            w.start,
+            bool(w.is_final),
+            w.speaker if w.speaker >= 0 else None,
+        )
+        for w in (raw.words[i] for i in range(raw.len))
+    ]

@@ -313,6 +313,107 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Pronounce words in IPA
+    ///
+    /// byt5-g2p, CharsiuG2P's model, knows about 100 languages by their
+    /// CharsiuG2P codes. Several words go one per line on stdin.
+    Pronounce {
+        /// Words to pronounce, each on its own. Reads stdin if empty.
+        input: Vec<String>,
+
+        /// Language code, such as eng-us, eng-uk, ice, ger, fra or spa
+        #[arg(short, long)]
+        lang: String,
+
+        /// Model to use
+        #[arg(short, long, default_value = "byt5-g2p")]
+        model: String,
+
+        /// Load a ByT5 grapheme-to-phoneme model from a Hugging Face folder
+        /// instead of the registry
+        #[arg(long, value_name = "DIR")]
+        model_path: Option<String>,
+
+        /// Output format: text, json, jsonl
+        #[arg(short, long, default_value = "text")]
+        format: String,
+
+        /// Use GPU
+        #[arg(long)]
+        gpu: bool,
+
+        /// Suppress progress messages
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
+    /// Speak text aloud, or into a WAV file
+    ///
+    /// Kokoro-82M in American (a…) or British (b…) English voices. Plays the
+    /// speech as it is made unless -o names a file. Text comes from the
+    /// arguments, a file, or stdin.
+    Speak {
+        /// Text, or a file of it. Reads stdin if empty.
+        input: Vec<String>,
+
+        /// Write a .wav (or raw 16-bit .pcm) file instead of playing
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<String>,
+
+        /// Voice: af_heart, bm_george and the rest of --list-voices; several
+        /// separated by commas are mixed
+        #[arg(long, default_value = "af_heart")]
+        voice: String,
+
+        /// Speed: above 1 is faster
+        #[arg(short, long, default_value_t = 1.0)]
+        speed: f32,
+
+        /// Model to use
+        #[arg(short, long, default_value = "kokoro-82m")]
+        model: String,
+
+        /// Load Kokoro from a folder instead of the registry
+        #[arg(long, value_name = "DIR")]
+        model_path: Option<String>,
+
+        /// The input is Kokoro's phonemes rather than text, in any voice
+        #[arg(long)]
+        phonemes: bool,
+
+        /// Print the phonemes for the text and stop
+        #[arg(long)]
+        show_phonemes: bool,
+
+        /// List the voices and stop
+        #[arg(long)]
+        list_voices: bool,
+
+        /// Seed for the voice's noise: the same seed, text and voice give the
+        /// same audio
+        #[arg(long, default_value_t = 0)]
+        seed: u64,
+
+        /// Leave out words the dictionaries lack instead of asking byt5-g2p
+        #[arg(long)]
+        no_fallback: bool,
+
+        /// Read words as a file says, ahead of the built-in dictionaries: one
+        /// per line, then /phonemes/ or another spelling ("Kjarni /kjˈɑɹni/",
+        /// "Nguyen win"). Can be given more than once. Text can also say it
+        /// where a word is used: [Kjarni](/kjˈɑɹni/)
+        #[arg(long, value_name = "FILE")]
+        lexicon: Vec<String>,
+
+        /// Decode on the GPU
+        #[arg(long)]
+        gpu: bool,
+
+        /// Suppress progress messages
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Show a model's metadata, config and tensor layout
     Inspect {
         /// Path to a .gguf, a .safetensors directory, or a name in ~/.cache/kjarni
@@ -367,8 +468,9 @@ pub enum Commands {
     Mcp,
 
     /// Serve Kjarni over HTTP with an OpenAI-compatible API: chat, completions,
-    /// embeddings and speech-to-text, plus reranking, classification,
-    /// translation, summarization and entity recognition.
+    /// embeddings, speech-to-text and speech synthesis, plus reranking,
+    /// classification, translation, summarization, entity recognition and
+    /// speaker diarization.
     ///
     /// Any OpenAI client works by pointing its base URL at
     /// http://127.0.0.1:8080/v1. A request picks a model by its Kjarni name,
@@ -421,6 +523,10 @@ pub enum Commands {
         #[arg(long, value_name = "MODEL")]
         ner: Option<String>,
 
+        /// Default model for /v1/audio/speech
+        #[arg(long, value_name = "MODEL")]
+        speak: Option<String>,
+
         /// Load the models named by the flags above before taking requests,
         /// instead of on their first request
         #[arg(long)]
@@ -454,6 +560,63 @@ pub enum Commands {
         live_streams: usize,
 
         /// Don't log requests or startup messages
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
+    /// Who speaks when in a recording, without a transcript
+    ///
+    /// Each turn as `00:00:01.20 - 00:00:04.85  Speaker 1`, by NVIDIA's
+    /// Nemotron 3 Diarization (up to 8 voices, a 400 MB download on first
+    /// use). `--format rttm` writes the format pyannote and the DIHARD
+    /// scoring tools read.
+    Diarize {
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
+        file: String,
+
+        /// At most this many speakers, for a recording known to have that
+        /// few: the voices heard longest are kept, and speech given to the
+        /// others goes to whoever is heard nearest it
+        #[arg(long, value_name = "N")]
+        max_speakers: Option<usize>,
+
+        /// Output format: text, json (speakers numbered from 0, as in the
+        /// API) or rttm
+        #[arg(short, long, default_value = "text")]
+        format: String,
+
+        /// No download progress
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
+    /// When anyone speaks in a recording
+    ///
+    /// Each stretch of speech as `00:00:01.20 - 00:00:04.85`, by Silero VAD
+    /// (a 1.2 MB download on first use), which tells speech from silence,
+    /// music and noise.
+    Vad {
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
+        file: String,
+
+        /// How sure the model must be that a moment is speech, from 0 to 1;
+        /// higher takes less noise for speech and misses more quiet speech
+        #[arg(long, default_value_t = 0.5)]
+        threshold: f32,
+
+        /// Speech ends only after this many milliseconds of silence
+        #[arg(long, value_name = "MS", default_value_t = 100)]
+        min_silence_ms: u32,
+
+        /// Milliseconds added before and after each stretch of speech
+        #[arg(long, value_name = "MS", default_value_t = 30)]
+        speech_pad_ms: u32,
+
+        /// Output format: text or json
+        #[arg(short, long, default_value = "text")]
+        format: String,
+
+        /// No download progress
         #[arg(short, long)]
         quiet: bool,
     },
@@ -530,29 +693,54 @@ pub enum Commands {
         quiet: bool,
     },
 
-    /// Transcribe the microphone live, word by word, until Ctrl-C
+    /// Transcribe the microphone, or what the computer plays, live, word by
+    /// word, until Ctrl-C
     Listen {
-        /// A streaming speech model
+        /// Speech model. Kyutai's words come final, half a second behind;
+        /// Whisper's and Qwen3-ASR's come grey first and settle a few
+        /// seconds behind.
         #[arg(short, long, default_value = "kyutai-stt-1b-en-fr")]
         model: String,
 
-        /// Load a Kyutai STT model from a folder instead of the registry
+        /// Load the speech model from a folder instead of the registry
         #[arg(long, value_name = "DIR")]
         model_path: Option<String>,
 
-        /// Language code, one of the model's (en or fr). Omit to hear either.
+        /// Language code, one the model knows. Omit to detect it.
         #[arg(short, long)]
         language: Option<String>,
 
-        /// Microphone to use. On Linux an ALSA device such as default or
-        /// plughw:1,0 (list them with arecord -L); on macOS and Windows part
-        /// of its name. Omit for the system's default input.
+        /// Device to record. On Linux an ALSA device such as default or
+        /// plughw:1,0 (list them with arecord -L), or with --system a
+        /// PulseAudio monitor; on macOS and Windows part of its name. Omit
+        /// for the system's default.
         #[arg(long)]
         device: Option<String>,
+
+        /// Transcribe what the computer plays (a call, a video) instead of
+        /// the microphone. On macOS this needs 14.2 or newer
+        #[arg(long)]
+        system: bool,
+
+        /// Also save what is recorded to this WAV file
+        #[arg(long, value_name = "FILE")]
+        save: Option<String>,
 
         /// Use GPU acceleration
         #[arg(long)]
         gpu: bool,
+
+        /// Say who speaks: a new line, labelled Speaker 1, Speaker 2 and so on,
+        /// where the speaker changes. Each word waits about a second more,
+        /// until NVIDIA's Nemotron 3 Diarization (a 400 MB download on first
+        /// use) has heard it.
+        #[arg(long)]
+        speakers: bool,
+
+        /// At most this many speakers: the first heard are kept, and the words
+        /// of others go to whoever is heard nearest them. Turns on --speakers.
+        #[arg(long, value_name = "N")]
+        max_speakers: Option<usize>,
 
         /// Suppress progress output
         #[arg(short, long)]
@@ -1303,6 +1491,21 @@ mod tests {
     use super::*;
     use clap::Parser;
 
+    /// Every command's arguments are consistent: no short flag used twice,
+    /// such as a command's own `-v` against the global `--verbose`. Clap
+    /// checks this only in debug builds and only for the command being run.
+    #[test]
+    fn every_command_parses() {
+        use clap::CommandFactory;
+        // Building the whole command tree needs more than a test thread's stack.
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(|| Cli::command().debug_assert())
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+
     /// Every model name hardcoded outside the registry must actually resolve.
     ///
     /// This exists because three separate lists had drifted from the registry at
@@ -1350,10 +1553,20 @@ mod tests {
             "DEFAULT_CHAT_MODEL '{DEFAULT_CHAT_MODEL}' cannot be used for chat"
         );
     }
+    /// Parses on a thread with a large stack: a debug build of the command tree
+    /// needs more than a test thread's 2 MB (the binary parses on the main
+    /// thread, which has 8 MB).
     fn parse_args(args: &[&str]) -> Result<Cli, clap::Error> {
-        let mut full_args = vec!["kjarni"];
-        full_args.extend(args);
-        Cli::try_parse_from(full_args)
+        let full_args: Vec<String> = std::iter::once("kjarni")
+            .chain(args.iter().copied())
+            .map(String::from)
+            .collect();
+        std::thread::Builder::new()
+            .stack_size(32 * 1024 * 1024)
+            .spawn(move || Cli::try_parse_from(full_args))
+            .unwrap()
+            .join()
+            .unwrap()
     }
 
     #[test]
@@ -2299,6 +2512,84 @@ mod tests {
             _ => panic!("Expected Translate command"),
         }
     }
+
+    #[test]
+    fn diarize_takes_a_file_a_limit_and_a_format() {
+        let cli = parse_args(&["diarize", "meeting.wav"]).unwrap();
+        match cli.command {
+            Commands::Diarize {
+                file,
+                max_speakers,
+                format,
+                quiet,
+            } => {
+                assert_eq!(file, "meeting.wav");
+                assert_eq!(max_speakers, None);
+                assert_eq!(format, "text");
+                assert!(!quiet);
+            }
+            _ => panic!("Expected Diarize command"),
+        }
+        let cli = parse_args(&[
+            "diarize",
+            "meeting.wav",
+            "--max-speakers",
+            "2",
+            "--format",
+            "rttm",
+        ])
+        .unwrap();
+        match cli.command {
+            Commands::Diarize {
+                max_speakers,
+                format,
+                ..
+            } => {
+                assert_eq!(max_speakers, Some(2));
+                assert_eq!(format, "rttm");
+            }
+            _ => panic!("Expected Diarize command"),
+        }
+    }
+
+    #[test]
+    fn vad_takes_a_file_thresholds_and_a_format() {
+        let cli = parse_args(&["vad", "talk.mp3", "--threshold", "0.7", "-f", "json"]).unwrap();
+        match cli.command {
+            Commands::Vad {
+                file,
+                threshold,
+                min_silence_ms,
+                speech_pad_ms,
+                format,
+                quiet,
+            } => {
+                assert_eq!(file, "talk.mp3");
+                assert_eq!(threshold, 0.7);
+                assert_eq!((min_silence_ms, speech_pad_ms), (100, 30));
+                assert_eq!(format, "json");
+                assert!(!quiet);
+            }
+            _ => panic!("Expected Vad command"),
+        }
+    }
+
+    #[test]
+    fn pronounce_takes_words_and_needs_a_language() {
+        let cli = parse_args(&["pronounce", "--lang", "eng-us", "tomato", "library"]).unwrap();
+        match cli.command {
+            Commands::Pronounce {
+                input, lang, model, ..
+            } => {
+                assert_eq!(input, ["tomato", "library"]);
+                assert_eq!(lang, "eng-us");
+                assert_eq!(model, "byt5-g2p");
+            }
+            _ => panic!("Expected Pronounce command"),
+        }
+        assert!(parse_args(&["pronounce", "tomato"]).is_err());
+    }
+
     #[test]
     fn test_transcribe_minimal() {
         let cli = parse_args(&["transcribe", "audio.wav"]).unwrap();
@@ -2383,12 +2674,27 @@ mod tests {
                 device,
                 gpu,
                 language,
+                system,
+                save,
                 ..
             } => {
                 assert_eq!(model, "kyutai-stt-1b-en-fr");
                 assert_eq!(device.as_deref(), Some("plughw:1,0"));
                 assert!(gpu);
                 assert!(language.is_none());
+                assert!(!system && save.is_none());
+            }
+            _ => panic!("Expected Listen command"),
+        }
+    }
+
+    #[test]
+    fn test_listen_records_system_audio_and_saves_it() {
+        let cli = parse_args(&["listen", "--system", "--save", "call.wav"]).unwrap();
+        match cli.command {
+            Commands::Listen { system, save, .. } => {
+                assert!(system);
+                assert_eq!(save.as_deref(), Some("call.wav"));
             }
             _ => panic!("Expected Listen command"),
         }

@@ -397,6 +397,88 @@ mod integration_tests {
             .unwrap_or_else(|e| panic!("downloading {name}: {e}"));
     }
 
+    /// A reply that opens inside a think block is held to its schema from
+    /// where the block closes, whether the constraint came with the call or
+    /// with the chat, streamed or not; an invalid schema is refused.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads qwen3.5-0.8b"]
+    async fn a_schema_holds_after_the_reasoning() {
+        use crate::generation::{GenerationOverrides, OutputConstraint};
+        use futures::StreamExt;
+
+        let schema = |country: serde_json::Value| {
+            OutputConstraint::JsonSchema(serde_json::json!({
+                "type": "object",
+                "properties": {"country": country},
+                "required": ["country"],
+                "additionalProperties": false
+            }))
+        };
+        let chat = Chat::builder("qwen3.5-0.8b")
+            .cpu()
+            .quiet()
+            .generation_config(GenerationOverrides {
+                temperature: Some(0.0),
+                do_sample: Some(false),
+                max_new_tokens: Some(600),
+                constraint: Some(schema(serde_json::json!({"enum": ["France", "Spain"]}))),
+                ..Default::default()
+            })
+            .with_load_config(|c| c.prefer_gguf(true))
+            .build()
+            .await
+            .unwrap();
+        // Told to be terse and given the answer, this small model reasons
+        // briefly; asked plainly it goes on past any short budget.
+        let prompt = "<|im_start|>system\nYou are terse.<|im_end|>\n\
+                      <|im_start|>user\nParis is in France. Which country is Paris in?<|im_end|>\n\
+                      <|im_start|>assistant\n<think>\n";
+        let reply = chat.generate(prompt, &Default::default()).await.unwrap();
+        let (thought, answer) = reply
+            .split_once("</think>")
+            .unwrap_or_else(|| panic!("{reply}"));
+        assert!(thought.starts_with("<think>\n"), "{reply}");
+        assert!(thought.trim().len() > "<think>".len(), "{reply}");
+        assert_eq!(answer.trim(), "{\"country\": \"France\"}", "{reply}");
+
+        let call = GenerationOverrides {
+            constraint: Some(schema(serde_json::json!({"enum": ["Iceland"]}))),
+            ..Default::default()
+        };
+        let stream = chat
+            .generate_stream(prompt.to_string(), call)
+            .await
+            .unwrap();
+        let streamed: String = stream
+            .map(Result::unwrap)
+            .collect::<Vec<_>>()
+            .await
+            .concat();
+        assert!(
+            streamed.trim().ends_with("{\"country\": \"Iceland\"}"),
+            "{streamed}"
+        );
+
+        let invalid = OutputConstraint::JsonSchema(serde_json::json!({"type": "nonsense"}));
+        for e in [
+            chat.check_constraint(&invalid).unwrap_err(),
+            chat.send_with_config(
+                "Hi",
+                &GenerationOverrides {
+                    constraint: Some(invalid.clone()),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap_err(),
+        ] {
+            assert!(
+                matches!(&e, ChatError::InvalidConfig(r) if r.contains("nonsense")),
+                "{e:?}"
+            );
+        }
+    }
+
     #[tokio::test]
     #[ignore = "decoder inference too slow for CI"]
     async fn test_basic_chat() {
@@ -711,6 +793,43 @@ mod integration_tests {
     }
 }
 
+mod constraint_tests {
+    use crate::chat::model::constrain_after_thinking;
+    use crate::generation::{GenerationOverrides, OutputConstraint};
+
+    fn call(constraint: Option<OutputConstraint>) -> GenerationOverrides {
+        GenerationOverrides {
+            constraint,
+            max_new_tokens: Some(7),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn a_json_constraint_waits_for_the_think_block_to_close() {
+        let json = OutputConstraint::JsonObject;
+        let after = json.clone().after_thinking();
+        assert_ne!(json, after);
+        let lark = OutputConstraint::Lark("start: \"a\"".into());
+        for (prefix, own, default, expected) in [
+            // The call's own, or the chat's default when it has none.
+            ("<think>\n", Some(&json), None, Some(&after)),
+            ("<think>\n", None, Some(&json), Some(&after)),
+            ("<think>\n", Some(&lark), Some(&json), Some(&lark)),
+            ("<think>\n", None, None, None),
+            // Outside a think block the call is passed on as it is; the
+            // generator falls back to the default itself.
+            ("", Some(&json), None, Some(&json)),
+            ("", None, Some(&json), None),
+        ] {
+            let got = constrain_after_thinking(prefix, &call(own.cloned()), default);
+            assert_eq!(got.constraint.as_ref(), expected, "{prefix:?} {own:?}");
+            assert_eq!(got.max_new_tokens, Some(7));
+        }
+    }
+}
+
+#[cfg(test)]
 mod reply_prefix_tests {
     use crate::chat::model::reply_prefix;
     use kjarni_transformers::chat::deepseek::DeepSeekR1ChatTemplate;

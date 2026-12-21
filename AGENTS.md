@@ -5,8 +5,8 @@ name a model, and call it; models download on first use and are cached, so
 everything after that works offline. The only runtime dependency is glibc.
 
 If you are an AI agent with shell access, this gives you transcription,
-classification, embeddings, reranking, semantic search, summarization, translation
-and local LLM chat as ordinary commands you can pipe and chain.
+classification, embeddings, reranking, semantic search, summarization, translation,
+pronunciation and local LLM chat as ordinary commands you can pipe and chain.
 
 ## Install
 
@@ -25,6 +25,8 @@ use:
 kjarni model download minilm-l6-v2        #  88 MB  embeddings
 kjarni model download distilbert-sentiment # 257 MB  sentiment
 kjarni model download whisper-small        # 925 MB  speech-to-text
+kjarni model download kokoro-82m           # 330 MB  text-to-speech
+kjarni model download byt5-g2p             # 1.2 GB  word to IPA
 kjarni model list                          # everything available, and what is cached
 ```
 
@@ -102,6 +104,29 @@ English to German and German to English use dedicated Opus-MT models. Other pair
 fall back to `flan-t5-base`, which warns on stderr and often returns the input
 unchanged, so check that output before relying on it.
 
+### Pronounce words
+
+```bash
+kjarni pronounce -q --lang eng-us barbecued              # ˈbɑɹbɪkˌjud
+kjarni pronounce -q --lang ice --format json þjóðvegur Reykjavík
+```
+
+Word to IPA with `byt5-g2p` (1.2 GB), CharsiuG2P's model for about 100
+languages. `--lang` takes its codes: `eng-us`, `eng-uk`, `ice`, `ger`, `fra`,
+`spa` and so on. Several words print one per line beside their IPA.
+
+### Speak text aloud
+
+```bash
+kjarni speak -q "Hello from Kjarni." -o hello.wav
+kjarni speak -q --voice bm_george -o british.wav "Good afternoon."
+```
+
+Text to speech with `kokoro-82m`, in American (`af_...`) or British (`bm_...`)
+voices; `--list-voices` shows them all. Without `-o` it plays as it is made.
+Writes `.wav` or raw 16-bit `.pcm` only for now; other formats are tracked in
+kjarni-ai/kjarni#445.
+
 ### Text generation and chat
 
 ```bash
@@ -111,8 +136,8 @@ kjarni chat --model llama3.2-3b-instruct        # interactive
 
 ## Output formats
 
-`classify`, `rerank` and `search` accept `--format json` (also `jsonl`, and
-`docs` for rerank). `transcribe` writes plain text by default and accepts
+`classify`, `rerank`, `search` and `pronounce` accept `--format json` (also
+`jsonl`, and `docs` for rerank). `transcribe` writes plain text by default and accepts
 `--format srt` and `--format vtt`. `embed` writes raw floats. `similarity` writes a single
 float.
 

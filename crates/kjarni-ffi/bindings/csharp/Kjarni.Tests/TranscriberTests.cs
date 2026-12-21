@@ -51,12 +51,29 @@ namespace Kjarni.Tests
             Assert.Throws<ObjectDisposedException>(() => t.TranscribeFile(Fixtures.SpeechWav));
         }
 
+        /// <summary>whisper-small's final words with the Kennedy clip pushed 20 ms at a time.</summary>
+        internal const string WhisperLiveKennedy = "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country.";
+
         [SkippableFact]
-        public void LiveNeedsAStreamingModel()
+        public void LiveWordsComeTentativeThenFinal()
         {
             Heavy.SkipIfSet();
-            var e = Assert.Throws<KjarniException>(() => _transcriber.Live(16000));
-            Assert.Contains("kyutai-stt-1b-en-fr", e.Message);
+            var (samples, rate) = ReadWav(Fixtures.SpeechWav);
+            var finals = new List<LiveWord>();
+            int tentativePushes = 0;
+            using (var live = _transcriber.Live(rate))
+            {
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    var got = live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    if (got.Any(w => !w.IsFinal)) tentativePushes++;
+                    finals.AddRange(got.Where(w => w.IsFinal));
+                }
+                finals.AddRange(live.Finish());
+            }
+            Assert.Equal(WhisperLiveKennedy, string.Join(" ", finals.Select(w => w.Text)));
+            Assert.True(tentativePushes > 0);
         }
 
         private static readonly Lazy<Transcriber> Kyutai =
@@ -108,6 +125,36 @@ namespace Kjarni.Tests
                 string.Join(" ", words.Select(w => w.Text)));
             Assert.True(pushesWithWords > 5, $"{pushesWithWords} pushes gave words");
             Assert.Equal(words.Select(w => w.Start).OrderBy(s => s), words.Select(w => w.Start));
+        }
+
+        /// <summary>
+        /// One voice with speakers on: every final word is speaker 0, and words wait as
+        /// not final until the speaker model has heard them.
+        /// </summary>
+        [SkippableFact]
+        public void LiveSpeakersLabelEachFinalWord()
+        {
+            Heavy.SkipIfSet();
+            var (samples, rate) = ReadWav(Fixtures.SpeechWav);
+            using var transcriber = new Transcriber("kyutai-stt-1b-en-fr", quiet: true, speakers: true);
+            var finals = new List<LiveWord>();
+            int waiting = 0;
+            using (var live = transcriber.Live(rate))
+            {
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    var got = live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    waiting += got.Count(w => !w.IsFinal);
+                    finals.AddRange(got.Where(w => w.IsFinal));
+                }
+                finals.AddRange(live.Finish());
+            }
+            Assert.Equal(
+                "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+                string.Join(" ", finals.Select(w => w.Text)));
+            Assert.All(finals, w => Assert.Equal(0, w.Speaker));
+            Assert.True(waiting > 0, "no word waited for its speaker");
         }
 
         [SkippableFact]

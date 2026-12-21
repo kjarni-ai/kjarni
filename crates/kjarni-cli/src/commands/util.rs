@@ -321,6 +321,93 @@ pub(crate) fn report_context(
     }
 }
 
+/// Counts a reply's tokens as they stream, for the line printed after it.
+pub(crate) struct ReplySpeed {
+    start: std::time::Instant,
+    first: Option<std::time::Instant>,
+    last: Option<std::time::Instant>,
+    tokens: usize,
+}
+
+impl ReplySpeed {
+    /// Starts the clock: call just before asking for the reply.
+    pub(crate) fn start() -> Self {
+        Self {
+            start: std::time::Instant::now(),
+            first: None,
+            last: None,
+            tokens: 0,
+        }
+    }
+
+    pub(crate) fn token(&mut self) {
+        let now = std::time::Instant::now();
+        self.first.get_or_insert(now);
+        self.last = Some(now);
+        self.tokens += 1;
+    }
+
+    /// `212 tokens · 23.4 tok/s · first token 0.38 s`; the speed is from the
+    /// first token to the last, so the prompt is not counted in it.
+    pub(crate) fn line(&self) -> Option<String> {
+        speed_line(
+            self.tokens,
+            self.first.map(|f| f - self.start),
+            self.first.zip(self.last).map(|(f, l)| l - f),
+        )
+    }
+
+    /// Prints [`Self::line`], dimmed, to stderr unless `quiet`.
+    pub(crate) fn report(&self, quiet: bool) {
+        use colored::Colorize;
+        if let (false, Some(line)) = (quiet, self.line()) {
+            eprintln!("{}", line.dimmed());
+        }
+    }
+}
+
+fn speed_line(
+    tokens: usize,
+    first: Option<std::time::Duration>,
+    decoding: Option<std::time::Duration>,
+) -> Option<String> {
+    let first = first?;
+    let noun = if tokens == 1 { "token" } else { "tokens" };
+    let mut line = format!("{tokens} {noun}");
+    if let Some(d) = decoding.filter(|d| tokens > 1 && !d.is_zero()) {
+        line += &format!(" · {:.1} tok/s", (tokens - 1) as f64 / d.as_secs_f64());
+    }
+    line += &format!(" · first token {:.2} s", first.as_secs_f64());
+    Some(line)
+}
+
+/// The registry model `name` picks and whether the build it loads is the
+/// GGUF, for commands that load the GGUF unless `full` (`--full-precision`).
+pub(crate) fn registry_build(name: &str, full: bool) -> Option<(ModelType, bool)> {
+    let (model, build) = kjarni::registry::resolve_model_build(name, !full).ok()?;
+    let (_, named) = ModelType::parse_name(name)?;
+    let gguf =
+        build == kjarni::WeightsBuild::Gguf && !(full && named == kjarni::WeightsBuild::Auto);
+    Some((model, gguf))
+}
+
+/// The build `--full-precision` asks for: the original weights, or Kjarni's choice.
+pub(crate) fn full_if(full: bool) -> kjarni::WeightsBuild {
+    if full {
+        kjarni::WeightsBuild::Full
+    } else {
+        kjarni::WeightsBuild::Auto
+    }
+}
+
+/// Prints which weights were loaded, dimmed, to stderr unless `quiet`.
+pub(crate) fn report_weights(weights: &kjarni::generator::LoadedWeights, quiet: bool) {
+    use colored::Colorize;
+    if !quiet {
+        eprintln!("{}", weights.summary().dimmed());
+    }
+}
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum ContextLine {
     Info(String),
@@ -533,6 +620,21 @@ pub(crate) fn free_vram_bytes() -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_speed_line_counts_from_the_first_token() {
+        use std::time::Duration;
+        let ms = Duration::from_millis;
+        assert_eq!(
+            super::speed_line(212, Some(ms(380)), Some(ms(9000))).as_deref(),
+            Some("212 tokens · 23.4 tok/s · first token 0.38 s")
+        );
+        assert_eq!(
+            super::speed_line(1, Some(ms(50)), Some(ms(0))).as_deref(),
+            Some("1 token · first token 0.05 s")
+        );
+        assert_eq!(super::speed_line(0, None, None), None);
+    }
+
     #[test]
     fn a_gguf_without_the_head_is_named_as_the_reason() {
         let gguf = super::no_mtp_head_error("qwen3.5-0.8b", true);

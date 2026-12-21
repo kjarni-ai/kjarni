@@ -127,6 +127,14 @@ impl LoadConfigBuilder {
         self
     }
 
+    /// Which of a registry model's builds to load: Kjarni's choice, the
+    /// original weights or the GGUF. A model name with a build ending picks
+    /// one too, and wins over this.
+    pub fn weights(mut self, build: kjarni_transformers::models::WeightsBuild) -> Self {
+        self.inner.build = build;
+        self
+    }
+
     /// On the GPU, keep a mixture of experts' routed experts in RAM and run
     /// them on the CPU, with everything else on the GPU.
     pub fn cpu_moe(mut self, cpu_moe: bool) -> Self {

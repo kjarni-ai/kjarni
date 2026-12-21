@@ -71,6 +71,19 @@ The `.kjq` models are the published ones pinned in `tests/golden/kjq.json`.
 `models.mjs` downloads each once into `~/.cache/kjarni-test-models`, the cache the
 Rust tests use, and a failed download fails the run.
 
+`run-gpu.mjs` runs on SwiftShader by default, which refuses most of Kjarni's
+shaders for their workgroup size and so mostly checks that the refusal is
+clean. `KJARNI_WEBGPU=native` runs it on the machine's own GPU instead; that
+is the run that checks the shaders, Kokoro's decoder among them:
+
+```bash
+RUSTFLAGS="-C target-feature=+simd128" wasm-pack build --release --target web \
+    --out-dir pkg-gpu -- --no-default-features --features wasm-gpu
+KJARNI_WEBGPU=native node run-gpu.mjs
+```
+
+The cross-encoder it needs, `ms-marco-MiniLM-L-6-v2-q8.kjq`, is pinned with the others.
+
 ## No test framework
 
 Same reasoning as the C++ tests. This is a hundred lines of driver against a

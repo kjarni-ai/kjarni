@@ -40,7 +40,7 @@ struct ModelWeightsInner {
     /// are alive; see [`folder_in_use`]. Browsers load from bytes, so it stays
     /// empty there.
     #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
-    open: std::sync::OnceLock<OpenFolder>,
+    open: std::sync::OnceLock<Arc<OpenFolder>>,
 }
 
 /// Folders that weights are loaded from in this process, with how many
@@ -49,7 +49,7 @@ static OPEN_FOLDERS: std::sync::Mutex<Vec<(std::path::PathBuf, usize)>> =
     std::sync::Mutex::new(Vec::new());
 
 /// One count of a folder in [`OPEN_FOLDERS`], taken back when dropped.
-struct OpenFolder(std::path::PathBuf);
+pub(crate) struct OpenFolder(std::path::PathBuf);
 
 impl OpenFolder {
     #[cfg(not(target_arch = "wasm32"))]
@@ -118,7 +118,7 @@ impl ModelWeights {
     /// are alive.
     #[cfg(not(target_arch = "wasm32"))]
     fn opened_from(self, path: &Path) -> Self {
-        let _ = self.inner.open.set(OpenFolder::new(path));
+        let _ = self.inner.open.set(Arc::new(OpenFolder::new(path)));
         self
     }
 
@@ -133,6 +133,32 @@ impl ModelWeights {
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("safetensors") {
             let loader =
                 Box::new(SafeTensorsLoader::new(path)?) as Box<dyn WeightLoader + Send + Sync>;
+            let config_json = path
+                .parent()
+                .and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok())
+                .unwrap_or_else(|| "{}".to_string());
+            return Ok(Self {
+                inner: Arc::new(ModelWeightsInner {
+                    loader,
+                    config_json,
+                    is_gguf: false,
+                    shared: Default::default(),
+                    conversions: Default::default(),
+                    open: Default::default(),
+                }),
+            });
+        }
+
+        // One file `torch.save` wrote, as Kokoro ships `kokoro-v1_0.pth`; a
+        // config.json beside it is read if there is one.
+        if path.is_file()
+            && matches!(
+                path.extension().and_then(|s| s.to_str()),
+                Some("pth" | "pt" | "bin")
+            )
+        {
+            let loader = Box::new(crate::weights::PyTorchLoader::new(path)?)
+                as Box<dyn WeightLoader + Send + Sync>;
             let config_json = path
                 .parent()
                 .and_then(|dir| std::fs::read_to_string(dir.join("config.json")).ok())
@@ -343,6 +369,30 @@ impl ModelWeights {
         Ok(config.to_string())
     }
 
+    /// These weights with `tensors` (name, shape, f32 values) added, for ones
+    /// a checkpoint leaves out and the model computes, such as Marian's
+    /// sinusoidal position tables. A tensor the checkpoint already has is
+    /// kept. Needs the only handle to the weights, as it is right after
+    /// loading.
+    pub fn with_tensors(self, tensors: Vec<(String, Vec<usize>, Vec<f32>)>) -> Result<Self> {
+        let inner = Arc::try_unwrap(self.inner)
+            .map_err(|_| anyhow!("weights are shared; add tensors before using them"))?;
+        let loader = Box::new(super::overlay_loader::OverlayLoader::new(
+            inner.loader,
+            tensors,
+        )?);
+        Ok(Self {
+            inner: Arc::new(ModelWeightsInner {
+                loader,
+                config_json: inner.config_json,
+                is_gguf: inner.is_gguf,
+                shared: Default::default(),
+                conversions: Default::default(),
+                open: inner.open,
+            }),
+        })
+    }
+
     /// Returns a reference to the underlying loader.
     pub fn loader(&self) -> &(dyn WeightLoader + Send + Sync) {
         &*self.inner.loader
@@ -455,6 +505,19 @@ impl ModelWeights {
     #[cfg(target_arch = "wasm32")]
     pub fn get_typed_tensor(&self, name: &str) -> Result<CpuTensor> {
         self.with_raw_tensor(name, raw_to_typed)
+    }
+
+    /// A 2-D f32 tensor kept in the mapped weight file rather than copied, or
+    /// `None` when the loader cannot (GGUF, PyTorch, row ranges, other dtypes).
+    #[cfg(all(not(target_arch = "wasm32"), target_endian = "little"))]
+    pub fn get_mapped_f32(&self, name: &str) -> Option<super::MappedF32Table> {
+        if self.inner.is_gguf || super::parse_row_range(name).is_some() {
+            return None;
+        }
+        // The table keeps the file mapped after these weights are dropped, so
+        // it holds the folder's in-use count too.
+        let table = self.inner.loader.mapped_f32(name)?;
+        Some(table.holding(self.inner.open.get().cloned()))
     }
 
     /// Returns a 1D f32 array. Only use for small tensors like biases.

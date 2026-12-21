@@ -65,8 +65,8 @@ pub use audio::{
 pub use crate::{
     chat::templates::{ChatTemplate, Conversation, Message, Role},
     chat::tools::{
-        ParsedReply, RequiredCall, ToolCall, ToolCallFormat, ToolSpec, parse_tool_calls,
-        tool_call_constraint,
+        ParsedReply, RequiredCall, ToolCall, ToolCallFormat, ToolSpec, malformed_call_start,
+        parse_tool_calls, tool_call_constraint,
     },
     cpu::{
         attention::multi_head_attention::MultiHeadAttention,

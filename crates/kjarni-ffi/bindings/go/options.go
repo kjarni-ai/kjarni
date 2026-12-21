@@ -32,6 +32,19 @@ type options struct {
 
 	// Summarizer
 	minLength, maxLength int
+
+	// Speaker
+	voice      string
+	speed      float32
+	noFallback bool
+	seed       uint64
+
+	// Voice detector; nil keeps Silero's own default
+	speechThreshold *float32
+	minSpeechMs     *int
+	minSilenceMs    *int
+	speechPadMs     *int
+	maxSpeechSecs   float32
 }
 
 // Option configures a classifier, embedder, or other kjarni component.
@@ -60,8 +73,8 @@ func WithCacheDir(dir string) Option {
 
 // WithModelPath loads the model from a local folder, such as one downloaded
 // from the Hugging Face Hub, instead of by name. Embedder, Classifier,
-// Reranker, EntityRecognizer, Chat, Summarizer, Translator and Transcriber
-// accept it.
+// Reranker, EntityRecognizer, Chat, Summarizer, Translator, Transcriber and
+// Speaker accept it.
 func WithModelPath(dir string) Option {
 	return func(o *options) {
 		o.modelPath = dir
@@ -137,9 +150,10 @@ func WithSpeakers(enabled bool) Option {
 	}
 }
 
-// WithMaxSpeakers makes a Transcriber with WithSpeakers name at most n
-// speakers, for a recording known to have that few: the voices heard longest
-// are kept, and the words of the others go to whoever is heard nearest them.
+// WithMaxSpeakers makes a Transcriber with WithSpeakers, or a Diarizer, name
+// at most n speakers, for a recording known to have that few: the voices
+// heard longest are kept, and the words of the others go to whoever is heard
+// nearest them.
 func WithMaxSpeakers(n int) Option {
 	return func(o *options) {
 		o.maxSpeakers = n
@@ -170,6 +184,40 @@ func WithSummaryLength(min, max int) Option {
 	return func(o *options) {
 		o.minLength = min
 		o.maxLength = max
+	}
+}
+
+// WithVoice sets the voice a Speaker speaks in when a call names none:
+// "af_heart" by default. Voices starting with a speak American English and b
+// British; several separated by commas are mixed.
+func WithVoice(voice string) Option {
+	return func(o *options) {
+		o.voice = voice
+	}
+}
+
+// WithSpeed sets how fast a Speaker speaks when a call gives no speed: above 1
+// is faster. 0 keeps the default, 1.
+func WithSpeed(speed float32) Option {
+	return func(o *options) {
+		o.speed = speed
+	}
+}
+
+// WithFallback sets whether a Speaker reads words its dictionaries lack, names
+// mostly, with byt5-g2p (1.2 GB, downloaded with the model). On by default;
+// off, such words are left out.
+func WithFallback(on bool) Option {
+	return func(o *options) {
+		o.noFallback = !on
+	}
+}
+
+// WithSeed sets the seed of the noise a Speaker's voice is made from. The same
+// seed, text and voice give the same audio.
+func WithSeed(seed uint64) Option {
+	return func(o *options) {
+		o.seed = seed
 	}
 }
 
@@ -210,5 +258,45 @@ func WithLabels(labels ...string) Option {
 func WithMultiLabel(on bool) Option {
 	return func(o *options) {
 		o.multiLabel = on
+	}
+}
+
+// WithSpeechThreshold sets how sure a voice detector must be that a moment is
+// speech, from 0 to 1 (default 0.5). Higher takes less noise for speech and
+// misses more quiet speech.
+func WithSpeechThreshold(p float32) Option {
+	return func(o *options) {
+		o.speechThreshold = &p
+	}
+}
+
+// WithMinSpeech drops speech shorter than ms milliseconds (default 250).
+func WithMinSpeech(ms int) Option {
+	return func(o *options) {
+		o.minSpeechMs = &ms
+	}
+}
+
+// WithMinSilence ends speech only after ms milliseconds of silence (default
+// 100).
+func WithMinSilence(ms int) Option {
+	return func(o *options) {
+		o.minSilenceMs = &ms
+	}
+}
+
+// WithSpeechPad adds ms milliseconds before and after each stretch of speech,
+// without overlapping the next (default 30).
+func WithSpeechPad(ms int) Option {
+	return func(o *options) {
+		o.speechPadMs = &ms
+	}
+}
+
+// WithMaxSpeech splits speech longer than secs seconds, at its longest pause
+// when it has one (default no limit).
+func WithMaxSpeech(secs float32) Option {
+	return func(o *options) {
+		o.maxSpeechSecs = secs
 	}
 }

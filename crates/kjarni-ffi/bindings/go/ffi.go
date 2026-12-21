@@ -128,6 +128,12 @@ var (
 	_chatStreamSym           uintptr
 	_chatModelNameSym        uintptr
 	_chatContextSizeSym      uintptr
+	_chatWeightsNameSym      uintptr
+	_chatWeightsPrecisionSym uintptr
+	_chatWeightsIsGgufSym    uintptr
+	_chatOnGpuSym            uintptr
+	_chatNewFittedSym        uintptr
+	_chatFallbackReasonSym   uintptr
 	_chatCountTokensSym      uintptr
 	_chatConversationNewSym  uintptr
 	_chatConversationFree    func(handle uintptr)
@@ -161,6 +167,14 @@ var (
 	_liveFinishSym                uintptr
 	_liveFreeSym                  uintptr
 	_liveWordsFreeSym             uintptr
+	_audioDevicesSym              uintptr
+	_audioDevicesFreeSym          uintptr
+	_captureOpenSym               uintptr
+	_captureSampleRateSym         uintptr
+	_captureDeviceNameSym         uintptr
+	_captureReadSym               uintptr
+	_captureStopSym               uintptr
+	_captureFreeSym               uintptr
 	// Subtitle helpers: optional so an un-rebuilt embedded binary still loads.
 	_transcriptionToSRTSym uintptr
 	_transcriptionToVTTSym uintptr
@@ -169,6 +183,7 @@ var (
 	_transcriptionSRTSym uintptr
 	_transcriptionVTTSym uintptr
 	_indexRemoveSym      uintptr
+	_indexerSyncSym      uintptr
 	// Progress and cancellation for a transcription.
 	_transcriberTranscribeFileWithSym uintptr
 	_transcriberTranscribePCMWithSym  uintptr
@@ -217,6 +232,50 @@ var (
 	_nerFreeSym      uintptr
 	_nerRecognizeSym uintptr
 	_entitiesFreeSym uintptr
+
+	// Pronunciation. Optional too: a library from before it leaves these zero
+	// and NewPronouncer reports it.
+	_pronouncerNewSym            uintptr
+	_pronouncerFreeSym           uintptr
+	_pronouncerPronounceSym      uintptr
+	_pronouncerPronounceBatchSym uintptr
+	_stringArrayFreeSym          uintptr
+
+	// Speaker diarization on its own. Optional too: a library from before it
+	// leaves these zero and NewDiarizer reports it.
+	_diarizerNewSym          uintptr
+	_diarizerFreeSym         uintptr
+	_diarizerDiarizeFileSym  uintptr
+	_diarizerDiarizeAudioSym uintptr
+	_diarizationToRttmSym    uintptr
+	_diarizationFreeSym      uintptr
+
+	// Voice detection. Optional: a library from before it leaves these zero
+	// and NewVoiceDetector reports it.
+	_vadNewSym              uintptr
+	_vadFreeSym             uintptr
+	_vadDetectFileSym       uintptr
+	_vadDetectAudioSym      uintptr
+	_speechDetectionFreeSym uintptr
+	_vadStreamNewSym        uintptr
+	_vadStreamPushSym       uintptr
+	_vadStreamFinishSym     uintptr
+	_vadStreamFreeSym       uintptr
+
+	// Text to speech. Optional too: a library from before it leaves these
+	// zero and NewSpeaker reports it.
+	_speakerNewSym           uintptr
+	_speakerFreeSym          uintptr
+	_speakerSpeakSym         uintptr
+	_speakerSpeakPhonemesSym uintptr
+	_speakerStreamSym        uintptr
+	_speakerPhonemesSym      uintptr
+	_speakerPronounceSym     uintptr
+	_speakerLoadLexiconSym   uintptr
+	_speakerVoicesSym        uintptr
+	_speakerSampleRateSym    uintptr
+	_audioFreeSym            uintptr
+	_audioToWavSym           uintptr
 )
 
 func initFFI() error {
@@ -357,6 +416,30 @@ func initFFI() error {
 	if err != nil {
 		return err
 	}
+	_chatWeightsNameSym, err = symbol(handle, "kjarni_chat_weights_name")
+	if err != nil {
+		return err
+	}
+	_chatWeightsPrecisionSym, err = symbol(handle, "kjarni_chat_weights_precision")
+	if err != nil {
+		return err
+	}
+	_chatWeightsIsGgufSym, err = symbol(handle, "kjarni_chat_weights_is_gguf")
+	if err != nil {
+		return err
+	}
+	_chatOnGpuSym, err = symbol(handle, "kjarni_chat_on_gpu")
+	if err != nil {
+		return err
+	}
+	_chatNewFittedSym, err = symbol(handle, "kjarni_chat_new_fitted")
+	if err != nil {
+		return err
+	}
+	_chatFallbackReasonSym, err = symbol(handle, "kjarni_chat_fallback_reason")
+	if err != nil {
+		return err
+	}
 	// Optional, so a library built before it still loads.
 	_chatCountTokensSym, _ = symbol(handle, "kjarni_chat_count_tokens")
 	_chatConversationNewSym, err = symbol(handle, "kjarni_chat_conversation_new")
@@ -425,10 +508,20 @@ func initFFI() error {
 	_liveFinishSym, _ = symbol(handle, "kjarni_live_finish")
 	_liveFreeSym, _ = symbol(handle, "kjarni_live_free")
 	_liveWordsFreeSym, _ = symbol(handle, "kjarni_live_words_free")
+	// Audio capture likewise: NewCapture says what is missing.
+	_audioDevicesSym, _ = symbol(handle, "kjarni_audio_devices")
+	_audioDevicesFreeSym, _ = symbol(handle, "kjarni_audio_devices_free")
+	_captureOpenSym, _ = symbol(handle, "kjarni_capture_open")
+	_captureSampleRateSym, _ = symbol(handle, "kjarni_capture_sample_rate")
+	_captureDeviceNameSym, _ = symbol(handle, "kjarni_capture_device_name")
+	_captureReadSym, _ = symbol(handle, "kjarni_capture_read")
+	_captureStopSym, _ = symbol(handle, "kjarni_capture_stop")
+	_captureFreeSym, _ = symbol(handle, "kjarni_capture_free")
 	_transcriptionToVTTSym, _ = symbol(handle, "kjarni_transcription_to_vtt")
 	_transcriptionSRTSym, _ = symbol(handle, "kjarni_transcription_srt")
 	_transcriptionVTTSym, _ = symbol(handle, "kjarni_transcription_vtt")
 	_indexRemoveSym, _ = symbol(handle, "kjarni_index_remove")
+	_indexerSyncSym, _ = symbol(handle, "kjarni_indexer_sync")
 	_transcriberTranscribeFileWithSym, _ = symbol(handle, "kjarni_transcriber_transcribe_file_with")
 	_transcriberTranscribePCMWithSym, _ = symbol(handle, "kjarni_transcriber_transcribe_pcm_with")
 	_cancelTokenNewSym, _ = symbol(handle, "kjarni_cancel_token_new")
@@ -481,6 +574,42 @@ func initFFI() error {
 	_nerRecognizeSym, _ = symbol(handle, "kjarni_ner_recognize")
 	_entitiesFreeSym, _ = symbol(handle, "kjarni_entities_free")
 
+	_pronouncerNewSym, _ = symbol(handle, "kjarni_pronouncer_new")
+	_pronouncerFreeSym, _ = symbol(handle, "kjarni_pronouncer_free")
+	_pronouncerPronounceSym, _ = symbol(handle, "kjarni_pronouncer_pronounce")
+	_pronouncerPronounceBatchSym, _ = symbol(handle, "kjarni_pronouncer_pronounce_batch")
+	_stringArrayFreeSym, _ = symbol(handle, "kjarni_string_array_free")
+
+	_diarizerNewSym, _ = symbol(handle, "kjarni_diarizer_new")
+	_diarizerFreeSym, _ = symbol(handle, "kjarni_diarizer_free")
+	_diarizerDiarizeFileSym, _ = symbol(handle, "kjarni_diarizer_diarize_file")
+	_diarizerDiarizeAudioSym, _ = symbol(handle, "kjarni_diarizer_diarize_audio")
+	_diarizationToRttmSym, _ = symbol(handle, "kjarni_diarization_to_rttm")
+	_diarizationFreeSym, _ = symbol(handle, "kjarni_diarization_free")
+
+	_vadNewSym, _ = symbol(handle, "kjarni_vad_new")
+	_vadFreeSym, _ = symbol(handle, "kjarni_vad_free")
+	_vadDetectFileSym, _ = symbol(handle, "kjarni_vad_detect_file")
+	_vadDetectAudioSym, _ = symbol(handle, "kjarni_vad_detect_audio")
+	_speechDetectionFreeSym, _ = symbol(handle, "kjarni_speech_detection_free")
+	_vadStreamNewSym, _ = symbol(handle, "kjarni_vad_stream_new")
+	_vadStreamPushSym, _ = symbol(handle, "kjarni_vad_stream_push")
+	_vadStreamFinishSym, _ = symbol(handle, "kjarni_vad_stream_finish")
+	_vadStreamFreeSym, _ = symbol(handle, "kjarni_vad_stream_free")
+
+	_speakerNewSym, _ = symbol(handle, "kjarni_speaker_new")
+	_speakerFreeSym, _ = symbol(handle, "kjarni_speaker_free")
+	_speakerSpeakSym, _ = symbol(handle, "kjarni_speaker_speak")
+	_speakerSpeakPhonemesSym, _ = symbol(handle, "kjarni_speaker_speak_phonemes")
+	_speakerStreamSym, _ = symbol(handle, "kjarni_speaker_stream")
+	_speakerPhonemesSym, _ = symbol(handle, "kjarni_speaker_phonemes")
+	_speakerPronounceSym, _ = symbol(handle, "kjarni_speaker_pronounce")
+	_speakerLoadLexiconSym, _ = symbol(handle, "kjarni_speaker_load_lexicon")
+	_speakerVoicesSym, _ = symbol(handle, "kjarni_speaker_voices")
+	_speakerSampleRateSym, _ = symbol(handle, "kjarni_speaker_sample_rate")
+	_audioFreeSym, _ = symbol(handle, "kjarni_audio_free")
+	_audioToWavSym, _ = symbol(handle, "kjarni_audio_to_wav")
+
 	return nil
 }
 
@@ -493,14 +622,45 @@ var (
 	_searchResultsFreeSym      uintptr
 )
 
-// convert Go string to null-terminated C string, returns pointer and cleanup func
+// cString copies s into a nul-terminated C string and returns its address and
+// a function to call once C is done with it.
+//
+// The bytes are on the heap, which does not move, and the returned function
+// keeps them alive until it runs. Inlined into its caller, cString's buffer
+// could be placed on the caller's stack instead, and Go moves a goroutine's
+// stack when it grows or shrinks, leaving the address C was given pointing at
+// old memory.
+//
+//go:noinline
 func cString(s string) (uintptr, func()) {
 	b := append([]byte(s), 0)
 	ptr := unsafe.Pointer(&b[0])
-	// prevent GC from collecting the slice while we use the pointer
 	return uintptr(ptr), func() {
-		_ = b
+		runtime.KeepAlive(b)
 	}
+}
+
+// testHookBeforeMessage runs between a failed call and reading its message;
+// tests yield there to give the scheduler a chance to move the goroutine.
+var testHookBeforeMessage = func() {}
+
+// ffiCall calls a C function and, when it returns a non-zero error code, reads
+// that error's message on the same OS thread. Kjarni keeps the message per
+// thread, and Go may move a goroutine to another thread between two calls, so
+// reading it in a later call can find nothing. The error is nil when the code
+// is 0. Pointers passed as uintptr stay alive and in place for the call, as
+// with purego.SyscallN.
+//
+//go:uintptrescapes
+func ffiCall(fn uintptr, args ...uintptr) (uintptr, error) {
+	runtime.LockOSThread()
+	defer runtime.UnlockOSThread()
+	r1, _, _ := purego.SyscallN(fn, args...)
+	if code := int32(r1); code != 0 {
+		testHookBeforeMessage()
+		return r1, lastError(code)
+	}
+	return r1, nil
 }
 
 // get last error message from FFI

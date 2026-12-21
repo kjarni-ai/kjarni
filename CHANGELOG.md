@@ -1,6 +1,390 @@
 # Changelog
 
-## Unreleased
+## 0.9.4
+
+- **When anyone is speaking: Silero VAD** (#354). `kjarni vad talk.mp3` prints
+  each stretch of speech; `--format json` gives it with the total speech, and
+  `--threshold`, `--min-silence-ms` and `--speech-pad-ms` change Silero's
+  defaults. In code, `VoiceDetector` finds the speech in a file or in samples
+  at any rate, and its `stream()` gives a probability of speech for every
+  32 ms of audio pushed into it; in C `kjarni_vad_new`, `kjarni_vad_detect_file`
+  and `kjarni_vad_stream_push`, with the same in every binding. The model is
+  1.2 MB and runs on one CPU thread at several hundred times real time; its
+  probabilities match the official model's to 1e-5 and its segments are the
+  official `get_speech_timestamps`'s, sample for sample.
+  `LiveTranscription::with_voice_detector` makes a live Whisper or Qwen3-ASR
+  session tell speech from silence with it instead of by loudness.
+
+- **Go: errors keep their message, and strings reach Kjarni intact** under
+  load. An error's message is read on the thread the call ran on; before, a
+  goroutine that moved threads in between read nothing or another thread's
+  message, and returned "unknown error" or garbage. Short strings such as
+  model names could sit on a goroutine's stack, which Go moves, so Kjarni
+  could read an empty or garbled name; they are now always on the heap.
+
+- **A model name picks its build** (#369). Chat models with a GGUF have three
+  names: `qwen3.5-4b` lets Kjarni choose, `qwen3.5-4b-gguf` (or `-q4`, the
+  GGUF's quantisation) is the GGUF and `qwen3.5-4b-full` the original weights.
+  They work everywhere a model name does: `--model`, `Chat`, `Generator`,
+  `kjarni serve` requests, and the download functions of every binding, so an
+  app can check, size and download the GGUF with progress by name. `--gguf`,
+  `quantized` and `--model-path` work as before.
+
+- **A plain chat model name now loads the GGUF** (#369). It uses the build
+  already on disk (the GGUF when both are) and otherwise downloads the GGUF:
+  `qwen3.5-4b` is a 2.7 GB download instead of 9.3 GB, and much faster on a
+  CPU. Before, it was the original weights unless `quantized` was set, and a
+  model whose GGUF alone was on disk downloaded the original weights too. Add
+  `-full` to the name for the original weights; loading a `ModelType`
+  directly still uses them unless asked otherwise. `is_model_downloaded` and
+  `model_download_bytes` follow the same rule, and `delete_model` with a build
+  name deletes only that build.
+
+- **Which weights loaded, and how fast** (#369). `kjarni chat` and `kjarni
+  generate` show the model, its build, precision, size and device when it
+  loads, and tokens, tokens per second and the time to the first token after
+  each reply; `kjarni serve` logs the same per request. `-q` hides them. In
+  code, `Chat::weights()` and `Generator::weights()`; in C
+  `kjarni_chat_weights_name`, `_precision`, `_is_gguf` and `kjarni_chat_on_gpu`,
+  with the same in every binding.
+
+- **Fall back when a model does not fit on the GPU** (#370). Opt-in with
+  `fallback(true)` on `Chat` and `Generator`, `kjarni_chat_new_fitted` in C,
+  `fallback`/`freeMemory` in C# and Python, `WithGPUFallback` in Go and
+  `ChatOptions::fallback` in C++: before loading, a model that would not fit in
+  free VRAM loads its GGUF on the GPU, and if that would not fit either, runs on
+  the CPU. Free VRAM comes from the caller or `nvidia-smi`; without either the
+  model loads as asked. The chat says what it chose and why
+  (`kjarni_chat_fallback_reason`).
+
+- **Replies in a fixed format from every binding** (#196). A chat's reply can
+  be held to a JSON Schema, any JSON object, or a Lark grammar, as `kjarni
+  serve` and Rust already could: `output_format=` in Python,
+  `GenerationConfig.Output` in C# and Go, `Generation::output` in C++, and
+  `output_format` with `output_spec` at the end of `KjarniGenerationConfig` in
+  C; C and C++ programs that use that struct must be recompiled against the
+  new header. In Kjarni.Extensions.AI a JSON `ResponseFormat` is honoured instead of
+  refused, so `GetResponseAsync<T>` returns a typed result. A model that
+  reasons first does so freely, and the format holds from where its think
+  block closes.
+
+- **An invalid schema is refused before generating** (#196), with the grammar
+  engine's reason: a 400 naming `response_format` (or `tools`) from `kjarni
+  serve`, `InvalidConfig` from the library and the bindings.
+  `Chat::check_constraint` checks one without generating.
+
+- **The agent repairs a tool call it cannot read** (#196). The call is
+  generated again from where it opened, held to the tools' format and
+  argument schemas, instead of being reported back to the model as an error.
+
+- **Silent document loading by default** (#483). `DocumentLoader` in
+  `kjarni-rag` now logs file splitting and PDF reading at `debug` level
+  instead of printing to stderr with `eprintln!`, so indexing from library
+  code and bindings writes nothing to stderr under default settings once the
+  model is cached.
+
+## 0.9.3
+
+- **Qwen3-ASR times its words** (#291). With word times or speakers, a
+  Qwen3-ASR transcriber loads Qwen3-ForcedAligner 0.6B (on the CPU,
+  downloaded on first use) and each segment carries its words with their
+  start and end, as transformers' aligner gives them; the segment then runs
+  from its first word to its last. Chinese, Cantonese, English, French,
+  German, Italian, Portuguese, Russian and Spanish are timed; in other
+  languages, Japanese and Korean among them, segments have no words as
+  before. Speakers are then told apart word by word. `Aligner` and
+  `Transcriber::with_aligner` share one aligner between transcribers, and
+  `kjarni serve` loads it for the first Qwen3-ASR request that asks for
+  word timestamps.
+
+- **Live transcription with Whisper and Qwen3-ASR** (#175). `live()`,
+  `kjarni listen` and `/v1/audio/live` take any speech model. These hear the
+  speech since the last pause again each time more arrives; a word is final
+  once two passes agree on it, and every word is at a pause. A push returns
+  the newly final words, then the tentative ones, which replace the previous
+  push's. `LiveWord` gains `is_final`, in every binding; Kyutai's words are
+  always final. In C the flag sits in what was padding in `KjarniLiveWord`,
+  so the struct keeps its size and layout. On the 40-second Gettysburg clip
+  whisper-small's final words match the whole-file transcript; on one
+  desktop they come about 3 seconds behind the speech on its GPU and 6 on
+  its CPU, and Qwen3-ASR 0.6B's 2.5 seconds behind on the GPU.
+
+- **Speakers in live transcription** (#322). With speakers on, `live()`,
+  `kjarni listen --speakers` and `/v1/audio/live?speakers=true` give each
+  word a speaker. The diarizer hears the audio as it arrives, in the model
+  card's low-latency chunks (0.72 s, waiting for 0.32 s more), and its
+  probabilities match transformers' streaming mode. A word stays not final
+  until the diarizer has heard to its end, about a second, and its speaker
+  then does not change, so Kyutai's words now come not final first. On the
+  two-speaker test clip the live labels agree with the whole-file ones on 60
+  of 61 words; on two AMI meetings Kyutai's live words get the right speaker
+  86.2% and 92.4% of the time, against 89.1% and 92.8% from the whole file.
+  The diarizer takes about a quarter of real time on the CPU. A turn of a word or two is not smoothed live, and
+  `max_speakers` keeps the first speakers heard. In C the speaker is an
+  `int8_t` in what was padding in `KjarniLiveWord`, -1 for none.
+
+- **Audio capture in the library and every binding** (#364). `Capture`
+  records the microphone, what the computer plays, or a file played back at
+  its own pace (for tests with no audio hardware), and delivers mono samples
+  at the rate asked for, optionally writing them to a WAV file as well. Each
+  capture is its own stream, so a microphone and system audio can be
+  recorded side by side as separate tracks. System audio is WASAPI loopback
+  on Windows, a CoreAudio process tap on macOS 14.2 or newer, and the
+  PulseAudio or PipeWire monitor of the default output on Linux, where ALSA
+  and PulseAudio are loaded only when a capture opens. In C:
+  `kjarni_capture_open`, `kjarni_capture_read` (pull, with a timeout),
+  `kjarni_capture_stop`, `kjarni_audio_devices`, and a new error code,
+  `KJARNI_ERROR_CODE_DEVICE_LOST`, for a device that cannot be opened or
+  goes away. Python, C#, Go and C++ wrap it as `Capture`. `kjarni listen`
+  records through it and gains `--system` and `--save FILE`.
+
+- **Whisper on the GPU is faster** (#477). For whisper-small on an RTX A2000,
+  one 30 s window encodes in 255 ms instead of 421, and each decoded token
+  takes about 13 ms instead of 40. One-token linear layers with f32 weights
+  now read memory the way the bf16 ones do, and large attention matmuls use
+  a register-tiled kernel. Output is unchanged; other models run as before.
+
+- **Text-to-text generation with no settings now does what transformers'
+  `generate()` does** (#340): the settings in the model's
+  `generation_config.json`, and transformers' own defaults for what it leaves
+  out. For flan-t5 and ByT5 that is greedy decoding up to 20 tokens, where
+  Kjarni used four beams up to 512, so `Seq2SeqGenerator` output for them
+  changes. Pass `num_beams` and `max_length` for longer output. The
+  summarizer and translator keep their task settings (a T5 summary still
+  uses the model's summarization settings), so their output does not change.
+- **Marian tokenizers split text as `MarianTokenizer` does** (#382). A
+  character the source language's SentencePiece model lacks, such as `ñ` in
+  English text, is now read the way SentencePiece reads it, instead of
+  letting the target language's whole-word pieces in. The tokenizers of
+  opus-mt-en-de, de-en, en-es and en-zh on Hugging Face are rebuilt; one case
+  still differs, a run of two or more such characters that the vocabulary
+  does not have, where `MarianTokenizer` gives `<unk>`.
+- The parity references for the translation models gain sentences with words
+  from another language, and the test checks the encoder's input ids against
+  `MarianTokenizer`'s, and the #392 sentence.
+
+## 0.9.2
+
+- **Kokoro in 114 MB instead of 327.** `.kjq` (the `KJQ8` encoding) gains
+  two ways to store a tensor: f16, and int8 blocks over a tensor of any
+  shape, both widened to f32 when loaded. `quantize_model.py --format kokoro`
+  writes Kokoro-82M with its audio decoder in int8 and the rest in f16; it
+  sounds the same as the f32 model (the difference is about what two random
+  seeds give) and predicts the same durations. Kokoro loads it from bytes in
+  the browser or as `kokoro-82m.kjq` in a folder, and
+  `WasmSpeaker.addVoices` adds voices after loading. The f32 download and
+  everything that reads it are unchanged.
+
+- **A WebGPU build of the WebAssembly engine on each release.**
+  `kjarni-wasm-gpu.tar.gz` sits beside `kjarni-wasm.tar.gz`: the same
+  bundle with `wasm-gpu`, so Kokoro's decoder and the encoders run on the GPU
+  where the browser has one. npm keeps the CPU build.
+
+- **`kjarni speak --voice` has no short form.** `-v` belonged to both
+  `--voice` and the global `--verbose`; it is `--verbose` again.
+
+- **A shorter README.** Five steps from install to your own code
+  (transcription with speakers, speech, photo search, zero-shot labels and
+  JSON-schema chat), each run on this release, then what it can do, how it
+  is checked against PyTorch, and the engine. The longer guides are on
+  kjarni.ai/docs.
+
+- **Say a word the way you want it said.** Text to speech reads misaki's
+  markup where a word is used: `[Kokoro](/kˈOkəɹO/)` for its phonemes,
+  `[read](+2)` or `[really](-0.5)` for more or less stress, and
+  `[1984](#a#)` for number flags, as misaki reads them (checked against
+  misaki 0.9.4 in American and British English). A dictionary file, one word
+  per line then `/phonemes/` or another spelling (`Kjarni /kjˈɑɹni/`,
+  `Nguyen win`), goes ahead of the built-in dictionaries and is found as
+  their words are, with `'s` and other endings: `kjarni speak --lexicon
+  names.txt`, `SpeakerBuilder::lexicon` and `pronounce`, `Speaker::pronounce`
+  and `load_lexicon`, `kjarni_speaker_pronounce` and
+  `kjarni_speaker_load_lexicon` in C, and `pronounce` and `load_lexicon` (or
+  `Pronounce` and `LoadLexicon`) in Python, C#, Go and C++. Phonemes with a
+  symbol Kokoro has no sound for are refused with a message naming it, as
+  the new `SpeakerError::Pronunciation`. Fixes #450.
+
+- **Kokoro in the browser reads words its dictionaries lack.**
+  `WasmSpeaker.missingWords(text)` lists them, and
+  `WasmSpeaker.loadFallback(weights, config, tokenizerConfig)` loads byt5-g2p
+  to read them, so a page downloads it only when a sentence needs it. The
+  new `byt5-g2p-tiny` (CharsiuG2P's 8-layer ByT5, 29 MB) suits a page; in
+  Chromium it reads "Kjarni" `kjˈɑɹni` and "Zyxtronics" `zˌɪkstɹˈɑnɪks`, as
+  natively. It is also in the registry for `kjarni pronounce -m
+  byt5-g2p-tiny`. T5 now builds for wasm on the CPU, and
+  `T5Model::byt5_from_bytes` and `Byt5Fallback::from_bytes` load from
+  bytes. Fixes #465.
+
+- **Who speaks when, without a transcript.** `kjarni diarize meeting.wav`
+  prints each speaker turn (`00:00:01.20 - 00:00:04.85  Speaker 1`), or JSON
+  with `--format json` or RTTM, the format pyannote and the DIHARD scoring
+  tools read, with `--format rttm`; `--max-speakers N` keeps the N voices
+  heard longest. The same is `kjarni::Diarizer` (`Diarizer::builder()
+  .build().await?.diarize_file(path)`, or `diarize_audio` for samples),
+  `Diarizer` in Python and C#, `NewDiarizer` in Go, `kjarni::Diarizer` in
+  C++, `kjarni_diarizer_*` in C, and `POST /v1/audio/diarizations` in
+  `kjarni serve`, which takes the same upload as
+  `/v1/audio/transcriptions`. The model is the one `--speakers` uses,
+  Nemotron 3 Diarization, and its turns match transformers' to within a
+  frame on the test recording. Fixes #463.
+
+- **byt5-g2p is prompted as its authors prompt it.** `kjarni pronounce`,
+  `Pronouncer` and Kokoro's reading of words its dictionaries lack ended the
+  prompt with `</s>`, which CharsiuG2P's authors leave out
+  (`add_special_tokens=False`). With it the model often added or changed a
+  sound at the end: "tomato" was `ˈtɑməˌtɔ` and is now `toʊˈmɑtoʊ`, British
+  "tomato" `tˈɒmɐtˌɒb` and now `təmˈɑːtəʊ`, Icelandic "þjóðvegur"
+  `θjouðvɛːɣʏrt` and now `θjouðvɛːɣʏr`. The output is transformers' greedy
+  output for the authors' prompt. Other T5 models still end the input with
+  `</s>`, as transformers' tokenizer does by default;
+  `EncoderDecoderLanguageModel::set_end_token_on_input` turns it off.
+- **`kjarni speak --gpu` decodes on the GPU.** `Speaker` built for the GPU
+  (`.gpu()` in Rust, `device="gpu"` in the bindings, `--gpu` for `speak` and
+  `serve`) puts Kokoro's decoder there and keeps the prosody predictor on
+  the CPU; without a GPU, building fails with `GpuUnavailable` as the other
+  models do. On an RTX A2000, `kjarni speak` makes 17 s of speech in 3.0 s
+  against 6.3 s on the CPU, loading included, with the same audio. Fixes
+  #464.
+- **Marian saved by a current transformers loads.** transformers computes
+  Marian's sinusoidal position tables and no longer saves them, so a Marian
+  fine-tuned or converted today failed with `tensor
+  'model.encoder.embed_positions.weight' not found`. When a checkpoint has
+  no tables Kjarni now builds them as transformers does (sin in the first
+  half of each row, cos in the second); the Helsinki-NLP models, which have
+  them, are unchanged. The tiny Marian test model is now saved the way
+  transformers saves it, with real sinusoids (its generator had been
+  randomizing them). Fixes #339.
+- **Beam search stops when transformers does.** With `early_stopping` off,
+  the check that the running beams cannot beat the finished ones used a
+  length one too short, so a search could stop a step early and return a
+  shorter, lower-scoring hypothesis than transformers. Found by the tiny
+  Marian model once its tables were real.
+- **Kokoro's decoder runs on the GPU, in the browser too.**
+  `KokoroModel::gpu_decoder` puts the decoder's weights on a GPU and
+  `decode_gpu` decodes there, everything from the first residual block to
+  the vocoder's last convolution in one submission; the harmonic source and
+  the STFTs stay on the CPU. In the wasm-gpu build `WasmSpeaker` has
+  `useGpu()` and `decodeAsync()`, which falls back to the CPU when the
+  browser has no WebGPU adapter. On an RTX A2000, 2.4 s of speech decodes in
+  0.26 s in Chromium against 4.1 s on the CPU in wasm, and natively in 0.23 s
+  against 1.4 s. The audio is the CPU decoder's to 1e-5. The tiny Kokoro
+  checks it against PyTorch natively (on lavapipe in CI) and in the browser,
+  and `run-gpu.mjs` takes `KJARNI_WEBGPU=native` to use the machine's GPU
+  rather than SwiftShader.
+- **GPU memory is freed straight away in the browser.** The GPU tensor pool
+  destroys the buffers it lets go of, once the frame that used them has been
+  submitted, rather than dropping them. In the browser a dropped wgpu buffer
+  waits for JavaScript's garbage collector, so a model whose shapes change
+  from call to call, as Kokoro's do with every edit, ran WebGPU out of memory
+  after a few calls.
+- **Kokoro decodes about three times faster in the browser.** The decoder's
+  convolutions now use Kjarni's own SIMD128 matrix kernel in the wasm build,
+  as the other browser models do; the general-purpose one they used ran at
+  about a quarter of its speed there. 2.4 s of speech decodes in 5.1 s in
+  Node instead of 16.9 s, and the audio is the same to -51 dB. Native builds
+  are unchanged. The browser test now speaks with the tiny Kokoro and checks
+  the audio against PyTorch's.
+
+- **Kokoro in the browser.** `WasmSpeaker` in `kjarni-wasm` loads Kokoro-82M
+  from bytes (`config.json`, `model.safetensors` and the voices file as
+  `kjarni-ai/Kokoro-82M` ships them) and speaks English text: `load_lexicon`
+  takes misaki's dictionaries (`lexicon_en.json`), `phonemize` and `speak`
+  turn text into phonemes and audio, the same phonemes as native. `predict`
+  and `decode` split speaking in two, so what Kokoro predicts can be edited
+  between them: `WasmProsody` gives each token's duration, F0 and energy and
+  the phoneme each token is, with `set_f0`, `set_energy` and `set_durations`
+  (F0 and energy stretch with the durations). The same seed gives the same
+  audio. Words the dictionaries lack are left out, as there is no byt5-g2p
+  in the browser. Decoding is slow there for now, about 15 s for a short
+  sentence against 0.5 s natively, so it suits "edit, then render" rather
+  than live dragging. `kokoro_xray`, an example in `kjarni-models`, edits
+  pitch, energy and durations on the CPU and writes a WAV for each (#456).
+
+- **Text to speech.** `kjarni::speaker::Speaker` speaks English text with
+  Kokoro-82M, in every binding and from the CLI. Long text is split into a
+  few sentences at a time and joined with a short crossfade; a stream gives
+  each piece as it is made so playing can start before the rest is ready.
+  Unknown words fall back to `byt5-g2p`, loaded on first use. `kjarni speak`
+  plays as it is made or writes `.wav` or raw 16-bit `.pcm` (other formats
+  are #445), and `kjarni serve` answers `/v1/audio/speech`. Fixes #397.
+
+## 0.9.1
+
+- **English text to Kokoro's phonemes.** `EnglishG2p` (in `kjarni-models`,
+  `tts::g2p`) is misaki, the G2P Kokoro was trained with, in Rust, American
+  or British: its gold and silver dictionaries, its rules for stress,
+  capitals, possessives and the `-s`, `-ed` and `-ing` endings, numbers,
+  ordinals, years, decimals, currency and symbols read aloud, and heteronyms
+  ("read", "lead", "live") by part of speech. Where misaki tags parts of
+  speech with spaCy, a few rules do: what comes before a word ("to", a modal
+  or pronoun before a verb, an article before a noun, "have" before a past
+  participle), capitals and digits. Times, numeric dates, units after
+  numbers ("3.5 kg") and abbreviations the dictionaries lack are written
+  out first. A word no dictionary has goes to byt5-g2p, its IPA mapped onto
+  Kokoro's symbols, where misaki asks espeak-ng. On 230 sentences, 98.1% of
+  those misaki reads without espeak-ng come out exactly as misaki's in
+  American English and 98.6% in British; on 60 more the rules were not
+  tuned on, 94.8% (#395).
+
+- **Kokoro-82M speaks, on the CPU, from Rust.** `KokoroModel` turns IPA
+  phonemes and a voice into 24 kHz speech: PL-BERT (an ALBERT), the prosody
+  predictor's LSTMs and the iSTFTNet decoder, with weight norm folded at load
+  time. It loads hexgrad/Kokoro-82M's folder as it ships, the `.pth`
+  checkpoint and the `.pt` voices, or the same weights as safetensors
+  (`scripts/kokoro_safetensors.py`); voices mix as `"af_bella,af_sky"`.
+  `predict` and `decode` split synthesis into durations, F0 and energy, and
+  the audio from them, and the harmonic source's noise can be passed in or
+  drawn from a seed. Against Kokoro's own PyTorch code on 5 sentences in an
+  American and a British voice: every duration is the same, F0 is within
+  2.2e-3 Hz, the decoder from PyTorch's prosody gives the same waveform to
+  6e-6, and end to end the audio is 34 to 50 dB from PyTorch's, as PyTorch
+  on one thread is from itself on many (35 to 59 dB). On an i7-13700 it
+  speaks 66 seconds in 14, as fast as PyTorch on the same CPU.
+  `kjarni speak`, the bindings and the GPU come later. The registry names it
+  `kokoro-82m`, from kjarni-ai/Kokoro-82M on Hugging Face (#396).
+
+- **Word to IPA from every binding and the CLI.** byt5-g2p, CharsiuG2P's
+  grapheme-to-phoneme model for about 100 languages, now has a call of its
+  own that gives it the `<eng-us>: barbecued` prompt it was trained on and
+  nothing else, and decodes greedily: `Pronouncer` in Rust
+  (`pronounce`, `pronounce_batch`), `kjarni_pronouncer_pronounce` and
+  `kjarni_pronouncer_pronounce_batch` in the C API, `Pronouncer` in C#
+  (`Pronounce`, `PronounceBatch`), Python (`pronounce`, `pronounce_batch`)
+  and C++ (`pronounce`, with a span of words for many), `NewPronouncer` in
+  Go (`Pronounce`, `PronounceBatch`), and `kjarni pronounce --lang eng-us
+  barbecued` in the CLI, which takes several words and stdin and writes
+  text, `json` or `jsonl`. The language is a CharsiuG2P code such as
+  `eng-us`, `ice` or `ger`, with or without angle brackets. Until now
+  `kjarni generate` refused the model and `Summarizer` put its task text in
+  the prompt, which gave `ˈbɑɹbɪkˌjudəˌɹaɪz` for `barbecued` where the
+  model's answer is `ˈbɑɹbɪkˌjud`. The output matches transformers' greedy
+  output on 16 words in 9 languages (#393).
+
+- **MCP: `extract_entities` tool.** `kjarni mcp` pulls people, organisations,
+  places and other names out of English text or a text file with
+  `distilbert-ner` (PER, ORG, LOC, MISC). Returns each entity with its type,
+  span, score and character offsets, plus a summary grouped by type. Long
+  inputs are split (including unbroken runs such as CJK or long URLs) and
+  recognised in batches of 32 so nothing past the model's ~512-token limit is
+  dropped and a long document does not run as one giant batch (#187).
+
+- **Indexes stay in step with their folders from every binding.**
+  `kjarni_indexer_sync` in the C API, `Sync` in C#, `sync` in Python, `Sync`
+  in Go and `sync` in C++ embed new files and files whose size or
+  modification time changed, remove the chunks of files that are gone, and
+  leave unchanged files alone; they create the index when there is none and
+  return how many files were added, updated, removed and left unchanged.
+  Until now only Rust and the MCP folder search could do this: `add` embeds
+  every file it is given again and keeps deleted files in the index. In
+  Python, `create` and `add` with a `cancel_token` but no `on_progress` no
+  longer fail with a ctypes `ArgumentError` (#432).
+
+- **Encoders no longer copy their f32 word-embedding table into memory.** On
+  the CPU the table stays mapped from the safetensors file and only the rows
+  for the tokens in a pass are read, so a large-vocabulary model such as
+  bge-m3 (250,002 x 1024, about 1 GB) no longer holds a second copy. Output is
+  bit-identical; the GPU path and quantised weights are unchanged. Thanks to
+  @krisnaparahita (#150, #314).
 
 - **Constrained JSON finishes within the token budget.** Under sampling, an
   unbounded number or string could run until `max_new_tokens` and leave the

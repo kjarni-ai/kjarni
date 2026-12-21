@@ -1,7 +1,13 @@
 import unittest
 
 from _support import TempDir
-from kjarni import Indexer, Searcher, SearchMode, KjarniException
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+from kjarni import CancelToken, Indexer, Searcher, SearchMode, KjarniException, SyncStats
 
 
 class IndexAndSearchTest(unittest.TestCase):
@@ -64,6 +70,72 @@ class IndexAndSearchTest(unittest.TestCase):
             with self.assertRaises(KjarniException):
                 Indexer.remove(str(docs / "nope"), [str(docs / "cats.txt")])
 
+
+    def test_sync_embeds_only_new_and_changed_files_and_drops_deleted_ones(self):
+        with TempDir() as docs, TempDir() as home:
+            (docs / "cats.txt").write_text("Cats are small carnivorous mammals that purr and chase mice.")
+            (docs / "rust.md").write_text("Rust is a systems programming language focused on memory safety.")
+            (docs / "bread.txt").write_text("Sourdough bread is leavened with a starter of wild yeast.")
+            index = str(home / "index")
+            indexer = Indexer(extensions=["txt", "md"], quiet=True)
+
+            self.assertEqual(indexer.sync(index, [str(docs)]), SyncStats(3, 0, 0, 0, 3))
+            self.assertEqual(indexer.sync(index, [str(docs)]), SyncStats(0, 0, 0, 3, 0))
+
+            cats = docs / "cats.txt"
+            cats.write_text("Cats sleep most of the day.")
+            later = time.time() + 60
+            os.utime(cats, (later, later))
+            (docs / "bread.txt").unlink()
+            progress = []
+            self.assertEqual(indexer.sync(index, [str(docs)], on_progress=progress.append), SyncStats(0, 1, 1, 1, 1))
+            self.assertTrue(progress)
+
+            searcher = Searcher(quiet=True)
+            self.assertFalse(searcher.search(index, "sourdough", mode=SearchMode.KEYWORD))
+            hits = searcher.search(index, "cats", mode=SearchMode.KEYWORD)
+            self.assertEqual([h.text for h in hits], ["Cats sleep most of the day."])
+            self.assertEqual(Indexer.info(index).document_count, 2)
+
+    def test_a_cancel_token_alone_works_without_a_progress_callback(self):
+        with TempDir() as docs, TempDir() as home:
+            (docs / "cats.txt").write_text("Cats are small carnivorous mammals that purr and chase mice.")
+            index = str(home / "index")
+            indexer = Indexer(quiet=True)
+            token = CancelToken()
+            self.assertEqual(indexer.create(index, [str(docs)], cancel_token=token).files_processed, 1)
+            self.assertEqual(indexer.add(index, [str(docs)], cancel_token=token), 1)
+            self.assertEqual(indexer.sync(index, [str(docs)], cancel_token=token).files_unchanged, 1)
+
+    def test_indexing_with_default_settings_writes_nothing_to_stderr(self):
+        # Ensure minilm-l6-v2 is cached before measuring default-settings stderr.
+        Indexer(model="minilm-l6-v2", quiet=True)
+
+        python_dir = str(Path(__file__).resolve().parents[1])
+        script = (
+            "import sys; "
+            "from kjarni import Indexer; "
+            "Indexer(model='minilm-l6-v2').create(sys.argv[1], [sys.argv[2]], force=True)"
+        )
+        env = os.environ.copy()
+        env.pop("RUST_LOG", None)
+        env["PYTHONPATH"] = (
+            python_dir
+            if not env.get("PYTHONPATH")
+            else python_dir + os.pathsep + env["PYTHONPATH"]
+        )
+
+        with TempDir() as docs, TempDir() as home:
+            (docs / "a.txt").write_text("Reykjavik is the capital of Iceland.")
+            index = str(home / "my_index")
+            proc = subprocess.run(
+                [sys.executable, "-c", script, index, str(docs)],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=True,
+            )
+            self.assertEqual(proc.stderr, "")
 
 if __name__ == "__main__":
     unittest.main()

@@ -89,6 +89,12 @@ namespace Kjarni
         /// Null, the default, draws a fresh seed for every reply.
         /// </summary>
         public long? Seed;
+        /// <summary>
+        /// Holds the reply to a format: <see cref="OutputFormat.Json"/>,
+        /// <see cref="OutputFormat.JsonSchema"/> or <see cref="OutputFormat.Lark"/>.
+        /// Null, the default, leaves it free.
+        /// </summary>
+        public OutputFormat? Output;
 
         /// <summary>All model defaults.</summary>
         public static GenerationConfig Default() => new GenerationConfig
@@ -125,6 +131,72 @@ namespace Kjarni
             MaxNewTokens = -1,
             DoSample = 1,
         };
+    }
+
+    /// <summary>
+    /// What a reply is held to, for <see cref="GenerationConfig.Output"/>. Tokens that cannot
+    /// continue it are never chosen.
+    /// </summary>
+    /// <remarks>
+    /// A model that reasons in a <c>&lt;think&gt;</c> block first does so freely, and the reply is
+    /// held from where the block closes; a grammar applies from the start. The reply can still be
+    /// cut short by <see cref="GenerationConfig.MaxNewTokens"/>.
+    /// </remarks>
+    public sealed class OutputFormat
+    {
+        internal int Kind { get; }
+        internal string? Spec { get; }
+
+        private OutputFormat(int kind, string? spec)
+        {
+            Kind = kind;
+            Spec = spec;
+        }
+
+        /// <summary>Any JSON object.</summary>
+        public static OutputFormat Json { get; } = new OutputFormat(1, null);
+
+        /// <summary>
+        /// JSON valid under a JSON Schema, given as JSON text. Generating with an invalid schema
+        /// throws a <see cref="KjarniException"/> that says why.
+        /// </summary>
+        public static OutputFormat JsonSchema(string schema)
+            => new OutputFormat(2, schema ?? throw new ArgumentNullException(nameof(schema)));
+
+        /// <summary>
+        /// A grammar in llguidance's Lark dialect, such as <c>start: "yes" | "no"</c>.
+        /// </summary>
+        public static OutputFormat Lark(string grammar)
+            => new OutputFormat(3, grammar ?? throw new ArgumentNullException(nameof(grammar)));
+    }
+
+    /// <summary>
+    /// A <see cref="GenerationConfig"/> as native code takes it, with its strings for the
+    /// duration of one call.
+    /// </summary>
+    internal sealed class NativeGeneration : IDisposable
+    {
+        internal Native.KjarniGenerationConfig Config;
+
+        internal NativeGeneration(GenerationConfig config)
+        {
+            Config = Chat.ToNativeConfig(config);
+            if (config.Output is OutputFormat output)
+            {
+                Config.OutputFormat = output.Kind;
+                if (output.Spec != null)
+                    Config.OutputSpec = Marshal.StringToCoTaskMemUTF8(output.Spec);
+            }
+        }
+
+        public void Dispose()
+        {
+            if (Config.OutputSpec != IntPtr.Zero)
+            {
+                Marshal.FreeCoTaskMem(Config.OutputSpec);
+                Config.OutputSpec = IntPtr.Zero;
+            }
+        }
     }
 
     /// <summary>
@@ -176,10 +248,17 @@ namespace Kjarni
         /// <paramref name="cpuMoe"/> takes precedence.</param>
         /// <param name="cpuEmbeddings">With the GPU, keep the token embedding table in RAM and look
         /// tokens up on the CPU. Qwen 3.5 models for now.</param>
+        /// <param name="fallback">With the GPU, when the model would not fit in free VRAM, load its
+        /// GGUF on the GPU instead, and if that would not fit either, run on the CPU. A build named in
+        /// the model name (<c>-full</c>, <c>-gguf</c>) is kept and only the device changes.
+        /// <see cref="WeightsName"/>, <see cref="OnGpu"/> and <see cref="FallbackReason"/> say what
+        /// was chosen.</param>
+        /// <param name="freeMemory">Free VRAM in bytes for <paramref name="fallback"/> to decide by;
+        /// 0 asks <c>nvidia-smi</c>. When neither is known the model loads as asked.</param>
         public Chat(string? model, string? systemPrompt = null, ChatMode mode = ChatMode.Default,
                      bool quiet = false, string? device = null, bool quantized = false,
                      string? modelPath = null, bool cpuMoe = false, int nCpuMoe = 0,
-                     bool cpuEmbeddings = false)
+                     bool cpuEmbeddings = false, bool fallback = false, long freeMemory = 0)
         {
             if (model == null && modelPath == null)
                 throw new ArgumentException("Chat needs a model name or a modelPath");
@@ -213,7 +292,9 @@ namespace Kjarni
                     systemPtr = Marshal.StringToCoTaskMemUTF8(systemPrompt);
                     config.SystemPrompt = systemPtr;
                 }
-                Native.CheckError(Native.kjarni_chat_new(ref config, out _handle));
+                Native.CheckError(fallback
+                    ? Native.kjarni_chat_new_fitted(ref config, (ulong)Math.Max(0, freeMemory), out _handle)
+                    : Native.kjarni_chat_new(ref config, out _handle));
             }
             finally
             {
@@ -223,11 +304,20 @@ namespace Kjarni
             }
         }
 
+        /// <summary>The constructor without the fallback options, for programs built against it.</summary>
+        [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
+        public Chat(string? model, string? systemPrompt, ChatMode mode, bool quiet, string? device,
+                     bool quantized, string? modelPath, bool cpuMoe, int nCpuMoe, bool cpuEmbeddings)
+            : this(model, systemPrompt, mode, quiet, device, quantized, modelPath, cpuMoe, nCpuMoe,
+                   cpuEmbeddings, false, 0)
+        {
+        }
+
         /// <summary>The constructor without the placement options, for programs built against it.</summary>
         [System.ComponentModel.EditorBrowsable(System.ComponentModel.EditorBrowsableState.Never)]
         public Chat(string? model, string? systemPrompt, ChatMode mode, bool quiet, string? device,
                      bool quantized, string? modelPath)
-            : this(model, systemPrompt, mode, quiet, device, quantized, modelPath, false, 0, false)
+            : this(model, systemPrompt, mode, quiet, device, quantized, modelPath, false, 0, false, false, 0)
         {
         }
 
@@ -248,9 +338,9 @@ namespace Kjarni
         public string Send(string message, GenerationConfig config)
         {
             ThrowIfDisposed();
-            var nativeConfig = ToNativeConfig(config);
+            using var native = new NativeGeneration(config);
             Native.CheckError(Native.kjarni_chat_send_config(
-                _handle, message, ref nativeConfig, out var resultPtr));
+                _handle, message, ref native.Config, out var resultPtr));
             return ConsumeString(resultPtr);
         }
 
@@ -280,12 +370,12 @@ namespace Kjarni
         public void Stream(string message, GenerationConfig config, Func<string, bool> onToken)
         {
             ThrowIfDisposed();
-            var nativeConfig = ToNativeConfig(config);
+            using var native = new NativeGeneration(config);
             var onTokenHandle = GCHandle.Alloc(onToken);
             try
             {
                 Native.CheckError(Native.kjarni_chat_stream_config(
-                    _handle, message, ref nativeConfig,
+                    _handle, message, ref native.Config,
                     TokenStream.Callback, GCHandle.ToIntPtr(onTokenHandle), IntPtr.Zero));
             }
             finally
@@ -335,10 +425,10 @@ namespace Kjarni
                 IntPtr resultPtr;
                 if (config.HasValue)
                 {
-                    var nativeConfig = ToNativeConfig(config.Value);
+                    using var native = new NativeGeneration(config.Value);
                     code = Native.kjarni_chat_send_with_history_config(
                         _handle, pins.Roles, pins.Contents, (UIntPtr)turns.Count,
-                        message, ref nativeConfig, out resultPtr);
+                        message, ref native.Config, out resultPtr);
                 }
                 else
                 {
@@ -382,10 +472,10 @@ namespace Kjarni
                 KjarniErrorCode code;
                 if (config.HasValue)
                 {
-                    var nativeConfig = ToNativeConfig(config.Value);
+                    using var native = new NativeGeneration(config.Value);
                     code = Native.kjarni_chat_stream_with_history_config(
                         _handle, pins.Roles, pins.Contents, (UIntPtr)turns.Count,
-                        message, ref nativeConfig, TokenStream.Callback, GCHandle.ToIntPtr(onTokenHandle), IntPtr.Zero);
+                        message, ref native.Config, TokenStream.Callback, GCHandle.ToIntPtr(onTokenHandle), IntPtr.Zero);
                 }
                 else
                 {
@@ -473,6 +563,80 @@ namespace Kjarni
                 {
                     Marshal.FreeHGlobal(buf);
                 }
+            }
+        }
+
+        /// <summary>
+        /// The name that loads exactly the weights this chat runs, such as <c>qwen3.5-4b-gguf</c>
+        /// or <c>qwen3.5-4b-full</c>; for a model loaded by path, its folder or file name.
+        /// </summary>
+        public string WeightsName
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return ReadText(Native.kjarni_chat_weights_name);
+            }
+        }
+
+        /// <summary>
+        /// The precision of the weights on disk: a GGUF's quantisation, such as <c>Q4_K_M</c>, or
+        /// the original weights' type, such as <c>BF16</c>; empty when unknown.
+        /// </summary>
+        public string WeightsPrecision
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return ReadText(Native.kjarni_chat_weights_precision);
+            }
+        }
+
+        /// <summary>Whether this chat runs a GGUF rather than the original weights.</summary>
+        public bool IsGguf
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return Native.kjarni_chat_weights_is_gguf(_handle) != 0;
+            }
+        }
+
+        /// <summary>
+        /// Why this chat runs other weights or another device than asked for, when it was made with
+        /// <c>fallback</c> and fell back; empty otherwise.
+        /// </summary>
+        public string FallbackReason
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return ReadText(Native.kjarni_chat_fallback_reason);
+            }
+        }
+
+        /// <summary>Whether this chat runs on the GPU.</summary>
+        public bool OnGpu
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return Native.kjarni_chat_on_gpu(_handle) != 0;
+            }
+        }
+
+        private string ReadText(Func<IntPtr, IntPtr, UIntPtr, UIntPtr> read)
+        {
+            var needed = (int)read(_handle, IntPtr.Zero, UIntPtr.Zero);
+            var buf = Marshal.AllocHGlobal(needed + 1);
+            try
+            {
+                read(_handle, buf, (UIntPtr)(needed + 1));
+                return Marshal.PtrToStringUTF8(buf) ?? "";
+            }
+            finally
+            {
+                Marshal.FreeHGlobal(buf);
             }
         }
 
@@ -584,9 +748,9 @@ namespace Kjarni
         public string Send(string message, GenerationConfig config)
         {
             ThrowIfDisposed();
-            var nativeConfig = Chat.ToNativeConfig(config);
+            using var native = new NativeGeneration(config);
             Native.CheckError(Native.kjarni_chat_conversation_send_config(
-                _handle, message, ref nativeConfig, out var resultPtr));
+                _handle, message, ref native.Config, out var resultPtr));
             return ConsumeString(resultPtr);
         }
 

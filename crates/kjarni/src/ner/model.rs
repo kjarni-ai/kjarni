@@ -152,4 +152,30 @@ impl EntityRecognizer {
     pub fn device(&self) -> Device {
         self.inner.device()
     }
+
+    /// Tokens `text` takes in the model's input, special tokens included.
+    ///
+    /// Counts without the loader's truncation, so a long text is not reported as
+    /// fitting in [`Self::max_seq_length`]. Tokenization errors are returned
+    /// rather than treated as zero tokens (which would look like a fit).
+    pub fn count_tokens(&self, text: &str) -> NerResult<usize> {
+        self.inner
+            .count_tokens_untruncated(text)
+            .map_err(NerError::Failed)
+    }
+
+    /// Character spans of ordinary (non-special) tokens, without truncating.
+    ///
+    /// Used to cut a run of text that has no spaces or sentence breaks into
+    /// pieces the model can read whole.
+    pub fn content_token_char_spans(&self, text: &str) -> NerResult<Vec<(usize, usize)>> {
+        self.inner
+            .content_token_char_spans(text)
+            .map_err(NerError::Failed)
+    }
+
+    /// The most input tokens the model reads; anything after them is cut off.
+    pub fn max_seq_length(&self) -> usize {
+        self.inner.max_seq_length()
+    }
 }

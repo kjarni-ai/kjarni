@@ -182,6 +182,62 @@ async fn main() -> Result<()> {
             .await
         }
 
+        Commands::Speak {
+            input,
+            output,
+            voice,
+            speed,
+            model,
+            model_path,
+            phonemes,
+            show_phonemes,
+            list_voices,
+            seed,
+            no_fallback,
+            lexicon,
+            gpu,
+            quiet,
+        } => {
+            commands::speak::run(commands::speak::SpeakArgs {
+                input: &input,
+                output: output.as_deref(),
+                voice: &voice,
+                speed,
+                model: &model,
+                model_path: model_path.as_deref(),
+                phonemes,
+                show_phonemes,
+                list_voices,
+                seed,
+                fallback: !no_fallback,
+                lexicons: &lexicon,
+                gpu,
+                quiet,
+            })
+            .await
+        }
+
+        Commands::Pronounce {
+            input,
+            lang,
+            model,
+            model_path,
+            format,
+            gpu,
+            quiet,
+        } => {
+            commands::pronounce::run(
+                &input,
+                &lang,
+                &model,
+                model_path.as_deref(),
+                &format,
+                gpu,
+                quiet,
+            )
+            .await
+        }
+
         Commands::Mcp => commands::mcp::run().await,
         Commands::Serve {
             host,
@@ -195,6 +251,7 @@ async fn main() -> Result<()> {
             translate,
             summarize,
             ner,
+            speak,
             preload,
             api_key,
             cors,
@@ -215,6 +272,7 @@ async fn main() -> Result<()> {
                 (Endpoint::Translate, &translate),
                 (Endpoint::Summarize, &summarize),
                 (Endpoint::Ner, &ner),
+                (Endpoint::Speak, &speak),
             ];
             let preload = if preload {
                 named
@@ -235,6 +293,7 @@ async fn main() -> Result<()> {
                 translate: translate.or(defaults.translate),
                 summarize: summarize.unwrap_or(defaults.summarize),
                 ner: ner.unwrap_or(defaults.ner),
+                speak: speak.unwrap_or(defaults.speak),
             };
             let api_key = api_key
                 .or_else(|| std::env::var("KJARNI_API_KEY").ok())
@@ -250,6 +309,30 @@ async fn main() -> Result<()> {
                 placement,
                 prefix_cache,
                 live_streams,
+                quiet,
+            })
+            .await
+        }
+        Commands::Diarize {
+            file,
+            max_speakers,
+            format,
+            quiet,
+        } => commands::diarize::run(&file, max_speakers, &format, quiet).await,
+        Commands::Vad {
+            file,
+            threshold,
+            min_silence_ms,
+            speech_pad_ms,
+            format,
+            quiet,
+        } => {
+            commands::vad::run(commands::vad::VadArgs {
+                file: &file,
+                threshold,
+                min_silence_ms,
+                speech_pad_ms,
+                format: &format,
                 quiet,
             })
             .await
@@ -296,15 +379,25 @@ async fn main() -> Result<()> {
             model_path,
             language,
             device,
+            system,
+            save,
             gpu,
+            speakers,
+            max_speakers,
             quiet,
         } => {
             commands::listen::run(
                 &model,
                 model_path.as_deref(),
                 language.as_deref(),
-                device.as_deref(),
+                commands::listen::Input {
+                    device,
+                    system,
+                    save,
+                },
                 gpu,
+                speakers || max_speakers.is_some(),
+                max_speakers,
                 quiet,
             )
             .await

@@ -776,6 +776,75 @@ mod tests {
         );
     }
 
+    /// With word times, Qwen3-ForcedAligner times Qwen3-ASR's words. These are
+    /// the times transformers' aligner gives for this transcript; the segment
+    /// runs from the first word to the last.
+    #[tokio::test]
+    #[ignore = "downloads qwen3-asr-0.6b and qwen3-forced-aligner-0.6b"]
+    async fn qwen3_asr_words_are_timed_by_the_aligner() {
+        const TIMES: [(&str, f32, f32); 22] = [
+            ("And", 0.32, 0.56),
+            (" so,", 0.64, 0.96),
+            (" my", 0.96, 1.28),
+            (" fellow", 1.36, 1.68),
+            (" Americans,", 1.68, 2.16),
+            (" ask", 3.28, 3.68),
+            (" not", 4.0, 4.32),
+            (" what", 5.36, 5.6),
+            (" your", 5.6, 5.92),
+            (" country", 5.92, 6.4),
+            (" can", 6.4, 6.64),
+            (" do", 6.64, 6.88),
+            (" for", 6.96, 7.04),
+            (" you;", 7.04, 7.52),
+            (" ask", 8.16, 8.48),
+            (" what", 8.64, 8.8),
+            (" you", 8.8, 9.2),
+            (" can", 9.2, 9.44),
+            (" do", 9.44, 9.6),
+            (" for", 9.68, 9.76),
+            (" your", 9.76, 10.0),
+            (" country.", 10.08, 10.48),
+        ];
+        let transcriber = Transcriber::builder("qwen3-asr-0.6b")
+            .cpu()
+            .word_timestamps(true)
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let result = transcriber.transcribe_file(speech_fixture()).unwrap();
+        assert_eq!(result.text, KENNEDY);
+        let [segment] = result.segments.as_slice() else {
+            panic!("{:?}", result.segments)
+        };
+        let got: Vec<(&str, f32, f32)> = segment
+            .words
+            .iter()
+            .map(|w| (w.text.as_str(), w.start, w.end))
+            .collect();
+        assert_eq!(got, TIMES);
+        assert_eq!((segment.start, segment.end), (0.32, 10.48));
+
+        // A long recording's pieces are timed from where each starts.
+        let result = transcriber
+            .with_settings(None, Task::Transcribe, true)
+            .unwrap()
+            .transcribe_file(gettysburg_fixture())
+            .unwrap();
+        assert!(result.segments.len() >= 3, "{:?}", result.segments);
+        let mut last = 0.0;
+        for s in &result.segments {
+            let joined: String = s.words.iter().map(|w| w.text.as_str()).collect();
+            assert_eq!(joined, s.text);
+            for w in &s.words {
+                assert!(w.start >= last && w.end >= w.start, "{s:?}");
+                last = w.start;
+            }
+        }
+        assert!(last > 35.0, "{last}");
+    }
+
     /// Settings Qwen3-ASR cannot honour fail before anything downloads.
     #[tokio::test]
     async fn qwen3_asr_refuses_translation_and_unknown_languages() {
@@ -1047,6 +1116,68 @@ mod tests {
         }
     }
 
+    /// Two voices pushed 20 ms at a time with speakers on: every word is
+    /// given final once, Kennedy's as speaker 0 and the reader's as 1, and
+    /// words wait as not final for their speaker first. The words are those
+    /// of the whole file, whose labels differ only on "country.", which the
+    /// whole file stretches to the reader's first word 2.6 s later.
+    #[tokio::test]
+    #[ignore = "downloads kyutai-stt-1b-en-fr (2.4 GB)"]
+    async fn kyutai_live_says_who_speaks() {
+        let diarizer = Diarizer::load(true).await.unwrap();
+        let transcriber = kyutai(false)
+            .await
+            .with_speakers(Some(&diarizer), None)
+            .unwrap();
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/two_speakers.flac");
+        let config = kjarni_transformers::audio::AudioLoaderConfig {
+            target_sample_rate: 16_000,
+            normalize: false,
+            ..Default::default()
+        };
+        let audio = kjarni_transformers::audio::load_audio(&path, &config)
+            .unwrap()
+            .samples;
+
+        let mut live = transcriber.live(16_000).unwrap();
+        let (mut finals, mut waiting) = (Vec::new(), 0);
+        for piece in audio.chunks(320) {
+            for word in live.push(piece).unwrap() {
+                match word.is_final {
+                    true => finals.push(word),
+                    false => waiting += 1,
+                }
+            }
+        }
+        finals.extend(live.finish().unwrap());
+        assert!(waiting > 0, "no word waited for its speaker");
+
+        let whole = transcriber.transcribe_file(&path).unwrap();
+        let whole: Vec<&TranscriptionWord> = whole.segments.iter().flat_map(|s| &s.words).collect();
+        let texts: Vec<&str> = finals.iter().map(|w| w.text.as_str()).collect();
+        let want: Vec<&str> = whole.iter().map(|w| w.text.trim()).collect();
+        assert_eq!(texts, want);
+
+        // Kennedy to "country.", the reader from "1863." to "created", then
+        // Kennedy from "equal.", which Kyutai places after the reader's last
+        // word.
+        let reader = texts.iter().position(|t| *t == "1863.").unwrap();
+        let back = texts.iter().position(|t| *t == "equal.").unwrap();
+        assert_eq!((reader, back), (22, 52));
+        for (i, word) in finals.iter().enumerate() {
+            let want = if (reader..back).contains(&i) { 1 } else { 0 };
+            assert_eq!(word.speaker, Some(want), "{i} {}", word.text);
+        }
+        let differ: Vec<&str> = finals
+            .iter()
+            .zip(&whole)
+            .filter(|(live, file)| live.speaker != file.speaker)
+            .map(|(live, _)| live.text.as_str())
+            .collect();
+        assert_eq!(differ, ["country."]);
+    }
+
     /// Live sessions and a file on one transcriber each get the reference
     /// transcript, their audio interleaved: every job is a stream of its own.
     #[tokio::test]
@@ -1107,17 +1238,85 @@ mod tests {
         });
     }
 
-    /// Whisper and Qwen3-ASR hear whole pieces, so they cannot run live.
+    /// The Gettysburg fixture pushed a quarter second at a time: the final
+    /// words in order, and how many pushes showed tentative words.
+    fn live_gettysburg(transcriber: &Transcriber) -> (Vec<LiveWord>, usize) {
+        let config = kjarni_transformers::audio::AudioLoaderConfig {
+            target_sample_rate: 16_000,
+            ..Default::default()
+        };
+        let audio = kjarni_transformers::audio::load_audio(gettysburg_fixture(), &config)
+            .unwrap()
+            .samples;
+        let mut live = transcriber.live(16_000).unwrap();
+        let mut finals = Vec::new();
+        let mut tentative_pushes = 0;
+        for piece in audio.chunks(4_000) {
+            let got = live.push(piece).unwrap();
+            // Final words come first, then the tentative ones.
+            let n = got.iter().take_while(|w| w.is_final).count();
+            assert!(got[n..].iter().all(|w| !w.is_final));
+            tentative_pushes += usize::from(n < got.len());
+            finals.extend(got.into_iter().take(n));
+        }
+        let rest = live.finish().unwrap();
+        assert!(rest.iter().all(|w| w.is_final));
+        finals.extend(rest);
+        assert!(finals.windows(2).all(|w| w[0].start <= w[1].start));
+        (finals, tentative_pushes)
+    }
+
+    fn joined(words: &[LiveWord]) -> String {
+        words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// Whisper live: the words of the whole-file transcript, final a few
+    /// seconds behind the speech, through pauses and a cut in long speech.
+    #[tokio::test]
+    #[ignore = "downloads whisper-small"]
+    async fn whisper_live_transcribes_audio_pushed_in_pieces() {
+        let transcriber = whisper_small_en().await;
+        let (finals, tentative_pushes) = live_gettysburg(&transcriber);
+        assert_eq!(
+            joined(&finals),
+            "This is a LibriVox recording. All LibriVox recordings are in the public domain. For more information or to volunteer, please visit LibriVox.org. The Gettysburg Address by Abraham Lincoln. November 19th 1863 Four score and seven years ago, our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal. Now we are in"
+        );
+        assert!(tentative_pushes > 10, "{tentative_pushes}");
+    }
+
+    /// whisper-small's final words with the Kennedy clip pushed 20 ms at a
+    /// time; the bindings' tests push it the same way and expect the same.
+    const WHISPER_LIVE_KENNEDY: &str = "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country.";
+
+    #[tokio::test]
+    #[ignore = "downloads whisper-small"]
+    async fn whisper_live_kennedy_in_20_ms_pieces() {
+        let transcriber = whisper_small_en().await;
+        let audio = fixture_at(16_000);
+        let mut live = transcriber.live(16_000).unwrap();
+        let mut finals = Vec::new();
+        for piece in audio.chunks(320) {
+            finals.extend(live.push(piece).unwrap().into_iter().filter(|w| w.is_final));
+        }
+        finals.extend(live.finish().unwrap());
+        assert_eq!(joined(&finals), WHISPER_LIVE_KENNEDY);
+    }
+
+    /// Qwen3-ASR live, its word times estimated.
     #[tokio::test]
     #[ignore = "downloads qwen3-asr-0.6b (1.6 GB)"]
-    async fn live_needs_a_streaming_model() {
-        let qwen = Transcriber::builder("qwen3-asr-0.6b")
-            .quiet()
-            .build()
-            .await
-            .unwrap();
-        let error = qwen.live(16_000).err().expect("refused");
-        assert!(error.to_string().contains("kyutai-stt-1b-en-fr"), "{error}");
+    async fn qwen3_asr_live_transcribes_audio_pushed_in_pieces() {
+        let transcriber = qwen3_asr(false).await;
+        let (finals, tentative_pushes) = live_gettysburg(&transcriber);
+        assert_eq!(
+            joined(&finals),
+            "This is a Librevox recording. All Librevox recordings are in the public domain. For more information or to volunteer, please visit librevox.org. The Gettysburg Address. By Abraham Lincoln. November nineteenth. Eighteen sixty three. Four score and seven years ago, our fathers brought forth on this continent a new nation. conceived in liberty, and dedicated to the proposition that all men are created equal. Now we are in."
+        );
+        assert!(tentative_pushes > 10, "{tentative_pushes}");
     }
 
     /// Resampled in pieces of any size, a stream is what resampling it whole
@@ -1183,5 +1382,72 @@ mod tests {
                 assert_eq!(text, alone);
             }
         }
+    }
+
+    /// Loud noise with no one speaking: hiss bursts and a held chord. By
+    /// loudness Whisper hears words in it ("Thank you.", "you"); with Silero
+    /// VAD the session hears nothing.
+    #[tokio::test]
+    #[ignore = "downloads whisper-small"]
+    async fn whisper_live_with_silero_hears_no_words_in_noise() {
+        let transcriber = whisper_small_en().await;
+        let vad = crate::vad::VoiceDetector::builder()
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let mut seed = 12345u64;
+        let mut rnd = move || {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) as f32 / (1u64 << 31) as f32) * 2.0 - 1.0
+        };
+        let secs = |s: f32| (s * 16_000.0) as usize;
+        let rise_and_fall =
+            |i: usize, n: usize| ((i as f32 / n as f32) * std::f32::consts::PI).sin();
+        let mut hiss = |n: usize| -> Vec<f32> {
+            let mut low = 0.0f32;
+            (0..n)
+                .map(|i| {
+                    low = 0.7 * low + 0.3 * rnd();
+                    0.3 * low * rise_and_fall(i, n)
+                })
+                .collect()
+        };
+        let chord = |n: usize| -> Vec<f32> {
+            (0..n)
+                .map(|i| {
+                    let t = i as f32 / 16_000.0;
+                    let notes: f32 = [220.0f32, 277.2, 329.6]
+                        .iter()
+                        .map(|f| (2.0 * std::f32::consts::PI * f * t).sin())
+                        .sum();
+                    0.25 * rise_and_fall(i, n) * notes / 3.0
+                })
+                .collect()
+        };
+        let mut noise = hiss(secs(1.5));
+        noise.extend(vec![0.0; secs(0.8)]);
+        noise.extend(chord(secs(2.0)));
+        noise.extend(vec![0.0; secs(0.8)]);
+        noise.extend(hiss(secs(2.0)));
+        noise.extend(vec![0.0; secs(0.5)]);
+
+        let heard = |silero: bool| -> Vec<LiveWord> {
+            let mut live = transcriber.live(16_000).unwrap();
+            if silero {
+                live = live.with_voice_detector(&vad);
+            }
+            let mut words = Vec::new();
+            for piece in noise.chunks(4_000) {
+                words.extend(live.push(piece).unwrap().into_iter().filter(|w| w.is_final));
+            }
+            words.extend(live.finish().unwrap());
+            words
+        };
+        assert!(!heard(false).is_empty(), "loudness lets the noise through");
+        let silero = heard(true);
+        assert!(silero.is_empty(), "{}", joined(&silero));
     }
 }

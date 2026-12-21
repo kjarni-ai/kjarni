@@ -205,6 +205,35 @@ namespace Kjarni.Extensions.AI.Tests
             Assert.Equal(first.Text.Trim(), second.Text.Trim());
         }
 
+        private sealed record Place(string City, string Country);
+
+        [SkippableFact]
+        public async Task GetResponseAsync_OfAType_ReturnsIt()
+        {
+            var reply = await Client.GetResponseAsync<Place>(
+                new[] { new ChatMessage(ChatRole.User, "What is the capital of France, and its country?") },
+                new ChatOptions { Temperature = 0f, MaxOutputTokens = 80 });
+
+            Assert.True(reply.TryGetResult(out var place), reply.Text);
+            Assert.Contains("France", place!.Country);
+            Assert.Contains("Paris", place.City);
+        }
+
+        [SkippableFact]
+        public async Task GetStreamingResponseAsync_JsonFormat_IsAnObject()
+        {
+            var text = new System.Text.StringBuilder();
+            await foreach (var update in Client.GetStreamingResponseAsync(
+                new[] { new ChatMessage(ChatRole.User, "Describe Paris.") },
+                new ChatOptions { Temperature = 0f, MaxOutputTokens = 120, ResponseFormat = ChatResponseFormat.Json }))
+            {
+                text.Append(update.Text);
+            }
+
+            using var json = System.Text.Json.JsonDocument.Parse(text.ToString());
+            Assert.Equal(System.Text.Json.JsonValueKind.Object, json.RootElement.ValueKind);
+        }
+
         [SkippableFact]
         public async Task GetResponseAsync_Tools_ThrowNotSupported()
         {

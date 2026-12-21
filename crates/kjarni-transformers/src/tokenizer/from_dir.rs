@@ -56,6 +56,28 @@ pub const TOKENIZER_FILES: &[&str] = &[
 /// The SentencePiece files, by the name each Python tokenizer class gives it.
 const SPM_FILES: [&str; 3] = ["sentencepiece.bpe.model", "spiece.model", "tokenizer.model"];
 
+/// The ByT5 byte tokenizer from the text of `tokenizer_config.json` and
+/// `config.json`, for a model that arrives without a folder, as in the
+/// browser. The same tokenizer [`load_tokenizer`] builds from those files.
+pub fn byt5_tokenizer_from_json(tokenizer_config: &str, config: &str) -> Result<Tokenizer> {
+    let object = |text: &str, name: &str| -> Result<serde_json::Map<String, Value>> {
+        match serde_json::from_str(text).with_context(|| format!("parsing {name}"))? {
+            Value::Object(map) => Ok(map),
+            _ => bail!("{name} is not a JSON object"),
+        }
+    };
+    let settings = Settings::from_objects(
+        object(tokenizer_config, "tokenizer_config.json")?,
+        object(config, "config.json")?,
+    );
+    if settings.tokenizer_class() != Some("ByT5Tokenizer") {
+        bail!("not a ByT5 tokenizer: {}", settings.describe());
+    }
+    let mut tokenizer = build_byt5(&settings)?;
+    add_tokens(&mut tokenizer, None, Kind::ByT5, &settings)?;
+    Ok(tokenizer)
+}
+
 /// Whether the folder requires the slow ByT5 byte tokenizer.
 pub fn uses_byt5(dir: &Path) -> Result<bool> {
     Ok(!dir.join("tokenizer.json").exists()
@@ -113,7 +135,7 @@ pub fn load_tokenizer(dir: &Path) -> Result<Tokenizer> {
     let settings = Settings::read(dir)?;
     if settings.tokenizer_class() == Some("ByT5Tokenizer") {
         let mut tokenizer = build_byt5(&settings)?;
-        add_tokens(&mut tokenizer, dir, Kind::ByT5, &settings)?;
+        add_tokens(&mut tokenizer, Some(dir), Kind::ByT5, &settings)?;
         return Ok(tokenizer);
     }
     let has_bpe = dir.join("vocab.json").exists() && dir.join("merges.txt").exists();
@@ -150,7 +172,7 @@ pub fn load_tokenizer(dir: &Path) -> Result<Tokenizer> {
             settings.describe()
         ),
     };
-    add_tokens(&mut tokenizer, dir, kind, &settings)?;
+    add_tokens(&mut tokenizer, Some(dir), kind, &settings)?;
     Ok(tokenizer)
 }
 
@@ -268,6 +290,13 @@ impl Settings {
             tokenizer.insert(k, v);
         }
         let model = read_object(&dir.join("config.json"))?;
+        Ok(Self::from_objects(tokenizer, model))
+    }
+
+    fn from_objects(
+        mut tokenizer: serde_json::Map<String, Value>,
+        model: serde_json::Map<String, Value>,
+    ) -> Self {
         // Older ByT5 checkpoints declare the tokenizer class on the model.
         if !tokenizer.contains_key("tokenizer_class")
             && model.get("tokenizer_class").and_then(Value::as_str) == Some("ByT5Tokenizer")
@@ -278,10 +307,10 @@ impl Settings {
             .get("model_type")
             .and_then(Value::as_str)
             .map(str::to_owned);
-        Ok(Self {
+        Self {
             tokenizer,
             model_type,
-        })
+        }
     }
 
     fn tokenizer_class(&self) -> Option<&str> {
@@ -610,7 +639,14 @@ fn build_wordpiece(dir: &Path, kind: Kind, settings: &Settings) -> Result<Tokeni
 /// The vocabulary is `vocab.json` in id order, each piece scored as
 /// `source.spm` scores it, so the Unigram model splits text as `source.spm`
 /// does. Pieces only the target uses score so low that they are never picked
-/// over the source's own; they are there to decode. Pieces only the source
+/// over the source's own; they are there to decode. Characters `source.spm`
+/// lacks are the exception: SentencePiece reads a run of them as one unknown
+/// piece, at its lowest score less 10, and `MarianTokenizer` looks the run up
+/// in `vocab.json`. A target piece made only of such characters scores that,
+/// so `montaña` splits around `ñ` rather than into the target's `▁montaña`,
+/// and `Größe` keeps `öß` whole where the vocabulary has it. Where it does
+/// not, `MarianTokenizer` gives `<unk>` and this gives each character's own
+/// piece. Pieces only the source
 /// has come after the vocabulary, at ids the model has no embedding for,
 /// which the encoder reads as `<unk>`, as `MarianTokenizer` maps them.
 fn build_marian(dir: &Path) -> Result<Tokenizer> {
@@ -639,6 +675,27 @@ fn build_marian(dir: &Path) -> Result<Tokenizer> {
         .collect();
     let floor = source_score.values().copied().fold(0.0, f64::min);
     let target_only = floor - 1000.0;
+    // SentencePiece's score for a run of characters its model lacks.
+    let unknown_run = floor - 10.0;
+    let source_chars: std::collections::HashSet<char> = source
+        .pieces
+        .iter()
+        .filter(|p| p.kind == PieceType::Normal)
+        .filter_map(|p| {
+            let mut chars = p.piece.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Some(c),
+                _ => None,
+            }
+        })
+        .collect();
+    let target_score = |p: &str| {
+        if p.chars().all(|c| !source_chars.contains(&c)) {
+            unknown_run
+        } else {
+            target_only
+        }
+    };
 
     let mut scored: Vec<(String, f64)> = by_id
         .iter()
@@ -646,7 +703,10 @@ fn build_marian(dir: &Path) -> Result<Tokenizer> {
         .map(|(id, piece)| match piece {
             Some(p) => (
                 p.to_string(),
-                source_score.get(p).copied().unwrap_or(target_only),
+                source_score
+                    .get(p)
+                    .copied()
+                    .unwrap_or_else(|| target_score(p)),
             ),
             // A gap in the ids: a piece no text can produce.
             None => (format!("<gap_{id}>"), target_only),
@@ -940,7 +1000,7 @@ fn read_vocab_txt(path: &Path) -> Result<HashMap<String, u32>> {
 /// `tokenizer_config.json`'s `added_tokens_decoder`, as transformers does.
 fn add_tokens(
     tokenizer: &mut Tokenizer,
-    dir: &Path,
+    dir: Option<&Path>,
     kind: Kind,
     settings: &Settings,
 ) -> Result<()> {
@@ -972,7 +1032,11 @@ fn add_tokens(
             }
         }
     }
-    for (content, id) in read_object(&dir.join("added_tokens.json"))? {
+    let added = match dir {
+        Some(dir) => read_object(&dir.join("added_tokens.json"))?,
+        None => Default::default(),
+    };
+    for (content, id) in added {
         let Some(id) = id.as_u64().map(|id| id as u32) else {
             continue;
         };
@@ -1095,6 +1159,50 @@ mod tests {
         )]);
         std::fs::write(dir.path().join("sentencepiece.bpe.model"), model).unwrap();
         dir
+    }
+
+    /// A Marian folder whose `source.spm` lacks `ñ`, as opus-mt-en-es's does,
+    /// while the shared vocabulary has both `ñ` and the target's `▁montaña`.
+    fn marian_folder() -> tempfile::TempDir {
+        use super::super::sentencepiece::proto::unigram_model;
+        let source = unigram_model(&[
+            ("<unk>", 0.0, 2),
+            ("</s>", 0.0, 3),
+            ("▁mon", -12.0, 1),
+            ("ta", -9.5, 1),
+            ("a", -7.0, 1),
+            ("▁", -3.0, 1),
+            ("m", -8.0, 1),
+            ("o", -8.0, 1),
+            ("n", -8.0, 1),
+            ("t", -8.0, 1),
+            ("▁Gr", -11.0, 1),
+            ("e", -6.0, 1),
+        ]);
+        let vocab = json!({
+            "</s>": 0, "<unk>": 1, "▁mon": 2, "ta": 3, "a": 4, "▁": 5, "m": 6,
+            "o": 7, "n": 8, "t": 9, "ñ": 10, "▁montaña": 11, "<pad>": 12,
+            "▁Gr": 13, "e": 14, "ö": 15, "ß": 16, "öß": 17, "▁Größe": 18,
+        });
+        let dir = folder(&[("vocab.json", vocab.to_string())]);
+        std::fs::write(dir.path().join("source.spm"), source).unwrap();
+        dir
+    }
+
+    /// `MarianTokenizer` gives `[▁mon, ta, ñ, a, </s>]` for "montaña" and
+    /// `[▁Gr, öß, e, </s>]` for "Größe": what `source.spm` lacks is looked up
+    /// in `vocab.json`.
+    #[test]
+    fn marian_reads_a_character_the_source_lacks_as_marian_does() {
+        let dir = marian_folder();
+        let tok = load_tokenizer(dir.path()).unwrap();
+        let ids = tok.encode("montaña", true).unwrap().get_ids().to_vec();
+        assert_eq!(ids, vec![2, 3, 10, 4, 0]);
+        // A run the source lacks is one piece where the vocabulary has it.
+        let ids = tok.encode("Größe", true).unwrap().get_ids().to_vec();
+        assert_eq!(ids, vec![13, 17, 14, 0]);
+        // Decoding still writes the target's whole-word piece.
+        assert_eq!(tok.decode(&[11], true).unwrap(), "montaña");
     }
 
     /// A converted tokenizer is already what transformers builds, so

@@ -444,8 +444,10 @@ namespace Kjarni
         /// <summary>
         /// Start transcribing audio as it is recorded, such as from a microphone: push mono
         /// samples at <paramref name="sampleRate"/> as they arrive and get back the words they
-        /// complete, about half a second behind the speech. Needs a streaming Kyutai model, such as
-        /// "kyutai-stt-1b-en-fr" or a local Kyutai folder via <c>modelPath</c>; Whisper and Qwen3-ASR throw.
+        /// complete. A Kyutai model, such as "kyutai-stt-1b-en-fr", gives each word once, final,
+        /// about half a second behind the speech. Whisper and Qwen3-ASR give words tentative first
+        /// and final a second or more later: a push returns the newly final words, then the
+        /// tentative ones, which replace the previous push's.
         /// </summary>
         public LiveTranscription Live(int sampleRate)
         {
@@ -525,7 +527,22 @@ namespace Kjarni
     /// <summary>
     /// A word heard live, and when it was spoken, in seconds from the session's start.
     /// </summary>
-    public record LiveWord(string Text, float Start);
+    public record LiveWord(string Text, float Start)
+    {
+        /// <summary>
+        /// Whether the word is settled. Words that are not come last in a push and may
+        /// still change: the next push's replace them.
+        /// </summary>
+        public bool IsFinal { get; init; } = true;
+
+        /// <summary>
+        /// Who said it, with speakers on: numbered from 0 in the order the session's words
+        /// first name them. Null without speakers, when no one was heard, and on a word not
+        /// final that the speaker model has not heard to its end. A word stays not final
+        /// until it has, about a second, and its speaker then does not change.
+        /// </summary>
+        public int? Speaker { get; init; }
+    }
 
     /// <summary>
     /// The one callback native code is given for transcription progress. As with
@@ -605,7 +622,11 @@ namespace Kjarni
                 {
                     var w = Marshal.PtrToStructure<Native.KjarniLiveWord>(IntPtr.Add(raw.Words, i * size));
                     words[i] = new LiveWord(
-                        w.Text == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(w.Text) ?? "", w.Start);
+                        w.Text == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(w.Text) ?? "", w.Start)
+                    {
+                        IsFinal = w.IsFinal,
+                        Speaker = w.Speaker >= 0 ? w.Speaker : null,
+                    };
                 }
                 return words;
             }

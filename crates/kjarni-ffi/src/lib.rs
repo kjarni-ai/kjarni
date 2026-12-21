@@ -1,7 +1,9 @@
 //! Kjarni FFI - C bindings for Kjarni
 mod callback;
+mod capture;
 mod chat;
 mod classifier;
+mod diarizer;
 mod embedder;
 mod error;
 #[cfg(feature = "image-io")]
@@ -13,15 +15,19 @@ mod live;
 mod models;
 mod ner;
 mod panic;
+mod pronouncer;
 mod reranker;
 mod searcher;
+mod speaker;
 mod summarizer;
 #[cfg(test)]
 mod test_models;
 mod transcriber;
 mod translator;
+mod vad;
 
 pub use callback::*;
+pub use capture::*;
 pub use classifier::*;
 pub use embedder::*;
 pub use error::*;
@@ -30,8 +36,10 @@ use kjarni::cosine_similarity;
 pub use live::*;
 pub use models::*;
 pub use ner::*;
+pub use pronouncer::*;
 pub use reranker::*;
 pub use searcher::*;
+pub use speaker::*;
 pub use summarizer::*;
 pub use transcriber::*;
 pub use translator::*;

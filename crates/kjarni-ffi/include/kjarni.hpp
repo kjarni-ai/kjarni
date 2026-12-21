@@ -37,6 +37,7 @@
 #include "kjarni.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstddef>
@@ -86,6 +87,15 @@ template <typename T>
 using Result = std::expected<T, Error>;
 
 namespace detail {
+/// Reads a string a sized-copy C function such as `kjarni_chat_model_name` gives.
+template <typename Handle>
+inline std::string read_sized(std::uintptr_t (*read)(Handle, char*, std::uintptr_t), Handle h) {
+    std::uintptr_t n = read(h, nullptr, 0);
+    std::string out(n + 1, '\0');
+    read(h, out.data(), out.size());
+    out.resize(n);
+    return out;
+}
 
 /// Turns a C status code into a `Result`, running `produce` only on success.
 template <typename F>
@@ -566,7 +576,33 @@ private:
 
 // ─── Chat ────────────────────────────────────────────────────────
 
-/// Sampling controls. Defaults come from the model.
+/// What a reply is held to; tokens that cannot continue it are never chosen.
+///
+/// A model that reasons in a `<think>` block first does so freely, and the
+/// reply is held from where the block closes; a grammar applies from the
+/// start. The reply can still be cut short by `Generation::max_new_tokens`.
+class OutputFormat {
+public:
+    /// Any JSON object.
+    [[nodiscard]] static OutputFormat json() { return OutputFormat(1, {}); }
+    /// JSON valid under a JSON Schema, given as JSON text. Generating with an
+    /// invalid schema gives an error that says why.
+    [[nodiscard]] static OutputFormat json_schema(std::string schema) {
+        return OutputFormat(2, std::move(schema));
+    }
+    /// A grammar in llguidance's Lark dialect, such as `start: "yes" | "no"`.
+    [[nodiscard]] static OutputFormat lark(std::string grammar) {
+        return OutputFormat(3, std::move(grammar));
+    }
+
+private:
+    friend struct Generation;
+    OutputFormat(int kind, std::string spec) : kind_(kind), spec_(std::move(spec)) {}
+    int kind_;
+    std::string spec_;
+};
+
+/// Generation controls. Defaults come from the model.
 struct Generation {
     std::optional<float> temperature;
     std::optional<int> top_k;
@@ -575,6 +611,8 @@ struct Generation {
     /// Seeds the sampler, so the same seed, prompt, model and device give the
     /// same tokens. Unset, or negative, draws a fresh seed for every reply.
     std::optional<std::int64_t> seed;
+    /// Holds the reply to a format. Unset leaves it free.
+    std::optional<OutputFormat> output;
 
     /// Deterministic output: same prompt, same answer.
     ///
@@ -587,6 +625,8 @@ struct Generation {
         return g;
     }
 
+    /// The C settings, which point into this object's `output`: use them
+    /// while it lives.
     [[nodiscard]] KjarniGenerationConfig to_c() const noexcept {
         KjarniGenerationConfig cfg = kjarni_generation_config_default();
         if (temperature) {
@@ -597,6 +637,10 @@ struct Generation {
         if (top_p) cfg.top_p = *top_p;
         if (max_new_tokens) cfg.max_new_tokens = *max_new_tokens;
         if (seed) cfg.seed = *seed;
+        if (output) {
+            cfg.output_format = output->kind_;
+            if (output->kind_ != 1) cfg.output_spec = output->spec_.c_str();
+        }
         return cfg;
     }
 };
@@ -623,6 +667,14 @@ struct ChatOptions {
     /// With `gpu`, keep the token embedding table in RAM and look tokens up on
     /// the CPU. Qwen 3.5 models for now.
     bool cpu_embeddings = false;
+    /// With `gpu`, when the model would not fit in free VRAM, load its GGUF on
+    /// the GPU instead, and if that would not fit either, run on the CPU. A
+    /// build named in the model name (`-full`, `-gguf`) is kept and only the
+    /// device changes. `weights_name()`, `on_gpu()` and `fallback_reason()` say
+    /// what was chosen.
+    bool fallback = false;
+    /// Free VRAM in bytes for `fallback` to decide by; 0 asks nvidia-smi.
+    std::uint64_t free_memory = 0;
 };
 
 /// A chat that remembers its earlier turns. Create one with `Chat::conversation`.
@@ -711,7 +763,9 @@ public:
         cfg.cpu_embeddings = opts.cpu_embeddings ? 1 : 0;
 
         KjarniChat* raw = nullptr;
-        if (auto e = detail::check(kjarni_chat_new(&cfg, &raw)); !e) {
+        auto code = opts.fallback ? kjarni_chat_new_fitted(&cfg, opts.free_memory, &raw)
+                                  : kjarni_chat_new(&cfg, &raw);
+        if (auto e = detail::check(code); !e) {
             return std::unexpected(e.error());
         }
         return Chat{raw};
@@ -785,6 +839,36 @@ public:
         return kjarni_chat_context_size(handle_.get());
     }
 
+    /// The name that loads exactly the weights this chat runs, such as
+    /// `qwen3.5-4b-gguf` or `qwen3.5-4b-full`; for a model loaded by path, its
+    /// folder or file name.
+    [[nodiscard]] std::string weights_name() const {
+        return detail::read_sized<const KjarniChat*>(kjarni_chat_weights_name, handle_.get());
+    }
+
+    /// The precision of the weights on disk: a GGUF's quantisation, such as
+    /// `Q4_K_M`, or the original weights' type, such as `BF16`; empty when
+    /// unknown.
+    [[nodiscard]] std::string weights_precision() const {
+        return detail::read_sized<const KjarniChat*>(kjarni_chat_weights_precision, handle_.get());
+    }
+
+    /// Whether this chat runs a GGUF rather than the original weights.
+    [[nodiscard]] bool is_gguf() const noexcept {
+        return kjarni_chat_weights_is_gguf(handle_.get()) != 0;
+    }
+
+    /// Why this chat runs other weights or another device than asked for, when
+    /// it was made with `fallback` and fell back; empty otherwise.
+    [[nodiscard]] std::string fallback_reason() const {
+        return detail::read_sized<const KjarniChat*>(kjarni_chat_fallback_reason, handle_.get());
+    }
+
+    /// Whether this chat runs on the GPU.
+    [[nodiscard]] bool on_gpu() const noexcept {
+        return kjarni_chat_on_gpu(handle_.get()) != 0;
+    }
+
     /// How many tokens `text` takes for this model, as a prompt is encoded for
     /// generation: for fitting text into `context_size()`.
     [[nodiscard]] Result<std::size_t> count_tokens(std::string_view text) const {
@@ -811,6 +895,21 @@ struct IndexStats {
     std::size_t files_processed{};
     std::size_t files_skipped{};
     std::uint64_t elapsed_ms{};
+};
+
+/// What `Indexer::sync` changed.
+struct SyncStats {
+    /// Files not in the index before.
+    std::size_t files_added{};
+    /// Files whose size or modification time changed, embedded again.
+    std::size_t files_updated{};
+    /// Indexed files no longer found, their chunks removed.
+    std::size_t files_removed{};
+    /// Files left as they were.
+    std::size_t files_unchanged{};
+    /// Chunks embedded.
+    std::size_t chunks_added{};
+    bool operator==(const SyncStats&) const = default;
 };
 
 struct IndexerOptions {
@@ -877,6 +976,9 @@ public:
     }
 
     /// Adds `inputs` to an existing index; returns how many chunks were added.
+    /// Every file given is embedded again and a file already in the index has its
+    /// chunks replaced; files deleted from disk stay. To keep an index in step with
+    /// a folder, use `sync`.
     [[nodiscard]] Result<std::size_t> add(std::string_view index_path,
                                           std::span<const std::string> inputs) const {
         const std::string path{index_path};
@@ -888,6 +990,25 @@ public:
             return std::unexpected(e.error());
         }
         return added;
+    }
+
+    /// Brings the index up to date with `inputs`: embeds new files and files whose
+    /// size or modification time changed, removes the chunks of indexed files that
+    /// are gone from under `inputs`, and leaves unchanged files alone. Creates the
+    /// index when there is none.
+    [[nodiscard]] Result<SyncStats> sync(std::string_view index_path,
+                                         std::span<const std::string> inputs) const {
+        const std::string path{index_path};
+        detail::CStrings ptrs{inputs};
+        KjarniSyncStats stats{};
+        if (auto e = detail::check(kjarni_indexer_sync(handle_.get(), path.c_str(), ptrs.data(),
+                                                       ptrs.size(), nullptr, nullptr, nullptr,
+                                                       &stats));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return SyncStats{stats.files_added, stats.files_updated, stats.files_removed,
+                         stats.files_unchanged, stats.chunks_added};
     }
 
     /// Removes every chunk from `paths` (files, or folders and all under them)
@@ -1172,6 +1293,15 @@ inline Result<std::string> format_transcript(const Transcript& t) {
 struct LiveWord {
     std::string text;
     float start{};
+    /// Whether the word is settled. Words that are not come last in a push and
+    /// may still change: the next push's replace them.
+    bool is_final = true;
+    /// Who said it, with `TranscriberOptions::speakers`: numbered from 0 in the
+    /// order the session's words first name them. Empty without speakers, when
+    /// no one was heard, and on a word not final that the speaker model has not
+    /// heard to its end. A word stays not final until it has, about a second,
+    /// and its speaker then does not change.
+    std::optional<int> speaker;
 };
 
 /// A transcription fed audio as it is recorded, from `Transcriber::live`.
@@ -1207,12 +1337,127 @@ private:
         std::vector<LiveWord> out;
         out.reserve(raw.len);
         for (std::size_t i = 0; i < raw.len; ++i) {
-            out.push_back({raw.words[i].text ? raw.words[i].text : "", raw.words[i].start});
+            const auto& w = raw.words[i];
+            out.push_back({w.text ? w.text : "", w.start, w.is_final,
+                           w.speaker >= 0 ? std::optional<int>(w.speaker) : std::nullopt});
         }
         return out;
     }
 
     detail::Handle<KjarniLiveTranscription, kjarni_live_free> handle_;
+};
+
+/// Where captured audio comes from.
+enum class AudioSource {
+    /// A microphone or other input.
+    Microphone = KJARNI_AUDIO_SOURCE_MICROPHONE,
+    /// What the computer plays: WASAPI loopback on Windows, a process tap on
+    /// macOS 14.2 or newer, the PulseAudio or PipeWire monitor on Linux.
+    SystemAudio = KJARNI_AUDIO_SOURCE_SYSTEM_AUDIO,
+    /// An audio file played back at its own pace, as a device would deliver
+    /// it. The device is the file's path. Needs no audio hardware.
+    File = KJARNI_AUDIO_SOURCE_FILE,
+};
+
+/// A device that can be captured from.
+struct AudioDevice {
+    /// The name to open it by.
+    std::string name;
+    /// A longer description, empty when the system gives none.
+    std::string description;
+    bool is_default = false;
+};
+
+/// The devices `source` can capture from. On Linux, ALSA's devices for the
+/// microphone and the default output's monitor for system audio.
+[[nodiscard]] inline Result<std::vector<AudioDevice>> audio_devices(
+    AudioSource source = AudioSource::Microphone) {
+    detail::Owning<KjarniAudioDevices, kjarni_audio_devices_free> out;
+    if (auto e = detail::check(
+            kjarni_audio_devices(static_cast<KjarniAudioSource>(source), out.out()));
+        !e) {
+        return std::unexpected(e.error());
+    }
+    std::vector<AudioDevice> devices;
+    devices.reserve(out.raw().len);
+    for (std::size_t i = 0; i < out.raw().len; ++i) {
+        const auto& d = out.raw().devices[i];
+        devices.push_back({d.name ? d.name : "", d.description ? d.description : "",
+                           d.is_default});
+    }
+    return devices;
+}
+
+struct CaptureOptions {
+    AudioSource source = AudioSource::Microphone;
+    /// The device by name or part of it, empty for the default. For
+    /// `AudioSource::File`, the file's path.
+    std::string device;
+    /// The rate samples are delivered at, resampled from the device's.
+    std::uint32_t sample_rate = 16000;
+    /// If set, also write what is captured here, as 16-bit mono WAV.
+    std::string wav_path;
+};
+
+/// Records the microphone, what the computer plays, or a file, delivering mono
+/// samples in -1..1 at a chosen rate. It records until stopped or destroyed,
+/// keeping up to ten minutes of what has not been read. Each capture is its
+/// own stream, so the microphone and system audio can be open at once and
+/// kept as separate tracks.
+class Capture {
+public:
+    using Options = CaptureOptions;
+
+    /// Opens a source and starts recording. Fails with
+    /// `KJARNI_ERROR_CODE_DEVICE_LOST` when the device cannot be found or opened.
+    [[nodiscard]] static Result<Capture> open(const CaptureOptions& opts = {}) {
+        KjarniCaptureConfig cfg = kjarni_capture_config_default();
+        cfg.source = static_cast<KjarniAudioSource>(opts.source);
+        cfg.device = opts.device.empty() ? nullptr : opts.device.c_str();
+        cfg.sample_rate = opts.sample_rate;
+        cfg.wav_path = opts.wav_path.empty() ? nullptr : opts.wav_path.c_str();
+        KjarniCapture* raw = nullptr;
+        return detail::check(kjarni_capture_open(&cfg, &raw), [&] { return Capture(raw); });
+    }
+
+    /// The rate samples are delivered at.
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept {
+        return kjarni_capture_sample_rate(handle_.get());
+    }
+
+    /// The name of the device being recorded, or the file's path.
+    [[nodiscard]] std::string device_name() const {
+        const char* name = kjarni_capture_device_name(handle_.get());
+        return name ? name : "";
+    }
+
+    /// Reads what has been captured since the last read into `buffer`, waiting
+    /// up to `timeout` for something. Gives how many samples were written, 0
+    /// when nothing came in time, or `std::nullopt` once the capture has
+    /// stopped or a file has played to its end and everything has been read.
+    /// Fails with `KJARNI_ERROR_CODE_DEVICE_LOST` once the device has failed or
+    /// gone away; samples from before that are read first.
+    [[nodiscard]] Result<std::optional<std::size_t>> read(
+        std::span<float> buffer,
+        std::chrono::milliseconds timeout = std::chrono::milliseconds(100)) {
+        std::size_t n = 0;
+        auto ms = static_cast<std::uint32_t>(std::clamp<long long>(timeout.count(), 0, UINT32_MAX));
+        auto code = kjarni_capture_read(handle_.get(), buffer.data(), buffer.size(), ms, &n);
+        if (code == KJARNI_ERROR_CODE_TIMEOUT) return std::optional<std::size_t>(0);
+        if (code == KJARNI_ERROR_CODE_STREAM_ENDED) return std::optional<std::size_t>();
+        return detail::check(code, [&] { return std::optional<std::size_t>(n); });
+    }
+
+    /// Stops recording and finishes the WAV file. Samples not yet read can
+    /// still be read. Fails if writing the WAV file did.
+    [[nodiscard]] std::expected<void, Error> stop() {
+        return detail::check(kjarni_capture_stop(handle_.get()));
+    }
+
+private:
+    explicit Capture(KjarniCapture* raw) noexcept : handle_(raw) {}
+
+    detail::Handle<KjarniCapture, kjarni_capture_free> handle_;
 };
 
 struct TranscriberOptions {
@@ -1318,8 +1563,11 @@ public:
     }
 
     /// Starts transcribing audio as it is recorded, such as from a microphone:
-    /// push mono samples at `sample_rate` as they arrive. Needs a streaming
-    /// Kyutai model, such as "kyutai-stt-1b-en-fr"; Whisper and Qwen3-ASR are an error.
+    /// push mono samples at `sample_rate` as they arrive. A Kyutai model, such
+    /// as "kyutai-stt-1b-en-fr", gives each word once, final. Whisper and
+    /// Qwen3-ASR give words tentative first and final a second or more later: a
+    /// push returns the newly final words, then the tentative ones, which
+    /// replace the previous push's.
     [[nodiscard]] Result<LiveTranscription> live(std::uint32_t sample_rate) const {
         KjarniLiveTranscription* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_live(handle_.get(), sample_rate, &raw)); !e) {
@@ -1504,6 +1752,554 @@ private:
     }
 
     detail::Handle<KjarniTranslator, kjarni_translator_free> handle_;
+};
+
+// ─── Pronouncer ──────────────────────────────────────────────────
+
+struct PronouncerOptions {
+    std::string model = "byt5-g2p";
+    std::string cache_dir;
+    /// A folder holding a ByT5 grapheme-to-phoneme model in the Hugging Face layout,
+    /// used instead of `model`.
+    std::string model_path;
+    bool gpu = false;
+    bool quiet = true;
+};
+
+/// Turns words into their pronunciation in IPA.
+class Pronouncer {
+public:
+    using Options = PronouncerOptions;
+
+    /// Loads the model, downloading it on first use.
+    [[nodiscard]] static Result<Pronouncer> create(const PronouncerOptions& opts = {}) {
+        KjarniPronouncerConfig cfg = kjarni_pronouncer_config_default();
+        cfg.model_name = detail::or_null(opts.model);
+        cfg.cache_dir = detail::or_null(opts.cache_dir);
+        cfg.model_path = detail::or_null(opts.model_path);
+        cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
+        cfg.quiet = opts.quiet ? 1 : 0;
+
+        KjarniPronouncer* raw = nullptr;
+        if (auto e = detail::check(kjarni_pronouncer_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return Pronouncer{raw};
+    }
+
+    /// The pronunciation of `word` in IPA. `language` is a CharsiuG2P code such as
+    /// "eng-us", "eng-uk", "ice" or "ger".
+    [[nodiscard]] Result<std::string> pronounce(std::string_view word, std::string_view language) const {
+        const std::string w{word}, l{language};
+        char* out = nullptr;
+        if (auto e = detail::check(kjarni_pronouncer_pronounce(handle_.get(), w.c_str(), l.c_str(), &out)); !e) {
+            return std::unexpected(e.error());
+        }
+        return detail::adopt(out);
+    }
+
+    /// The pronunciation of each word, in order, all in one language.
+    [[nodiscard]] Result<std::vector<std::string>> pronounce(std::span<const std::string> words,
+                                                             std::string_view language) const {
+        if (words.empty()) return std::vector<std::string>{};
+        const std::string l{language};
+        detail::CStrings ptrs{words};
+        detail::Owning<KjarniStringArray, kjarni_string_array_free> out;
+        if (auto e = detail::check(kjarni_pronouncer_pronounce_batch(handle_.get(), ptrs.data(), ptrs.size(),
+                                                                     l.c_str(), out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::string> all;
+        all.reserve(out.raw().len);
+        for (std::size_t i = 0; i < out.raw().len; ++i) {
+            all.emplace_back(out.raw().strings[i] ? out.raw().strings[i] : "");
+        }
+        return all;
+    }
+
+private:
+    explicit Pronouncer(KjarniPronouncer* raw) noexcept : handle_(raw) {}
+
+    detail::Handle<KjarniPronouncer, kjarni_pronouncer_free> handle_;
+};
+
+// ─── Diarizer ────────────────────────────────────────────────────
+
+struct DiarizerOptions {
+    /// At most this many speakers, the ones heard longest; speech the model gives
+    /// to anyone else goes to the kept speaker heard nearest it. 0 for no limit.
+    std::size_t max_speakers = 0;
+    bool quiet = true;
+};
+
+/// One stretch of speech by one speaker.
+struct SpeakerTurn {
+    /// Seconds from the start of the recording.
+    float start = 0;
+    float end = 0;
+    /// Numbered from 0 in the order speakers are first heard.
+    std::size_t speaker = 0;
+};
+
+/// Who speaks when in a recording.
+struct Diarization {
+    /// Sorted by start time, then speaker. Turns overlap where two talk at once.
+    std::vector<SpeakerTurn> turns;
+    /// How many speakers are heard.
+    std::size_t speakers = 0;
+    /// The recording's length in seconds.
+    float duration_secs = 0;
+
+    /// The turns as RTTM, the format pyannote and the DIHARD scoring tools read:
+    /// one `SPEAKER` line a turn, speakers as `speaker_1`, `speaker_2` and so on.
+    [[nodiscard]] std::string to_rttm(std::string_view file_id = "audio") const {
+        std::vector<KjarniSpeakerTurn> raw;
+        raw.reserve(turns.size());
+        for (const auto& t : turns) raw.push_back(KjarniSpeakerTurn{t.start, t.end, t.speaker});
+        const KjarniDiarization d{raw.empty() ? nullptr : raw.data(), raw.size(), speakers, duration_secs};
+        const std::string id{file_id};
+        return detail::take_string(kjarni_diarization_to_rttm(&d, id.c_str()));
+    }
+};
+
+/// Who speaks when in a recording, without a transcript, with NVIDIA's
+/// Nemotron 3 Diarization.
+class Diarizer {
+public:
+    using Options = DiarizerOptions;
+
+    /// Loads the model, downloading it (about 400 MB) on first use.
+    [[nodiscard]] static Result<Diarizer> create(const DiarizerOptions& opts = {}) {
+        KjarniDiarizerConfig cfg = kjarni_diarizer_config_default();
+        cfg.max_speakers = opts.max_speakers;
+        cfg.quiet = opts.quiet ? 1 : 0;
+        KjarniDiarizer* raw = nullptr;
+        if (auto e = detail::check(kjarni_diarizer_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return Diarizer{raw};
+    }
+
+    /// Who speaks when in an audio file (WAV, MP3, FLAC, OGG and others).
+    [[nodiscard]] Result<Diarization> diarize_file(std::string_view path) const {
+        const std::string p{path};
+        detail::Owning<KjarniDiarization, kjarni_diarization_free> out;
+        if (auto e = detail::check(kjarni_diarizer_diarize_file(handle_.get(), p.c_str(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// Who speaks when in mono samples in -1..1 at any sample rate.
+    [[nodiscard]] Result<Diarization> diarize(std::span<const float> samples, std::uint32_t sample_rate) const {
+        detail::Owning<KjarniDiarization, kjarni_diarization_free> out;
+        if (auto e = detail::check(kjarni_diarizer_diarize_audio(handle_.get(), samples.data(), samples.size(),
+                                                                 sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+private:
+    explicit Diarizer(KjarniDiarizer* raw) noexcept : handle_(raw) {}
+
+    static Diarization copy(const KjarniDiarization& raw) {
+        Diarization d;
+        d.speakers = raw.speakers;
+        d.duration_secs = raw.duration_secs;
+        d.turns.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            d.turns.push_back(SpeakerTurn{raw.turns[i].start, raw.turns[i].end, raw.turns[i].speaker});
+        }
+        return d;
+    }
+
+    detail::Handle<KjarniDiarizer, kjarni_diarizer_free> handle_;
+};
+
+// ─── Voice detector ──────────────────────────────────────────────
+
+struct VoiceDetectorOptions {
+    /// Speech starts where the probability reaches this, from 0 to 1; higher
+    /// takes less noise for speech and misses more quiet speech.
+    float threshold = 0.5f;
+    /// Speech shorter than this many milliseconds is dropped.
+    std::uint32_t min_speech_ms = 250;
+    /// Speech ends only after this many milliseconds of silence.
+    std::uint32_t min_silence_ms = 100;
+    /// Milliseconds added before and after each segment, without overlapping the next.
+    std::uint32_t speech_pad_ms = 30;
+    /// Longer speech is split, at its longest pause when it has one. 0 for no limit.
+    float max_speech_secs = 0;
+    bool quiet = true;
+};
+
+/// One stretch of speech, in seconds from the start of the recording.
+struct SpeechSegment {
+    float start = 0;
+    float end = 0;
+};
+
+/// When anyone speaks in a recording.
+struct SpeechDetection {
+    /// In order, not overlapping.
+    std::vector<SpeechSegment> segments;
+    /// The recording's length in seconds.
+    float duration_secs = 0;
+
+    /// Seconds of speech in all.
+    [[nodiscard]] float speech_secs() const noexcept {
+        float total = 0;
+        for (const auto& s : segments) total += s.end - s.start;
+        return total;
+    }
+};
+
+/// Voice detection over a stream: push samples as they arrive, in any amounts,
+/// and get a probability of speech for every 32 ms. Outlives its detector.
+class VoiceStream {
+public:
+    /// The probabilities of the 32 ms frames these samples complete, often none.
+    [[nodiscard]] Result<std::vector<float>> push(std::span<const float> samples) {
+        detail::Owning<KjarniFloatArray, kjarni_float_array_free> out;
+        if (auto e = detail::check(kjarni_vad_stream_push(handle_.get(), samples.data(), samples.size(), out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// The last frames' probabilities, the final one padded with silence.
+    [[nodiscard]] Result<std::vector<float>> finish() {
+        detail::Owning<KjarniFloatArray, kjarni_float_array_free> out;
+        if (auto e = detail::check(kjarni_vad_stream_finish(handle_.get(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// Whether a probability counts as speech, by the detector's threshold.
+    [[nodiscard]] bool is_speech(float probability) const noexcept { return probability >= threshold_; }
+
+private:
+    friend class VoiceDetector;
+    VoiceStream(KjarniVadStream* raw, float threshold) noexcept : handle_(raw), threshold_(threshold) {}
+
+    static std::vector<float> copy(const KjarniFloatArray& raw) {
+        if (raw.data == nullptr || raw.len == 0) return {};
+        return {raw.data, raw.data + raw.len};
+    }
+
+    detail::Handle<KjarniVadStream, kjarni_vad_stream_free> handle_;
+    float threshold_;
+};
+
+/// When anyone speaks in a recording, with Silero VAD (1.2 MB, one CPU thread).
+class VoiceDetector {
+public:
+    using Options = VoiceDetectorOptions;
+
+    /// Loads the model, downloading it (1.2 MB) on first use.
+    [[nodiscard]] static Result<VoiceDetector> create(const VoiceDetectorOptions& opts = {}) {
+        KjarniVadConfig cfg = kjarni_vad_config_default();
+        cfg.threshold = opts.threshold;
+        cfg.min_speech_ms = opts.min_speech_ms;
+        cfg.min_silence_ms = opts.min_silence_ms;
+        cfg.speech_pad_ms = opts.speech_pad_ms;
+        cfg.max_speech_secs = opts.max_speech_secs;
+        cfg.quiet = opts.quiet ? 1 : 0;
+        KjarniVad* raw = nullptr;
+        if (auto e = detail::check(kjarni_vad_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return VoiceDetector{raw, opts.threshold};
+    }
+
+    /// When anyone speaks in an audio file (WAV, MP3, FLAC, OGG and others).
+    [[nodiscard]] Result<SpeechDetection> detect_file(std::string_view path) const {
+        const std::string p{path};
+        detail::Owning<KjarniSpeechDetection, kjarni_speech_detection_free> out;
+        if (auto e = detail::check(kjarni_vad_detect_file(handle_.get(), p.c_str(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// When anyone speaks in mono samples in -1..1 at any sample rate.
+    [[nodiscard]] Result<SpeechDetection> detect(std::span<const float> samples, std::uint32_t sample_rate) const {
+        detail::Owning<KjarniSpeechDetection, kjarni_speech_detection_free> out;
+        if (auto e = detail::check(
+                kjarni_vad_detect_audio(handle_.get(), samples.data(), samples.size(), sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// A stream of mono audio at `sample_rate`.
+    [[nodiscard]] Result<VoiceStream> stream(std::uint32_t sample_rate = 16000) const {
+        KjarniVadStream* raw = nullptr;
+        if (auto e = detail::check(kjarni_vad_stream_new(handle_.get(), sample_rate, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return VoiceStream{raw, threshold_};
+    }
+
+private:
+    VoiceDetector(KjarniVad* raw, float threshold) noexcept : handle_(raw), threshold_(threshold) {}
+
+    static SpeechDetection copy(const KjarniSpeechDetection& raw) {
+        SpeechDetection d;
+        d.duration_secs = raw.duration_secs;
+        d.segments.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            d.segments.push_back(SpeechSegment{raw.segments[i].start, raw.segments[i].end});
+        }
+        return d;
+    }
+
+    detail::Handle<KjarniVad, kjarni_vad_free> handle_;
+    float threshold_;
+};
+
+// ─── Speaker ─────────────────────────────────────────────────────
+
+struct SpeakerOptions {
+    /// Null for the registry's only model, "kokoro-82m".
+    std::string model;
+    std::string cache_dir;
+    /// A folder holding Kokoro, used instead of `model`: hexgrad/Kokoro-82M as it
+    /// ships, or kjarni-ai/Kokoro-82M's layout. Text needs the English dictionaries
+    /// only the latter has; phonemes do not.
+    std::string model_path;
+    /// The voice a call without one speaks in. Empty for "af_heart". Voices
+    /// starting with `a` speak American English and `b` British; several
+    /// separated by commas are mixed.
+    std::string voice;
+    /// How fast a call without a speed speaks: above 1 is faster. 0 or below for 1.
+    float speed = 0.0f;
+    /// Reads words no dictionary covers, names mostly, with byt5-g2p (a 1.2 GB
+    /// download on first use).
+    bool fallback = true;
+    /// The seed of the noise a voice is made from; the same seed, text and voice
+    /// give the same audio.
+    std::uint64_t seed = 0;
+    bool gpu = false;
+    bool quiet = true;
+};
+
+/// What one call speaks differently from the speaker it is made with.
+struct SpeakOptions {
+    /// Empty for the speaker's voice; several separated by commas are mixed.
+    std::string voice;
+    /// Above 1 speaks faster; 0 or below is the speaker's.
+    float speed = 0.0f;
+};
+
+/// Mono audio a Speaker made, in -1..1 at its sample rate.
+class Speech {
+public:
+    explicit Speech(KjarniAudio raw) noexcept : raw_(raw) {}
+
+    /// The samples.
+    [[nodiscard]] std::span<const float> samples() const noexcept {
+        return {raw_.raw().samples, raw_.raw().len};
+    }
+    /// Samples per second.
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept { return raw_.raw().sample_rate; }
+    /// The number of samples.
+    [[nodiscard]] std::size_t size() const noexcept { return raw_.raw().len; }
+
+    /// Writes a mono 16-bit PCM WAV file.
+    [[nodiscard]] std::expected<void, Error> write_wav(std::string_view path) const {
+        const std::string p{path};
+        KjarniAudio a = raw_.raw();
+        return detail::check(kjarni_audio_write_wav(&a, p.c_str()));
+    }
+
+    /// The bytes of a mono 16-bit PCM WAV file.
+    [[nodiscard]] Result<std::vector<std::uint8_t>> to_wav() const {
+        KjarniAudio a = raw_.raw();
+        std::size_t needed = 0;
+        if (auto e = detail::check(kjarni_audio_to_wav(&a, nullptr, 0, &needed)); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::uint8_t> bytes(needed);
+        std::size_t written = 0;
+        if (auto e = detail::check(kjarni_audio_to_wav(&a, bytes.data(), bytes.size(), &written)); !e) {
+            return std::unexpected(e.error());
+        }
+        bytes.resize(written);
+        return bytes;
+    }
+
+private:
+    detail::Owning<KjarniAudio, kjarni_audio_free> raw_;
+};
+
+/// Speaks text or phonemes with Kokoro.
+class Speaker {
+public:
+    using Options = SpeakerOptions;
+
+    /// Loads the model, downloading it (and byt5-g2p with it, when `fallback` is
+    /// on) on first use.
+    [[nodiscard]] static Result<Speaker> create(const SpeakerOptions& opts = {}) {
+        KjarniSpeakerConfig cfg = kjarni_speaker_config_default();
+        cfg.model_name = detail::or_null(opts.model);
+        cfg.cache_dir = detail::or_null(opts.cache_dir);
+        cfg.model_path = detail::or_null(opts.model_path);
+        cfg.voice = detail::or_null(opts.voice);
+        cfg.speed = opts.speed;
+        cfg.fallback = opts.fallback ? 1 : 0;
+        cfg.seed = opts.seed;
+        cfg.device = opts.gpu ? KJARNI_DEVICE_GPU : KJARNI_DEVICE_CPU;
+        cfg.quiet = opts.quiet ? 1 : 0;
+
+        KjarniSpeaker* raw = nullptr;
+        if (auto e = detail::check(kjarni_speaker_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return Speaker{raw};
+    }
+
+    /// English text spoken in a voice's English: American for `a…` voices,
+    /// British for `b…`. Long text is spoken a few sentences at a time and joined.
+    [[nodiscard]] Result<Speech> speak(std::string_view text, const SpeakOptions& opts = {}) const {
+        const std::string t{text};
+        KjarniAudio out{};
+        auto code = run_speak(kjarni_speaker_speak, t, opts, out);
+        if (code != KJARNI_ERROR_CODE_OK) {
+            kjarni_audio_free(out);
+            return std::unexpected(Error{code});
+        }
+        return Speech{out};
+    }
+
+    /// Phonemes, as `phonemes()` gives them or in another language's symbols
+    /// Kokoro knows, spoken in any voice.
+    [[nodiscard]] Result<Speech> speak_phonemes(std::string_view phonemes,
+                                                const SpeakOptions& opts = {}) const {
+        const std::string p{phonemes};
+        KjarniAudio out{};
+        auto code = run_speak(kjarni_speaker_speak_phonemes, p, opts, out);
+        if (code != KJARNI_ERROR_CODE_OK) {
+            kjarni_audio_free(out);
+            return std::unexpected(Error{code});
+        }
+        return Speech{out};
+    }
+
+    /// English text spoken a few sentences at a time: `on_speech` gets each
+    /// piece's samples as soon as they are made, on the calling thread, so
+    /// playing can start before the rest is made. Returning `false` from it
+    /// stops, and the call succeeds with what was made so far. Once `stop` is
+    /// requested the call returns an error with `KJARNI_ERROR_CODE_CANCELLED`.
+    [[nodiscard]] std::expected<void, Error> stream(
+        std::string_view text, const std::function<bool(std::span<const float>, std::uint32_t)>& on_speech,
+        const SpeakOptions& opts = {}, std::stop_token stop = {}) const {
+        const std::string t{text};
+        const std::string v{opts.voice};
+        KjarniSpeakOptions copts{detail::or_null(v), opts.speed};
+
+        std::unique_ptr<KjarniCancelToken, decltype(&kjarni_cancel_token_free)> token{
+            kjarni_cancel_token_new(), &kjarni_cancel_token_free};
+        StreamState state{&on_speech, nullptr};
+        KjarniErrorCode code;
+        {
+            std::stop_callback on_stop{stop, [&] { kjarni_cancel_token_cancel(token.get()); }};
+            code = kjarni_speaker_stream(handle_.get(), t.c_str(), &copts, &Speaker::on_speech, &state,
+                                         token.get());
+        }
+        if (state.error) std::rethrow_exception(state.error);
+        return detail::check(code);
+    }
+
+    /// The phonemes Kokoro reads for English `text` in a voice's English. Empty
+    /// `voice` for the speaker's.
+    [[nodiscard]] Result<std::string> phonemes(std::string_view text, std::string_view voice = {}) const {
+        const std::string t{text}, v{voice};
+        char* out = nullptr;
+        if (auto e = detail::check(
+                kjarni_speaker_phonemes(handle_.get(), t.c_str(), detail::or_null(v), &out));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return detail::adopt(out);
+    }
+
+    /// Read `word` as `how` says, ahead of the built-in dictionaries: phonemes
+    /// between slashes, such as "/kjˈɑɹni/", or another spelling, such as
+    /// "kyarnee". The word is found as dictionary words are, capitalised or not
+    /// and with endings such as "'s". Phonemes with a symbol Kokoro has no
+    /// sound for are an invalid config. Text can also give a pronunciation
+    /// where a word is used: "[Kjarni](/kjˈɑɹni/)", or "[read](+2)" for more
+    /// stress. Not while another thread uses the speaker.
+    [[nodiscard]] Result<void> pronounce(std::string_view word, std::string_view how) {
+        const std::string w{word}, h{how};
+        return detail::check(kjarni_speaker_pronounce(handle_.get(), w.c_str(), h.c_str()));
+    }
+
+    /// `pronounce` for each word in a dictionary file: one word per line, then
+    /// "/phonemes/" or another spelling; a line starting with "#" is skipped. A
+    /// bad line adds none of the file's words.
+    [[nodiscard]] Result<void> load_lexicon(const std::string& path) {
+        return detail::check(kjarni_speaker_load_lexicon(handle_.get(), path.c_str()));
+    }
+
+    /// The speaker's voices, by name: "af_heart", "bm_george" and the rest.
+    [[nodiscard]] Result<std::vector<std::string>> voices() const {
+        detail::Owning<KjarniStringArray, kjarni_string_array_free> out;
+        if (auto e = detail::check(kjarni_speaker_voices(handle_.get(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::string> all;
+        all.reserve(out.raw().len);
+        for (std::size_t i = 0; i < out.raw().len; ++i) {
+            all.emplace_back(out.raw().strings[i] ? out.raw().strings[i] : "");
+        }
+        return all;
+    }
+
+    /// Samples per second of the speaker's audio.
+    [[nodiscard]] std::uint32_t sample_rate() const noexcept {
+        return kjarni_speaker_sample_rate(handle_.get());
+    }
+
+private:
+    explicit Speaker(KjarniSpeaker* raw) noexcept : handle_(raw) {}
+
+    using SpeakFn = KjarniErrorCode (*)(const KjarniSpeaker*, const char*, const KjarniSpeakOptions*,
+                                       KjarniAudio*);
+
+    KjarniErrorCode run_speak(SpeakFn fn, const std::string& text, const SpeakOptions& opts,
+                             KjarniAudio& out) const {
+        const std::string v{opts.voice};
+        KjarniSpeakOptions copts{detail::or_null(v), opts.speed};
+        return fn(handle_.get(), text.c_str(), &copts, &out);
+    }
+
+    /// One `stream` call's handler and the exception it threw.
+    struct StreamState {
+        const std::function<bool(std::span<const float>, std::uint32_t)>* handler;
+        std::exception_ptr error;
+    };
+
+    static bool on_speech(const float* samples, std::size_t len, std::uint32_t sample_rate,
+                          void* user_data) noexcept {
+        auto* state = static_cast<StreamState*>(user_data);
+        if (state->error) return false;
+        try {
+            return (*state->handler)(std::span<const float>{samples, len}, sample_rate);
+        } catch (...) {
+            state->error = std::current_exception();
+            return false;
+        }
+    }
+
+    detail::Handle<KjarniSpeaker, kjarni_speaker_free> handle_;
 };
 
 #if defined(KJARNI_IMAGE_IO)

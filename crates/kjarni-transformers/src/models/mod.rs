@@ -1,8 +1,10 @@
 pub mod base;
+pub mod builds;
 pub mod registry;
 
 // Re-export commonly used items
 pub use base::LanguageModel;
+pub use builds::{GGUF_FILE, GgufBuild, WeightsBuild};
 
 pub use registry::{
     ModelArchitecture, ModelInfo, ModelPaths, ModelTask, ModelType, format_params, format_size,

@@ -63,6 +63,20 @@ fn null_arguments_are_refused_before_any_model_is_needed() {
             ),
             KjarniErrorCode::NullPointer
         );
+        let mut synced = KjarniSyncStats::default();
+        assert_eq!(
+            kjarni_indexer_sync(
+                ptr::null_mut(),
+                path.as_ptr(),
+                inputs.as_ptr(),
+                1,
+                None,
+                ptr::null_mut(),
+                ptr::null(),
+                &mut synced
+            ),
+            KjarniErrorCode::NullPointer
+        );
         assert_eq!(
             kjarni_searcher_new(ptr::null(), ptr::null_mut()),
             KjarniErrorCode::NullPointer
@@ -452,5 +466,141 @@ fn remove_drops_one_files_chunks_and_keeps_the_rest() {
             ),
             KjarniErrorCode::Ok
         );
+    }
+}
+
+/// `kjarni_indexer_sync` on `folder`, asserting it succeeds.
+unsafe fn sync(indexer: *mut KjarniIndexer, index: &CString, folder: &CString) -> KjarniSyncStats {
+    let mut stats = KjarniSyncStats::default();
+    let code = unsafe {
+        kjarni_indexer_sync(
+            indexer,
+            index.as_ptr(),
+            [folder.as_ptr()].as_ptr(),
+            1,
+            None,
+            ptr::null_mut(),
+            ptr::null(),
+            &mut stats,
+        )
+    };
+    assert_eq!(code, KjarniErrorCode::Ok);
+    stats
+}
+
+#[test]
+#[ignore = "downloads minilm-l6-v2"]
+fn sync_embeds_only_new_and_changed_files_and_drops_deleted_ones() {
+    let docs = tempfile::tempdir().unwrap();
+    let refunds = docs.path().join("refunds.txt");
+    std::fs::write(
+        &refunds,
+        "Refunds are processed within thirty days of the return.",
+    )
+    .unwrap();
+    std::fs::write(
+        docs.path().join("lunch.txt"),
+        "Lunch on Fridays is pizza from the place on the corner.",
+    )
+    .unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let index = c(home.path().join("index").to_str().unwrap());
+    let folder = c(docs.path().to_str().unwrap());
+    let model = c("minilm-l6-v2");
+
+    unsafe {
+        let mut config = kjarni_indexer_config_default();
+        config.model_name = model.as_ptr();
+        config.quiet = 1;
+        let mut indexer = ptr::null_mut();
+        assert_eq!(
+            kjarni_indexer_new(&config, &mut indexer),
+            KjarniErrorCode::Ok
+        );
+
+        // No index yet: sync creates it.
+        let first = sync(indexer, &index, &folder);
+        assert_eq!((first.files_added, first.chunks_added), (2, 2));
+
+        // Nothing changed: nothing is embedded.
+        let again = sync(indexer, &index, &folder);
+        assert_eq!(
+            (
+                again.files_added,
+                again.files_updated,
+                again.files_removed,
+                again.files_unchanged,
+                again.chunks_added
+            ),
+            (0, 0, 0, 2, 0)
+        );
+
+        // A cancelled token stops a sync that has files to embed.
+        std::fs::write(
+            docs.path().join("hours.txt"),
+            "Our office is closed on public holidays.",
+        )
+        .unwrap();
+        let token = kjarni_cancel_token_new();
+        kjarni_cancel_token_cancel(token);
+        let mut stats = KjarniSyncStats::default();
+        let code = kjarni_indexer_sync(
+            indexer,
+            index.as_ptr(),
+            [folder.as_ptr()].as_ptr(),
+            1,
+            None,
+            ptr::null_mut(),
+            token,
+            &mut stats,
+        );
+        assert_eq!(code, KjarniErrorCode::Cancelled);
+        kjarni_cancel_token_free(token);
+        std::fs::remove_file(docs.path().join("hours.txt")).unwrap();
+
+        // One file changed, one deleted.
+        std::fs::write(&refunds, "Refunds take two weeks.").unwrap();
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(60);
+        std::fs::File::options()
+            .write(true)
+            .open(&refunds)
+            .unwrap()
+            .set_modified(later)
+            .unwrap();
+        std::fs::remove_file(docs.path().join("lunch.txt")).unwrap();
+        let changed = sync(indexer, &index, &folder);
+        assert_eq!(
+            (
+                changed.files_added,
+                changed.files_updated,
+                changed.files_removed,
+                changed.files_unchanged
+            ),
+            (0, 1, 1, 0)
+        );
+        kjarni_indexer_free(indexer);
+
+        let mut info = std::mem::zeroed::<KjarniIndexInfo>();
+        assert_eq!(
+            kjarni_index_info(index.as_ptr(), &mut info),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(info.document_count, 1);
+        kjarni_index_info_free(info);
+
+        let keywords = c("pizza Fridays");
+        let mut results = KjarniSearchResults::empty();
+        assert_eq!(
+            kjarni_search_keywords(index.as_ptr(), keywords.as_ptr(), 5, &mut results),
+            KjarniErrorCode::Ok
+        );
+        assert!(texts(results).is_empty(), "the deleted file is still found");
+        let keywords = c("refunds");
+        let mut results = KjarniSearchResults::empty();
+        assert_eq!(
+            kjarni_search_keywords(index.as_ptr(), keywords.as_ptr(), 5, &mut results),
+            KjarniErrorCode::Ok
+        );
+        assert_eq!(texts(results), ["Refunds take two weeks."]);
     }
 }

@@ -1,9 +1,9 @@
 """Kjarni: run transformer models inside your program.
 
 Embeddings, classification, reranking, search, chat, speech-to-text,
-summarization, translation and image search, on a native engine whose output
-matches PyTorch. Models download on first use and are cached, so everything
-after that works offline.
+text to speech, summarization, translation, pronunciation and image search,
+on a native engine whose output matches PyTorch. Models download on first use
+and are cached, so everything after that works offline.
 
     from kjarni import Embedder
 
@@ -15,15 +15,20 @@ from .embedder import Embedder
 from .classifier import Classifier
 from .reranker import Reranker, RerankResult
 from .ner import EntityRecognizer, Entity
-from .indexer import Indexer, IndexStats, IndexInfo, Progress, CancelToken
+from .indexer import Indexer, IndexStats, IndexInfo, SyncStats, Progress, CancelToken
 from .searcher import Searcher, SearchResult, SearchMode
-from .chat import Chat, Conversation, Turn
+from .chat import Chat, Conversation, Grammar, Turn
 from . import models
 from .models import DownloadProgress
 from .transcriber import Transcriber, Transcript, Segment, Word, TranscriptionProgress, TranscriptionStage, LiveTranscription, LiveWord, segments_to_srt, segments_to_vtt
 from .summarizer import Summarizer
 from .translator import Translator
+from .pronouncer import Pronouncer
+from .speaker import Speaker, Speech
+from .diarizer import Diarizer, Diarization, SpeakerTurn
+from .vad import VoiceDetector, VoiceStream, SpeechDetection, SpeechSegment
 from .image_index import ImageIndex, ImageHit, ScanReport
+from .capture import Capture, AudioSource, AudioDevice, audio_devices
 from ._ffi import version, KjarniException
 
 __all__ = [
@@ -37,6 +42,7 @@ __all__ = [
     # RAG
     "Indexer",
     "IndexStats",
+    "SyncStats",
     "IndexInfo",
     "Searcher",
     "SearchResult",
@@ -45,13 +51,24 @@ __all__ = [
     "Chat",
     "Conversation",
     "Turn",
+    "Grammar",
     "Summarizer",
     "Translator",
+    "Pronouncer",
     # Speech
     "Transcriber",
     "Transcript",
     "Segment",
     "Word",
+    "Speaker",
+    "Speech",
+    "Diarizer",
+    "VoiceDetector",
+    "VoiceStream",
+    "SpeechDetection",
+    "SpeechSegment",
+    "Diarization",
+    "SpeakerTurn",
     "models",
     "DownloadProgress",
     "TranscriptionProgress",
@@ -60,6 +77,11 @@ __all__ = [
     "LiveWord",
     "segments_to_srt",
     "segments_to_vtt",
+    # Audio capture
+    "Capture",
+    "AudioSource",
+    "AudioDevice",
+    "audio_devices",
     # Images
     "ImageIndex",
     "ImageHit",

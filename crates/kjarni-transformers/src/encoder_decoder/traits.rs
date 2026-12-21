@@ -222,6 +222,12 @@ pub trait GpuEncoderDecoderOps: Send + Sync {
 
 #[async_trait]
 pub trait EncoderDecoderLanguageModel: EncoderLanguageModel {
+    /// Whether [`Self::encode_input`] ends the input with the end-of-text
+    /// token, as transformers' tokenizer does by default. Some models were
+    /// trained without it: CharsiuG2P's authors tokenize with
+    /// `add_special_tokens=False`. Models that always add it ignore this.
+    fn set_end_token_on_input(&mut self, _on: bool) {}
+
     fn encode_input(&self, text: &str) -> Result<Vec<u32>> {
         self.tokenizer()
             .encode(text, true)
@@ -250,6 +256,14 @@ pub trait EncoderDecoderLanguageModel: EncoderLanguageModel {
 
     fn get_generation_config_for_input(&self, _input: &str) -> GenerationConfig {
         self.get_default_generation_config()
+    }
+
+    /// The settings a task API (summarize, translate) uses for `input` when
+    /// it is given none. T5 reads the task from the prompt and takes that
+    /// task's settings from `task_specific_params`, as transformers'
+    /// pipelines do; `generate()` itself ignores them.
+    fn get_task_generation_config(&self, input: &str) -> GenerationConfig {
+        self.get_generation_config_for_input(input)
     }
 
     /// Changes one row of raw logits before they are normalized into log-probabilities.

@@ -76,10 +76,36 @@ typedef enum KjarniErrorCode {
    */
   KJARNI_ERROR_CODE_MODEL_IN_USE = 13,
   /**
+   * An audio device could not be found or opened, or failed or went away
+   * while recording.
+   */
+  KJARNI_ERROR_CODE_DEVICE_LOST = 14,
+  /**
    * Unknown error
    */
   KJARNI_ERROR_CODE_UNKNOWN = 255,
 } KjarniErrorCode;
+
+/**
+ * Where captured audio comes from.
+ */
+typedef enum KjarniAudioSource {
+  /**
+   * A microphone or other input.
+   */
+  KJARNI_AUDIO_SOURCE_MICROPHONE = 0,
+  /**
+   * What the computer plays: WASAPI loopback on Windows, a process tap on
+   * macOS 14.2 or newer, the PulseAudio or PipeWire monitor of the default
+   * output on Linux.
+   */
+  KJARNI_AUDIO_SOURCE_SYSTEM_AUDIO = 1,
+  /**
+   * An audio file played back at its own pace, as a device would deliver
+   * it. `device` is the file's path. Needs no audio hardware.
+   */
+  KJARNI_AUDIO_SOURCE_FILE = 2,
+} KjarniAudioSource;
 
 /**
  * Device selection for inference.
@@ -168,6 +194,11 @@ typedef enum KjarniTranscriptionStage {
 typedef struct KjarniCancelToken KjarniCancelToken;
 
 /**
+ * Opaque handle to a capture. Free with [`kjarni_capture_free`].
+ */
+typedef struct KjarniCapture KjarniCapture;
+
+/**
  * Opaque handle to a Chat instance.
  */
 typedef struct KjarniChat KjarniChat;
@@ -184,6 +215,11 @@ typedef struct KjarniChatConversation KjarniChatConversation;
  * Opaque handle to a Classifier.
  */
 typedef struct KjarniClassifier KjarniClassifier;
+
+/**
+ * Opaque handle to a Diarizer.
+ */
+typedef struct KjarniDiarizer KjarniDiarizer;
 
 /**
  * Opaque handle to an Embedder instance.
@@ -215,11 +251,21 @@ typedef struct KjarniLiveTranscription KjarniLiveTranscription;
 typedef struct KjarniNer KjarniNer;
 
 /**
+ * Opaque handle to a Pronouncer.
+ */
+typedef struct KjarniPronouncer KjarniPronouncer;
+
+/**
  * Opaque handle to a Reranker
  */
 typedef struct KjarniReranker KjarniReranker;
 
 typedef struct KjarniSearcher KjarniSearcher;
+
+/**
+ * Opaque handle to a Speaker.
+ */
+typedef struct KjarniSpeaker KjarniSpeaker;
 
 /**
  * Opaque handle to a Summarizer.
@@ -235,6 +281,16 @@ typedef struct KjarniTranscriber KjarniTranscriber;
  * Opaque handle to a Translator.
  */
 typedef struct KjarniTranslator KjarniTranslator;
+
+/**
+ * Opaque handle to a voice detector.
+ */
+typedef struct KjarniVad KjarniVad;
+
+/**
+ * Opaque handle to a voice detection stream.
+ */
+typedef struct KjarniVadStream KjarniVadStream;
 
 /**
  * Float array returned by FFI functions. Caller must free with kjarni_float_array_free.
@@ -260,6 +316,51 @@ typedef struct KjarniStringArray {
   char **strings;
   uintptr_t len;
 } KjarniStringArray;
+
+/**
+ * How to open a capture. Start from `kjarni_capture_config_default`.
+ */
+typedef struct KjarniCaptureConfig {
+  enum KjarniAudioSource source;
+  /**
+   * The device by name or part of it, null for the system's default; for
+   * `KJARNI_AUDIO_SOURCE_FILE`, the file's path.
+   */
+  const char *device;
+  /**
+   * The rate samples are delivered at, resampled from the device's.
+   * 0 = 16000.
+   */
+  uint32_t sample_rate;
+  /**
+   * Null, or a path to also write what is captured to, as 16-bit mono WAV
+   * at `sample_rate`.
+   */
+  const char *wav_path;
+} KjarniCaptureConfig;
+
+/**
+ * An audio device. Strings are owned by the enclosing [`KjarniAudioDevices`].
+ */
+typedef struct KjarniAudioDevice {
+  /**
+   * The name to open it by.
+   */
+  char *name;
+  /**
+   * A longer description, empty when the system gives none.
+   */
+  char *description;
+  bool is_default;
+} KjarniAudioDevice;
+
+/**
+ * A list of audio devices. Free with [`kjarni_audio_devices_free`].
+ */
+typedef struct KjarniAudioDevices {
+  struct KjarniAudioDevice *devices;
+  uintptr_t len;
+} KjarniAudioDevices;
 
 /**
  * Configuration for creating a Chat instance.
@@ -358,6 +459,23 @@ typedef struct KjarniGenerationConfig {
    * same tokens. -1 (any negative value) = a fresh seed each generation.
    */
   int64_t seed;
+  /**
+   * What the reply is held to: 0 = nothing, 1 = any JSON object, 2 = JSON
+   * valid under the JSON Schema in output_spec, 3 = the grammar in
+   * output_spec, in llguidance's Lark dialect. Tokens that cannot continue
+   * it are never chosen. A model that reasons in a `<think>` block first
+   * does so freely, and the reply is held from where the block closes; a
+   * grammar applies from the start and says itself what may come first.
+   * The reply can still end early at max_new_tokens.
+   */
+  int32_t output_format;
+  /**
+   * The JSON Schema or the grammar for output_format 2 and 3, as UTF-8. Read
+   * during the call only. An invalid one gives KJARNI_ERROR_CODE_INVALID_CONFIG
+   * with the reason in kjarni_last_error_message, before anything is
+   * generated.
+   */
+  const char *output_spec;
 } KjarniGenerationConfig;
 
 /**
@@ -420,6 +538,57 @@ typedef struct KjarniClassBatch {
   struct KjarniClassResults *items;
   uintptr_t len;
 } KjarniClassBatch;
+
+/**
+ * Configuration for a Diarizer.
+ */
+typedef struct KjarniDiarizerConfig {
+  /**
+   * At most this many speakers, the ones heard longest; speech the model
+   * gives to anyone else goes to the kept speaker heard nearest it. 0 for
+   * no limit.
+   */
+  uintptr_t max_speakers;
+  /**
+   * Non-zero suppresses download progress.
+   */
+  int32_t quiet;
+} KjarniDiarizerConfig;
+
+/**
+ * One stretch of speech by one speaker.
+ */
+typedef struct KjarniSpeakerTurn {
+  /**
+   * Seconds from the start of the recording.
+   */
+  float start;
+  float end;
+  /**
+   * Numbered from 0 in the order speakers are first heard.
+   */
+  uintptr_t speaker;
+} KjarniSpeakerTurn;
+
+/**
+ * Who speaks when. Free with [`kjarni_diarization_free`].
+ */
+typedef struct KjarniDiarization {
+  /**
+   * Sorted by start time, then speaker. Two speakers' turns overlap where
+   * they talk at once.
+   */
+  struct KjarniSpeakerTurn *turns;
+  uintptr_t len;
+  /**
+   * How many speakers are heard.
+   */
+  uintptr_t speakers;
+  /**
+   * The recording's length in seconds.
+   */
+  float duration_secs;
+} KjarniDiarization;
 
 /**
  * Configuration for creating an Embedder.
@@ -615,6 +784,32 @@ typedef struct KjarniProgress {
 typedef void (*KjarniProgressCallbackFn)(struct KjarniProgress progress, void *user_data);
 
 /**
+ * What `kjarni_indexer_sync` changed.
+ */
+typedef struct KjarniSyncStats {
+  /**
+   * Files not in the index before
+   */
+  uintptr_t files_added;
+  /**
+   * Files whose size or modification time changed, embedded again
+   */
+  uintptr_t files_updated;
+  /**
+   * Indexed files no longer found, their chunks removed
+   */
+  uintptr_t files_removed;
+  /**
+   * Files left as they were
+   */
+  uintptr_t files_unchanged;
+  /**
+   * Chunks embedded
+   */
+  uintptr_t chunks_added;
+} KjarniSyncStats;
+
+/**
  * A word heard. `text` is owned by the enclosing [`KjarniLiveWords`].
  */
 typedef struct KjarniLiveWord {
@@ -622,6 +817,19 @@ typedef struct KjarniLiveWord {
    * When it was spoken, in seconds from the start of the session.
    */
   float start;
+  /**
+   * Whether the word is settled. The words that are not come last in a
+   * push and may still change: the next push's replace them.
+   */
+  bool is_final;
+  /**
+   * Who said it, with `speakers` on: numbered from 0 in the order the
+   * session's words first name them. -1 without `speakers`, when no one
+   * was heard, and on a word not final that the diarizer has not heard to
+   * its end yet. A final word's speaker does not change. It sits in what
+   * was padding, so the struct's size and other fields are as in 0.9.2.
+   */
+  int8_t speaker;
   char *text;
 } KjarniLiveWord;
 
@@ -706,6 +914,27 @@ typedef struct KjarniNerConfig {
 } KjarniNerConfig;
 
 /**
+ * Configuration for a Pronouncer.
+ */
+typedef struct KjarniPronouncerConfig {
+  enum KjarniDevice device;
+  const char *cache_dir;
+  /**
+   * Model name. Null for "byt5-g2p"; "byt5-g2p-tiny" is its 29 MB version.
+   */
+  const char *model_name;
+  /**
+   * Folder holding a ByT5 grapheme-to-phoneme model in the Hugging Face layout,
+   * used instead of `model_name`. Null uses the registry.
+   */
+  const char *model_path;
+  /**
+   * Non-zero suppresses progress output.
+   */
+  int32_t quiet;
+} KjarniPronouncerConfig;
+
+/**
  * Single rerank result
  */
 typedef struct KjarniRerankResult {
@@ -776,6 +1005,89 @@ typedef struct KjarniSearcherConfig {
   uintptr_t default_top_k;
   int32_t quiet;
 } KjarniSearcherConfig;
+
+/**
+ * Configuration for a Speaker.
+ */
+typedef struct KjarniSpeakerConfig {
+  /**
+   * On the GPU the decoder runs there; the prosody predictor stays on the CPU.
+   */
+  enum KjarniDevice device;
+  const char *cache_dir;
+  /**
+   * Model name. Null for "kokoro-82m", the only one in the registry.
+   */
+  const char *model_name;
+  /**
+   * Folder holding Kokoro, used instead of `model_name`: hexgrad/Kokoro-82M
+   * as it ships, or kjarni-ai/Kokoro-82M's layout. Text needs the English
+   * dictionaries only the latter has; phonemes do not. Null uses the registry.
+   */
+  const char *model_path;
+  /**
+   * The voice a call without one speaks in. Null for "af_heart". Voices
+   * starting with `a` speak American English and `b` British; several
+   * separated by commas are mixed.
+   */
+  const char *voice;
+  /**
+   * How fast a call without a speed speaks: above 1 is faster. 0 or below
+   * for 1.
+   */
+  float speed;
+  /**
+   * Non-zero reads words the dictionaries lack, names mostly, with
+   * byt5-g2p (1.2 GB, downloaded with the model). 0 leaves them out.
+   */
+  int32_t fallback;
+  /**
+   * The seed of the noise the voice is made from. The same seed, text and
+   * voice give the same audio.
+   */
+  uint64_t seed;
+  /**
+   * Non-zero suppresses progress output.
+   */
+  int32_t quiet;
+} KjarniSpeakerConfig;
+
+/**
+ * What one call may set differently from the speaker's configuration.
+ */
+typedef struct KjarniSpeakOptions {
+  /**
+   * A voice, such as "bm_george"; several separated by commas are mixed.
+   * Null for the speaker's.
+   */
+  const char *voice;
+  /**
+   * Above 1 speaks faster. 0 or below for the speaker's.
+   */
+  float speed;
+} KjarniSpeakOptions;
+
+/**
+ * Mono audio. Free with [`kjarni_audio_free`] when Kjarni made it.
+ */
+typedef struct KjarniAudio {
+  /**
+   * Samples in -1..1.
+   */
+  float *samples;
+  uintptr_t len;
+  uint32_t sample_rate;
+} KjarniAudio;
+
+/**
+ * Receives one piece of speech as it is made: `len` samples at `sample_rate`,
+ * valid only during the call, and the caller's `user_data`. Return false to
+ * stop.
+ */
+typedef bool (*KjarniSpeechCallbackFn)(const float *samples,
+                                       uintptr_t len,
+                                       uint32_t sample_rate,
+                                       void *user_data);
 
 /**
  * Configuration for a Summarizer.
@@ -984,6 +1296,62 @@ typedef struct KjarniTranslatorConfig {
   const char *model_path;
 } KjarniTranslatorConfig;
 
+/**
+ * Configuration for a voice detector. Start from
+ * [`kjarni_vad_config_default`]: its values are Silero's own.
+ */
+typedef struct KjarniVadConfig {
+  /**
+   * Speech starts where the probability reaches this, from 0 to 1.
+   */
+  float threshold;
+  /**
+   * Speech shorter than this many milliseconds is dropped.
+   */
+  uint32_t min_speech_ms;
+  /**
+   * Speech ends only after this many milliseconds of silence.
+   */
+  uint32_t min_silence_ms;
+  /**
+   * Milliseconds added before and after each segment, without overlapping
+   * the next.
+   */
+  uint32_t speech_pad_ms;
+  /**
+   * Longer speech is split, at its longest pause when it has one. 0 for no
+   * limit.
+   */
+  float max_speech_secs;
+  /**
+   * Non-zero suppresses download progress.
+   */
+  int32_t quiet;
+} KjarniVadConfig;
+
+/**
+ * One stretch of speech, in seconds from the start of the recording.
+ */
+typedef struct KjarniSpeechSegment {
+  float start;
+  float end;
+} KjarniSpeechSegment;
+
+/**
+ * When anyone speaks. Free with [`kjarni_speech_detection_free`].
+ */
+typedef struct KjarniSpeechDetection {
+  /**
+   * In order, not overlapping.
+   */
+  struct KjarniSpeechSegment *segments;
+  uintptr_t len;
+  /**
+   * The recording's length in seconds.
+   */
+  float duration_secs;
+} KjarniSpeechDetection;
+
 #ifdef __cplusplus
 extern "C" {
 #endif // __cplusplus
@@ -1091,6 +1459,119 @@ void kjarni_cancel_token_reset(struct KjarniCancelToken *token);
 void kjarni_cancel_token_free(struct KjarniCancelToken *token);
 
 /**
+ * The default configuration: the default microphone at 16 kHz, no WAV file.
+ */
+struct KjarniCaptureConfig kjarni_capture_config_default(void);
+
+/**
+ * List the devices `source` can capture from. Linux lists ALSA's devices for
+ * the microphone and the default output's monitor for system audio. A file
+ * source has none.
+ *
+ * # Safety
+ *
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_audio_devices_free` either way.
+ */
+enum KjarniErrorCode kjarni_audio_devices(enum KjarniAudioSource source,
+                                          struct KjarniAudioDevices *out);
+
+/**
+ * Free a device list and every string in it.
+ *
+ * # Safety
+ *
+ * - `devices` must be a value written by `kjarni_audio_devices`, passed here
+ *   exactly once.
+ */
+void kjarni_audio_devices_free(struct KjarniAudioDevices devices);
+
+/**
+ * Open a source and start recording. It records until stopped or freed,
+ * keeping up to ten minutes of what has not been read.
+ *
+ * Fails with `KJARNI_ERROR_CODE_DEVICE_LOST` when the device cannot be found
+ * or opened (no microphone, a name that matches none, system audio the
+ * platform cannot record), and `KJARNI_ERROR_CODE_INVALID_CONFIG` when a file
+ * cannot be read or a WAV file cannot be created.
+ *
+ * # Safety
+ *
+ * - `config` must point to a valid configuration; its strings must be null or
+ *   valid C strings, and need not outlive the call.
+ * - `out` must be a valid, writable pointer. It receives a handle on success
+ *   and null on failure.
+ */
+enum KjarniErrorCode kjarni_capture_open(const struct KjarniCaptureConfig *config,
+                                         struct KjarniCapture **out);
+
+/**
+ * The rate samples are delivered at, or 0 for a null handle.
+ *
+ * # Safety
+ *
+ * - `capture` must be null or a live handle.
+ */
+uint32_t kjarni_capture_sample_rate(const struct KjarniCapture *capture);
+
+/**
+ * The name of the device being recorded, or the file's path. Owned by the
+ * capture and valid until it is freed; null for a null handle.
+ *
+ * # Safety
+ *
+ * - `capture` must be null or a live handle.
+ */
+const char *kjarni_capture_device_name(const struct KjarniCapture *capture);
+
+/**
+ * Read up to `len` mono samples in -1..1, waiting up to `timeout_ms` for
+ * some to come. `*out_len` is how many were written.
+ *
+ * Returns `KJARNI_ERROR_CODE_OK` with at least one sample,
+ * `KJARNI_ERROR_CODE_TIMEOUT` when none came in time,
+ * `KJARNI_ERROR_CODE_STREAM_ENDED` once the capture has been stopped or a
+ * file has played to its end and every sample has been read, and
+ * `KJARNI_ERROR_CODE_DEVICE_LOST` once the device has failed or gone away
+ * (samples from before that are read first).
+ *
+ * # Safety
+ *
+ * - `capture` must be a live handle.
+ * - `buffer` must point to `len` writable floats.
+ * - `out_len` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_capture_read(const struct KjarniCapture *capture,
+                                         float *buffer,
+                                         uintptr_t len,
+                                         uint32_t timeout_ms,
+                                         uintptr_t *out_len);
+
+/**
+ * Stop recording and finish the WAV file, if one is written. Samples not yet
+ * read can still be read; after them reads end with
+ * `KJARNI_ERROR_CODE_STREAM_ENDED`. Fails with
+ * `KJARNI_ERROR_CODE_INVALID_CONFIG` if writing the WAV file failed.
+ * Stopping twice does nothing.
+ *
+ * # Safety
+ *
+ * - `capture` must be a live handle, not used from another thread during the
+ *   call.
+ */
+enum KjarniErrorCode kjarni_capture_stop(struct KjarniCapture *capture);
+
+/**
+ * Stop recording if it has not been, and free the capture.
+ *
+ * # Safety
+ *
+ * - `capture` must be null, or a handle from `kjarni_capture_open` not
+ *   already freed.
+ */
+void kjarni_capture_free(struct KjarniCapture *capture);
+
+/**
  * Get default chat configuration.
  */
 struct KjarniChatConfig kjarni_chat_config_default(void);
@@ -1137,6 +1618,32 @@ enum KjarniErrorCode kjarni_chat_new_with_draft(const struct KjarniChatConfig *c
                                                 const char *draft_model_name,
                                                 uintptr_t draft_tokens,
                                                 struct KjarniChat **out);
+
+/**
+ * `kjarni_chat_new`, allowed to fall back when the model would not fit on
+ * the GPU: its GGUF on the GPU, and if that would not fit either, the CPU.
+ * Decided before loading, from `free_memory` bytes of free VRAM, or with 0
+ * from what `nvidia-smi` reports; when neither is known the model loads as
+ * asked. A build named in the model name (`-full`, `-gguf`) is kept and only
+ * the device changes. `kjarni_chat_weights_name`, `kjarni_chat_on_gpu` and
+ * `kjarni_chat_fallback_reason` say what was chosen and why.
+ *
+ * # Safety
+ * As `kjarni_chat_new`.
+ */
+enum KjarniErrorCode kjarni_chat_new_fitted(const struct KjarniChatConfig *config,
+                                            uint64_t free_memory,
+                                            struct KjarniChat **out);
+
+/**
+ * Why the chat runs other weights or another device than asked for, when it
+ * was made with `kjarni_chat_new_fitted` and fell back; empty otherwise.
+ * Sized and copied as `kjarni_chat_model_name`.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+ */
+uintptr_t kjarni_chat_fallback_reason(const struct KjarniChat *chat, char *buf, uintptr_t buf_len);
 
 /**
  * Free a Chat instance.
@@ -1264,6 +1771,45 @@ void kjarni_chat_conversation_clear(struct KjarniChatConversation *convo, int32_
 uintptr_t kjarni_chat_model_name(const struct KjarniChat *chat, char *buf, uintptr_t buf_len);
 
 /**
+ * The name that loads exactly the weights this chat runs, such as
+ * `qwen3.5-4b-gguf` or `qwen3.5-4b-full`, or the folder or file name of a
+ * model loaded by path. Sized and copied as `kjarni_chat_model_name`.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+ */
+uintptr_t kjarni_chat_weights_name(const struct KjarniChat *chat, char *buf, uintptr_t buf_len);
+
+/**
+ * The precision of the weights this chat runs, on disk: a GGUF's
+ * quantisation, such as `Q4_K_M`, or the original weights' type, such as
+ * `BF16`; empty when unknown. Sized and copied as `kjarni_chat_model_name`.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle; `buf` null or `buf_len` writable bytes.
+ */
+uintptr_t kjarni_chat_weights_precision(const struct KjarniChat *chat,
+                                        char *buf,
+                                        uintptr_t buf_len);
+
+/**
+ * 1 when this chat runs a GGUF, 0 when it runs the original weights or
+ * `chat` is null.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle.
+ */
+int32_t kjarni_chat_weights_is_gguf(const struct KjarniChat *chat);
+
+/**
+ * 1 when this chat runs on the GPU, 0 on the CPU or when `chat` is null.
+ *
+ * # Safety
+ * `chat` must be null or a valid handle.
+ */
+int32_t kjarni_chat_on_gpu(const struct KjarniChat *chat);
+
+/**
  * Get the context window size.
  */
 uintptr_t kjarni_chat_context_size(const struct KjarniChat *chat);
@@ -1386,6 +1932,84 @@ enum KjarniErrorCode kjarni_classifier_labels(const struct KjarniClassifier *cla
  *   not been freed.
  */
 uintptr_t kjarni_classifier_num_labels(const struct KjarniClassifier *classifier);
+
+/**
+ * Get default diarizer configuration: no speaker limit.
+ */
+struct KjarniDiarizerConfig kjarni_diarizer_config_default(void);
+
+/**
+ * Create a new Diarizer. Downloads the model (about 400 MB) on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_diarizer_new(const struct KjarniDiarizerConfig *config,
+                                         struct KjarniDiarizer **out);
+
+/**
+ * Free a Diarizer.
+ *
+ * # Safety
+ *
+ * `diarizer` must be null, or a handle from `kjarni_diarizer_new` not
+ * already freed.
+ */
+void kjarni_diarizer_free(struct KjarniDiarizer *diarizer);
+
+/**
+ * Who speaks when in an audio file (WAV, MP3, FLAC, OGG and the other
+ * formats the transcriber reads).
+ *
+ * # Safety
+ *
+ * - `diarizer` must be a live handle; `path` a nul-terminated string.
+ * - `out` must be a valid, writable pointer. It is written on success and
+ *   on failure; free it with `kjarni_diarization_free` either way.
+ */
+enum KjarniErrorCode kjarni_diarizer_diarize_file(const struct KjarniDiarizer *diarizer,
+                                                  const char *path,
+                                                  struct KjarniDiarization *out);
+
+/**
+ * Who speaks when in `len` mono samples at `sample_rate`.
+ *
+ * # Safety
+ *
+ * - `diarizer` must be a live handle; `samples` must point to `len` floats
+ *   (or be null with `len` 0).
+ * - `out` as for `kjarni_diarizer_diarize_file`.
+ */
+enum KjarniErrorCode kjarni_diarizer_diarize_audio(const struct KjarniDiarizer *diarizer,
+                                                   const float *samples,
+                                                   uintptr_t len,
+                                                   uint32_t sample_rate,
+                                                   struct KjarniDiarization *out);
+
+/**
+ * The turns as RTTM, the format pyannote and the DIHARD scoring tools read:
+ * one `SPEAKER` line a turn, `file_id` naming the recording (null for
+ * "audio"), speakers as `speaker_1`, `speaker_2` and so on. Free with
+ * `kjarni_string_free`. Null if `diarization` is null or `file_id` is not
+ * UTF-8.
+ *
+ * # Safety
+ *
+ * `diarization` must be null or point to a diarization Kjarni wrote;
+ * `file_id` null or nul-terminated.
+ */
+char *kjarni_diarization_to_rttm(const struct KjarniDiarization *diarization, const char *file_id);
+
+/**
+ * Free a diarization's turns.
+ *
+ * # Safety
+ *
+ * `diarization` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_diarization_free(struct KjarniDiarization diarization);
 
 /**
  * Get default embedder configuration.
@@ -1714,6 +2338,37 @@ enum KjarniErrorCode kjarni_indexer_add(struct KjarniIndexer *indexer,
                                         uintptr_t *documents_added);
 
 /**
+ * Brings an index up to date with its files: embeds new files and files whose
+ * size or modification time changed, removes the chunks of indexed files that
+ * are gone from under `inputs`, and leaves unchanged files alone. Creates the
+ * index when there is none. Unlike `kjarni_indexer_add`, nothing unchanged is
+ * embedded again and deleted files leave the index.
+ *
+ * `progress_callback` and `cancel_token` may be null.
+ *
+ * # Safety
+ *
+ * - `indexer` must be null, or a live handle returned by `kjarni_indexer_new` that has not
+ *   been freed.
+ * - `index_path` must be null, or a valid pointer to a nul-terminated C string.
+ * - `inputs` must point to `num_inputs` readable pointers, each null or a valid
+ *   nul-terminated C string that stays valid for the call.
+ * - `user_data` is passed to `progress_callback` unchanged and never read.
+ * - `cancel_token` must be null, or a live handle returned by `kjarni_cancel_token_new` that
+ *   has not been freed.
+ * - `out` must be a valid, writable pointer to a `KjarniSyncStats`. On `KJARNI_OK` it
+ *   receives the counts; on failure it is zeroed.
+ */
+enum KjarniErrorCode kjarni_indexer_sync(struct KjarniIndexer *indexer,
+                                         const char *index_path,
+                                         const char *const *inputs,
+                                         uintptr_t num_inputs,
+                                         KjarniProgressCallbackFn progress_callback,
+                                         void *user_data,
+                                         const struct KjarniCancelToken *cancel_token,
+                                         struct KjarniSyncStats *out);
+
+/**
  * Add documents to an existing index with progress callback and cancellation support.
  *
  * # Safety
@@ -1825,8 +2480,10 @@ void kjarni_live_words_free(struct KjarniLiveWords words);
 
 /**
  * Start a live transcription: mono samples at `sample_rate`, pushed as they
- * are recorded. The model must be a streaming one (`kyutai-stt-1b-en-fr`);
- * Whisper and Qwen3-ASR are `KJARNI_ERROR_CODE_INVALID_CONFIG`.
+ * are recorded. Kyutai's words are final as they come; Whisper's and
+ * Qwen3-ASR's come tentative first, and final a second or more later. With
+ * the transcriber's `speakers` on, each word gets a speaker, and a word stays
+ * not final until the diarizer has heard to its end, about a second.
  *
  * The session keeps the model loaded, so the transcriber may be freed first.
  * Each session is a stream of its own: sessions and other transcriptions on
@@ -2069,6 +2726,68 @@ void kjarni_ner_free(struct KjarniNer *ner);
 enum KjarniErrorCode kjarni_ner_recognize(struct KjarniNer *ner,
                                           const char *text,
                                           struct KjarniEntities *out);
+
+/**
+ * Get default pronouncer configuration.
+ */
+struct KjarniPronouncerConfig kjarni_pronouncer_config_default(void);
+
+/**
+ * Create a new Pronouncer. Downloads the model on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config whose strings
+ *   are null or nul-terminated.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_pronouncer_new(const struct KjarniPronouncerConfig *config,
+                                           struct KjarniPronouncer **out);
+
+/**
+ * Free a Pronouncer.
+ *
+ * # Safety
+ *
+ * - `pronouncer` must be null, or a handle from `kjarni_pronouncer_new` not
+ *   already freed.
+ */
+void kjarni_pronouncer_free(struct KjarniPronouncer *pronouncer);
+
+/**
+ * The pronunciation of a word in IPA. `language` is a CharsiuG2P language code
+ * such as "eng-us", "eng-uk", "ice" or "ger", with or without angle brackets;
+ * an empty language or word fails with `KJARNI_ERROR_INVALID_CONFIG`.
+ *
+ * # Safety
+ *
+ * - `pronouncer` must be a live handle; `word` and `language` nul-terminated
+ *   strings.
+ * - `out` must be a valid, writable pointer. On success it receives a string the
+ *   caller frees with `kjarni_string_free`; on failure it is set to null.
+ */
+enum KjarniErrorCode kjarni_pronouncer_pronounce(const struct KjarniPronouncer *pronouncer,
+                                                 const char *word,
+                                                 const char *language,
+                                                 char **out);
+
+/**
+ * The pronunciation of each word in IPA, in order, all in one language. Each is
+ * the same as `kjarni_pronouncer_pronounce` gives for that word.
+ *
+ * # Safety
+ *
+ * - `pronouncer` must be a live handle; `language` a nul-terminated string.
+ * - `words` must point to `num_words` valid, nul-terminated C strings, or be null
+ *   when `num_words` is 0.
+ * - `out` must be a valid, writable pointer. On `KJARNI_OK` it receives an array the
+ *   caller frees with `kjarni_string_array_free`; on failure it is set empty.
+ */
+enum KjarniErrorCode kjarni_pronouncer_pronounce_batch(const struct KjarniPronouncer *pronouncer,
+                                                       const char *const *words,
+                                                       uintptr_t num_words,
+                                                       const char *language,
+                                                       struct KjarniStringArray *out);
 
 /**
  * Puts a cross-encoder logit on a 0..1 scale.
@@ -2325,6 +3044,202 @@ uintptr_t kjarni_searcher_model_name(const struct KjarniSearcher *searcher,
 uintptr_t kjarni_searcher_reranker_model(const struct KjarniSearcher *searcher,
                                          char *buf,
                                          uintptr_t buf_len);
+
+/**
+ * Get default speaker configuration.
+ */
+struct KjarniSpeakerConfig kjarni_speaker_config_default(void);
+
+/**
+ * Get default speak options: the speaker's voice and speed.
+ */
+struct KjarniSpeakOptions kjarni_speak_options_default(void);
+
+/**
+ * Create a new Speaker. Downloads the model on first use, and byt5-g2p with
+ * it when `fallback` is set.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config whose strings
+ *   are null or nul-terminated.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_speaker_new(const struct KjarniSpeakerConfig *config,
+                                        struct KjarniSpeaker **out);
+
+/**
+ * Free a Speaker.
+ *
+ * # Safety
+ *
+ * - `speaker` must be null, or a handle from `kjarni_speaker_new` not already
+ *   freed.
+ */
+void kjarni_speaker_free(struct KjarniSpeaker *speaker);
+
+/**
+ * English text spoken in a voice's English: American for `a…` voices, British
+ * for `b…`. Long text is spoken a few sentences at a time and joined. A voice
+ * in another language, empty text, an unknown voice or a speed that is not a
+ * number fail with `KJARNI_ERROR_INVALID_CONFIG`.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle; `text` a nul-terminated string.
+ * - `options` must be null (the speaker's voice and speed) or point to valid
+ *   options whose voice is null or nul-terminated.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_audio_free` either way.
+ */
+enum KjarniErrorCode kjarni_speaker_speak(const struct KjarniSpeaker *speaker,
+                                          const char *text,
+                                          const struct KjarniSpeakOptions *options,
+                                          struct KjarniAudio *out);
+
+/**
+ * Phonemes, as `kjarni_speaker_phonemes` gives them or in another language's
+ * symbols Kokoro knows, spoken in any voice.
+ *
+ * # Safety
+ *
+ * As for `kjarni_speaker_speak`, with `phonemes` for `text`.
+ */
+enum KjarniErrorCode kjarni_speaker_speak_phonemes(const struct KjarniSpeaker *speaker,
+                                                   const char *phonemes,
+                                                   const struct KjarniSpeakOptions *options,
+                                                   struct KjarniAudio *out);
+
+/**
+ * English text spoken a few sentences at a time: `callback` gets each piece
+ * as soon as it is made, on the calling thread, so playing can start before
+ * the rest is made. Returning false from it stops, and the call returns
+ * `KJARNI_OK`. Once `cancel_token` is cancelled, from any thread, the call
+ * returns `KJARNI_ERROR_CANCELLED` before the next piece.
+ *
+ * # Safety
+ *
+ * - As for `kjarni_speaker_speak`.
+ * - `callback` must be safe to call with `user_data` for the length of the
+ *   call.
+ * - `cancel_token` must be null, or a live handle from
+ *   `kjarni_cancel_token_new` that is not freed during the call.
+ */
+enum KjarniErrorCode kjarni_speaker_stream(const struct KjarniSpeaker *speaker,
+                                           const char *text,
+                                           const struct KjarniSpeakOptions *options,
+                                           KjarniSpeechCallbackFn callback,
+                                           void *user_data,
+                                           const struct KjarniCancelToken *cancel_token);
+
+/**
+ * The phonemes Kokoro reads for English `text` in a voice's English. `voice`
+ * is null for the speaker's.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle; `text` a nul-terminated string; `voice`
+ *   null or a nul-terminated string.
+ * - `out` must be a valid, writable pointer. On success it receives a string the
+ *   caller frees with `kjarni_string_free`; on failure it is set to null.
+ */
+enum KjarniErrorCode kjarni_speaker_phonemes(const struct KjarniSpeaker *speaker,
+                                             const char *text,
+                                             const char *voice,
+                                             char **out);
+
+/**
+ * Read `word` as `how` says, ahead of the built-in dictionaries: phonemes
+ * between slashes, such as "/kjˈɑɹni/", or another spelling, such as
+ * "kyarnee". The word is found as dictionary words are, capitalised or not
+ * and with endings such as "'s". Phonemes with a symbol Kokoro has no sound
+ * for give `KJARNI_ERROR_INVALID_CONFIG`.
+ *
+ * Text can also give a pronunciation where a word is used:
+ * "[Kjarni](/kjˈɑɹni/)", or "[read](+2)" for more stress.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle that no other thread is using.
+ * - `word` and `how` must be nul-terminated strings.
+ */
+enum KjarniErrorCode kjarni_speaker_pronounce(struct KjarniSpeaker *speaker,
+                                              const char *word,
+                                              const char *how);
+
+/**
+ * `kjarni_speaker_pronounce` for each word in a dictionary file: one word
+ * per line, then "/phonemes/" or another spelling; a line starting with "#"
+ * is skipped. A file that cannot be read, or a line that cannot be used,
+ * gives `KJARNI_ERROR_INVALID_CONFIG` and adds none of the file's words.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle that no other thread is using.
+ * - `path` must be a nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_speaker_load_lexicon(struct KjarniSpeaker *speaker, const char *path);
+
+/**
+ * The speaker's voices, by name: "af_heart", "bm_george" and the rest.
+ *
+ * # Safety
+ *
+ * - `speaker` must be a live handle.
+ * - `out` must be a valid, writable pointer. On `KJARNI_OK` it receives an array
+ *   the caller frees with `kjarni_string_array_free`; on failure it is set empty.
+ */
+enum KjarniErrorCode kjarni_speaker_voices(const struct KjarniSpeaker *speaker,
+                                           struct KjarniStringArray *out);
+
+/**
+ * Samples per second of the speaker's audio; 0 for a null handle.
+ *
+ * # Safety
+ *
+ * - `speaker` must be null or a live handle.
+ */
+uint32_t kjarni_speaker_sample_rate(const struct KjarniSpeaker *speaker);
+
+/**
+ * Free audio Kjarni made.
+ *
+ * # Safety
+ *
+ * - `audio` must be a value written by a speak call, passed here exactly once.
+ */
+void kjarni_audio_free(struct KjarniAudio audio);
+
+/**
+ * Write audio as a mono 16-bit PCM WAV file of 44 + 2 × `len` bytes.
+ *
+ * # Safety
+ *
+ * - `audio` must point to audio whose `samples` holds `len` floats (null when
+ *   `len` is 0), such as one a speak call wrote.
+ * - `path` must be a nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_audio_write_wav(const struct KjarniAudio *audio, const char *path);
+
+/**
+ * Audio as the bytes of a mono 16-bit PCM WAV file, 44 + 2 × `len` of them.
+ *
+ * `written` receives the size the file needs. With `out` null that is all,
+ * so a caller can ask for the size first; otherwise the file is written to
+ * `out` if `out_len` is at least that, and the call fails with
+ * `KJARNI_ERROR_INVALID_CONFIG` if not.
+ *
+ * # Safety
+ *
+ * - `audio` must point to audio whose `samples` holds `len` floats (null when
+ *   `len` is 0).
+ * - `out` must be null or point to `out_len` writable bytes.
+ * - `written` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_audio_to_wav(const struct KjarniAudio *audio,
+                                         uint8_t *out,
+                                         uintptr_t out_len,
+                                         uintptr_t *written);
 
 /**
  * Get default summarizer configuration.
@@ -2603,6 +3518,119 @@ enum KjarniErrorCode kjarni_translator_translate(const struct KjarniTranslator *
                                                  const char *from,
                                                  const char *to,
                                                  char **out);
+
+/**
+ * The default configuration: threshold 0.5, 250 ms minimum speech, 100 ms
+ * minimum silence, 30 ms padding, no length limit.
+ */
+struct KjarniVadConfig kjarni_vad_config_default(void);
+
+/**
+ * Create a voice detector. Downloads Silero VAD (1.2 MB) on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_vad_new(const struct KjarniVadConfig *config, struct KjarniVad **out);
+
+/**
+ * Free a voice detector. Streams made from it stay usable.
+ *
+ * # Safety
+ *
+ * `vad` must be null, or a handle from `kjarni_vad_new` not already freed.
+ */
+void kjarni_vad_free(struct KjarniVad *vad);
+
+/**
+ * When anyone speaks in an audio file (WAV, MP3, FLAC, OGG and the other
+ * formats the transcriber reads).
+ *
+ * # Safety
+ *
+ * - `vad` must be a live handle; `path` a nul-terminated string.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_speech_detection_free` either way.
+ */
+enum KjarniErrorCode kjarni_vad_detect_file(const struct KjarniVad *vad,
+                                            const char *path,
+                                            struct KjarniSpeechDetection *out);
+
+/**
+ * When anyone speaks in `len` mono samples at `sample_rate`.
+ *
+ * # Safety
+ *
+ * - `vad` must be a live handle; `samples` must point to `len` floats (or be
+ *   null with `len` 0).
+ * - `out` as for `kjarni_vad_detect_file`.
+ */
+enum KjarniErrorCode kjarni_vad_detect_audio(const struct KjarniVad *vad,
+                                             const float *samples,
+                                             uintptr_t len,
+                                             uint32_t sample_rate,
+                                             struct KjarniSpeechDetection *out);
+
+/**
+ * Free a speech detection's segments.
+ *
+ * # Safety
+ *
+ * `detection` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_speech_detection_free(struct KjarniSpeechDetection detection);
+
+/**
+ * Start a stream of mono audio at `sample_rate`. It shares the detector's
+ * model and outlives it.
+ *
+ * # Safety
+ *
+ * `vad` must be a live handle; `out` a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_vad_stream_new(const struct KjarniVad *vad,
+                                           uint32_t sample_rate,
+                                           struct KjarniVadStream **out);
+
+/**
+ * Push `len` samples, any number at a time. `out` gets a probability of
+ * speech for each 32 ms of audio they complete, often none; free it with
+ * `kjarni_float_array_free`.
+ *
+ * # Safety
+ *
+ * - `stream` must be a live handle; `samples` must point to `len` floats
+ *   (or be null with `len` 0).
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure.
+ */
+enum KjarniErrorCode kjarni_vad_stream_push(struct KjarniVadStream *stream,
+                                            const float *samples,
+                                            uintptr_t len,
+                                            struct KjarniFloatArray *out);
+
+/**
+ * The last frames' probabilities, the final one padded with silence. The
+ * stream can be pushed to again afterwards, as if from silence.
+ *
+ * # Safety
+ *
+ * As for `kjarni_vad_stream_push`.
+ */
+enum KjarniErrorCode kjarni_vad_stream_finish(struct KjarniVadStream *stream,
+                                              struct KjarniFloatArray *out);
+
+/**
+ * Free a stream.
+ *
+ * # Safety
+ *
+ * `stream` must be null, or a handle from `kjarni_vad_stream_new` not
+ * already freed.
+ */
+void kjarni_vad_stream_free(struct KjarniVadStream *stream);
 
 #ifdef __cplusplus
 }  // extern "C"

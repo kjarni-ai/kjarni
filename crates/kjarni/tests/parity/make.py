@@ -112,14 +112,20 @@ MODELS = {
     "flan-t5-base": ("kjarni-ai/flan-t5-base", "text2text"),
     "flan-t5-large": ("kjarni-ai/flan-t5-large", "text2text"),
     "byt5-g2p": ("kjarni-ai/g2p_multilingual_byT5_small_100", "text2text"),
+    "byt5-g2p-tiny": ("kjarni-ai/g2p_multilingual_byT5_tiny_8_layers_100", "text2text"),
 }
 
 SEQ2SEQ_INPUTS = {
     "summarization": [ARTICLE],
+    # A word from another language makes a tokenizer.json that lets the input
+    # use target-only pieces differ from MarianTokenizer.
     "translation-en": ["The weather is beautiful today.", "Where is the train station?",
-                       "Kjarni runs language models on your own computer."],
+                       "Kjarni runs language models on your own computer.",
+                       "The meeting is moved to Thursday at ten.",
+                       "Äpfel and naïve café prices in the montaña rose 10%."],
     "translation-de": ["Das Wetter ist heute schön.", "Wo ist der Bahnhof?",
-                       "Ich habe gestern ein gutes Buch gelesen."],
+                       "Ich habe gestern ein gutes Buch gelesen.",
+                       "Das Meeting ist this weekend in the mountains."],
     "translation-fr": ["Il fait très beau aujourd'hui.", "Où est la gare ?",
                        "J'ai lu un bon livre hier."],
     "translation-es": ["Hoy hace un tiempo precioso.", "¿Dónde está la estación de tren?",

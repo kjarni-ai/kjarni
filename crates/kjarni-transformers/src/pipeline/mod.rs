@@ -17,6 +17,8 @@ mod seq2seq_cpu_factory;
 
 pub use cpu_factory::CpuLayerFactory;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub use decoder::load_build;
 pub use decoder::{
     DecoderLoader, DecoderModelFactory, DecoderPipeline, DecoderPipelineBuilder,
     DecoderPipelineConfig,

@@ -840,8 +840,45 @@ impl Indexer {
     /// A file counts as changed when its size or modification time differs from
     /// when it was indexed. Creates the index when there is none.
     pub async fn sync(&self, index_path: &str, inputs: &[&str]) -> IndexerResult<SyncStats> {
+        let report = |stage, current, total, msg: Option<&str>| {
+            self.report_stored_progress(stage, current, total, msg);
+        };
+        self.sync_impl(index_path, inputs, Some(report), None::<fn() -> bool>)
+            .await
+    }
+
+    /// [`sync`](Self::sync) with a progress callback and a cancellation check,
+    /// both passed on to the embedding of new and changed files.
+    pub async fn sync_with_callback<F, C>(
+        &self,
+        index_path: &str,
+        inputs: &[&str],
+        on_progress: Option<F>,
+        is_cancelled: Option<C>,
+    ) -> IndexerResult<SyncStats>
+    where
+        F: Fn(ProgressStage, usize, usize, Option<&str>),
+        C: Fn() -> bool,
+    {
+        self.sync_impl(index_path, inputs, on_progress, is_cancelled)
+            .await
+    }
+
+    async fn sync_impl<F, C>(
+        &self,
+        index_path: &str,
+        inputs: &[&str],
+        on_progress: Option<F>,
+        is_cancelled: Option<C>,
+    ) -> IndexerResult<SyncStats>
+    where
+        F: Fn(ProgressStage, usize, usize, Option<&str>),
+        C: Fn() -> bool,
+    {
         if !Path::new(index_path).exists() {
-            let stats = self.create(index_path, inputs).await?;
+            let stats = self
+                .create_impl(index_path, inputs, false, on_progress, is_cancelled)
+                .await?;
             return Ok(SyncStats {
                 files_added: stats.files_processed,
                 chunks_added: stats.chunks_created,
@@ -884,7 +921,9 @@ impl Indexer {
 
         if !to_embed.is_empty() {
             let refs: Vec<&str> = to_embed.iter().map(String::as_str).collect();
-            stats.chunks_added = self.add(index_path, &refs).await?;
+            stats.chunks_added = self
+                .add_impl(index_path, &refs, on_progress, is_cancelled)
+                .await?;
         }
         Ok(stats)
     }

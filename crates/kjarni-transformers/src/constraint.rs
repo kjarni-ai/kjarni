@@ -29,6 +29,19 @@ pub enum OutputConstraint {
     Lark(String),
 }
 
+/// A JSON schema or grammar the grammar engine does not take, with its reason.
+/// Generation fails with it before any of the prompt is run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InvalidConstraint(pub String);
+
+impl std::fmt::Display for InvalidConstraint {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "invalid output constraint: {}", self.0)
+    }
+}
+
+impl std::error::Error for InvalidConstraint {}
+
 impl OutputConstraint {
     /// The same constraint for a reply that opens inside a `<think>` block:
     /// free reasoning up to `</think>`, then the output. A Lark grammar is
@@ -75,7 +88,7 @@ mod engine {
     use tokenizers::Tokenizer;
     use toktrie::{TokEnv, TokRxInfo, TokTrie, TokenId, TokenizerEnv};
 
-    use super::{OutputConstraint, compact};
+    use super::{InvalidConstraint, OutputConstraint, compact};
 
     fn grammar(constraint: &OutputConstraint) -> TopLevelGrammar {
         match constraint {
@@ -152,13 +165,13 @@ mod engine {
             })
         }
 
-        /// Starts constraining one output to `constraint`. Fails when the schema
-        /// or grammar is invalid.
+        /// Starts constraining one output to `constraint`. Fails with
+        /// [`InvalidConstraint`] when the schema or grammar is invalid.
         pub fn start(&self, constraint: &OutputConstraint) -> Result<ConstrainedOutput> {
             let parser = self.factory.create_parser(grammar(constraint));
             let matcher = Matcher::new(parser);
             if let Some(e) = matcher.get_error() {
-                return Err(anyhow!("invalid output constraint: {e}"));
+                return Err(InvalidConstraint(e).into());
             }
             Ok(ConstrainedOutput {
                 matcher,
@@ -531,6 +544,28 @@ mod tests {
             assert!(value["population"].is_number(), "{text}");
             assert!(value["tags"].is_array(), "{text}");
         }
+    }
+
+    /// An invalid schema or grammar is told apart from other failures, with
+    /// the engine's reason.
+    #[test]
+    fn an_invalid_schema_or_grammar_says_why() {
+        let (tokenizer, eos) = json_tokenizer();
+        let compiler = ConstraintCompiler::new(&tokenizer, eos as usize + 1, &[eos]).unwrap();
+        for (constraint, reason) in [
+            (
+                OutputConstraint::JsonSchema(json!({"type": "nonsense"})),
+                "nonsense",
+            ),
+            (OutputConstraint::Lark("start: missing".into()), "missing"),
+        ] {
+            let Err(e) = compiler.start(&constraint) else {
+                panic!("{constraint:?} was accepted");
+            };
+            let invalid = e.downcast_ref::<InvalidConstraint>().expect("its type");
+            assert!(invalid.0.contains(reason), "{invalid}");
+        }
+        assert!(compiler.start(&schema()).is_ok());
     }
 
     /// Closing mode only narrows what the grammar allows: an object that

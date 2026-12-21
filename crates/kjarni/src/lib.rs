@@ -1,22 +1,29 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod agent;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod capture;
 pub mod chat;
 pub mod classifier;
 pub mod common;
 pub mod context;
+pub mod diarizer;
 pub mod embedder;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod folder_search;
 pub mod generation;
 pub mod indexer;
 pub mod ner;
+pub mod pronouncer;
 pub mod reranker;
 pub mod searcher;
 pub mod seq2seq;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod speaker;
 pub mod summarizer;
 pub mod transcriber;
 pub mod translator;
 mod utils;
+pub mod vad;
 
 pub use kjarni_transformers::PoolingStrategy;
 // Re-export main API
@@ -36,18 +43,22 @@ pub use kjarni_models::models::clip::{
 };
 
 pub use crate::classifier::Classifier;
+pub use crate::diarizer::Diarizer;
 pub use crate::embedder::Embedder;
 pub use crate::indexer::Indexer;
 pub use crate::ner::EntityRecognizer;
+pub use crate::pronouncer::Pronouncer;
 pub use crate::reranker::Reranker;
 pub use crate::searcher::Searcher;
+#[cfg(not(target_arch = "wasm32"))]
+pub use crate::speaker::Speaker;
 pub use crate::summarizer::Summarizer;
 pub use crate::translator::Translator;
 
 // Re-export core types
 pub use kjarni_transformers::WgpuContext;
 pub use kjarni_transformers::models::base::DType;
-pub use kjarni_transformers::models::{ModelArchitecture, ModelTask, ModelType};
+pub use kjarni_transformers::models::{ModelArchitecture, ModelTask, ModelType, WeightsBuild};
 pub use kjarni_transformers::traits::Device;
 
 // Weight loaders, so `kjarni inspect` can read a file's own description of itself

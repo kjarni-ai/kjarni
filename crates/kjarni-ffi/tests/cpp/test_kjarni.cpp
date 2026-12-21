@@ -16,17 +16,20 @@
 
 #include "kjarni.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <stop_token>
 #include <string>
 #include <type_traits>
 #include <vector>
@@ -71,6 +74,12 @@ static_assert(std::is_move_constructible_v<kjarni::Transcriber>);
 static_assert(std::is_move_constructible_v<kjarni::LiveTranscription>);
 static_assert(std::is_move_constructible_v<kjarni::Summarizer>);
 static_assert(std::is_move_constructible_v<kjarni::Translator>);
+static_assert(std::is_move_constructible_v<kjarni::Pronouncer>);
+static_assert(std::is_move_constructible_v<kjarni::Diarizer>);
+static_assert(std::is_move_constructible_v<kjarni::VoiceDetector>);
+static_assert(std::is_move_constructible_v<kjarni::VoiceStream>);
+static_assert(std::is_move_constructible_v<kjarni::Speaker>);
+static_assert(std::is_move_constructible_v<kjarni::Speech>);
 static_assert(std::is_move_constructible_v<kjarni::ImageIndex>);
 
 static_assert(!std::is_copy_constructible_v<kjarni::Embedder>);
@@ -85,6 +94,12 @@ static_assert(!std::is_copy_constructible_v<kjarni::Transcriber>);
 static_assert(!std::is_copy_constructible_v<kjarni::LiveTranscription>);
 static_assert(!std::is_copy_constructible_v<kjarni::Summarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Translator>);
+static_assert(!std::is_copy_constructible_v<kjarni::Pronouncer>);
+static_assert(!std::is_copy_constructible_v<kjarni::Diarizer>);
+static_assert(!std::is_copy_constructible_v<kjarni::VoiceDetector>);
+static_assert(!std::is_copy_constructible_v<kjarni::VoiceStream>);
+static_assert(!std::is_copy_constructible_v<kjarni::Speaker>);
+static_assert(!std::is_copy_constructible_v<kjarni::Speech>);
 static_assert(!std::is_copy_constructible_v<kjarni::ImageIndex>);
 
 // A Result must not silently decay to bool in a condition where the value was meant.
@@ -470,6 +485,71 @@ void test_index_and_search() {
 
 // ─── Transcriber ─────────────────────────────────────────────────
 
+void test_index_sync() {
+    section("indexer: sync");
+
+    TempDir docs{"kjarni_cpp_sync_docs"};
+    TempDir home{"kjarni_cpp_sync_index"};
+    write_file(docs.path / "cats.txt", "Cats are small carnivorous mammals that purr and chase mice.");
+    write_file(docs.path / "rust.md", "Rust is a systems programming language focused on memory safety.");
+    write_file(docs.path / "bread.txt", "Sourdough bread is leavened with a starter of wild yeast.");
+    const std::string index = (home.path / "index").string();
+
+    auto indexer = kjarni::Indexer::create({.extensions = {"txt", "md"}});
+    if (!indexer) { ok(false, "indexer loads"); return; }
+    const std::vector<std::string> inputs{docs.path.string()};
+
+    auto first = indexer->sync(index, inputs);
+    ok(first && *first == kjarni::SyncStats{.files_added = 3, .chunks_added = 3}, "sync creates the index");
+    auto again = indexer->sync(index, inputs);
+    ok(again && *again == kjarni::SyncStats{.files_unchanged = 3}, "with nothing changed nothing is embedded");
+
+    const auto cats = docs.path / "cats.txt";
+    write_file(cats, "Cats sleep most of the day.");
+    std::filesystem::last_write_time(cats, std::filesystem::last_write_time(cats) + std::chrono::minutes(1));
+    std::filesystem::remove(docs.path / "bread.txt");
+    auto changed = indexer->sync(index, inputs);
+    ok(changed && *changed == kjarni::SyncStats{.files_updated = 1, .files_removed = 1,
+                                                .files_unchanged = 1, .chunks_added = 1},
+       "a changed file is embedded again and a deleted one removed");
+
+    auto searcher = kjarni::Searcher::create();
+    if (!searcher) { ok(false, "searcher loads"); return; }
+    auto gone = searcher->search(index, "sourdough", {.mode = kjarni::SearchMode::keyword});
+    ok(gone && gone->empty(), "the deleted file is no longer found");
+    auto cat = searcher->search(index, "cats", {.mode = kjarni::SearchMode::keyword});
+    ok(cat && cat->size() == 1 && cat->front().text == "Cats sleep most of the day.",
+       "only the changed file's new text is found");
+}
+
+/// The fixture, a 16-bit mono WAV, as floats in -1..1, and its rate.
+static std::pair<std::vector<float>, std::uint32_t> read_wav(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    auto u32 = [&](std::size_t at) {
+        std::uint32_t v = 0;
+        std::memcpy(&v, bytes.data() + at, 4);
+        return v;
+    };
+    std::uint32_t rate = 0;
+    for (std::size_t pos = 12; pos + 8 <= bytes.size();) {
+        const std::string id(bytes.data() + pos, 4);
+        const std::uint32_t size = u32(pos + 4);
+        if (id == "fmt ") rate = u32(pos + 12);
+        if (id == "data") {
+            std::vector<float> samples(size / 2);
+            for (std::size_t i = 0; i < samples.size(); ++i) {
+                std::int16_t v = 0;
+                std::memcpy(&v, bytes.data() + pos + 8 + 2 * i, 2);
+                samples[i] = static_cast<float>(v) / 32768.f;
+            }
+            return {samples, rate};
+        }
+        pos += 8 + size;
+    }
+    return {{}, 0};
+}
+
 void test_transcriber() {
     section("transcriber");
 
@@ -499,9 +579,33 @@ void test_transcriber() {
     ok(!t->transcribe(silence, 0).has_value(), "a zero sample rate is rejected");
     ok(!t->transcribe_file("/no/such/file.wav").has_value(), "a missing file is an error");
 
-    auto refused = t->live(16000);
-    ok(!refused && refused.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
-       "Whisper cannot run live");
+    // Live: words come tentative, then final, the clip pushed 20 ms at a time.
+    {
+        auto [samples, rate] = read_wav(wav);
+        auto live = t->live(rate);
+        ok(live.has_value(), "Whisper runs live");
+        if (live) {
+            std::string finals;
+            int tentative_pushes = 0;
+            const std::size_t block = rate / 50;
+            auto take = [&](const std::vector<kjarni::LiveWord>& words) {
+                bool tentative = false;
+                for (const auto& w : words) {
+                    if (w.is_final) finals += (finals.empty() ? "" : " ") + w.text;
+                    else tentative = true;
+                }
+                tentative_pushes += tentative;
+            };
+            for (std::size_t i = 0; i < samples.size(); i += block) {
+                auto got = live->push(
+                    std::span<const float>(samples).subspan(i, std::min(block, samples.size() - i)));
+                if (got) take(*got);
+            }
+            if (auto rest = live->finish()) take(*rest);
+            ok(finals == "And so, my fellow Americans. ask not. what your country can do for you. ask what you can do for your country.", "Whisper's final live words are its transcript");
+            ok(tentative_pushes > 0, "Whisper's words come tentative first");
+        }
+    }
 
     // Whisper's words say how sure it was of each.
     auto timed = kjarni::Transcriber::create({.language = "en", .word_timestamps = true});
@@ -630,34 +734,6 @@ void test_transcription_progress() {
     ok(again && r && again->text == r->text, "it transcribes again afterwards");
 }
 
-/// The fixture, a 16-bit mono WAV, as floats in -1..1, and its rate.
-static std::pair<std::vector<float>, std::uint32_t> read_wav(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::vector<char> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    auto u32 = [&](std::size_t at) {
-        std::uint32_t v = 0;
-        std::memcpy(&v, bytes.data() + at, 4);
-        return v;
-    };
-    std::uint32_t rate = 0;
-    for (std::size_t pos = 12; pos + 8 <= bytes.size();) {
-        const std::string id(bytes.data() + pos, 4);
-        const std::uint32_t size = u32(pos + 4);
-        if (id == "fmt ") rate = u32(pos + 12);
-        if (id == "data") {
-            std::vector<float> samples(size / 2);
-            for (std::size_t i = 0; i < samples.size(); ++i) {
-                std::int16_t v = 0;
-                std::memcpy(&v, bytes.data() + pos + 8 + 2 * i, 2);
-                samples[i] = static_cast<float>(v) / 32768.f;
-            }
-            return {samples, rate};
-        }
-        pos += 8 + size;
-    }
-    return {{}, 0};
-}
-
 // Kyutai's model is 2.4 GB, more than CI's model cache can hold beside the
 // others, so CI (where GitHub Actions sets CI) leaves it out; the nightly
 // test-everything.sh runs it.
@@ -701,6 +777,35 @@ void test_live_transcription() {
     ok(pushes_with_words > 5, "words arrive while the audio does");
     ok(!live->push(std::vector<float>(10, 0.f)).has_value(), "a finished session refuses pushes");
     ok(!t->live(0).has_value(), "a zero sample rate is rejected");
+
+    // One voice with speakers: every final word is speaker 0, and words wait
+    // as not final until the speaker model has heard them.
+    auto heard = kjarni::Transcriber::create({.model = "kyutai-stt-1b-en-fr", .speakers = true});
+    if (!heard) { ok(false, "kyutai loads with speakers"); return; }
+    auto labelled = heard->live(rate);
+    if (!labelled) { ok(false, "a live session with speakers starts"); return; }
+    std::vector<kjarni::LiveWord> finals;
+    int waiting = 0;
+    auto take = [&](const std::vector<kjarni::LiveWord>& got) {
+        for (const auto& w : got) {
+            if (w.is_final) finals.push_back(w);
+            else ++waiting;
+        }
+    };
+    for (std::size_t i = 0; i < samples.size(); i += block) {
+        const auto n = std::min(block, samples.size() - i);
+        if (auto got = labelled->push(std::span<const float>(samples).subspan(i, n))) take(*got);
+    }
+    if (auto got = labelled->finish()) take(*got);
+    std::string said;
+    bool all_first = !finals.empty();
+    for (const auto& w : finals) {
+        said += (said.empty() ? "" : " ") + w.text;
+        all_first = all_first && w.speaker == 0;
+    }
+    ok(said == text, "with speakers the final words are the same transcript");
+    ok(all_first, "every final word is the one speaker's");
+    ok(waiting > 0, "words wait as not final for their speaker");
 }
 
 void test_subtitles() {
@@ -874,6 +979,263 @@ void test_translator() {
     }
 }
 
+// ─── Pronouncer ──────────────────────────────────────────────────
+
+// Expected IPA is transformers' greedy output on the same checkpoint.
+void test_pronouncer() {
+    section("pronouncer");
+
+    auto p = kjarni::Pronouncer::create();
+    if (!p) { ok(false, "pronouncer loads"); return; }
+
+    auto ipa = p->pronounce("barbecued", "eng-us");
+    ok(ipa.has_value() && *ipa == "ˈbɑɹbɪkˌjud", "a word is pronounced as in transformers");
+
+    const std::vector<std::string> words{"þjóðvegur", "Reykjavík"};
+    auto all = p->pronounce(words, "<ice>");
+    ok(all.has_value() && all->size() == 2, "a batch gives one pronunciation per word");
+    if (all && all->size() == 2) {
+        ok((*all)[0] == "θjouðvɛːɣʏr" && (*all)[1] == "reiːcaviːk", "in order, as each word alone");
+    }
+
+    auto none = p->pronounce(std::vector<std::string>{}, "ice");
+    ok(none.has_value() && none->empty(), "an empty batch is empty");
+
+    auto err = p->pronounce("barbecued", "");
+    ok(!err.has_value() && err.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "an empty language is an invalid config");
+
+    ok(!kjarni::Pronouncer::create({.model = "flan-t5-base"}).has_value(), "a model that is not g2p fails");
+}
+
+// ─── Diarizer ────────────────────────────────────────────────────
+
+// Expected turns are transformers 5.25.1's extract_speaker_dict on
+// two_speakers.flac: Kennedy, a LibriVox reader, then Kennedy again.
+void test_diarizer() {
+    section("diarizer");
+
+    auto d = kjarni::Diarizer::create();
+    if (!d) { ok(false, "diarizer loads"); return; }
+
+    const kjarni::SpeakerTurn want[] = {
+        {0.32f, 2.35f, 0},   {3.28f, 4.77f, 0},   {5.36f, 10.64f, 0}, {11.75f, 13.40f, 1},
+        {15.34f, 29.00f, 1}, {29.81f, 31.84f, 0}, {32.79f, 34.16f, 0}, {34.88f, 35.00f, 0},
+    };
+    const auto flac = (repo_root() / "crates/kjarni/tests/fixtures/two_speakers.flac").string();
+    auto got = d->diarize_file(flac);
+    ok(got.has_value() && got->speakers == 2 && got->turns.size() == std::size(want),
+       "two speakers in eight turns");
+    if (got && got->turns.size() == std::size(want)) {
+        bool same = true;
+        for (std::size_t i = 0; i < std::size(want); ++i) {
+            const auto& t = got->turns[i];
+            same = same && t.speaker == want[i].speaker && std::abs(t.start - want[i].start) < 0.015f &&
+                   std::abs(t.end - want[i].end) < 0.015f;
+        }
+        ok(same, "each turn within a frame of transformers'");
+        const auto rttm = got->to_rttm("two_speakers");
+        ok(rttm.find("SPEAKER two_speakers 1 11.750 1.650 <NA> <NA> speaker_2 <NA> <NA>\n") !=
+               std::string::npos,
+           "RTTM names speakers from 1");
+    }
+
+    const std::vector<float> silence(16000, 0.0f);
+    auto quiet = d->diarize(silence, 16000);
+    ok(quiet.has_value() && quiet->turns.empty() && quiet->speakers == 0, "silence has no speakers");
+
+    auto missing = d->diarize_file("/no/such/file.wav");
+    ok(!missing.has_value() && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a missing file is an invalid config");
+
+    auto one = kjarni::Diarizer::create({.max_speakers = 1});
+    if (!one) { ok(false, "a limited diarizer loads"); return; }
+    auto single = one->diarize_file(flac);
+    ok(single.has_value() && single->speakers == 1, "a limit of one names one speaker");
+}
+
+// ─── Voice detector ──────────────────────────────────────────────
+
+// Silero VAD's own segments for two_speakers.flac, from the official
+// get_speech_timestamps (silero-vad 6.3) with its defaults, in samples at
+// 16 kHz (the Rust tests pin the same values).
+void test_voice_detector() {
+    section("voice detector");
+
+    auto vad = kjarni::VoiceDetector::create();
+    if (!vad) { ok(false, "voice detector loads"); return; }
+
+    const auto flac = (repo_root() / "crates/kjarni/tests/fixtures/two_speakers.flac").string();
+    auto got = vad->detect_file(flac);
+    ok(got.has_value() && got->segments.size() == 13 && std::abs(got->duration_secs - 35.0f) < 0.05f,
+       "thirteen stretches of speech in 35 s");
+    if (got && !got->segments.empty()) {
+        ok(std::abs(got->segments[0].start - 4640 / 16000.0f) < 1e-4f &&
+               std::abs(got->segments[0].end - 35296 / 16000.0f) < 1e-4f,
+           "the first matches Silero's own");
+        ok(got->speech_secs() > 0 && got->speech_secs() < got->duration_secs, "speech is part of the recording");
+    }
+
+    const std::vector<float> silence(32000, 0.0f);
+    auto quiet = vad->detect(silence, 16000);
+    ok(quiet.has_value() && quiet->segments.empty() && quiet->duration_secs == 2.0f, "silence has no speech");
+
+    auto missing = vad->detect_file("/no/such/file.wav");
+    ok(!missing.has_value() && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a missing file is an invalid config");
+    ok(!kjarni::VoiceDetector::create({.threshold = 2.0f}).has_value(), "a threshold above 1 fails");
+
+    auto stream = vad->stream(16000);
+    if (!stream) { ok(false, "a stream starts"); return; }
+    { auto gone = std::move(*vad); }
+    std::vector<float> audio(5000);
+    for (std::size_t i = 0; i < audio.size(); ++i) audio[i] = std::sin(static_cast<float>(i) * 0.05f) * 0.1f;
+    std::size_t frames = 0;
+    bool in_range = true;
+    for (std::size_t at = 0; at < audio.size(); at += 700) {
+        const auto n = std::min<std::size_t>(700, audio.size() - at);
+        auto probs = stream->push(std::span<const float>(audio).subspan(at, n));
+        if (!probs) { ok(false, "a push succeeds"); return; }
+        frames += probs->size();
+        for (float p : *probs) in_range = in_range && p >= 0 && p <= 1;
+    }
+    auto last = stream->finish();
+    ok(frames == 5000 / 512 && last.has_value() && last->size() == 1,
+       "one probability per 512 samples, after the detector is gone");
+    ok(in_range, "probabilities are between 0 and 1");
+}
+
+// ─── Speaker ─────────────────────────────────────────────────────
+
+// The tiny random Kokoro kjarni-models tests with: voices `tiny_a` and
+// `tiny_b`, and no dictionaries, so it speaks phonemes only.
+kjarni::Speaker::Options tiny_speaker_opts() {
+    return {.model_path = (repo_root() / "crates/kjarni-models/src/models/kokoro/testdata").string(),
+            .voice = "tiny_a",
+            .fallback = false,
+            .quiet = true};
+}
+
+void test_speaker() {
+    section("speaker");
+
+    auto s = kjarni::Speaker::create(tiny_speaker_opts());
+    if (!s) { ok(false, "speaker loads"); return; }
+    ok(s->sample_rate() == 24'000, "sample rate is 24 kHz");
+
+    auto first = s->speak_phonemes("həlˈO wˈɜɹld.");
+    ok(first.has_value() && first->size() > 0, "phonemes are spoken");
+    if (first) ok(first->sample_rate() == 24'000, "speech is at the speaker's sample rate");
+
+    auto again = s->speak_phonemes("həlˈO wˈɜɹld.");
+    ok(again.has_value() && first.has_value() &&
+           std::ranges::equal(first->samples(), again->samples()),
+       "the same phonemes give the same audio");
+
+    auto quick = s->speak_phonemes("həlˈO wˈɜɹld.", {.speed = 2.0f});
+    ok(quick.has_value() && first.has_value() && quick->size() < first->size(),
+       "a higher speed gives shorter audio");
+
+    auto other_voice = s->speak_phonemes("həlˈO wˈɜɹld.", {.voice = "tiny_b"});
+    ok(other_voice.has_value() && first.has_value() &&
+           !std::ranges::equal(first->samples(), other_voice->samples()),
+       "another voice gives different audio");
+
+    if (first) {
+        auto wav = first->to_wav();
+        ok(wav.has_value() && wav->size() == 44 + 2 * first->size(), "WAV bytes have the expected size");
+        if (wav) ok(std::string(wav->begin(), wav->begin() + 4) == "RIFF", "WAV bytes start with RIFF");
+
+        TempDir dir{"kjarni_cpp_speech"};
+        const auto file = (dir.path / "hello.wav").string();
+        auto written = first->write_wav(file);
+        ok(written.has_value(), "a WAV file is written");
+        if (written && wav) {
+            std::ifstream in{file, std::ios::binary};
+            std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+            ok(bytes == *wav, "the file matches the in-memory WAV bytes");
+        }
+    }
+
+    auto voices = s->voices();
+    ok(voices.has_value() && *voices == std::vector<std::string>{"tiny_a", "tiny_b"},
+       "voices lists both tiny voices");
+
+    auto unknown_voice = s->speak_phonemes("ɐ", {.voice = "af_nobody"});
+    ok(!unknown_voice.has_value() && unknown_voice.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "an unknown voice is an invalid config");
+
+    auto nan_speed = s->speak_phonemes("ɐ", {.speed = std::numeric_limits<float>::quiet_NaN()});
+    ok(!nan_speed.has_value() && nan_speed.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a speed that is not a number is an invalid config");
+
+    auto empty = s->speak_phonemes("  ");
+    ok(!empty.has_value() && empty.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "blank phonemes are an invalid config");
+
+    // tiny_a speaks no language Kjarni reads text in.
+    auto text = s->speak("Hello.");
+    ok(!text.has_value() && text.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "text in an unsupported language is an invalid config");
+
+    auto phonemes_err = s->phonemes("Hello.");
+    ok(!phonemes_err.has_value() && phonemes_err.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "phonemes for an unsupported language is an invalid config");
+
+    // tiny_a speaks no language Kjarni reads text in, so streaming text fails
+    // before the callback is ever called.
+    auto never_called = s->stream("Hello.", [](std::span<const float>, std::uint32_t) {
+        ok(false, "the callback is not called for an unsupported language");
+        return true;
+    });
+    ok(!never_called.has_value() && never_called.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "streaming an unsupported language is an invalid config");
+
+    ok(s->pronounce("Kjarni", "/kjˈɑɹni/").has_value(), "a word is given phonemes");
+    auto unsayable = s->pronounce("Kjarni", "/kjˈɑɹnʏ/");
+    ok(!unsayable.has_value() && unsayable.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "phonemes Kokoro cannot say are an invalid config");
+    {
+        TempDir dir{"kjarni_cpp_lexicon"};
+        const auto file = (dir.path / "names.txt").string();
+        std::ofstream{file} << "# names\nKjarni /kjˈɑɹni/\nNguyen win\n";
+        ok(s->load_lexicon(file).has_value(), "a lexicon file loads");
+        auto missing = s->load_lexicon((dir.path / "missing.txt").string());
+        ok(!missing.has_value() && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+           "a missing lexicon file is an invalid config");
+    }
+}
+
+void test_speaker_streaming() {
+    auto have = kjarni::models::is_downloaded("kokoro-82m");
+    if (!have || !*have) {
+        ok(true, "skipping: kokoro-82m is not downloaded");
+        return;
+    }
+    section("speaker streaming");
+
+    auto s = kjarni::Speaker::create({.quiet = true});
+    if (!s) { ok(false, "speaker loads"); return; }
+
+    std::string text = "The quick brown fox jumps over the lazy dog. ";
+    for (int i = 0; i < 19; i++) text += text.substr(0, 46);
+
+    std::vector<float> streamed;
+    auto stopped = s->stream(text, [&](std::span<const float> samples, std::uint32_t) {
+        streamed.insert(streamed.end(), samples.begin(), samples.end());
+        return false;
+    });
+    ok(stopped.has_value(), "returning false from the callback stops without an error");
+    ok(!streamed.empty(), "the callback saw a piece before stopping");
+
+    std::stop_source source;
+    source.request_stop();
+    auto cancelled = s->stream(
+        text, [](std::span<const float>, std::uint32_t) { return true; }, {}, source.get_token());
+    ok(!cancelled.has_value() && cancelled.error().code() == KJARNI_ERROR_CODE_CANCELLED,
+       "a cancelled stop token cancels the stream");
+}
+
 // ─── Image search ────────────────────────────────────────────────
 
 void test_image_index() {
@@ -929,6 +1291,41 @@ void test_quantized_chat() {
     // transformers' tokenizer gives 5 ids for this text.
     auto tokens = chat->count_tokens("The capital of Iceland is");
     ok(tokens.has_value() && *tokens == 5, "tokens are counted as the tokenizer counts them");
+}
+
+void test_output_format() {
+    section("output format");
+
+    ok(kjarni_generation_config_default().output_format == 0, "the C default leaves replies free");
+    kjarni::Generation g = kjarni::Generation::greedy(60);
+    ok(g.to_c().output_format == 0 && !g.to_c().output_spec, "so does the C++ default");
+    g.output = kjarni::OutputFormat::json();
+    ok(g.to_c().output_format == 1 && !g.to_c().output_spec, "any JSON needs no schema");
+    g.output = kjarni::OutputFormat::lark("start: \"yes\" | \"no\"");
+    ok(g.to_c().output_format == 3 && std::string_view(g.to_c().output_spec) == "start: \"yes\" | \"no\"",
+       "a grammar reaches the C config");
+
+    auto chat = kjarni::Chat::create({.model = "qwen2.5-0.5b-instruct", .quantized = true});
+    if (!chat) { ok(false, "quantized qwen loads"); return; }
+    ok(chat->weights_name() == "qwen2.5-0.5b-instruct-gguf" && chat->weights_precision() == "Q4_K_M"
+           && chat->is_gguf() && !chat->on_gpu() && chat->fallback_reason().empty(),
+       "a chat says which weights it runs, and where");
+    auto fitted = kjarni::Chat::create({.model = "qwen2.5-0.5b-instruct-gguf", .gpu = true, .quiet = true,
+                                        .fallback = true, .free_memory = 1});
+    ok(fitted && !fitted->on_gpu() && fitted->fallback_reason().ends_with("running on the CPU, which is slower"),
+       "one that does not fit falls back to the CPU and says why");
+    auto answer = chat->send("Is Paris in France?", g);
+    ok(answer && (*answer == "yes" || *answer == "no"), "a reply is held to a grammar");
+
+    g.output = kjarni::OutputFormat::json_schema(
+        R"({"type": "object", "properties": {"country": {"enum": ["France", "Spain"]}},
+            "required": ["country"], "additionalProperties": false})");
+    auto reply = chat->send("Tell me about the capital of France in a sentence.", g);
+    ok(reply && *reply == R"({"country": "France"})", "a reply is held to a schema");
+
+    g.output = kjarni::OutputFormat::json_schema(R"({"type": "nonsense"})");
+    auto refused = chat->send("Hi", g);
+    ok(!refused && contains(refused.error().message(), "nonsense"), "an invalid schema is refused with the reason");
 }
 
 // ─── Version ─────────────────────────────────────────────────────
@@ -1015,6 +1412,59 @@ void test_zero_shot_labels() {
     ok((*labels)[3].name == "sizing", "sizing comes last");
 }
 
+void test_capture() {
+    section("audio capture");
+    namespace fs = std::filesystem;
+    auto dir = fs::temp_directory_path() / "kjarni-cpp-capture";
+    fs::create_directories(dir);
+    // Half a second of a 440 Hz tone at a quarter of full scale, 16-bit mono WAV at 16 kHz.
+    auto tone = dir / "tone.wav";
+    {
+        const std::uint32_t rate = 16000, n = 8000;
+        std::ofstream f(tone, std::ios::binary);
+        auto u32 = [&](std::uint32_t v) { f.write(reinterpret_cast<const char*>(&v), 4); };
+        auto u16 = [&](std::uint16_t v) { f.write(reinterpret_cast<const char*>(&v), 2); };
+        f.write("RIFF", 4); u32(36 + 2 * n); f.write("WAVEfmt ", 8); u32(16); u16(1); u16(1);
+        u32(rate); u32(rate * 2); u16(2); u16(16); f.write("data", 4); u32(2 * n);
+        for (std::uint32_t i = 0; i < n; ++i)
+            u16(static_cast<std::uint16_t>(static_cast<std::int16_t>(
+                std::lround(8192 * std::sin(2 * M_PI * 440 * i / rate)))));
+    }
+    auto wav = dir / "out.wav";
+    auto capture = kjarni::Capture::open(
+        {.source = kjarni::AudioSource::File, .device = tone.string(), .wav_path = wav.string()});
+    if (!capture) { ok(false, "a file capture opens"); return; }
+    ok(capture->sample_rate() == 16000, "samples come at 16 kHz by default");
+    ok(capture->device_name() == tone.string(), "the device is the file");
+    std::vector<float> got, buffer(300);
+    bool ended = false;
+    while (true) {
+        auto n = capture->read(buffer, std::chrono::seconds(5));
+        if (!n) { ok(false, "reads succeed"); break; }
+        if (!*n) { ended = true; break; }
+        got.insert(got.end(), buffer.begin(), buffer.begin() + static_cast<long>(**n));
+    }
+    ok(ended, "the file ends");
+    ok(got.size() == 8000, "every sample comes");
+    ok_near(got.empty() ? 0.f : *std::max_element(got.begin(), got.end()), 0.25f, 0.01f,
+            "the tone's peak");
+    ok(capture->stop().has_value(), "stop finishes the WAV file");
+    ok(fs::file_size(wav) == 44 + 2 * 8000, "the WAV file holds what was captured");
+
+    auto missing = kjarni::Capture::open(
+        {.source = kjarni::AudioSource::File, .device = "/nonexistent/x.wav"});
+    ok(!missing && missing.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "a missing file is a config error");
+#ifdef __linux__
+    auto mic = kjarni::Capture::open({.device = "no-such-microphone-anywhere"});
+    ok(!mic && mic.error().code() == KJARNI_ERROR_CODE_DEVICE_LOST,
+       "a microphone that does not exist is a lost device");
+#endif
+    auto devices = kjarni::audio_devices(kjarni::AudioSource::File);
+    ok(devices && devices->empty(), "a file source lists no devices");
+    fs::remove_all(dir);
+}
+
 int main() {
     test_errors();
     test_embedder();
@@ -1025,15 +1475,23 @@ int main() {
     test_reranker();
     test_ownership();
     test_index_and_search();
+    test_index_sync();
     test_transcriber();
     test_transcription_progress();
     test_models();
     test_live_transcription();
+    test_capture();
     test_subtitles();
     test_summarizer();
     test_translator();
+    test_pronouncer();
+    test_diarizer();
+    test_voice_detector();
+    test_speaker();
+    test_speaker_streaming();
     test_image_index();
     test_quantized_chat();
+    test_output_format();
     test_conversation();
     test_chat_placement_defaults();
     test_generation_seed();

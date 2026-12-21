@@ -7,7 +7,7 @@ pub use kjarni_transformers::models::{
     set_auto_download, set_cache_dir,
 };
 use kjarni_transformers::models::{
-    ModelArchitecture, ModelType, download_model_files, format_params, format_size,
+    ModelArchitecture, ModelType, WeightsBuild, download_model_files, format_params, format_size,
     get_default_cache_dir, registry::WeightsFormat,
 };
 use std::io::Write;
@@ -80,21 +80,36 @@ pub fn get_model_info(name: &str) -> Result<ModelEntry> {
     })
 }
 
-/// Download a model by CLI name
-pub async fn download_model(name: &str, prefer_gguf: bool, quiet: bool) -> Result<()> {
-    let model_type = ModelType::from_cli_name(name).ok_or_else(|| {
+/// The model and build `name` picks, with `prefer_gguf` standing for a
+/// `-gguf` ending when the name has none, resolved against what is on disk.
+pub fn resolve_model_build(name: &str, prefer_gguf: bool) -> Result<(ModelType, WeightsBuild)> {
+    let (model_type, named) = ModelType::parse_name(name).ok_or_else(|| {
         anyhow!(
             "Unknown model: '{}'. Run 'kjarni model list' to see available models.",
             name
         )
     })?;
+    let choice = match named {
+        WeightsBuild::Auto if prefer_gguf => WeightsBuild::Gguf,
+        named => named,
+    };
+    let dir = model_type.cache_dir(&get_default_cache_dir());
+    Ok((model_type, model_type.resolve_build(&dir, choice)))
+}
+
+/// Download a model by name. A plain name downloads the build Kjarni would
+/// load (the GGUF, for a model that has one, unless another build is already
+/// on disk); `-gguf` or `-full` at the end of the name picks one, as does
+/// `prefer_gguf` for the GGUF.
+pub async fn download_model(name: &str, prefer_gguf: bool, quiet: bool) -> Result<()> {
+    let (model_type, build) = resolve_model_build(name, prefer_gguf)?;
 
     let cache_dir = get_default_cache_dir();
     let model_dir = model_type.cache_dir(&cache_dir);
     let info = model_type.info();
 
-    let gguf_available = info.paths.gguf_url.is_some();
-    let format = if prefer_gguf && gguf_available {
+    let gguf_available = model_type.gguf().is_some();
+    let format = if build == WeightsBuild::Gguf {
         WeightsFormat::GGUF
     } else {
         WeightsFormat::SafeTensors
@@ -105,7 +120,7 @@ pub async fn download_model(name: &str, prefer_gguf: bool, quiet: bool) -> Resul
         &format,
         prefer_gguf && !gguf_available,
         &model_dir,
-        info.size_mb,
+        model_type.build_download_bytes(build),
     );
     announce(&mut std::io::stderr(), quiet, &banner)?;
 
@@ -128,7 +143,7 @@ fn download_banner(
     format: &WeightsFormat,
     gguf_missing: bool,
     model_dir: &Path,
-    size_mb: usize,
+    bytes: u64,
 ) -> String {
     let mut text = String::new();
     if gguf_missing {
@@ -146,7 +161,7 @@ fn download_banner(
         model_type.cli_name(),
         model_type.repo_id(),
         format,
-        format_size(size_mb),
+        format_size((bytes / 1_000_000) as usize),
         model_dir.display()
     ));
     text
@@ -162,20 +177,19 @@ fn announce(out: &mut impl Write, quiet: bool, text: &str) -> std::io::Result<()
     out.write_all(text.as_bytes())
 }
 
-/// Check if a model is downloaded
+/// Whether the build `name` picks is downloaded: for a plain name, any build
+/// of the model, which it then loads without downloading.
 pub fn is_model_downloaded(name: &str) -> Result<bool> {
-    let model_type =
-        ModelType::from_cli_name(name).ok_or_else(|| anyhow!("Unknown model: '{}'", name))?;
-
-    let cache_dir = get_default_cache_dir();
-    Ok(model_type.is_downloaded(&cache_dir))
+    let (model_type, build) = resolve_model_build(name, false)?;
+    let dir = model_type.cache_dir(&get_default_cache_dir());
+    Ok(model_type.has_build(&dir, build))
 }
 
-/// About how many bytes a model's download is, from the registry.
+/// About how many bytes downloading the build `name` picks is, from the
+/// registry: for a plain name, the build it would download.
 pub fn model_download_bytes(name: &str) -> Result<u64> {
-    let model_type =
-        ModelType::from_cli_name(name).ok_or_else(|| anyhow!("Unknown model: '{}'", name))?;
-    Ok(model_type.info().size_mb as u64 * 1_000_000)
+    let (model_type, build) = resolve_model_build(name, false)?;
+    Ok(model_type.build_download_bytes(build))
 }
 
 /// [`download_model`], reporting to and stopped by `watch`. A cancelled
@@ -226,11 +240,11 @@ pub fn model_bytes_on_disk(name: &str) -> Result<u64> {
 }
 
 /// Whether the model's folder holds an interrupted download: files, but not
-/// all that the model loads from. The next download resumes it.
+/// all that the build `name` picks loads from. The next download resumes it.
 pub fn is_model_partial(name: &str) -> Result<bool> {
     let dir = model_path(name)?;
     let has_any = std::fs::read_dir(&dir).is_ok_and(|mut d| d.next().is_some());
-    Ok(has_any && !model_type(name)?.has_files(&dir))
+    Ok(has_any && !is_model_downloaded(name)?)
 }
 
 /// Whether the model is loaded in this process.
@@ -240,8 +254,10 @@ pub fn is_model_in_use(name: &str) -> Result<bool> {
     )?))
 }
 
-/// Deletes the model's folder, a partial download included. Returns whether
-/// there was one. Refuses while the model is loaded in this process.
+/// Deletes the model's folder, a partial download included, or, for a name
+/// that picks a build (`-gguf`, `-full`), only that build's weights. Returns
+/// whether there was anything to delete. Refuses while the model is loaded in
+/// this process.
 pub fn delete_model(name: &str) -> Result<bool> {
     let dir = model_path(name)?;
     if is_model_in_use(name)? {
@@ -250,8 +266,25 @@ pub fn delete_model(name: &str) -> Result<bool> {
     if !dir.exists() {
         return Ok(false);
     }
-    std::fs::remove_dir_all(&dir)?;
-    Ok(true)
+    let (_, named) =
+        ModelType::parse_name(name).ok_or_else(|| anyhow!("Unknown model: '{name}'"))?;
+    if named == WeightsBuild::Auto {
+        std::fs::remove_dir_all(&dir)?;
+        return Ok(true);
+    }
+    // One build's weights; the config and tokenizer stay for the other.
+    let mut deleted = false;
+    for entry in std::fs::read_dir(&dir)?.flatten() {
+        let file = entry.file_name().to_string_lossy().into_owned();
+        let is_gguf = file.starts_with(kjarni_transformers::models::GGUF_FILE);
+        let is_full = file.starts_with("model.safetensors")
+            || file.starts_with("model-") && file.contains(".safetensors");
+        if (named == WeightsBuild::Gguf && is_gguf) || (named == WeightsBuild::Full && is_full) {
+            std::fs::remove_file(entry.path())?;
+            deleted = true;
+        }
+    }
+    Ok(deleted)
 }
 
 /// Whether `folder` holds everything the model loads from, as a download
@@ -355,7 +388,7 @@ mod tests {
             &WeightsFormat::SafeTensors,
             true,
             Path::new("/cache/minilm"),
-            90,
+            90_000_000,
         );
         assert_eq!(
             banner,

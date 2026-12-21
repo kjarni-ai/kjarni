@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797683483382,
+  "lastUpdate": 1797895775713,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11412,6 +11412,54 @@ window.BENCHMARK_DATA = {
             "value": 21.16,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 1.014"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "27b1c420ab85ab94979a4d6cdf806f9c2f00ac5a",
+          "message": "Run every test with one command, against committed golden values (#431)\n\n* Run every test with one command, against committed golden values\n\nTests no longer look for models in local folders or read environment\nvariables. Each downloads what it needs at a pinned revision and compares\nagainst golden values committed in tests/golden (PyTorch, written by\nscripts/references/make.py) or crates/kjarni/tests/parity (llama.cpp). A\nmissing model or golden file fails the test instead of skipping it.\n\n- ./test-everything.sh runs everything with nothing to set up; the fixture,\n  reference and model-download stages are gone.\n- scripts/test_report.py writes .test-logs/report.md: every registry decoder\n  on CPU and GPU in float32 and GGUF, or why it was not tested, what this\n  machine cannot run, and failures. Any other skip fails the run.\n- The decoder parity test decides float32 by the machine's memory, and runs\n  mixture-of-experts GGUFs on the GPU with the experts on the CPU.\n- --publish pushes the report to the test-results branch, and with\n  --coverage the gaps to the coverage branch; scripts/nightly has the\n  script and a systemd timer for it.\n- Binding suites skip heavy tests only when CI is set.\n- TESTING.md: how tests are organised, how to add one, and where each\n  golden file comes from.\n\n* test-everything.sh: limit build jobs by memory, no LTO under coverage\n\nA coverage run started 24 fat-LTO release links at once, about 5 GB each,\nand ran a 64 GB machine out of memory.\n\n* Chat templates: fix the date that templates print\n\nGranite, Llama 3.2 and SmolLM3 put today's date in the system prompt, so\nthe sweep failed on any day but the one the reference was made. The\nreference script gives transformers a fixed date and records it, and the\ntest gives Kjarni's templates the same through JinjaChatTemplate::at.\n\n* Qwen 3.5 tests: read the template and image settings from Qwen's repo\n\nThe registry download has neither chat_template.jinja nor\npreprocessor_config.json, so the image and template tests found no file.\nThey read them from Qwen/Qwen3.5-0.8B, pinned to one commit.\n\n* Encoder parity: name each registry model rather than its cache folder\n\nbge-m3 now downloads from kjarni-ai/bge-m3, so the folder BAAI_bge-m3\nnamed no registry model. The reference file keeps the repo name it read;\nthe test gives the model type beside it.\n\n* GPU FFN parity: realistic weights and a fixed seed\n\nThe weights (i+j)*0.01 made outputs the difference of sums near 2e6, so\nf32 rounding in the GPU's summation order (7.8e-3, about 4e-9 of the\nterms) broke the 1e-4 relative tolerance on outputs near zero for some\nrandom inputs. With weights the size a trained layer has and a seeded\ninput, the worst gap over 300 seeds is 2% of the same tolerance.\n\n* Agent: a fixed date for the prompt, and the reply when the real-model test fails\n\nAgentConfig::date sets the date the system prompt gives (today's when\nNone), so a test that expects one greedy reply gets the same prompt on\nevery day. The real-model test pins it and prints the model's reply\nbeside the tool calls when it fails.\n\n* test-everything.sh: give the C++ and Go suites an hour under --coverage\n\nThey pass in 2 and 1 minutes on a release build, but under --coverage\nthey load the instrumented library and hit their 10-minute limits, the\nGo memory test (620 batches) and the C++ wrapper test both. The limit\nstays 600 s otherwise; CMake takes it as KJARNI_TEST_TIMEOUT.\n\n* encoder_benchmark: drop an unused import\n\n* Test-model cache: safe when tests fetch the same file in parallel\n\nTests downloading the same file wrote one <file>.part and the first to\nfinish renamed it away, so the rest failed with \"No such file or\ndirectory\"; on a cold CI cache two of the three kjq tests failed that\nway. Each download and each folder is now built under a name of its\nown and renamed into place. golden_downloads races eight threads on a\ncold file and folder.\n\n* Test report: right commit, failures under --nocapture, no false skips; keep each run\n\n- The report gave the commit checked out when it was written; the run\n  now records its commit when it starts.\n- cargo's \"test x ... FAILED\" is split by --nocapture output, so failed\n  tests went uncounted; they are read from cargo's failures list.\n- dotnet's \"Skipped: 0\" tally counted as a skip.\n- Coverage leaves out the standard library and code generated under\n  target/, which put the total at 31% when Kjarni's code is at 86%.\n- --coverage runs put the coverage section in report.md, and every run\n  keeps its report, results and coverage under .test-logs/runs/, so a\n  later run of a few stages never replaces a full run's report.\n\n* TESTING and CONTRIBUTING: which tests a contributor runs, and which only the nightly does\n\ncargo test --workspace (what CI runs, small models only) before a pull\nrequest, plus the ignored tests of the area changed; the nightly runs\nevery model. A large-model test is #[ignore = \"downloads <model>\"] and\ndownloads when run, never skips.\n\n* TESTING: the nightly downloads well over 100 GB",
+          "timestamp": "2026-12-21T23:03:20Z",
+          "tree_id": "b7d47a514ff8c5697b350f795e820d7a5412cda6",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/27b1c420ab85ab94979a4d6cdf806f9c2f00ac5a"
+        },
+        "date": 1797895775146,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 504.13,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.08,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.994"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 468.18,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.06,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.008"
           }
         ]
       }

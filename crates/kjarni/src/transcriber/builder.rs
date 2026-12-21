@@ -24,6 +24,8 @@ pub struct TranscriberBuilder {
     word_timestamps: bool,
     speakers: bool,
     max_speakers: Option<usize>,
+    num_speakers: Option<usize>,
+    known_voices: Vec<super::KnownVoice>,
     prompt: Option<String>,
     carry_prompt: bool,
     max_tokens_per_chunk: usize,
@@ -47,6 +49,8 @@ impl TranscriberBuilder {
             word_timestamps: false,
             speakers: false,
             max_speakers: None,
+            num_speakers: None,
+            known_voices: Vec::new(),
             prompt: None,
             carry_prompt: false,
             max_tokens_per_chunk: 448,
@@ -142,6 +146,32 @@ impl TranscriberBuilder {
     /// apart 8 voices at most, so `n` above 8 changes nothing.
     pub fn max_speakers(mut self, n: usize) -> Self {
         self.max_speakers = Some(n);
+        self
+    }
+
+    /// Exactly `n` speakers, for a recording known to have that many. With
+    /// too many voices heard, the `n` heard longest are kept, as
+    /// [`max_speakers`](Self::max_speakers) does; with too few, each voice's
+    /// speech is cut into 1.5 s windows, told apart by their
+    /// [`SpeakerVoice`](super::SpeakerVoice) embeddings and split until
+    /// there are `n`. Any `n` works, past the 8 the diarizer tells apart
+    /// itself. A speaker who is never heard alone for 1.5 s cannot be split
+    /// off, so a transcript may still name fewer. Needs
+    /// [`speakers`](Self::speakers), in place of `max_speakers`. Live
+    /// transcription takes `n` as the most speakers.
+    pub fn num_speakers(mut self, n: usize) -> Self {
+        self.num_speakers = Some(n);
+        self
+    }
+
+    /// Voices to recognise: each speaker whose voice is like one of these,
+    /// above [`SAME_SPEAKER_THRESHOLD`](super::SAME_SPEAKER_THRESHOLD), gets
+    /// its name in [`SpeakerVoice::name`](super::SpeakerVoice::name), the
+    /// most alike first and each name once. Embeddings come from an earlier
+    /// transcript's [`voices`](super::TranscriptionResult::voices). Needs
+    /// [`speakers`](Self::speakers).
+    pub fn known_voices(mut self, voices: Vec<super::KnownVoice>) -> Self {
+        self.known_voices = voices;
         self
     }
 
@@ -247,6 +277,13 @@ impl TranscriberBuilder {
         validation::validate_config(self.language.as_deref(), self.max_tokens_per_chunk)?;
         super::model::check_settings(kind, self.language.as_deref(), self.task)?;
         validation::validate_speakers(self.speakers, self.max_speakers)?;
+        validation::validate_num_speakers(self.speakers, self.max_speakers, self.num_speakers)?;
+        validation::validate_known_voices(&self.known_voices)?;
+        if !self.known_voices.is_empty() && !self.speakers {
+            return Err(TranscriberError::InvalidConfig(
+                "known_voices needs speakers turned on".into(),
+            ));
+        }
         if self.prompt.is_some() && kind == ModelKind::Kyutai {
             return Err(TranscriberError::InvalidConfig(
                 "Kyutai takes no prompt; use a Whisper or Qwen3-ASR model to give one".into(),
@@ -326,7 +363,7 @@ impl TranscriberBuilder {
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
         model.check(self.language.as_deref(), self.task)?;
         let diarizer = if self.speakers {
-            Some(super::speakers::Diarizer::load(self.quiet).await?.model)
+            Some(super::speakers::Diarizer::load(self.quiet).await?)
         } else {
             None
         };
@@ -337,7 +374,7 @@ impl TranscriberBuilder {
         };
 
         let carry_prompt = self.carry_prompt;
-        Ok(Transcriber::new(
+        Transcriber::new(
             model,
             model_name,
             self.language,
@@ -353,7 +390,9 @@ impl TranscriberBuilder {
             self.progress_callback,
         )
         .with_carry_prompt(carry_prompt)
-        .with_aligner(aligner.as_ref()))
+        .with_aligner(aligner.as_ref())
+        .with_num_speakers(self.num_speakers)?
+        .with_known_voices(self.known_voices)
     }
 }
 

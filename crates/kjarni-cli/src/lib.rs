@@ -659,6 +659,20 @@ pub enum Commands {
         #[arg(long, value_name = "N")]
         max_speakers: Option<usize>,
 
+        /// Exactly this many speakers, for a recording known to have that
+        /// many: fewer voices are kept as --max-speakers does, and when the
+        /// diarizer hears too few, voices are told apart by their sound and
+        /// split, past its 8 too. Turns on --speakers.
+        #[arg(long, value_name = "N", conflicts_with = "max_speakers")]
+        num_speakers: Option<usize>,
+
+        /// Name speakers after known voices: a JSON file of
+        /// `[{"name": ..., "embedding": [...]}]`, or an earlier
+        /// `--format json` transcript with names filled in under "voices".
+        /// Turns on --speakers.
+        #[arg(long, value_name = "FILE")]
+        known_voices: Option<String>,
+
         /// Names, places and terms to expect, spelled as they should be
         /// written, such as "Dr. Okafor went over the Kubernetes rollout."
         /// Whisper reads it as if it were said before the recording; Qwen3-ASR
@@ -672,7 +686,9 @@ pub enum Commands {
         #[arg(long, requires = "prompt")]
         carry_prompt: bool,
 
-        /// Output format: text, srt, vtt
+        /// Output format: text, srt, vtt or json (with --speakers, json has
+        /// each speaker's voice embedding, to recognise them in another
+        /// recording)
         #[arg(short, long, default_value = "text")]
         format: String,
 

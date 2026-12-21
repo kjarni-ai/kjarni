@@ -414,6 +414,7 @@ mod tests {
             segments: Vec::new(),
             language: "en".into(),
             duration_secs: 4.5,
+            voices: Vec::new(),
         };
         assert_eq!(
             result.to_srt(),
@@ -429,6 +430,7 @@ mod tests {
             segments: Vec::new(),
             language: "en".into(),
             duration_secs: 1.0,
+            voices: Vec::new(),
         };
         assert_eq!(empty.to_srt(), "");
         assert_eq!(empty.to_vtt(), "WEBVTT\n\n");

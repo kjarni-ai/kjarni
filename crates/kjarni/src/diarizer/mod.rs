@@ -132,6 +132,7 @@ impl Diarizer {
         }
         Ok(Diarizer {
             model: self.model.clone(),
+            encoder: self.encoder.clone(),
             max_speakers: n,
         })
     }

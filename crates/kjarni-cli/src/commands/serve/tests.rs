@@ -615,6 +615,7 @@ mod audio_files {
             ],
             language: "en".into(),
             duration_secs: 3726.0,
+            voices: Vec::new(),
         }
     }
 
@@ -659,6 +660,7 @@ mod audio_files {
             ],
             language: "en".into(),
             duration_secs: 20.0,
+            voices: Vec::new(),
         };
         assert_eq!(
             srt(&long),

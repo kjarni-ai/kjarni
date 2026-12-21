@@ -346,6 +346,7 @@ unsafe fn format_transcription(
                 segments,
                 language: String::new(),
                 duration_secs: t.duration_secs,
+                voices: Vec::new(),
             };
             *out = crate::owned_c_string(&format(&result));
             KjarniErrorCode::Ok
@@ -905,6 +906,7 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 2.0,
+            voices: Vec::new(),
         };
         let c = KjarniTranscription::from_result(result);
         unsafe {
@@ -1131,6 +1133,7 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 3.0,
+            voices: Vec::new(),
         };
         let t = KjarniTranscription::from_result(result);
         unsafe {
@@ -1165,6 +1168,7 @@ mod tests {
             }],
             language: "en".into(),
             duration_secs: 1.0,
+            voices: Vec::new(),
         });
         assert!(t.words.is_null());
         assert_eq!(t.words_len, 0);

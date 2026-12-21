@@ -360,6 +360,26 @@ namespace Kjarni
         }
 
         /// <summary>
+        /// The 0.9.4 signature, for programs built against it. Every argument is required here, so a
+        /// call that leaves any out uses the constructor above.
+        /// </summary>
+        public Transcriber(
+            string? model,
+            string? language,
+            bool translate,
+            string device,
+            bool quiet,
+            string? modelPath,
+            bool wordTimestamps,
+            bool speakers,
+            string? prompt,
+            int maxSpeakers)
+            : this(model, language, translate, device, quiet, modelPath, wordTimestamps, speakers, prompt,
+                   maxSpeakers, 0, null)
+        {
+        }
+
+        /// <summary>
         /// Transcribe a wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba or mkv file.
         /// </summary>
         public Transcript TranscribeFile(string path)

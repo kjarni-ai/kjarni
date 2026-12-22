@@ -384,6 +384,7 @@ mod tests {
             ModelArchitecture::Bart,
             ModelArchitecture::Whisper,
             ModelArchitecture::Qwen3Asr,
+            ModelArchitecture::ParakeetTdt,
             ModelArchitecture::KyutaiStt,
             ModelArchitecture::NemotronDiarization,
             ModelArchitecture::SileroVad,
@@ -409,6 +410,7 @@ mod tests {
                 | ModelArchitecture::Marian
                 | ModelArchitecture::Whisper
                 | ModelArchitecture::Qwen3Asr
+                | ModelArchitecture::ParakeetTdt
                 | ModelArchitecture::KyutaiStt
                 | ModelArchitecture::NemotronDiarization
                 | ModelArchitecture::SileroVad

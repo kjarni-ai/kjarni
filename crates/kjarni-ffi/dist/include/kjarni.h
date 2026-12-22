@@ -3433,7 +3433,8 @@ void kjarni_transcription_free(struct KjarniTranscription transcription);
 /**
  * Format a whole transcription as SubRip (`.srt`) subtitle text.
  *
- * Uses its segments, as `kjarni_transcription_to_srt` does. A transcription
+ * Uses its segments, as `kjarni_transcription_to_srt` does, and labels a
+ * speaker whose entry in `voices` has a `name` with it, `Host: `. A transcription
  * with no segments but some text becomes one cue from 0 to `duration_secs`
  * (0 when the duration is negative or not finite); one with no text gives an
  * empty string.
@@ -3453,7 +3454,8 @@ enum KjarniErrorCode kjarni_transcription_srt(const struct KjarniTranscription *
 /**
  * Format a whole transcription as WebVTT (`.vtt`) subtitle text.
  *
- * Uses its segments, as `kjarni_transcription_to_vtt` does. A transcription
+ * Uses its segments, as `kjarni_transcription_to_vtt` does, and puts the
+ * `name` of a speaker's entry in `voices` in its voice span, `<v Host>`. A transcription
  * with no segments but some text becomes one cue from 0 to `duration_secs`
  * (0 when the duration is negative or not finite); one with no text gives
  * just the `WEBVTT` header.

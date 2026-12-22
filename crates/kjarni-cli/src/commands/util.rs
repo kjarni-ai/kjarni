@@ -433,7 +433,7 @@ pub(crate) fn context_report(
     }
     if let Some(fits) = size.fits {
         lines.push(ContextLine::Warning(format!(
-            "--context {tokens} may not fit in free GPU memory: about {} tokens do.",
+            "--context {tokens} may not fit in free memory: about {} tokens do.",
             thousands(fits)
         )));
     }
@@ -599,23 +599,10 @@ fn safetensors_parts(path: &Path) -> Option<WeightParts> {
     Some(parts)
 }
 
-/// Free VRAM in bytes, or `None` when it cannot be determined.
+/// Free GPU memory in bytes, or `None` when it cannot be read; see
+/// [`kjarni::context::free_vram_bytes`].
 pub(crate) fn free_vram_bytes() -> Option<u64> {
-    let out = std::process::Command::new("nvidia-smi")
-        .args(["--query-gpu=memory.free", "--format=csv,noheader,nounits"])
-        .output()
-        .ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    // One line per GPU; the first is the one wgpu picks by default.
-    let mib: u64 = String::from_utf8_lossy(&out.stdout)
-        .lines()
-        .next()?
-        .trim()
-        .parse()
-        .ok()?;
-    Some(mib * 1_048_576)
+    kjarni::context::free_vram_bytes()
 }
 
 #[cfg(test)]
@@ -695,7 +682,7 @@ mod tests {
                 Some(65_536)
             )[1],
             ContextLine::Warning(
-                "--context 65,536 may not fit in free GPU memory: about 9,600 tokens do.".into()
+                "--context 65,536 may not fit in free memory: about 9,600 tokens do.".into()
             )
         );
         assert_eq!(thousands(0), "0");

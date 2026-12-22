@@ -356,7 +356,7 @@ pub enum Commands {
         /// Text, or a file of it. Reads stdin if empty.
         input: Vec<String>,
 
-        /// Write a .wav (or raw 16-bit .pcm) file instead of playing
+        /// Write a file instead of playing: .wav, .flac, .opus (or .ogg), .mp3, or raw 16-bit .pcm
         #[arg(short, long, value_name = "FILE")]
         output: Option<String>,
 
@@ -644,7 +644,7 @@ pub enum Commands {
         /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
         file: String,
 
-        /// Model to use (whisper-small, whisper-large-v3-turbo, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b)
+        /// Model to use (whisper-small, whisper-large-v3-turbo, whisper-large-v3, qwen3-asr-0.6b, qwen3-asr-1.7b, parakeet-tdt-0.6b-v3)
         #[arg(short, long, default_value = "whisper-small")]
         model: String,
 

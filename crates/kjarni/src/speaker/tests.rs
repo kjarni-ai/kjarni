@@ -485,3 +485,31 @@ async fn tiny_speaker_on_the_gpu_speaks_as_on_the_cpu() {
         .unwrap();
     assert_eq!(spoken.samples.len(), first.len());
 }
+
+#[tokio::test]
+async fn speech_is_written_in_the_format_its_file_name_says() {
+    use super::types::AudioFormat;
+    let speech = tiny_speaker()
+        .await
+        .speak_phonemes("həlˈO wˈɜɹld.", &SpeakOptions::default())
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let magic: [(&str, &[u8]); 6] = [
+        ("a.wav", b"RIFF"),
+        ("a.flac", b"fLaC"),
+        ("a.opus", b"OggS"),
+        ("a.OGG", b"OggS"),
+        ("a.mp3", b"\xff"),
+        ("a.audio", b"RIFF"),
+    ];
+    for (name, start) in magic {
+        let path = dir.path().join(name);
+        speech.write(&path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(start), "{name}: {:02x?}", &bytes[..4]);
+    }
+    let pcm = dir.path().join("a.pcm");
+    speech.write(&pcm).unwrap();
+    assert_eq!(std::fs::read(&pcm).unwrap(), speech.to_pcm16());
+    assert_eq!(speech.encode(AudioFormat::Wav).unwrap(), speech.to_wav());
+}

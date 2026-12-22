@@ -18,6 +18,8 @@ pub mod kyutai_stt;
 pub mod mistral;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod nemotron_diarization;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod parakeet;
 pub mod phi;
 pub mod qwen;
 pub mod qwen3_5;

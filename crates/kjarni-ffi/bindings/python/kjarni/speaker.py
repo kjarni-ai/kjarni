@@ -76,6 +76,11 @@ _lib.kjarni_audio_free.argtypes = [KjarniAudio]
 _lib.kjarni_audio_to_wav.restype = c_int
 _lib.kjarni_audio_to_wav.argtypes = [
     POINTER(KjarniAudio), POINTER(ctypes.c_uint8), c_size_t, POINTER(c_size_t)]
+_lib.kjarni_audio_encode.restype = c_int
+_lib.kjarni_audio_encode.argtypes = [
+    POINTER(KjarniAudio), ctypes.c_char_p, POINTER(ctypes.c_uint8), c_size_t, POINTER(c_size_t)]
+_lib.kjarni_audio_write.restype = c_int
+_lib.kjarni_audio_write.argtypes = [POINTER(KjarniAudio), ctypes.c_char_p]
 
 
 def _samples(ptr, length: int) -> "array.array":
@@ -102,20 +107,36 @@ class Speech:
         """Length in seconds."""
         return len(self.samples) / self.sample_rate if self.sample_rate else 0.0
 
+    def _audio(self) -> KjarniAudio:
+        address, length = self.samples.buffer_info()
+        return KjarniAudio(ctypes.cast(address, POINTER(c_float)), length, self.sample_rate)
+
     def to_wav(self) -> bytes:
         """The audio as a mono 16-bit PCM WAV file."""
-        address, length = self.samples.buffer_info()
-        audio = KjarniAudio(ctypes.cast(address, POINTER(c_float)), length, self.sample_rate)
+        audio = self._audio()
         size = c_size_t()
         check_error(_lib.kjarni_audio_to_wav(byref(audio), None, 0, byref(size)))
         out = (ctypes.c_uint8 * size.value)()
         check_error(_lib.kjarni_audio_to_wav(byref(audio), out, size.value, byref(size)))
         return bytes(out)
 
+    def encode(self, format: str = "wav") -> bytes:
+        """The audio as a file in `format`: ``"wav"`` (16-bit), ``"wav-float"``,
+        ``"pcm"`` (16-bit, no header), ``"flac"``, ``"opus"`` (in Ogg) or ``"mp3"``."""
+        audio = self._audio()
+        name = format.encode("utf-8")
+        size = c_size_t()
+        check_error(_lib.kjarni_audio_encode(byref(audio), name, None, 0, byref(size)))
+        out = (ctypes.c_uint8 * size.value)()
+        check_error(_lib.kjarni_audio_encode(byref(audio), name, out, size.value, byref(size)))
+        return bytes(out)
+
     def save(self, path: Union[str, os.PathLike]) -> None:
-        """Write the audio to `path` as a mono 16-bit PCM WAV file."""
-        with open(path, "wb") as f:
-            f.write(self.to_wav())
+        """Write the audio to `path` in the format its extension names (``.wav``,
+        ``.flac``, ``.opus`` or ``.ogg``, ``.mp3``, ``.pcm``), and as a 16-bit
+        WAV for any other extension."""
+        audio = self._audio()
+        check_error(_lib.kjarni_audio_write(byref(audio), os.fsencode(path)))
 
     def __len__(self) -> int:
         return len(self.samples)

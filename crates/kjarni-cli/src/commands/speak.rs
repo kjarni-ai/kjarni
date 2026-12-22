@@ -1,7 +1,7 @@
 //! Text to speech with Kokoro.
 
 use anyhow::{Result, anyhow};
-use kjarni::speaker::{SpeakOptions, Speaker, SpokenWord};
+use kjarni::speaker::{AudioFormat, SpeakOptions, Speaker, SpokenWord};
 
 pub struct SpeakArgs<'a> {
     pub input: &'a [String],
@@ -22,9 +22,7 @@ pub struct SpeakArgs<'a> {
 }
 
 pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
-    if let Some(path) = args.output {
-        check_output(path)?;
-    }
+    let format = args.output.map(output_format).transpose()?;
     let mut builder = match args.model_path {
         Some(path) => Speaker::builder("").model_path(path),
         None => Speaker::builder(args.model),
@@ -72,12 +70,8 @@ pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
         std::fs::write(words_path, words_json(&timed.words)?)?;
         match args.output {
             Some(path) => {
-                let bytes = if path.to_ascii_lowercase().ends_with(".pcm") {
-                    timed.speech.to_pcm16()
-                } else {
-                    timed.speech.to_wav()
-                };
-                std::fs::write(path, bytes)?;
+                let format = format.unwrap_or(AudioFormat::Wav);
+                std::fs::write(path, timed.speech.encode(format)?)?;
             }
             None => {
                 let mut player = crate::commands::play::Player::open(speaker.sample_rate())?;
@@ -102,12 +96,8 @@ pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
             } else {
                 speaker.speak_with(&text, &options)?
             };
-            let bytes = if path.to_ascii_lowercase().ends_with(".pcm") {
-                speech.to_pcm16()
-            } else {
-                speech.to_wav()
-            };
-            std::fs::write(path, bytes)?;
+            let format = format.unwrap_or(AudioFormat::Wav);
+            std::fs::write(path, speech.encode(format)?)?;
             if !args.quiet {
                 eprintln!("{:.1} s of speech written to {path}", speech.duration());
             }
@@ -127,17 +117,14 @@ pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Audio is written as WAV, or as raw 16-bit PCM for `.pcm`.
-fn check_output(path: &str) -> Result<()> {
-    let lower = path.to_ascii_lowercase();
-    if lower.ends_with(".wav") || lower.ends_with(".pcm") {
-        Ok(())
-    } else {
-        Err(anyhow!(
-            "Kjarni writes speech as .wav or .pcm (16-bit, 24 kHz, mono), not '{path}'. \
-             MP3, Opus and FLAC come with kjarni-ai/kjarni#445."
-        ))
-    }
+/// The format the output's extension names, checked before the model loads.
+fn output_format(path: &str) -> Result<AudioFormat> {
+    AudioFormat::from_path(path).ok_or_else(|| {
+        anyhow!(
+            "Kjarni writes speech as .wav, .flac, .opus (or .ogg), .mp3 or raw 16-bit .pcm, \
+             not '{path}'."
+        )
+    })
 }
 
 /// Each spoken token as `{"text", "phonemes", "start", "end"}`, times in
@@ -178,11 +165,14 @@ mod tests {
     }
 
     #[test]
-    fn writes_wav_and_pcm_only() {
-        assert!(check_output("out.wav").is_ok());
-        assert!(check_output("OUT.WAV").is_ok());
-        assert!(check_output("raw.pcm").is_ok());
-        let err = check_output("out.mp3").unwrap_err().to_string();
-        assert!(err.contains("#445"), "{err}");
+    fn the_extension_picks_the_format() {
+        assert_eq!(output_format("out.wav").unwrap(), AudioFormat::Wav);
+        assert_eq!(output_format("OUT.WAV").unwrap(), AudioFormat::Wav);
+        assert_eq!(output_format("raw.pcm").unwrap(), AudioFormat::Pcm);
+        assert_eq!(output_format("a.flac").unwrap(), AudioFormat::Flac);
+        assert_eq!(output_format("a.opus").unwrap(), AudioFormat::Opus);
+        assert_eq!(output_format("a.mp3").unwrap(), AudioFormat::Mp3);
+        let err = output_format("out.m4a").unwrap_err().to_string();
+        assert!(err.contains(".mp3"), "{err}");
     }
 }

@@ -151,7 +151,7 @@ mod tests {
         let p = pick(machine(32, Some(12)), false, true);
         assert_eq!((p.model, p.gpu), ("qwen3.5-4b", false));
         assert_eq!(p.because, "32 GB of memory");
-        // --gpu where nvidia-smi can't tell, such as an AMD card.
+        // --gpu where free GPU memory cannot be read.
         let p = pick(machine(32, None), true, false);
         assert_eq!((p.model, p.gpu), ("qwen3.5-2b", true));
     }

@@ -5,6 +5,7 @@ use std::path::Path;
 use thiserror::Error;
 
 use crate::common::KjarniError;
+pub use kjarni_transformers::audio::AudioFormat;
 
 /// Errors that can occur during text to speech.
 #[derive(Debug, Error)]
@@ -90,6 +91,24 @@ impl Speech {
     /// Writes a 16-bit PCM WAV file.
     pub fn write_wav(&self, path: impl AsRef<Path>) -> SpeakerResult<()> {
         Ok(std::fs::write(path, self.to_wav())?)
+    }
+
+    /// The audio as a file in `format`: WAV, raw PCM, FLAC, Opus or MP3.
+    pub fn encode(&self, format: AudioFormat) -> SpeakerResult<Vec<u8>> {
+        Ok(kjarni_transformers::audio::encode_audio(
+            &self.samples,
+            self.sample_rate,
+            format,
+        )?)
+    }
+
+    /// Writes the audio in the format the path's extension names (`.wav`,
+    /// `.pcm`, `.flac`, `.opus` or `.ogg`, `.mp3`), and as a 16-bit WAV for any
+    /// other extension.
+    pub fn write(&self, path: impl AsRef<Path>) -> SpeakerResult<()> {
+        let path = path.as_ref();
+        let format = AudioFormat::from_path(path).unwrap_or(AudioFormat::Wav);
+        Ok(std::fs::write(path, self.encode(format)?)?)
     }
 }
 

@@ -29,7 +29,9 @@ mod types;
 pub use builder::SpeakerBuilder;
 pub use model::{Speaker, SpeechStream};
 pub use text::MAX_PHONEMES;
-pub use types::{SpeakOptions, SpeakerError, SpeakerResult, Speech, SpokenWord, TimedSpeech};
+pub use types::{
+    AudioFormat, SpeakOptions, SpeakerError, SpeakerResult, Speech, SpokenWord, TimedSpeech,
+};
 
 /// The model a Speaker loads when none is named.
 pub const DEFAULT_MODEL: &str = "kokoro-82m";

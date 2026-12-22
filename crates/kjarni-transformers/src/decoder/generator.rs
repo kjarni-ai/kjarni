@@ -28,6 +28,18 @@ enum Proposal {
     Mtp,
 }
 
+/// How long a prompt took to process: the tokens processed, not counting
+/// those a prefix cache already held, and the seconds that took.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PrefillTiming {
+    pub tokens: usize,
+    pub seconds: f64,
+}
+
+/// Called with each prompt's [`PrefillTiming`]; see
+/// [`DecoderGenerator::observe_prefill`].
+pub type PrefillObserver = Arc<dyn Fn(PrefillTiming) + Send + Sync>;
+
 pub struct DecoderGenerator {
     pub model: Arc<dyn DecoderLanguageModel + Send + Sync>,
     backend: AnyDecoderBackend,
@@ -39,6 +51,7 @@ pub struct DecoderGenerator {
     prefix: Option<Arc<tokio::sync::Mutex<crate::cache::PrefixCache>>>,
     /// The vocabulary prepared for constrained decoding, built on first use.
     constraints: std::sync::Mutex<Option<Arc<ConstraintCompiler>>>,
+    prefill_observer: Option<PrefillObserver>,
 }
 
 impl DecoderGenerator {
@@ -67,7 +80,15 @@ impl DecoderGenerator {
             draft: None,
             prefix: None,
             constraints: std::sync::Mutex::new(None),
+            prefill_observer: None,
         })
+    }
+
+    /// Calls `observer` with how long each prompt took to process, on the
+    /// plain decoding path; speculative decoding processes its prompts
+    /// differently and does not report them.
+    pub fn observe_prefill(&mut self, observer: PrefillObserver) {
+        self.prefill_observer = Some(observer);
     }
 
     /// Keeps one KV cache alive across calls so a shared prompt prefix is
@@ -306,6 +327,7 @@ impl DecoderGenerator {
         };
 
         let (tx, rx) = tokio::sync::mpsc::channel(32);
+        let observer = self.prefill_observer.clone();
 
         tokio::task::spawn_blocking(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
@@ -374,6 +396,7 @@ impl DecoderGenerator {
                                 cancellation,
                                 Some(&mut guard),
                                 constrained,
+                                observer,
                             )
                             .await
                         }
@@ -387,6 +410,7 @@ impl DecoderGenerator {
                                 cancellation,
                                 None,
                                 constrained,
+                                observer,
                             )
                             .await
                         }
@@ -452,6 +476,7 @@ pub async fn run_generation_loop_with_cache(
         cancellation,
         prefix,
         constrained,
+        None,
     )
     .await
 }
@@ -466,6 +491,7 @@ async fn generation_loop(
     cancellation: Option<CancellationToken>,
     mut prefix: Option<&mut crate::cache::PrefixCache>,
     mut constrained: Option<ConstrainedOutput>,
+    observer: Option<PrefillObserver>,
 ) -> Result<()> {
     let prompt_len = input_tokens.len();
 
@@ -539,6 +565,7 @@ async fn generation_loop(
             to_prefill.len()
         );
     }
+    let prefill_start = crate::utils::time::Instant::now();
     let tokens_array = Array2::from_shape_vec((1, to_prefill.len()), to_prefill.to_vec())
         .map_err(|e| anyhow!("failed to create token array: {}", e))?;
 
@@ -557,6 +584,12 @@ async fn generation_loop(
     }
 
     stats.end_prefill();
+    if let Some(observe) = &observer {
+        observe(PrefillTiming {
+            tokens: to_prefill.len(),
+            seconds: prefill_start.elapsed().as_secs_f64(),
+        });
+    }
 
     let tokenizer = model.tokenizer();
 

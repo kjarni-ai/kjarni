@@ -1184,7 +1184,7 @@ typedef struct KjarniSummarizerConfig {
 typedef struct KjarniTranscriberConfig {
   enum KjarniDevice device;
   /**
-   * Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b".
+   * Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr", "qwen3-asr-0.6b" or "parakeet-tdt-0.6b-v3".
    */
   const char *model_name;
   /**

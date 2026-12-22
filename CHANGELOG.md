@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **Parakeet TDT 0.6B v3: fast speech to text in 25 European languages**
+  (#373). NVIDIA's model (CC-BY-4.0) transcribes English, Czech, German,
+  French, Spanish, Polish and 19 more, with punctuation and capitals, and
+  times every word by the frame it is heard in. `kjarni transcribe talk.mp3
+  -m parakeet` and `Transcriber::builder("parakeet-tdt-0.6b-v3")` take it, and
+  so do the server and every binding, for files, streams, live audio and
+  speakers. On the CPU it transcribed five minutes of a meeting in 18 s,
+  where Whisper large-v3-turbo took 91 s on the same machine. Its features,
+  encoder and every decoding step match transformers' `ParakeetForTDT`
+  (encoder to 3.3e-6). It hears the language itself; `language` names the
+  transcript's and refuses one it does not know, and it takes no prompt and
+  does not translate. CPU only for now.
+
+- **Opus-MT splits text as MarianTokenizer does** (#382). The `tokenizer.json`
+  files of opus-mt-es-en, en-fr, fr-en and zh-en were rebuilt with the
+  current Marian builder, as en-de and de-en already were, so text such as
+  German names or "$3" no longer picks pieces only the target language
+  uses. A copy downloaded before is recognised by its hash and fetched again
+  on first use. `published_opus_mt_tokenizers_match_transformers` checks
+  every pair's downloaded file against `MarianTokenizer` on text in both
+  languages.
+
+- **The default context uses this machine's prompt speed and memory**
+  (#240). The first prompt of 512 tokens or more a model processes is timed,
+  and its speed is kept in `prompt-speed.json` in the cache folder, by model,
+  device and weight size; from then on the default context comes from it
+  instead of an estimate measured on one machine. On an i7-13700, Qwen2.5
+  0.5B processed 659 prompt tokens a second, which took its default from
+  18,432 tokens to its full 32,768. Free memory is read without the caller
+  giving it: on the CPU the RAM available before the weights load, so a
+  `--context` too large for the machine is warned about as on the GPU; on
+  AMD GPUs under Linux from the driver's counters; on Windows from DXGI for
+  any GPU; on macOS the shared memory. `DecoderGenerator::observe_prefill`
+  reports each prompt's processing time.
+
 - **Speech is written as FLAC, Opus and MP3 as well as WAV** (#445).
   `kjarni speak -o` picks the format from the extension (`.wav`, `.flac`,
   `.opus` or `.ogg`, `.mp3`, `.pcm`), `/v1/audio/speech` takes

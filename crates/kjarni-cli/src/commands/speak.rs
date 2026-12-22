@@ -1,11 +1,12 @@
 //! Text to speech with Kokoro.
 
 use anyhow::{Result, anyhow};
-use kjarni::speaker::{SpeakOptions, Speaker};
+use kjarni::speaker::{SpeakOptions, Speaker, SpokenWord};
 
 pub struct SpeakArgs<'a> {
     pub input: &'a [String],
     pub output: Option<&'a str>,
+    pub words: Option<&'a str>,
     pub voice: &'a str,
     pub speed: f32,
     pub model: &'a str,
@@ -66,6 +67,34 @@ pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
         return Ok(());
     }
 
+    if let Some(words_path) = args.words {
+        let timed = speaker.speak_timed(&text, &options)?;
+        std::fs::write(words_path, words_json(&timed.words)?)?;
+        match args.output {
+            Some(path) => {
+                let bytes = if path.to_ascii_lowercase().ends_with(".pcm") {
+                    timed.speech.to_pcm16()
+                } else {
+                    timed.speech.to_wav()
+                };
+                std::fs::write(path, bytes)?;
+            }
+            None => {
+                let mut player = crate::commands::play::Player::open(speaker.sample_rate())?;
+                player.play(timed.speech.samples.clone())?;
+                player.finish()?;
+            }
+        }
+        if !args.quiet {
+            eprintln!(
+                "{:.1} s of speech, {} words timed in {words_path}",
+                timed.speech.duration(),
+                timed.words.iter().filter(|w| w.is_word()).count()
+            );
+        }
+        return Ok(());
+    }
+
     match args.output {
         Some(path) => {
             let speech = if args.phonemes {
@@ -111,9 +140,42 @@ fn check_output(path: &str) -> Result<()> {
     }
 }
 
+/// Each spoken token as `{"text", "phonemes", "start", "end"}`, times in
+/// seconds to the millisecond.
+fn words_json(words: &[SpokenWord]) -> Result<String> {
+    let ms = |t: f32| (t as f64 * 1000.0).round() / 1000.0;
+    let list: Vec<serde_json::Value> = words
+        .iter()
+        .map(|w| {
+            serde_json::json!({
+                "text": w.text,
+                "phonemes": w.phonemes,
+                "start": ms(w.start),
+                "end": ms(w.end),
+            })
+        })
+        .collect();
+    Ok(serde_json::to_string_pretty(&list)? + "\n")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn words_are_written_as_json_to_the_millisecond() {
+        let words = [SpokenWord {
+            text: "Hello".into(),
+            phonemes: "həlˈO".into(),
+            start: 0.25,
+            end: 0.67500001,
+        }];
+        let v: serde_json::Value = serde_json::from_str(&words_json(&words).unwrap()).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!([{ "text": "Hello", "phonemes": "həlˈO", "start": 0.25, "end": 0.675 }])
+        );
+    }
 
     #[test]
     fn writes_wav_and_pcm_only() {

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **When each word of synthesised speech is spoken** (#447).
+  `Speaker::speak_timed` gives the speech and a `SpokenWord` (text, phonemes,
+  start, end) for every word and punctuation mark, over any number of
+  pieces; `kjarni speak --words words.json` writes them. The times are
+  Kokoro's pipeline's rule (`join_timestamps`: half-frames, spaces split
+  between neighbours) on the frames the duration predictor gives each
+  phoneme, now in `kjarni_models::tts::timing`, and the G2P gives its tokens
+  with `EnglishG2p::tokens`. On the ten parity sentences, misaki's tokens and
+  PyTorch's durations give Kokoro's own times exactly, Kjarni's G2P gives
+  misaki's tokens, and `speak_timed` gives the same times for the eight read
+  without a fallback.
+
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
   gives, for 22,050 Hz audio, the probability that each note from A0 to C8

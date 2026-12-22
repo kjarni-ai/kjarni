@@ -93,6 +93,37 @@ impl Speech {
     }
 }
 
+/// A token of spoken text, a word or a punctuation mark, and when it is
+/// spoken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpokenWord {
+    /// The token as the text has it.
+    pub text: String,
+    /// The phonemes it was read as.
+    pub phonemes: String,
+    /// Start in seconds from the start of the audio.
+    pub start: f32,
+    /// End in seconds. The space between two words is split between them,
+    /// so one word ends where the next starts.
+    pub end: f32,
+}
+
+impl SpokenWord {
+    /// Whether it is a word rather than punctuation: it has a letter or a
+    /// digit.
+    pub fn is_word(&self) -> bool {
+        self.text.chars().any(char::is_alphanumeric)
+    }
+}
+
+/// Speech and when each of its tokens is spoken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimedSpeech {
+    pub speech: Speech,
+    /// Every token read, in order; a word nothing could read is left out.
+    pub words: Vec<SpokenWord>,
+}
+
 /// What one call may set differently from the speaker's defaults.
 #[derive(Debug, Clone, Default)]
 pub struct SpeakOptions {

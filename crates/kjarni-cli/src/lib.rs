@@ -360,6 +360,11 @@ pub enum Commands {
         #[arg(short, long, value_name = "FILE")]
         output: Option<String>,
 
+        /// Also write when each word is spoken, as JSON: text, phonemes, and
+        /// start and end in seconds
+        #[arg(long, value_name = "FILE", conflicts_with = "phonemes")]
+        words: Option<String>,
+
         /// Voice: af_heart, bm_george and the rest of --list-voices; several
         /// separated by commas are mixed
         #[arg(long, default_value = "af_heart")]

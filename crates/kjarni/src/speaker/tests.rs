@@ -277,6 +277,111 @@ mod kokoro_82m {
         // Each join overlaps by 10 ms.
         assert_eq!(whole.samples.len(), total - 240 * (pieces.len() - 1));
     }
+
+    #[derive(serde::Deserialize)]
+    struct WordTimes {
+        cases: Vec<WordTimesCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct WordTimesCase {
+        voice: String,
+        text: String,
+        tokens: Vec<TimedToken>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct TimedToken {
+        text: String,
+        start: Option<f64>,
+        end: Option<f64>,
+    }
+
+    /// The parity sentences spoken with times: the same audio as without,
+    /// and each token's time Kokoro's pipeline's for the same durations
+    /// (`tests/parity/kokoro-82m-word-times.json`), to rounding to f32.
+    #[tokio::test]
+    async fn word_times_are_kokoros_pipelines() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/parity/kokoro-82m-word-times.json");
+        let r: WordTimes = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut checked = 0;
+        for case in &r.cases {
+            // Without byt5-g2p, a word the dictionaries lack is left out, so
+            // that sentence is read differently; the rest are read as misaki.
+            if case.tokens.iter().any(|t| t.text == "Kjarni") {
+                continue;
+            }
+            let options = SpeakOptions {
+                voice: Some(case.voice.clone()),
+                ..Default::default()
+            };
+            let timed = speaker.speak_timed(&case.text, &options).unwrap();
+            assert_eq!(
+                timed.speech,
+                speaker.speak_with(&case.text, &options).unwrap()
+            );
+            let got: Vec<(&str, f32, f32)> = timed
+                .words
+                .iter()
+                .map(|w| (w.text.as_str(), w.start, w.end))
+                .collect();
+            let want: Vec<(&str, f32, f32)> = case
+                .tokens
+                .iter()
+                .map(|t| {
+                    (
+                        t.text.as_str(),
+                        t.start.unwrap() as f32,
+                        t.end.unwrap() as f32,
+                    )
+                })
+                .collect();
+            assert_eq!(got, want, "{} in {}", case.text, case.voice);
+            assert!(timed.words.last().unwrap().end <= timed.speech.duration());
+            checked += 1;
+        }
+        assert_eq!(checked, 8);
+    }
+
+    /// Over several pieces, each piece's times move by where its audio
+    /// starts, so the words run in order to the end of the audio.
+    #[tokio::test]
+    async fn word_times_run_on_across_pieces() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let sentence = "The quick brown fox jumps over the lazy dog.";
+        let text = format!("{sentence} ").repeat(20);
+        let timed = speaker
+            .speak_timed(&text, &SpeakOptions::default())
+            .unwrap();
+        assert_eq!(timed.words.len(), 20 * 10);
+        assert!(timed.words.iter().filter(|w| w.is_word()).count() == 20 * 9);
+        for pair in timed.words.windows(2) {
+            assert!(pair[0].start < pair[0].end, "{:?}", pair[0]);
+            assert!(
+                pair[0].end <= pair[1].start + 1e-6,
+                "{:?} then {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        let duration = timed.speech.duration();
+        let last = timed.words.last().unwrap();
+        assert!(
+            last.end <= duration && last.end > duration - 0.5,
+            "{} of {duration}",
+            last.end
+        );
+    }
 }
 
 /// On the GPU only the decoder moves; each piece of a longer text gets the

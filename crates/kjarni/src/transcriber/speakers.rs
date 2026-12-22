@@ -4,6 +4,7 @@
 use std::collections::VecDeque;
 use std::sync::Arc;
 
+use kjarni_models::models::ecapa::SpeakerEncoder;
 use kjarni_models::models::nemotron_diarization::{
     DiarizationStream, NemotronDiarizer, StreamSettings,
 };
@@ -22,21 +23,34 @@ use super::{TranscriberError, TranscriberResult};
 #[derive(Clone)]
 pub struct Diarizer {
     pub(crate) model: Arc<NemotronDiarizer>,
+    /// ECAPA-TDNN, for each speaker's voice and an exact number of speakers.
+    pub(crate) encoder: Arc<SpeakerEncoder>,
     /// The most speakers [`Diarizer::diarize_file`] names. A transcriber
     /// takes its own limit.
     pub(crate) max_speakers: Option<usize>,
+    /// Exactly this many speakers for [`Diarizer::diarize_file`].
+    pub(crate) num_speakers: Option<usize>,
+    /// Voices [`Diarizer::diarize_file`] names speakers after.
+    pub(crate) known_voices: Arc<Vec<super::KnownVoice>>,
 }
 
 impl Diarizer {
-    /// Loads the speaker model, downloading it on first use.
+    /// Loads the speaker models, downloading them on first use: Nemotron 3
+    /// Diarization and ECAPA-TDNN for voices.
     pub async fn load(quiet: bool) -> TranscriberResult<Self> {
-        NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, quiet)
+        let model = NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, quiet)
             .await
-            .map(|d| Self {
-                model: Arc::new(d),
-                max_speakers: None,
-            })
-            .map_err(TranscriberError::ModelLoadFailed)
+            .map_err(TranscriberError::ModelLoadFailed)?;
+        let encoder = SpeakerEncoder::from_registry(None, quiet)
+            .await
+            .map_err(TranscriberError::ModelLoadFailed)?;
+        Ok(Self {
+            model: Arc::new(model),
+            encoder: Arc::new(encoder),
+            max_speakers: None,
+            num_speakers: None,
+            known_voices: Arc::new(Vec::new()),
+        })
     }
 }
 
@@ -151,8 +165,9 @@ pub(crate) fn keep_speakers(mut probs: Array2<f32>, n: usize) -> Array2<f32> {
 /// speaker most likely heard while it was spoken, and a turn of a word or
 /// two inside another speaker's goes to that speaker. A segment whose words
 /// change speaker is split where they change. Speakers are numbered in the
-/// order they are first heard.
-pub(super) fn label_speakers(result: &mut TranscriptionResult, probs: &Array2<f32>) {
+/// order they are first heard; returns the column of `probs` for each, in
+/// that order.
+pub(super) fn label_speakers(result: &mut TranscriptionResult, probs: &Array2<f32>) -> Vec<usize> {
     for segment in &mut result.segments {
         for word in &mut segment.words {
             word.speaker = speaker_between(probs, word.start, word.end);
@@ -232,6 +247,7 @@ pub(super) fn label_speakers(result: &mut TranscriptionResult, probs: &Array2<f3
         };
     }
     result.segments = segments;
+    order
 }
 
 /// The longest a live word is taken to last when the word after it has not
@@ -598,6 +614,7 @@ mod tests {
             }],
             language: "en".into(),
             duration_secs: 4.0,
+            voices: Vec::new(),
         };
         let speakers = |result: &TranscriptionResult| -> Vec<usize> {
             result
@@ -634,6 +651,7 @@ mod tests {
             }],
             language: "en".into(),
             duration_secs: 2.0,
+            voices: Vec::new(),
         };
         label_speakers(&mut result, &two_voices());
         let got: Vec<_> = result
@@ -672,6 +690,7 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 2.0,
+            voices: Vec::new(),
         };
         label_speakers(&mut result, &two_voices());
         assert_eq!(result.segments[0].speaker, Some(0));

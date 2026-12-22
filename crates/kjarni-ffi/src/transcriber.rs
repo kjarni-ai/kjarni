@@ -51,7 +51,29 @@ pub struct KjarniTranscriberConfig {
     /// are kept, and the words of others go to whoever is heard nearest them.
     /// 0 for no limit.
     pub max_speakers: i32,
+    /// With `speakers`, exactly this many speakers, for a recording known to
+    /// have that many: fewer are kept as `max_speakers` does, and when too
+    /// few are heard, voices are told apart by their embeddings and split.
+    /// 0 for as many as are heard. Not with `max_speakers`.
+    pub num_speakers: i32,
+    /// With `speakers`, `known_voices_len` names to give speakers whose
+    /// voices match: each speaker's [`KjarniSpeakerVoice::name`] is the most
+    /// alike of these above `KJARNI_SAME_SPEAKER_THRESHOLD`, each name used
+    /// once. Null when `known_voices_len` is 0.
+    pub known_voice_names: *const *const c_char,
+    /// `known_voices_len` embeddings of `KJARNI_VOICE_EMBEDDING_DIM` numbers
+    /// each, one after another, from an earlier transcript's voices.
+    pub known_voice_embeddings: *const f32,
+    pub known_voices_len: usize,
 }
+
+/// Numbers in a voice embedding.
+pub const KJARNI_VOICE_EMBEDDING_DIM: usize = 192;
+
+/// Voices more alike than this, by [`kjarni_voice_similarity`], are taken for
+/// the same speaker. Measured on LibriSpeech test-clean: 1% of different
+/// speakers' 3 s clips score above it.
+pub const KJARNI_SAME_SPEAKER_THRESHOLD: f32 = 0.30;
 
 /// Get default transcriber configuration.
 #[unsafe(no_mangle)]
@@ -67,7 +89,50 @@ pub extern "C" fn kjarni_transcriber_config_default() -> KjarniTranscriberConfig
         speakers: 0,
         prompt: ptr::null(),
         max_speakers: 0,
+        num_speakers: 0,
+        known_voice_names: ptr::null(),
+        known_voice_embeddings: ptr::null(),
+        known_voices_len: 0,
     }
+}
+
+/// A speaker's voice in a transcript. `name` is owned by the enclosing
+/// [`KjarniTranscription`].
+#[repr(C)]
+pub struct KjarniSpeakerVoice {
+    /// The speaker, as numbered in segments and words.
+    pub speaker: i32,
+    /// Seconds of the speaker's speech, heard alone, the embedding was taken
+    /// from.
+    pub speech_secs: f32,
+    /// The known voice it matched, or null.
+    pub name: *mut c_char,
+    /// ECAPA-TDNN's numbers for the voice; compare two with
+    /// [`kjarni_voice_similarity`].
+    pub embedding: [f32; KJARNI_VOICE_EMBEDDING_DIM],
+}
+
+/// How alike two voice embeddings of `len` numbers are, from -1 to 1 (cosine
+/// similarity); above `KJARNI_SAME_SPEAKER_THRESHOLD` they are taken for the
+/// same speaker. 0 when either is null or all zeros.
+///
+/// # Safety
+///
+/// `a` and `b` must each be null or point to `len` readable floats.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_voice_similarity(a: *const f32, b: *const f32, len: usize) -> f32 {
+    crate::panic::guard("kjarni_voice_similarity", 0.0, || {
+        if a.is_null() || b.is_null() || len == 0 {
+            return 0.0;
+        }
+        let (a, b) = unsafe {
+            (
+                std::slice::from_raw_parts(a, len),
+                std::slice::from_raw_parts(b, len),
+            )
+        };
+        kjarni::transcriber::voice_similarity(a, b)
+    })
 }
 
 /// Opaque handle to a Transcriber.
@@ -125,6 +190,10 @@ pub struct KjarniTranscription {
     /// otherwise null. Null too where the model did not time its words.
     pub words: *mut KjarniTranscriptionWord,
     pub words_len: usize,
+    /// With `speakers`, each speaker's voice, for those heard alone for at
+    /// least a second; otherwise null.
+    pub voices: *mut KjarniSpeakerVoice,
+    pub voices_len: usize,
 }
 
 impl KjarniTranscription {
@@ -137,6 +206,8 @@ impl KjarniTranscription {
             len: 0,
             words: ptr::null_mut(),
             words_len: 0,
+            voices: ptr::null_mut(),
+            voices_len: 0,
         }
     }
 
@@ -176,6 +247,7 @@ impl KjarniTranscription {
             .collect();
         let (segments, len) = into_c_array(segments);
         let (words, words_len) = into_c_array(words);
+        let (voices, voices_len) = voices_to_c(&result.voices);
         Self {
             text: Self::c_string(&result.text),
             language: Self::c_string(&result.language),
@@ -184,8 +256,102 @@ impl KjarniTranscription {
             len,
             words,
             words_len,
+            voices,
+            voices_len,
         }
     }
+}
+
+/// The known voices in `config`.
+///
+/// # Safety
+///
+/// `config`'s known-voice pointers must hold `known_voices_len` entries.
+unsafe fn known_voices(
+    config: &KjarniTranscriberConfig,
+) -> Result<Vec<kjarni::transcriber::KnownVoice>, KjarniErrorCode> {
+    unsafe {
+        read_known_voices(
+            config.known_voice_names,
+            config.known_voice_embeddings,
+            config.known_voices_len,
+        )
+    }
+}
+
+/// `n` known voices: names, and embeddings of `KJARNI_VOICE_EMBEDDING_DIM`
+/// numbers one after another.
+///
+/// # Safety
+///
+/// With `n` above 0, `names` must hold `n` C strings and `embeddings`
+/// `n * KJARNI_VOICE_EMBEDDING_DIM` floats.
+pub(crate) unsafe fn read_known_voices(
+    names: *const *const c_char,
+    embeddings: *const f32,
+    n: usize,
+) -> Result<Vec<kjarni::transcriber::KnownVoice>, KjarniErrorCode> {
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    if names.is_null() || embeddings.is_null() {
+        set_last_error("known_voices_len is set but a known-voice pointer is null");
+        return Err(KjarniErrorCode::NullPointer);
+    }
+    let names = unsafe { std::slice::from_raw_parts(names, n) };
+    let numbers = unsafe { std::slice::from_raw_parts(embeddings, n * KJARNI_VOICE_EMBEDDING_DIM) };
+    let mut voices = Vec::with_capacity(n);
+    for (i, &name) in names.iter().enumerate() {
+        let name = match unsafe { opt_str(name) } {
+            Ok(Some(name)) => name,
+            Ok(None) => {
+                set_last_error(format!("known voice {i} has a null name"));
+                return Err(KjarniErrorCode::NullPointer);
+            }
+            Err(e) => return Err(e),
+        };
+        voices.push(kjarni::transcriber::KnownVoice {
+            name: name.to_string(),
+            embedding: numbers
+                [i * KJARNI_VOICE_EMBEDDING_DIM..(i + 1) * KJARNI_VOICE_EMBEDDING_DIM]
+                .to_vec(),
+        });
+    }
+    Ok(voices)
+}
+
+/// `voices` as a C array, freed with [`free_voices`]; null when empty.
+pub(crate) fn voices_to_c(
+    voices: &[kjarni::transcriber::SpeakerVoice],
+) -> (*mut KjarniSpeakerVoice, usize) {
+    into_c_array(
+        voices
+            .iter()
+            .map(|v| {
+                let mut embedding = [0.0; KJARNI_VOICE_EMBEDDING_DIM];
+                let n = v.embedding.len().min(KJARNI_VOICE_EMBEDDING_DIM);
+                embedding[..n].copy_from_slice(&v.embedding[..n]);
+                KjarniSpeakerVoice {
+                    speaker: v.speaker as i32,
+                    speech_secs: v.speech_secs,
+                    name: v
+                        .name
+                        .as_deref()
+                        .map_or(ptr::null_mut(), KjarniTranscription::c_string),
+                    embedding,
+                }
+            })
+            .collect(),
+    )
+}
+
+/// Frees an array from [`voices_to_c`] and its names.
+///
+/// # Safety
+///
+/// `voices` and `len` must come from one [`voices_to_c`] call, not freed before.
+pub(crate) unsafe fn free_voices(voices: *mut KjarniSpeakerVoice, len: usize) {
+    unsafe { free_c_array(voices, len, |v| free_c_string(v.name)) }
 }
 
 /// A speaker as C sees it: -1 for none.
@@ -253,6 +419,7 @@ pub unsafe extern "C" fn kjarni_transcription_free(transcription: KjarniTranscri
         free_c_array(transcription.words, transcription.words_len, |w| {
             free_c_string(w.text)
         });
+        free_voices(transcription.voices, transcription.voices_len);
     })
 }
 
@@ -346,6 +513,7 @@ unsafe fn format_transcription(
                 segments,
                 language: String::new(),
                 duration_secs: t.duration_secs,
+                voices: Vec::new(),
             };
             *out = crate::owned_c_string(&format(&result));
             KjarniErrorCode::Ok
@@ -627,6 +795,14 @@ pub unsafe extern "C" fn kjarni_transcriber_new(
                 if config.max_speakers > 0 {
                     builder = builder.max_speakers(config.max_speakers as usize);
                 }
+                if config.num_speakers > 0 {
+                    builder = builder.num_speakers(config.num_speakers as usize);
+                }
+                match known_voices(config) {
+                    Ok(voices) if !voices.is_empty() => builder = builder.known_voices(voices),
+                    Ok(_) => {}
+                    Err(e) => return e,
+                }
 
                 match get_runtime().block_on(builder.build()) {
                     Ok(inner) => {
@@ -905,6 +1081,7 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 2.0,
+            voices: Vec::new(),
         };
         let c = KjarniTranscription::from_result(result);
         unsafe {
@@ -1064,8 +1241,14 @@ mod tests {
         use std::mem::size_of;
         assert_eq!(size_of::<KjarniTranscriptionSegment>(), 24);
         assert_eq!(size_of::<KjarniTranscriptionWord>(), 32);
-        assert_eq!(size_of::<KjarniTranscription>(), 56);
-        assert_eq!(size_of::<KjarniTranscriberConfig>(), 64);
+        assert_eq!(size_of::<KjarniTranscription>(), 72);
+        assert_eq!(size_of::<KjarniTranscriberConfig>(), 88);
+        assert_eq!(size_of::<KjarniSpeakerVoice>(), 784);
+        // num_speakers sits in what was padding after max_speakers.
+        assert_eq!(
+            std::mem::offset_of!(KjarniTranscriberConfig, num_speakers),
+            60
+        );
     }
 
     #[test]
@@ -1089,6 +1272,29 @@ mod tests {
             );
             crate::kjarni_string_free(srt);
         }
+    }
+
+    #[test]
+    fn known_voices_are_read_from_the_config() {
+        let anna = CString::new("Anna").unwrap();
+        let bjorn = CString::new("Björn").unwrap();
+        let names = [anna.as_ptr(), bjorn.as_ptr()];
+        let numbers: Vec<f32> = (0..2 * KJARNI_VOICE_EMBEDDING_DIM)
+            .map(|i| i as f32)
+            .collect();
+        let mut config = kjarni_transcriber_config_default();
+        assert!(unsafe { known_voices(&config) }.unwrap().is_empty());
+        config.known_voices_len = 2;
+        assert_eq!(
+            unsafe { known_voices(&config) }.err(),
+            Some(KjarniErrorCode::NullPointer)
+        );
+        config.known_voice_names = names.as_ptr();
+        config.known_voice_embeddings = numbers.as_ptr();
+        let voices = unsafe { known_voices(&config) }.unwrap();
+        assert_eq!(voices[1].name, "Björn");
+        assert_eq!(voices[1].embedding[0], 192.0);
+        assert_eq!(voices[1].embedding.len(), KJARNI_VOICE_EMBEDDING_DIM);
     }
 
     #[test]
@@ -1127,9 +1333,39 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 3.0,
+            voices: vec![
+                kjarni::transcriber::SpeakerVoice {
+                    speaker: 0,
+                    embedding: (0..192).map(|i| i as f32).collect(),
+                    speech_secs: 12.5,
+                    name: Some("Anna".into()),
+                },
+                kjarni::transcriber::SpeakerVoice {
+                    speaker: 1,
+                    embedding: vec![1.0; 192],
+                    speech_secs: 3.0,
+                    name: None,
+                },
+            ],
         };
         let t = KjarniTranscription::from_result(result);
         unsafe {
+            let voices = std::slice::from_raw_parts(t.voices, t.voices_len);
+            assert_eq!(voices.len(), 2);
+            assert_eq!((voices[0].speaker, voices[0].speech_secs), (0, 12.5));
+            assert_eq!(CStr::from_ptr(voices[0].name).to_str().unwrap(), "Anna");
+            assert_eq!(voices[0].embedding[191], 191.0);
+            assert!(voices[1].name.is_null());
+            let same = kjarni_voice_similarity(
+                voices[1].embedding.as_ptr(),
+                voices[1].embedding.as_ptr(),
+                KJARNI_VOICE_EMBEDDING_DIM,
+            );
+            assert!((same - 1.0).abs() < 1e-6);
+            assert_eq!(
+                kjarni_voice_similarity(ptr::null(), voices[1].embedding.as_ptr(), 192),
+                0.0
+            );
             let segments = std::slice::from_raw_parts(t.segments, t.len);
             let speakers: Vec<i32> = segments.iter().map(|s| s.speaker).collect();
             assert_eq!(speakers, [0, 1, -1]);
@@ -1161,6 +1397,7 @@ mod tests {
             }],
             language: "en".into(),
             duration_secs: 1.0,
+            voices: Vec::new(),
         });
         assert!(t.words.is_null());
         assert_eq!(t.words_len, 0);
@@ -1266,6 +1503,8 @@ mod tests {
             len: segs.len(),
             words: ptr::null_mut(),
             words_len: 0,
+            voices: ptr::null_mut(),
+            voices_len: 0,
         };
         unsafe {
             let mut srt = ptr::null_mut();

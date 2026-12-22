@@ -176,8 +176,10 @@ namespace Kjarni.Tests
             Skip.IfNot(IntPtr.Size == 8, "sizes are for 64-bit builds");
             Assert.Equal(24, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionSegment>());
             Assert.Equal(32, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriptionWord>());
-            Assert.Equal(56, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscription>());
-            Assert.Equal(64, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriberConfig>());
+            Assert.Equal(72, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscription>());
+            Assert.Equal(88, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniTranscriberConfig>());
+            Assert.Equal(784, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniSpeakerVoice>());
+            Assert.Equal(60, (int)System.Runtime.InteropServices.Marshal.OffsetOf<Native.KjarniTranscriberConfig>("NumSpeakers"));
         }
 
         [Fact]
@@ -251,6 +253,33 @@ namespace Kjarni.Tests
             using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true, maxSpeakers: 1);
             var t = transcriber.TranscribeFile(Fixtures.TwoSpeakers);
             Assert.All(t.Segments.SelectMany(s => s.Words), w => Assert.Equal(0, w.Speaker));
+        }
+
+        [SkippableFact]
+        public void RecognisesAVoiceInAnotherRecording()
+        {
+            Heavy.SkipIfSet();
+            // Kennedy alone in speech.wav, then in two_speakers.flac: his voice matches speaker 0
+            // there (0.9896 in the Rust tests), not the reader.
+            using var transcriber = new Transcriber(language: "en", quiet: true, speakers: true);
+            var kennedy = transcriber.TranscribeFile(Fixtures.SpeechWav).Voices[0].Embedding;
+            var two = transcriber.TranscribeFile(Fixtures.TwoSpeakers);
+            Assert.Equal(new[] { 0, 1 }, two.Voices.Select(v => v.Speaker));
+            Assert.Equal(0.9896, SpeakerVoice.Similarity(kennedy, two.Voices[0].Embedding), 3);
+            Assert.True(SpeakerVoice.Similarity(kennedy, two.Voices[1].Embedding) < SpeakerVoice.SameSpeakerThreshold);
+
+            using var named = new Transcriber(language: "en", quiet: true, speakers: true,
+                knownVoices: new Dictionary<string, float[]> { ["Kennedy"] = kennedy });
+            Assert.Equal(new[] { "Kennedy", null }, named.TranscribeFile(Fixtures.TwoSpeakers).Voices.Select(v => v.Name));
+        }
+
+        [Fact]
+        public void AnExactSpeakerCountIsChecked()
+        {
+            var e = Assert.Throws<KjarniException>(() => new Transcriber(quiet: true, numSpeakers: 2));
+            Assert.Contains("num_speakers needs speakers", e.Message);
+            Assert.Throws<ArgumentException>(() => new Transcriber(quiet: true, speakers: true,
+                knownVoices: new Dictionary<string, float[]> { ["A"] = new float[3] }));
         }
 
         [Fact]

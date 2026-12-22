@@ -500,6 +500,86 @@ mod tests {
         assert!(err.to_string().contains("Kyutai takes no prompt"), "{err}");
     }
 
+    fn fixture(name: &str) -> std::path::PathBuf {
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name)
+    }
+
+    /// Kennedy in `speech.wav` and in `two_speakers.flac`, another recording,
+    /// is one voice; the LibriVox reader is not. Values from this build, the
+    /// embeddings themselves matching SpeechBrain's (kjarni-models' ecapa
+    /// tests).
+    #[tokio::test]
+    #[ignore = "downloads whisper-small, nemotron-diarization and ecapa-voxceleb"]
+    async fn a_voice_is_recognised_in_another_recording() {
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .speakers(true)
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let alone = transcriber.transcribe_file(fixture("speech.wav")).unwrap();
+        let two = transcriber
+            .transcribe_file(fixture("two_speakers.flac"))
+            .unwrap();
+        assert_eq!(alone.voices.len(), 1, "{:?}", alone.voices);
+        assert_eq!(two.voices.len(), 2, "{:?}", two.voices);
+        let kennedy = &alone.voices[0].embedding;
+        let (k, r) = (
+            voice_similarity(kennedy, &two.voices[0].embedding),
+            voice_similarity(kennedy, &two.voices[1].embedding),
+        );
+        assert!((k - 0.9896).abs() < 1e-3, "Kennedy against Kennedy: {k}");
+        assert!((r + 0.0088).abs() < 1e-3, "Kennedy against the reader: {r}");
+        assert!(k > SAME_SPEAKER_THRESHOLD && r < SAME_SPEAKER_THRESHOLD);
+        assert!(
+            (two.voices[0].speech_secs - 12.32).abs() < 0.05,
+            "{:?}",
+            two.voices[0]
+        );
+
+        // Given as a known voice, Kennedy's name goes to speaker 0 alone.
+        let named = transcriber
+            .with_known_voices(vec![KnownVoice {
+                name: "Kennedy".into(),
+                embedding: kennedy.clone(),
+            }])
+            .unwrap()
+            .transcribe_file(fixture("two_speakers.flac"))
+            .unwrap();
+        let names: Vec<_> = named.voices.iter().map(|v| v.name.as_deref()).collect();
+        assert_eq!(names, [Some("Kennedy"), None]);
+    }
+
+    #[tokio::test]
+    async fn num_speakers_is_checked() {
+        let build = |b: crate::transcriber::TranscriberBuilder| async move {
+            b.quiet().build().await.err().expect("refused").to_string()
+        };
+        let b = || Transcriber::builder("whisper-small");
+        assert!(
+            build(b().num_speakers(2))
+                .await
+                .contains("num_speakers needs speakers")
+        );
+        assert!(
+            build(b().speakers(true).num_speakers(0))
+                .await
+                .contains("at least 1")
+        );
+        let both = build(b().speakers(true).num_speakers(2).max_speakers(2)).await;
+        assert!(both.contains("not both"), "{both}");
+        let short = KnownVoice {
+            name: "A".into(),
+            embedding: vec![0.0; 3],
+        };
+        let err = build(b().speakers(true).known_voices(vec![short])).await;
+        assert!(err.contains("192 finite numbers"), "{err}");
+    }
+
     #[tokio::test]
     async fn a_speaker_limit_without_speakers_is_refused() {
         let err = Transcriber::builder("whisper-small")

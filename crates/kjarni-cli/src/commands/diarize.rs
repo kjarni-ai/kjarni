@@ -6,11 +6,24 @@ use anyhow::{Result, anyhow};
 use kjarni::diarizer::{Diarization, Diarizer};
 use serde_json::json;
 
-pub async fn run(file: &str, max_speakers: Option<usize>, format: &str, quiet: bool) -> Result<()> {
+pub async fn run(
+    file: &str,
+    max_speakers: Option<usize>,
+    num_speakers: Option<usize>,
+    known_voices: Option<&str>,
+    format: &str,
+    quiet: bool,
+) -> Result<()> {
     check_format(format)?;
     let mut builder = Diarizer::builder();
     if let Some(n) = max_speakers {
         builder = builder.max_speakers(n);
+    }
+    if let Some(n) = num_speakers {
+        builder = builder.num_speakers(n);
+    }
+    if let Some(path) = known_voices {
+        builder = builder.known_voices(super::transcribe::read_known_voices(path)?);
     }
     if quiet {
         builder = builder.quiet();
@@ -49,6 +62,7 @@ fn format_diarization(d: &Diarization, file: &str, format: &str) -> Result<Strin
                 "speakers": d.speakers,
                 "duration": d.duration_secs,
                 "turns": turns,
+                "voices": super::transcribe::voices_json(&d.voices),
             });
             format!("{}\n", serde_json::to_string_pretty(&doc)?)
         }
@@ -65,8 +79,15 @@ fn format_diarization(d: &Diarization, file: &str, format: &str) -> Result<Strin
             .turns
             .iter()
             .map(|t| {
+                let name = d
+                    .voices
+                    .iter()
+                    .find(|v| v.speaker == t.speaker)
+                    .and_then(|v| v.name.as_deref())
+                    .map(|n| format!(" ({n})"))
+                    .unwrap_or_default();
                 format!(
-                    "{} - {}  Speaker {}\n",
+                    "{} - {}  Speaker {}{name}\n",
                     clock(t.start),
                     clock(t.end),
                     t.speaker + 1
@@ -97,6 +118,7 @@ mod tests {
             ],
             speakers: 2,
             duration_secs: 3731.0,
+            voices: Vec::new(),
         }
     }
 

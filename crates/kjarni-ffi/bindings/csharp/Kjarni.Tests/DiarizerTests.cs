@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using Xunit;
 
@@ -58,10 +59,39 @@ namespace Kjarni.Tests
             Assert.Throws<KjarniException>(() => diarizer.Diarize("/no/such/file.wav"));
         }
 
+        [SkippableFact]
+        public void VoicesNameSpeakersAndAnExactCountSplitsThem()
+        {
+            Heavy.SkipIfSet();
+            Diarization alone;
+            using (var diarizer = new Diarizer(quiet: true))
+                alone = diarizer.Diarize(Fixtures.SpeechWav);
+            Assert.Single(alone.Voices);
+            var known = new Dictionary<string, float[]> { ["Kennedy"] = alone.Voices[0].Embedding };
+            using (var named = new Diarizer(quiet: true, knownVoices: known))
+                Assert.Equal(new[] { "Kennedy", null }, named.Diarize(Fixtures.TwoSpeakers).Voices.Select(v => v.Name));
+            using var three = new Diarizer(quiet: true, numSpeakers: 3);
+            var d = three.Diarize(Fixtures.TwoSpeakers);
+            Assert.Equal(3, d.Speakers);
+            Assert.Equal(3, d.Voices.Count);
+            var secs = new[] { 12.32f, 13.81f, 1.5f };
+            for (int i = 0; i < 3; i++)
+                Assert.InRange(d.Voices[i].SpeechSecs, secs[i] - 0.05f, secs[i] + 0.05f);
+        }
+
+        [SkippableFact]
+        public void NativeStructsMatchTheCLayout()
+        {
+            Skip.IfNot(IntPtr.Size == 8, "sizes are for 64-bit builds");
+            Assert.Equal(48, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniDiarizerConfig>());
+            Assert.Equal(48, System.Runtime.InteropServices.Marshal.SizeOf<Native.KjarniDiarization>());
+        }
+
         [Fact]
         public void NoSpeakersIsRefused()
         {
             Assert.Throws<ArgumentOutOfRangeException>(() => new Diarizer(maxSpeakers: 0));
+            Assert.Throws<ArgumentOutOfRangeException>(() => new Diarizer(numSpeakers: 0));
         }
     }
 }

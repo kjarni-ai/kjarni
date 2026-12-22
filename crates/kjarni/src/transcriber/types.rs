@@ -37,6 +37,10 @@ pub struct TranscriptionResult {
     pub language: String,
     /// Total audio duration in seconds.
     pub duration_secs: f32,
+    /// With speakers on, each speaker's voice, for those heard alone for at
+    /// least a second: compare them across recordings with
+    /// [`voice_similarity`](super::voice_similarity).
+    pub voices: Vec<super::SpeakerVoice>,
 }
 
 /// A timed segment of the transcription.

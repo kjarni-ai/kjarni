@@ -90,6 +90,16 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
+        ModelArchitecture::EcapaTdnn => {
+            return Err(ChatError::IncompatibleModel {
+                model: cli_name.to_string(),
+                reason: format!(
+                    "Model architecture '{}' tells voices apart and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            });
+        }
+
         ModelArchitecture::SileroVad => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
@@ -172,6 +182,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
         | ModelTask::SpeakerDiarization
         | ModelTask::VoiceActivityDetection
         | ModelTask::MusicTranscription
+        | ModelTask::SpeakerEmbedding
         | ModelTask::ForcedAlignment
         | ModelTask::TextToSpeech
         | ModelTask::ImageEmbedding

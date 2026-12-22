@@ -284,6 +284,7 @@ mod tests {
             segments: vec![segment(0.0, " Hello."), segment(3725.4, " Again. ")],
             language: "en".into(),
             duration_secs: 3727.6,
+            voices: Vec::new(),
         };
         assert_eq!(
             transcript_text(&result),
@@ -298,6 +299,7 @@ mod tests {
             segments: Vec::new(),
             language: "is".into(),
             duration_secs: 1.2,
+            voices: Vec::new(),
         };
         assert_eq!(
             transcript_text(&result),

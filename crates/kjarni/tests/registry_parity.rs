@@ -408,6 +408,54 @@ async fn translation_ids(name: &str, r: &Value, report: &mut Report) {
     }
 }
 
+/// A translator that names its target with a `<2xx>` token, as MADLAD-400
+/// does: the ids it reads and its translations with its own settings (4 beams)
+/// and greedy, each case with its own languages. The model is loaded once per
+/// setting.
+async fn language_token(name: &str, r: &Value, dev: Dev, report: &mut Report) {
+    for (greedy, mode) in [(false, "default"), (true, "greedy")] {
+        let mut b = Translator::builder(name).quiet();
+        b = if dev == Dev::Gpu { b.gpu() } else { b.cpu() };
+        if greedy {
+            b = b.greedy();
+        }
+        let m = match b.build().await {
+            Ok(m) => m,
+            Err(e) => return report.mismatch(format!("{mode}: {e}")),
+        };
+        for case in r["texts"].as_array().unwrap() {
+            let (from, to) = (case["from"].as_str().unwrap(), case["to"].as_str().unwrap());
+            let text = case["text"].as_str().unwrap();
+            if !greedy {
+                let want: Vec<u32> = case["ids"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v.as_u64().unwrap() as u32)
+                    .collect();
+                let tokenizer = m.generator().encoder_decoder().model.tokenizer();
+                let got = tokenizer.encode(format!("<2{to}> {text}"), true).unwrap();
+                if got.get_ids() != want.as_slice() {
+                    report.mismatch(format!(
+                        "ids for {:?}:\n      kjarni: {:?}\n      torch:  {want:?}",
+                        short(text),
+                        got.get_ids()
+                    ));
+                }
+            }
+            let want = case[mode].as_str().unwrap();
+            match m.translate(text, from, to).await {
+                Ok(got) if got.trim() == want.trim() => {}
+                Ok(got) => report.mismatch(format!(
+                    "{mode} {from}->{to} on {:?}:\n      kjarni: {got:?}\n      torch:  {want:?}",
+                    short(text)
+                )),
+                Err(e) => report.mismatch(format!("{mode} {from}->{to}: {e}")),
+            }
+        }
+    }
+}
+
 fn short(text: &str) -> String {
     let s: String = text.chars().take(50).collect();
     if s.len() < text.len() {
@@ -437,6 +485,7 @@ async fn check_all(dev: Dev) {
             "reranking" => reranker(name, &r, dev, &mut report).await,
             "zero-shot" => zero_shot(name, &r, dev, &mut report).await,
             "ner" => ner(name, &r, dev, &mut report).await,
+            "language-token" => language_token(name, &r, dev, &mut report).await,
             _ => seq2seq(name, &r, dev, &mut report).await,
         }
         let bad = report.failures();

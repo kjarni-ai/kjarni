@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **MADLAD-400: translation between about 400 languages** (#350).
+  `madlad400-3b` (Apache-2.0, 5.9 GB in bfloat16, at kjarni-ai/madlad400-3b-mt)
+  translates into any language whose `<2xx>` token its vocabulary has;
+  `Translator` adds the token from the target, given as a code (`is`,
+  `sr_Latn`) or a name (`Icelandic`). It is now the default for pairs without
+  an Opus-MT model (#90), in `default_model`, `kjarni translate`, the server
+  and the bindings, replacing flan-t5-base there; a translator given no
+  languages still loads flan-t5-base. Same output as transformers on the CPU
+  and the GPU. T5 checkpoints saved without `shared.weight`, as MADLAD's is,
+  now load from the decoder's or encoder's embedding.
+
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
   gives, for 22,050 Hz audio, the probability that each note from A0 to C8

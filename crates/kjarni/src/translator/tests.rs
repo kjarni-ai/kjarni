@@ -1366,8 +1366,60 @@ mod marian_folder_directions {
     }
 }
 
+mod language_token_directions {
+    use super::super::validation::{Directions, translation_input};
+
+    fn madlad() -> Directions {
+        Directions::of_language_tokens([
+            "<2is>",
+            "<2de>",
+            "<2zh>",
+            "<2sr_Latn>",
+            "▁hello",
+            "<s>",
+            "<2>",
+            "<unk>",
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn targets_are_the_vocabularys_language_tokens() {
+        assert_eq!(
+            madlad(),
+            Directions::LanguageToken {
+                codes: ["de", "is", "sr_Latn", "zh"].map(String::from).to_vec()
+            }
+        );
+        assert_eq!(Directions::of_language_tokens(["▁hello", "<s>"]), None);
+    }
+
+    #[test]
+    fn languages_are_codes_by_name_or_code() {
+        let d = madlad();
+        assert_eq!(d.language("Icelandic").as_deref(), Some("is"));
+        assert_eq!(d.language("is").as_deref(), Some("is"));
+        assert_eq!(d.language("German").as_deref(), Some("de"));
+        assert_eq!(d.language("Chinese").as_deref(), Some("zh"));
+        assert_eq!(d.language("sr_latn").as_deref(), Some("sr_Latn"));
+        assert_eq!(d.language("French"), None);
+        assert_eq!(d.language("xx"), None);
+    }
+
+    #[test]
+    fn the_target_token_starts_the_input() {
+        let d = madlad();
+        let (from, to) = (d.language("en"), d.language("Icelandic").unwrap());
+        assert_eq!(from, None);
+        assert_eq!(
+            translation_input(&d, "madlad400-3b", "Hello", "en", &to).unwrap(),
+            "<2is> Hello"
+        );
+    }
+}
+
 mod default_model_tests {
-    use crate::translator::{FALLBACK_MODEL, default_model};
+    use crate::translator::{MANY_LANGUAGES_MODEL, default_model};
 
     #[test]
     fn english_and_german_get_their_dedicated_models() {
@@ -1408,9 +1460,10 @@ mod default_model_tests {
 
     #[test]
     fn other_pairs_fall_back_to_the_general_model() {
-        assert_eq!(default_model("fr", "de"), FALLBACK_MODEL);
-        assert_eq!(default_model("en", "is"), FALLBACK_MODEL);
-        assert_eq!(default_model("de", "de"), FALLBACK_MODEL);
-        assert_eq!(default_model("not-a-language", "de"), FALLBACK_MODEL);
+        assert_eq!(default_model("fr", "de"), MANY_LANGUAGES_MODEL);
+        assert_eq!(default_model("en", "is"), MANY_LANGUAGES_MODEL);
+        assert_eq!(default_model("de", "de"), MANY_LANGUAGES_MODEL);
+        // MADLAD knows codes the language table does not.
+        assert_eq!(default_model("en", "sr_Latn"), MANY_LANGUAGES_MODEL);
     }
 }

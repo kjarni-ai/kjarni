@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- MCP `extract_entities` uses shorter chunks to find names near the end of
+  long passages and recognizes `。！？` as sentence breaks (#486).
+
 ## 0.9.5
 
 - **Parakeet TDT 0.6B v3: fast speech to text in 25 European languages**

@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- **Live captions in another language** (#351). `Translator::live(from, to)`
+  takes a live transcription's words as they come and gives back each caption,
+  translated, once its words are final: at the end of a sentence, where the
+  speaker changes, or after 60 words. Tentative words are never translated, so
+  a translation never changes, and the captions joined are the translation of
+  the finished transcript. Each `TranslatedCaption` has its text, translation,
+  start and end times, speaker, and how long the translation took. With
+  Opus-MT en→de on Gettysburg's 13-word sentences that is 360 ms a caption on
+  the CPU and 160 ms on the GPU. `kjarni listen --language en --translate-to de`
+  prints each sentence's translation under it (`--translate-model` picks the
+  model); `/v1/audio/live` takes `translate_from` and `translate_to` and sends
+  a `translation` event after each caption's words. In C,
+  `kjarni_live_translate` and `kjarni_live_captions`; in C++, Python, Go and
+  C#, `translate` and `captions` on the live transcription. `Translator` is
+  now `Clone`, sharing the loaded model.
+
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
   gives, for 22,050 Hz audio, the probability that each note from A0 to C8

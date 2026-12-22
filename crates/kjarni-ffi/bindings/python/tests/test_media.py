@@ -14,6 +14,7 @@ from kjarni import (
     Segment,
     Transcriber,
     Transcript,
+    Translator,
     segments_to_srt,
     segments_to_vtt,
     voice_similarity,
@@ -395,6 +396,27 @@ class LiveTranscriptionTest(unittest.TestCase):
         self.assertEqual(" ".join(w.text for w in finals), KENNEDY)
         self.assertEqual({w.speaker for w in finals}, {0})
         self.assertGreater(waiting, 0)
+
+    def test_captions_come_translated(self):
+        samples, rate = _wav_samples(SPEECH_WAV)
+        block = rate // 50
+        captions = []
+        with self.transcriber.live(rate) as live:
+            translator = Translator(model="opus-mt-en-de", quiet=True)
+            with self.assertRaises(KjarniException):
+                live.translate(translator, "en", "xx")
+            live.translate(translator, "en", "de")
+            # The session keeps the model.
+            del translator
+            for i in range(0, len(samples), block):
+                live.push(array.array("f", samples[i:i + block]))
+                captions += live.captions()
+            live.finish()
+            captions += live.captions()
+        self.assertEqual(len(captions), 2)
+        self.assertEqual(" ".join(c.text for c in captions), KENNEDY)
+        self.assertIn("Land", " ".join(c.translation for c in captions))
+        self.assertTrue(all(c.speaker is None and c.start <= c.end for c in captions))
 
     def test_closed_and_bad_input(self):
         with self.assertRaises(ValueError):

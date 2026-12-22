@@ -17,6 +17,16 @@ namespace Kjarni
         private IntPtr _handle;
         private bool _disposed;
 
+        /// <summary>The native handle, for a live transcription's translation.</summary>
+        internal IntPtr Handle
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return _handle;
+            }
+        }
+
         /// <summary>
         /// Load a translation model, downloading it on first use.
         /// </summary>

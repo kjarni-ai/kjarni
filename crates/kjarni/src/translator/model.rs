@@ -23,7 +23,8 @@ use super::validation::{
     Directions, translation_input, validate_folder_for_translation, validate_for_translation,
 };
 
-/// High-level translation API
+/// High-level translation API. A clone shares the loaded model.
+#[derive(Clone)]
 pub struct Translator {
     /// Underlying seq2seq generator.
     generator: Arc<Seq2SeqGenerator>,
@@ -172,7 +173,7 @@ impl Translator {
     }
 
     /// The language `input` names for this model.
-    fn language(&self, input: &str) -> TranslatorResult<String> {
+    pub(super) fn language(&self, input: &str) -> TranslatorResult<String> {
         self.directions
             .language(input)
             .ok_or_else(|| TranslatorError::UnknownLanguage(input.to_string()))

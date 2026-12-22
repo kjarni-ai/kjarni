@@ -15,6 +15,13 @@
 //! `{"type":"finish"}`; the server sends the remaining words, then
 //! `{"type":"done","duration":12.5}`, and closes. Any failure is sent as
 //! `{"type":"error","message":"..."}` before the server closes.
+//!
+//! With `translate_from=en&translate_to=de` (and `translate_model`, which
+//! defaults to the one `/v1/translate` picks for the pair), each sentence is
+//! also translated once its words are final, sent after them as
+//! `{"type":"translation","text":"...","translation":"...","start":0.56,"end":2.1}`,
+//! with the `speaker` of its words when speakers are on. Words not final are
+//! not translated, so a translation never changes.
 
 use std::sync::Arc;
 
@@ -23,12 +30,13 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::Response;
 use kjarni::transcriber::{LiveTranscription, LiveWord, Task};
+use kjarni::translator::{LiveTranslation, TranslatedCaption, Translator};
 use serde::Deserialize;
 use serde_json::json;
 
 use super::AppState;
 use super::error::ApiError;
-use super::models::resolve;
+use super::models::{compute, resolve};
 
 /// The model a request naming none gets.
 pub const DEFAULT_LIVE_MODEL: &str = "kyutai-stt-1b-en-fr";
@@ -41,6 +49,16 @@ pub struct LiveQuery {
     #[serde(default)]
     speakers: bool,
     max_speakers: Option<usize>,
+    translate_from: Option<String>,
+    translate_to: Option<String>,
+    translate_model: Option<String>,
+}
+
+/// The translator for a session's captions, and its languages.
+struct Translation {
+    translator: Arc<Translator>,
+    from: String,
+    to: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,6 +116,31 @@ pub async fn live(
             format!("sample_rate must be from 8000 to 192000, not {rate}"),
         ));
     }
+    let translation = match (&query.translate_from, &query.translate_to) {
+        (None, None) => None,
+        (Some(from), Some(to)) => {
+            let default = match &state.models.defaults.translate {
+                Some(model) => model.clone(),
+                None => kjarni::translator::default_model(from, to).to_string(),
+            };
+            let model = resolve(query.translate_model.as_deref(), &default)?;
+            let translator = state.models.translator(&model).await?;
+            translator
+                .live(from, to)
+                .map_err(|e| ApiError::invalid("translate_to", e.to_string()))?;
+            Some(Translation {
+                translator,
+                from: from.clone(),
+                to: to.clone(),
+            })
+        }
+        _ => {
+            return Err(ApiError::invalid(
+                "translate_to",
+                "give both languages as translate_from and translate_to, such as \"en\" and \"de\"",
+            ));
+        }
+    };
     let transcriber = state.models.transcriber(&name).await?;
     // A speaker limit asks for speakers, as `/v1/audio/transcriptions` takes it.
     let job = match query.speakers || query.max_speakers.is_some() {
@@ -131,10 +174,25 @@ pub async fn live(
                 ApiError::invalid("model", message)
             }
         })?;
-    Ok(upgrade.on_upgrade(move |socket| serve(socket, session, encoding)))
+    Ok(upgrade.on_upgrade(move |socket| serve(socket, session, encoding, translation)))
 }
 
-async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: Encoding) {
+async fn serve(
+    mut socket: WebSocket,
+    mut session: LiveTranscription,
+    encoding: Encoding,
+    translation: Option<Translation>,
+) {
+    let mut captions = match &translation {
+        Some(t) => match t.translator.live(&t.from, &t.to) {
+            Ok(live) => Some(live),
+            Err(e) => {
+                let _ = fail(&mut socket, &e.to_string()).await;
+                return;
+            }
+        },
+        None => None,
+    };
     let mut shown = Vec::new();
     while let Some(message) = socket.recv().await {
         let message = match message {
@@ -150,7 +208,10 @@ async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: 
                 let words = tokio::task::block_in_place(|| session.push(&samples));
                 match words {
                     Ok(words) => {
-                        if send_words(&mut socket, words, &mut shown).await.is_err() {
+                        let translated = translate(&mut captions, &words, false).await;
+                        if send_words(&mut socket, words, &mut shown).await.is_err()
+                            || send_translations(&mut socket, translated).await.is_err()
+                        {
                             return;
                         }
                     }
@@ -172,7 +233,10 @@ async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: 
                 let words = tokio::task::block_in_place(|| session.finish());
                 match words {
                     Ok(words) => {
-                        if send_words(&mut socket, words, &mut shown).await.is_ok() {
+                        let translated = translate(&mut captions, &words, true).await;
+                        if send_words(&mut socket, words, &mut shown).await.is_ok()
+                            && send_translations(&mut socket, translated).await.is_ok()
+                        {
                             let done = json!({ "type": "done", "duration": duration });
                             let _ = socket.send(Message::Text(done.to_string().into())).await;
                         }
@@ -188,6 +252,59 @@ async fn serve(mut socket: WebSocket, mut session: LiveTranscription, encoding: 
             Message::Ping(_) | Message::Pong(_) => {}
         }
     }
+}
+
+/// The captions `words` finish, translated; with `finish`, the rest too.
+async fn translate(
+    captions: &mut Option<LiveTranslation>,
+    words: &[LiveWord],
+    finish: bool,
+) -> Result<Vec<TranslatedCaption>, String> {
+    let Some(live) = captions else {
+        return Ok(Vec::new());
+    };
+    let mut out = compute(live.push(words)).await.map_err(|e| e.to_string())?;
+    if finish {
+        out.extend(compute(live.finish()).await.map_err(|e| e.to_string())?);
+    }
+    Ok(out)
+}
+
+/// Sends each translated caption, or the error that stopped them.
+async fn send_translations(
+    socket: &mut WebSocket,
+    translated: Result<Vec<TranslatedCaption>, String>,
+) -> Result<(), axum::Error> {
+    match translated {
+        Ok(captions) => {
+            for caption in &captions {
+                socket
+                    .send(Message::Text(
+                        translation_message(caption).to_string().into(),
+                    ))
+                    .await?;
+            }
+            Ok(())
+        }
+        Err(message) => {
+            fail(socket, &message).await?;
+            Err(axum::Error::new(std::io::Error::other(message)))
+        }
+    }
+}
+
+fn translation_message(caption: &TranslatedCaption) -> serde_json::Value {
+    let mut message = json!({
+        "type": "translation",
+        "text": caption.text,
+        "translation": caption.translation.trim(),
+        "start": caption.start,
+        "end": caption.end,
+    });
+    if let Some(speaker) = caption.speaker {
+        message["speaker"] = json!(speaker);
+    }
+    message
 }
 
 /// Sends the final words in `words`, then the tentative ones if they differ
@@ -252,6 +369,24 @@ mod tests {
             is_final,
             speaker: None,
         }
+    }
+
+    #[test]
+    fn a_translation_names_its_speaker_when_it_has_one() {
+        let mut caption = TranslatedCaption {
+            start: 0.5,
+            end: 1.25,
+            speaker: None,
+            text: "Good morning.".into(),
+            translation: "Guten Morgen. ".into(),
+            took: std::time::Duration::ZERO,
+        };
+        assert_eq!(
+            translation_message(&caption).to_string(),
+            r#"{"type":"translation","text":"Good morning.","translation":"Guten Morgen.","start":0.5,"end":1.25}"#
+        );
+        caption.speaker = Some(1);
+        assert_eq!(translation_message(&caption)["speaker"], 1);
     }
 
     /// Final words go one by one; tentative ones as a list when they change,

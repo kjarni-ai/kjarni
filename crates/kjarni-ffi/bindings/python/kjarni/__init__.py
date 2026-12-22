@@ -20,7 +20,7 @@ from .searcher import Searcher, SearchResult, SearchMode
 from .chat import Chat, Conversation, Grammar, Turn
 from . import models
 from .models import DownloadProgress
-from .transcriber import Transcriber, Transcript, Segment, Word, SpeakerVoice, voice_similarity, SAME_SPEAKER_THRESHOLD, TranscriptionProgress, TranscriptionStage, LiveTranscription, LiveWord, segments_to_srt, segments_to_vtt
+from .transcriber import Transcriber, Transcript, Segment, Word, SpeakerVoice, voice_similarity, SAME_SPEAKER_THRESHOLD, TranscriptionProgress, TranscriptionStage, LiveTranscription, LiveWord, TranslatedCaption, segments_to_srt, segments_to_vtt
 from .summarizer import Summarizer
 from .translator import Translator
 from .pronouncer import Pronouncer
@@ -78,6 +78,7 @@ __all__ = [
     "TranscriptionStage",
     "LiveTranscription",
     "LiveWord",
+    "TranslatedCaption",
     "segments_to_srt",
     "segments_to_vtt",
     # Audio capture

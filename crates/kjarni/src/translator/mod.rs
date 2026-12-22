@@ -48,6 +48,7 @@
 
 mod builder;
 mod languages;
+mod live;
 mod model;
 pub mod presets;
 mod segment;
@@ -56,6 +57,7 @@ mod validation;
 
 pub use builder::TranslatorBuilder;
 pub use languages::{normalize_language, supported_languages};
+pub use live::{LiveTranslation, MAX_CAPTION_WORDS, TranslatedCaption};
 pub use model::Translator;
 pub use presets::{TranslatorPreset, TranslatorTier};
 pub use types::{TranslatorError, TranslatorResult};

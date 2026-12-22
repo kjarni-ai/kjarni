@@ -400,6 +400,8 @@ async fn main() -> Result<()> {
             gpu,
             speakers,
             max_speakers,
+            translate_to,
+            translate_model,
             quiet,
         } => {
             commands::listen::run(
@@ -414,6 +416,7 @@ async fn main() -> Result<()> {
                 gpu,
                 speakers || max_speakers.is_some(),
                 max_speakers,
+                commands::listen::Translation::new(translate_to, translate_model),
                 quiet,
             )
             .await

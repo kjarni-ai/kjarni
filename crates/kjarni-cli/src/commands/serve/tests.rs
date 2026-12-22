@@ -2013,7 +2013,12 @@ mod live {
     #[tokio::test]
     async fn a_bad_query_is_refused_before_the_upgrade() {
         let url = serve().await;
-        for query in ["?encoding=mp3", "?sample_rate=100", "?model=no-such-model"] {
+        for query in [
+            "?encoding=mp3",
+            "?sample_rate=100",
+            "?model=no-such-model",
+            "?translate_to=de",
+        ] {
             let error = tokio_tungstenite::connect_async(format!("{url}{query}"))
                 .await
                 .expect_err("refused");
@@ -2022,6 +2027,55 @@ mod live {
             };
             assert!(response.status().is_client_error(), "{query}");
         }
+    }
+
+    /// With translation on, each sentence's words are followed by its
+    /// translation, and the sentences together are the words sent.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads whisper-small and opus-mt-en-de"]
+    async fn sentences_come_translated() {
+        let url = serve().await;
+        let (socket, _) = tokio_tungstenite::connect_async(format!(
+            "{url}?sample_rate=16000&model=whisper-small&translate_from=en&translate_to=de"
+        ))
+        .await
+        .unwrap();
+        let (mut sink, mut stream) = socket.split();
+        let sender = tokio::spawn(async move {
+            for piece in speech().chunks(3_200) {
+                sink.send(Message::Binary(piece.to_vec().into()))
+                    .await
+                    .unwrap();
+            }
+            sink.send(Message::Text(r#"{"type":"finish"}"#.into()))
+                .await
+                .unwrap();
+        });
+        let (mut words, mut said, mut translations, mut done) =
+            (Vec::new(), Vec::new(), Vec::new(), false);
+        while let Some(message) = stream.next().await {
+            let Message::Text(text) = message.unwrap() else {
+                continue;
+            };
+            let event: Value = serde_json::from_str(&text).unwrap();
+            match event["type"].as_str().unwrap() {
+                "word" => words.push(event["text"].as_str().unwrap().trim().to_string()),
+                "tentative" => {}
+                "translation" => {
+                    said.push(event["text"].as_str().unwrap().to_string());
+                    translations.push(event["translation"].as_str().unwrap().to_string());
+                    // Sent after the words it translates.
+                    assert_eq!(said.join(" "), words.join(" "));
+                }
+                "done" => done = true,
+                other => panic!("{other}: {text}"),
+            }
+        }
+        sender.await.unwrap();
+        assert!(done);
+        assert!(translations.len() >= 2, "{translations:?}");
+        assert!(translations.iter().all(|t| !t.is_empty()));
+        assert!(translations.join(" ").contains("Land"), "{translations:?}");
     }
 
     /// Two clients at once, each sending the clip 100 ms at a time, each get

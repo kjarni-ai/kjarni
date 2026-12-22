@@ -245,9 +245,11 @@ impl GeneratorBuilder {
         self
     }
 
-    /// Free memory on the device before the model loads, in bytes. The
-    /// default context then fits its KV cache in what the weights leave. On
-    /// the GPU, wgpu cannot report this; `nvidia-smi` can.
+    /// Free memory on the device before the model loads, in bytes: VRAM on
+    /// the GPU, RAM on the CPU. The default context then fits its KV cache in
+    /// what the weights leave. Without it, the device's own figure is read
+    /// (see [`crate::context::free_vram_bytes`] and
+    /// [`crate::context::available_ram_bytes`]).
     pub fn free_memory(mut self, bytes: u64) -> Self {
         self.free_memory = Some(bytes);
         self
@@ -256,7 +258,8 @@ impl GeneratorBuilder {
     /// On the GPU, when the model would not fit in free VRAM, load its GGUF
     /// on the GPU instead, and if that would not fit either, run on the CPU.
     /// Decided before loading, from [`Self::free_memory`] or, without it, what
-    /// `nvidia-smi` reports; with neither the model loads as asked. A build
+    /// the GPU reports ([`crate::context::free_vram_bytes`]); with neither the
+    /// model loads as asked. A build
     /// named in the model name (`-full`, `-gguf`) is kept and only the device
     /// changes. `weights()` on the loaded model says what was chosen and why.
     pub fn fallback(mut self, fallback: bool) -> Self {

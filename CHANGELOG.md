@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **The default context uses this machine's prompt speed and memory**
+  (#240). The first prompt of 512 tokens or more a model processes is timed,
+  and its speed is kept in `prompt-speed.json` in the cache folder, by model,
+  device and weight size; from then on the default context comes from it
+  instead of an estimate measured on one machine. On an i7-13700, Qwen2.5
+  0.5B processed 659 prompt tokens a second, which took its default from
+  18,432 tokens to its full 32,768. Free memory is read without the caller
+  giving it: on the CPU the RAM available before the weights load, so a
+  `--context` too large for the machine is warned about as on the GPU; on
+  AMD GPUs under Linux from the driver's counters; on Windows from DXGI for
+  any GPU; on macOS the shared memory. `DecoderGenerator::observe_prefill`
+  reports each prompt's processing time.
+
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
   gives, for 22,050 Hz audio, the probability that each note from A0 to C8

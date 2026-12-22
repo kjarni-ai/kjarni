@@ -113,6 +113,13 @@ impl Generator {
             None
         };
 
+        // Free memory before the weights load: the caller's figure, or what
+        // the device reports.
+        let free_before = builder.free_memory.or_else(|| match device {
+            Device::Wgpu => crate::context::free_vram_bytes(),
+            _ => crate::context::available_ram_bytes(),
+        });
+
         // A quantized request is served from the GGUF.
         let wants_gguf = load_config.use_gguf
             || matches!(
@@ -250,15 +257,19 @@ impl Generator {
         let mut loaded = loaded;
         loaded.fallback = fit.and_then(|plan| plan.reason);
         let weights = loaded.bytes;
+        let speed_key = crate::context::prompt_speed_key(&model_name, device, weights);
         let facts = crate::context::ContextFacts {
             model_limit: model.context_size(),
             device,
             weight_bytes: weights,
             kv_bytes_per_token: model.kv_bytes_per_token(),
-            free_memory: builder
-                .free_memory
-                .filter(|_| device == Device::Wgpu)
-                .map(|free| free.saturating_sub(crate::context::gpu_weights_footprint(weights))),
+            free_memory: free_before.map(|free| {
+                free.saturating_sub(match device {
+                    Device::Wgpu => crate::context::gpu_weights_footprint(weights),
+                    _ => weights,
+                })
+            }),
+            prompt_speed: crate::context::measured_prompt_speed(&cache_dir, &speed_key),
         };
         let context_size = crate::context::choose_context(&facts, builder.context_tokens);
 
@@ -284,6 +295,22 @@ impl Generator {
                 })?;
         }
 
+        // The first long prompt this model processes is kept as the machine's
+        // prompt speed, for the default context from then on.
+        let measured = std::sync::atomic::AtomicBool::new(false);
+        let speed_dir = cache_dir.clone();
+        decoder_inner.observe_prefill(Arc::new(move |timing| {
+            if timing.tokens < crate::context::MIN_MEASURED_PROMPT
+                || timing.seconds <= 0.0
+                || measured.swap(true, std::sync::atomic::Ordering::Relaxed)
+            {
+                return;
+            }
+            let speed = timing.tokens as f64 / timing.seconds;
+            if let Err(e) = crate::context::record_prompt_speed(&speed_dir, &speed_key, speed) {
+                log::warn!("could not keep the prompt speed: {e}");
+            }
+        }));
         let decoder = Arc::new(decoder_inner);
 
         let model_defaults = model.get_default_generation_config();

@@ -1,0 +1,1 @@
+{"rustc":4826714390000139368,"features":"","declared_features":"","target":0,"profile":0,"path":0,"deps":[[18408407127522236545,"build_script_build",false,5468293284596606001]],"local":[{"RerunIfChanged":{"output":"wasm32-unknown-unknown/debug/build/getrandom-2d99e6098654dafa/output","paths":["build.rs"]}}],"rustflags":["-D","warnings"],"config":0,"compile_kind":0}

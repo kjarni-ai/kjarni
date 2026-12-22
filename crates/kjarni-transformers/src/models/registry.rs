@@ -61,6 +61,10 @@ pub enum ModelArchitecture {
     /// Qwen3-ASR: an audio encoder feeding a dense Qwen 3 decoder.
     Qwen3Asr,
 
+    /// NVIDIA's Parakeet TDT: a FastConformer encoder and a transducer that
+    /// predicts each token and how far to move on.
+    ParakeetTdt,
+
     /// Kyutai streaming speech to text: Mimi audio frames into a causal
     /// transformer that writes text a fixed delay behind.
     KyutaiStt,
@@ -116,6 +120,7 @@ impl ModelArchitecture {
             Self::GPT => "GPT",
             Self::Whisper => "Whisper (ASR)",
             Self::Qwen3Asr => "Qwen3-ASR",
+            Self::ParakeetTdt => "Parakeet TDT",
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
             Self::SileroVad => "Silero VAD",
@@ -150,6 +155,7 @@ impl ModelArchitecture {
             | Self::Marian
             | Self::Whisper
             | Self::Qwen3Asr
+            | Self::ParakeetTdt
             | Self::Qwen3ForcedAligner
             | Self::KyutaiStt
             | Self::Kokoro => "encoder-decoder",
@@ -281,6 +287,7 @@ pub enum ModelType {
     WhisperLargeV3Turbo,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
+    ParakeetTdt0_6bV3,
     KyutaiStt1bEnFr,
     NemotronDiarization,
     SileroVad,
@@ -447,6 +454,7 @@ impl ModelType {
             Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
+            Self::ParakeetTdt0_6bV3 => "parakeet-tdt-0.6b-v3",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
             Self::SileroVad => "silero-vad",
@@ -1338,6 +1346,23 @@ impl ModelType {
                 params_millions: 782,
             },
 
+            Self::ParakeetTdt0_6bV3 => ModelInfo {
+                architecture: ModelArchitecture::ParakeetTdt,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/parakeet-tdt-0.6b-v3/resolve/489dfcb1aa2f4c64a2aa64ffb3718f349b8f5f10/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/parakeet-tdt-0.6b-v3/resolve/489dfcb1aa2f4c64a2aa64ffb3718f349b8f5f10/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/parakeet-tdt-0.6b-v3/resolve/489dfcb1aa2f4c64a2aa64ffb3718f349b8f5f10/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "NVIDIA's Parakeet TDT 0.6B v3 (CC-BY-4.0): fast speech to text with word times in 25 European languages.",
+                size_mb: 2508,
+                params_millions: 627,
+            },
+
             Self::Qwen3Asr1_7B => ModelInfo {
                 architecture: ModelArchitecture::Qwen3Asr,
                 task: ModelTask::SpeechToText,
@@ -1645,6 +1670,9 @@ impl ModelType {
             "qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b-hf" => {
                 Some(Self::Qwen3Asr1_7B)
             }
+            "parakeet-tdt-0.6b-v3" | "parakeet" | "nvidia/parakeet-tdt-0.6b-v3" => {
+                Some(Self::ParakeetTdt0_6bV3)
+            }
             "kyutai-stt-1b-en-fr"
             | "kyutai-stt-1b-en_fr"
             | "kyutai/stt-1b-en_fr"
@@ -1710,6 +1738,7 @@ impl ModelType {
             Self::Qwen2_5_1_5B_Instruct => "Qwen_Qwen2.5-1.5B-Instruct".to_string(),
             Self::Qwen3Asr0_6B => "Qwen_Qwen3-ASR-0.6B-hf".to_string(),
             Self::Qwen3Asr1_7B => "Qwen_Qwen3-ASR-1.7B-hf".to_string(),
+            Self::ParakeetTdt0_6bV3 => "kjarni-ai_parakeet-tdt-0.6b-v3".to_string(),
             Self::MiniLML6V2 => "sentence-transformers_all-MiniLM-L6-v2".to_string(),
             Self::MiniLML6V2CrossEncoder => "cross-encoder_ms-marco-MiniLM-L-6-v2".to_string(),
             Self::MpnetBaseV2 => "sentence-transformers_all-mpnet-base-v2".to_string(),
@@ -2175,6 +2204,60 @@ fn current_watch() -> Option<std::sync::Arc<DownloadWatch>> {
     WATCH.try_with(|w| w.clone()).ok()
 }
 
+/// Files replaced on the Hub after people downloaded them, by URL, with the
+/// SHA-256 of the old content. A cached copy with that hash is fetched again.
+#[cfg(not(target_arch = "wasm32"))]
+const REPLACED_FILES: [(&str, &str); 6] = [
+    // Built before the Marian builder kept target-only pieces out of input
+    // text, so text such as German names, or "$3", was split unlike
+    // MarianTokenizer splits it (#382).
+    (
+        "https://huggingface.co/kjarni-ai/opus-mt-en-de/resolve/main/tokenizer.json",
+        "1aaf1f5b9c6289bab570f20cbdbf3ca3d4eb58bd878a634fce3396357045d752",
+    ),
+    (
+        "https://huggingface.co/kjarni-ai/opus-mt-de-en/resolve/main/tokenizer.json",
+        "33ab321c6363bbff6729fdbfaad69b17bc051dd737c800dfe2bf51768f86095d",
+    ),
+    (
+        "https://huggingface.co/kjarni-ai/opus-mt-es-en/resolve/main/tokenizer.json",
+        "7caa78b0d7247f26fe3019fc3fd29e2ccd234d7ffb88543f8c4a96a25f47b86a",
+    ),
+    (
+        "https://huggingface.co/kjarni-ai/opus-mt-en-fr/resolve/main/tokenizer.json",
+        "b93d0c407392e16a8fa1f3138e53071d965559ccf4b4892655a61df5b33ff4fb",
+    ),
+    (
+        "https://huggingface.co/kjarni-ai/opus-mt-fr-en/resolve/main/tokenizer.json",
+        "536d7a9b22a5004494f374b5361dd1b18b2b3572994303a0b17db7d5c4659ae3",
+    ),
+    (
+        "https://huggingface.co/kjarni-ai/opus-mt-zh-en/resolve/main/tokenizer.json",
+        "c4687460a52d65b7561ac101de612ccbf8009ef18263d99c499d37559dafc85b",
+    ),
+];
+
+/// Removes `path` if it holds the old content of a file [`REPLACED_FILES`]
+/// lists for `url`, so it is downloaded again.
+#[cfg(not(target_arch = "wasm32"))]
+fn remove_if_replaced(path: &Path, url: &str, replaced: &[(&str, &str)]) -> Result<()> {
+    use sha2::{Digest, Sha256};
+    let Some((_, old)) = replaced.iter().find(|(u, _)| *u == url) else {
+        return Ok(());
+    };
+    let Ok(bytes) = std::fs::read(path) else {
+        return Ok(());
+    };
+    let hash: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    if hash == *old {
+        std::fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
 /// Downloads `url` to `model_dir/filename` unless that file exists, resuming
 /// an interrupted download and retrying dropped connections. Sends `HF_TOKEN`
 /// as a bearer token when it is set. A huggingface.co address goes to
@@ -2213,6 +2296,7 @@ async fn download_file_with(
     retry: &RetryPolicy,
 ) -> Result<()> {
     let local_path = model_dir.join(filename);
+    remove_if_replaced(&local_path, url, &REPLACED_FILES)?;
     if local_path.exists() {
         return Ok(());
     }
@@ -2791,6 +2875,7 @@ mod tests {
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
+            ("parakeet-tdt-0.6b-v3", "kjarni-ai_parakeet-tdt-0.6b-v3"),
             ("silero-vad", "kjarni-ai_silero-vad"),
             ("basic-pitch", "kjarni-ai_basic-pitch"),
             ("ecapa-voxceleb", "kjarni-ai_ecapa-voxceleb"),
@@ -2904,6 +2989,55 @@ mod tests {
     // nothing.
 
     #[cfg(not(target_arch = "wasm32"))]
+    /// A cached file with the old content of a replaced file is removed, so
+    /// it is fetched again; any other content is kept.
+    #[test]
+    fn a_replaced_file_is_fetched_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tokenizer.json");
+        let url = "https://example.invalid/tokenizer.json";
+        // A hash no content here has.
+        let replaced = [(
+            url,
+            "2c8ae4c3e7e1ae0d0c3fb1e6d8b5c8f0c4ef33c1c3b0c3a8d0a8e1f8b8a7f6d5",
+        )];
+        let old_hash: String = {
+            use sha2::{Digest, Sha256};
+            Sha256::digest(b"old")
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect()
+        };
+        let replaced_old = [(url, old_hash.as_str())];
+
+        std::fs::write(&path, b"new").unwrap();
+        remove_if_replaced(&path, url, &replaced_old).unwrap();
+        assert!(path.exists(), "other content is kept");
+
+        remove_if_replaced(&path, "https://example.invalid/other", &replaced_old).unwrap();
+        assert!(path.exists(), "a file not listed is kept");
+
+        std::fs::write(&path, b"old").unwrap();
+        remove_if_replaced(&path, url, &replaced).unwrap();
+        assert!(path.exists(), "a different hash keeps it");
+        remove_if_replaced(&path, url, &replaced_old).unwrap();
+        assert!(!path.exists(), "the old content is removed");
+
+        remove_if_replaced(&path, url, &replaced_old).unwrap();
+    }
+
+    /// The listed URLs are the registry's, so a cached copy is checked.
+    #[test]
+    fn replaced_files_are_registry_urls() {
+        let urls: Vec<&str> = ModelType::all()
+            .filter_map(|m| m.info().paths.tokenizer_url)
+            .collect();
+        for (url, hash) in REPLACED_FILES {
+            assert!(urls.contains(&url), "{url} is not a registry URL");
+            assert_eq!(hash.len(), 64, "{url}");
+        }
+    }
+
     mod marker {
         use super::*;
         use std::sync::atomic::{AtomicUsize, Ordering};

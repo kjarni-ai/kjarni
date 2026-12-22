@@ -419,3 +419,37 @@ fn marian_matches_transformers() {
         failures.join("\n")
     );
 }
+
+/// The tokenizer.json the registry downloads for each Opus-MT pair splits text
+/// in the pair's source language as `MarianTokenizer` does with the
+/// Helsinki-NLP folder: pieces only the target vocabulary has are never chosen
+/// (#382). Golden values: `published` in `tests/golden/marian.json`.
+#[test]
+#[ignore = "downloads the tokenizer.json of 8 Opus-MT models"]
+fn published_opus_mt_tokenizers_match_transformers() {
+    let reference: serde_json::Value = golden::load("marian");
+    let mut failures = Vec::new();
+    let mut checked = 0;
+    for (pair, model) in reference["published"].as_object().unwrap() {
+        let tok = load_tokenizer(&golden::path(&model["dir"])).unwrap();
+        for case in model["cases"].as_array().unwrap() {
+            let text = case["text"].as_str().unwrap();
+            let want: Vec<u32> = serde_json::from_value(case["ids"].clone()).unwrap();
+            let got = tok.encode(text, true).unwrap().get_ids().to_vec();
+            checked += 1;
+            if got != want {
+                failures.push(format!(
+                    "{pair}: {text:?}\n  kjarni: {got:?}\n  hf:     {want:?}"
+                ));
+            }
+        }
+    }
+    eprintln!("{checked} texts checked");
+    assert!(checked > 40, "{checked}");
+    assert!(
+        failures.is_empty(),
+        "{} failures:\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}

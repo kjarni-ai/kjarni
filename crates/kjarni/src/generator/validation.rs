@@ -94,7 +94,10 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
-        ModelArchitecture::Whisper | ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt => {
+        ModelArchitecture::Whisper
+        | ModelArchitecture::Qwen3Asr
+        | ModelArchitecture::ParakeetTdt
+        | ModelArchitecture::KyutaiStt => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),
                 format!(

@@ -5,6 +5,7 @@ use std::path::Path;
 use thiserror::Error;
 
 use crate::common::KjarniError;
+pub use kjarni_transformers::audio::AudioFormat;
 
 /// Errors that can occur during text to speech.
 #[derive(Debug, Error)]
@@ -91,6 +92,55 @@ impl Speech {
     pub fn write_wav(&self, path: impl AsRef<Path>) -> SpeakerResult<()> {
         Ok(std::fs::write(path, self.to_wav())?)
     }
+
+    /// The audio as a file in `format`: WAV, raw PCM, FLAC, Opus or MP3.
+    pub fn encode(&self, format: AudioFormat) -> SpeakerResult<Vec<u8>> {
+        Ok(kjarni_transformers::audio::encode_audio(
+            &self.samples,
+            self.sample_rate,
+            format,
+        )?)
+    }
+
+    /// Writes the audio in the format the path's extension names (`.wav`,
+    /// `.pcm`, `.flac`, `.opus` or `.ogg`, `.mp3`), and as a 16-bit WAV for any
+    /// other extension.
+    pub fn write(&self, path: impl AsRef<Path>) -> SpeakerResult<()> {
+        let path = path.as_ref();
+        let format = AudioFormat::from_path(path).unwrap_or(AudioFormat::Wav);
+        Ok(std::fs::write(path, self.encode(format)?)?)
+    }
+}
+
+/// A token of spoken text, a word or a punctuation mark, and when it is
+/// spoken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpokenWord {
+    /// The token as the text has it.
+    pub text: String,
+    /// The phonemes it was read as.
+    pub phonemes: String,
+    /// Start in seconds from the start of the audio.
+    pub start: f32,
+    /// End in seconds. The space between two words is split between them,
+    /// so one word ends where the next starts.
+    pub end: f32,
+}
+
+impl SpokenWord {
+    /// Whether it is a word rather than punctuation: it has a letter or a
+    /// digit.
+    pub fn is_word(&self) -> bool {
+        self.text.chars().any(char::is_alphanumeric)
+    }
+}
+
+/// Speech and when each of its tokens is spoken.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TimedSpeech {
+    pub speech: Speech,
+    /// Every token read, in order; a word nothing could read is left out.
+    pub words: Vec<SpokenWord>,
 }
 
 /// What one call may set differently from the speaker's defaults.

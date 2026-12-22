@@ -70,18 +70,58 @@ fn cut(mut s: &str) -> Vec<&str> {
 /// Phonemes in pieces Kokoro can speak: sentences, packed together up to
 /// [`TARGET_PHONEMES`] and cut where one is longer than [`MAX_PHONEMES`].
 pub fn pieces(phonemes: &str) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    let mut current = String::new();
-    for sentence in sentences(phonemes).into_iter().flat_map(cut) {
-        if !current.is_empty() && len(&current) + 1 + len(sentence) > TARGET_PHONEMES {
-            out.push(std::mem::take(&mut current));
-        }
-        if !current.is_empty() {
-            current.push(' ');
-        }
-        current.push_str(sentence);
+    pieces_at(phonemes).into_iter().map(|p| p.text).collect()
+}
+
+/// A piece of [`pieces_at`] and where its text came from.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub text: String,
+    /// The stretches of the phonemes it holds, in order, joined in `text`
+    /// by single spaces: (byte offset in the phonemes, byte offset in
+    /// `text`, length in bytes).
+    pub parts: Vec<(usize, usize, usize)>,
+}
+
+impl Piece {
+    /// Where byte `at` of the phonemes is in `text`, if this piece holds it.
+    pub fn position(&self, at: usize) -> Option<usize> {
+        self.parts
+            .iter()
+            .find(|&&(from, _, len)| (from..from + len).contains(&at))
+            .map(|&(from, to, _)| to + at - from)
     }
-    if !current.is_empty() {
+}
+
+/// [`pieces`], each with where its text is in `phonemes`.
+pub fn pieces_at(phonemes: &str) -> Vec<Piece> {
+    let base = phonemes.as_ptr() as usize;
+    let mut out: Vec<Piece> = Vec::new();
+    let mut current = Piece {
+        text: String::new(),
+        parts: Vec::new(),
+    };
+    for sentence in sentences(phonemes).into_iter().flat_map(cut) {
+        if !current.text.is_empty() && len(&current.text) + 1 + len(sentence) > TARGET_PHONEMES {
+            out.push(std::mem::replace(
+                &mut current,
+                Piece {
+                    text: String::new(),
+                    parts: Vec::new(),
+                },
+            ));
+        }
+        if !current.text.is_empty() {
+            current.text.push(' ');
+        }
+        // Every sentence is a slice of `phonemes`, so its address says where.
+        let from = sentence.as_ptr() as usize - base;
+        current
+            .parts
+            .push((from, current.text.len(), sentence.len()));
+        current.text.push_str(sentence);
+    }
+    if !current.text.is_empty() {
         out.push(current);
     }
     out
@@ -131,6 +171,23 @@ mod tests {
             long.replace(' ', ""),
             "nothing lost"
         );
+    }
+
+    #[test]
+    fn each_piece_knows_where_its_text_came_from() {
+        let phonemes = format!("{}  ɐ. bˈi!", "wˈʌn tˈu, ".repeat(40).trim_end());
+        let pieces = pieces_at(&phonemes);
+        assert!(pieces.len() > 1);
+        for piece in &pieces {
+            for &(from, to, n) in &piece.parts {
+                assert_eq!(&phonemes[from..from + n], &piece.text[to..to + n]);
+            }
+        }
+        let last = pieces.last().unwrap();
+        let at = phonemes.rfind("bˈi").unwrap();
+        let pos = last.position(at).unwrap();
+        assert_eq!(&last.text[pos..pos + "bˈi".len()], "bˈi");
+        assert_eq!(pieces[0].position(at), None);
     }
 
     #[test]

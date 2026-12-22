@@ -245,7 +245,8 @@ impl ChatBuilder {
     /// On the GPU, when the model would not fit in free VRAM, load its GGUF
     /// on the GPU instead, and if that would not fit either, run on the CPU.
     /// Decided before loading, from [`Self::free_memory`] or, without it, what
-    /// `nvidia-smi` reports; with neither the model loads as asked. A build
+    /// the GPU reports ([`crate::context::free_vram_bytes`]); with neither the
+    /// model loads as asked. A build
     /// named in the model name (`-full`, `-gguf`) is kept and only the device
     /// changes. `weights()` on the loaded model says what was chosen and why.
     pub fn fallback(mut self, fallback: bool) -> Self {

@@ -24,6 +24,7 @@ enum SubtitleFormat {
 pub fn segments_to_srt(segments: &[TranscriptionSegment]) -> String {
     format_segments(
         segments,
+        &|_| None,
         SubtitleFormat::Srt,
         DEFAULT_MAX_LINE_CHARS,
         DEFAULT_MAX_LINES,
@@ -42,6 +43,7 @@ pub fn segments_to_srt(segments: &[TranscriptionSegment]) -> String {
 pub fn segments_to_vtt(segments: &[TranscriptionSegment]) -> String {
     format_segments(
         segments,
+        &|_| None,
         SubtitleFormat::Vtt,
         DEFAULT_MAX_LINE_CHARS,
         DEFAULT_MAX_LINES,
@@ -52,7 +54,9 @@ impl TranscriptionResult {
     /// Format this transcription as SubRip (`.srt`) subtitle text.
     ///
     /// Falls back to a single segment spanning `0.0..duration_secs` if
-    /// `segments` is empty and `text` is non-empty.
+    /// `segments` is empty and `text` is non-empty. A speaker whose voice
+    /// matched a known voice is labelled with its name, `Host: `; the others
+    /// `Speaker 1: `.
     pub fn to_srt(&self) -> String {
         if self.segments.is_empty() {
             if self.text.trim().is_empty() {
@@ -61,13 +65,21 @@ impl TranscriptionResult {
             let fallback = [fallback_segment(&self.text, self.duration_secs)];
             return segments_to_srt(&fallback);
         }
-        segments_to_srt(&self.segments)
+        format_segments(
+            &self.segments,
+            &|s| self.speaker_name(s),
+            SubtitleFormat::Srt,
+            DEFAULT_MAX_LINE_CHARS,
+            DEFAULT_MAX_LINES,
+        )
     }
 
     /// Format this transcription as WebVTT (`.vtt`) subtitle text.
     ///
     /// Falls back to a single segment spanning `0.0..duration_secs` if
-    /// `segments` is empty and `text` is non-empty.
+    /// `segments` is empty and `text` is non-empty. A speaker whose voice
+    /// matched a known voice has its name in the voice span, `<v Host>`; the
+    /// others `<v Speaker 1>`.
     pub fn to_vtt(&self) -> String {
         if self.segments.is_empty() {
             if self.text.trim().is_empty() {
@@ -76,7 +88,33 @@ impl TranscriptionResult {
             let fallback = [fallback_segment(&self.text, self.duration_secs)];
             return segments_to_vtt(&fallback);
         }
-        segments_to_vtt(&self.segments)
+        format_segments(
+            &self.segments,
+            &|s| self.speaker_name(s),
+            SubtitleFormat::Vtt,
+            DEFAULT_MAX_LINE_CHARS,
+            DEFAULT_MAX_LINES,
+        )
+    }
+
+    /// The name of the known voice speaker `speaker` matched, if any, with
+    /// its whitespace collapsed to single spaces.
+    pub fn speaker_name(&self, speaker: usize) -> Option<String> {
+        let name = self
+            .voices
+            .iter()
+            .find(|v| v.speaker == speaker)?
+            .name
+            .as_deref()?;
+        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!name.is_empty()).then_some(name)
+    }
+
+    /// How speaker `speaker` is labelled in text and subtitles: the name of
+    /// the known voice it matched, or `Speaker 1` numbered from 1.
+    pub fn speaker_label(&self, speaker: usize) -> String {
+        self.speaker_name(speaker)
+            .unwrap_or_else(|| format!("Speaker {}", speaker + 1))
     }
 }
 
@@ -96,6 +134,7 @@ fn fallback_segment(text: &str, duration_secs: f32) -> TranscriptionSegment {
 
 fn format_segments(
     segments: &[TranscriptionSegment],
+    name: &dyn Fn(usize) -> Option<String>,
     format: SubtitleFormat,
     max_line_chars: usize,
     max_lines: usize,
@@ -122,10 +161,18 @@ fn format_segments(
         let end_ms = to_millis(segment.end).max(start_ms);
         let timed = distribute_timestamps(&cues, start_ms, end_ms);
 
-        // Who speaks, numbered from 1: WebVTT's voice tag, or a label in SRT.
-        let voice = segment.speaker.map(|s| match format {
-            SubtitleFormat::Srt => format!("Speaker {}: ", s + 1),
-            SubtitleFormat::Vtt => format!("<v Speaker {}>", s + 1),
+        // Who speaks, by name or numbered from 1: WebVTT's voice tag, or a
+        // label in SRT. A voice tag's annotation takes no `<` or `>`, and
+        // `&` starts a character reference there.
+        let voice = segment.speaker.map(|s| {
+            let label = name(s).unwrap_or_else(|| format!("Speaker {}", s + 1));
+            match format {
+                SubtitleFormat::Srt => format!("{label}: "),
+                SubtitleFormat::Vtt => match label.replace(['<', '>'], "").trim() {
+                    "" => format!("<v Speaker {}>", s + 1),
+                    label => format!("<v {}>", label.replace('&', "&amp;")),
+                },
+            }
         });
         for (cue_start, cue_end, cue_text) in timed {
             if matches!(format, SubtitleFormat::Srt) {
@@ -450,5 +497,57 @@ mod tests {
             segments_to_vtt(&segments),
             "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 2>Ask not.\n\n"
         );
+    }
+
+    #[test]
+    fn known_voices_name_their_speakers() {
+        use crate::transcriber::SpeakerVoice;
+        let voice = |speaker: usize, name: Option<&str>| SpeakerVoice {
+            speaker,
+            embedding: Vec::new(),
+            speech_secs: 2.0,
+            name: name.map(str::to_string),
+        };
+        let result = TranscriptionResult {
+            text: " Ask not. Four score. And so.".into(),
+            segments: vec![
+                TranscriptionSegment {
+                    speaker: Some(0),
+                    ..seg(0.0, 1.0, " Ask not.")
+                },
+                TranscriptionSegment {
+                    speaker: Some(1),
+                    ..seg(1.0, 2.0, " Four score.")
+                },
+                TranscriptionSegment {
+                    speaker: Some(2),
+                    ..seg(2.0, 3.0, " And so.")
+                },
+            ],
+            language: "en".into(),
+            duration_secs: 3.0,
+            voices: vec![
+                voice(0, Some("Dr.\nOkafor")),
+                voice(1, None),
+                voice(2, Some("<Q&A>")),
+            ],
+        };
+        assert_eq!(
+            result.to_srt(),
+            "1\n00:00:00,000 --> 00:00:01,000\nDr. Okafor: Ask not.\n\n\
+             2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n\
+             3\n00:00:02,000 --> 00:00:03,000\n<Q&A>: And so.\n\n"
+        );
+        assert_eq!(
+            result.to_vtt(),
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Dr. Okafor>Ask not.\n\n\
+             00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n\
+             00:00:02.000 --> 00:00:03.000\n<v Q&amp;A>And so.\n\n"
+        );
+        assert_eq!(result.speaker_label(0), "Dr. Okafor");
+        assert_eq!(result.speaker_label(1), "Speaker 2");
+        assert_eq!(result.speaker_label(5), "Speaker 6");
+        // The segments alone carry no names.
+        assert!(segments_to_srt(&result.segments).contains("Speaker 1: Ask not."));
     }
 }

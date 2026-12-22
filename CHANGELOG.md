@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- MCP `extract_entities` uses shorter chunks to find names near the end of
+  long passages and recognizes `。！？` as sentence breaks (#486).
+- **Known voices name speakers in subtitles and text** (#509). A speaker whose
+  voice matched a known voice is labelled with its name, `Host: ` in text and
+  SRT and `<v Host>` in WebVTT, in `kjarni transcribe --known-voices`, in
+  `TranscriptionResult::to_srt` / `to_vtt` and in every binding's `to_srt` /
+  `to_vtt`; the others keep `Speaker 1`. `TranscriptionResult::speaker_label`
+  gives the label. `kjarni_transcription_srt` and `kjarni_transcription_vtt`
+  read the names from the transcription's `voices`.
 - **MADLAD-400: translation between about 400 languages** (#350).
   `madlad400-3b` (Apache-2.0, 5.9 GB in bfloat16, at kjarni-ai/madlad400-3b-mt)
   translates into any language whose `<2xx>` token its vocabulary has;
@@ -12,6 +21,79 @@
   languages still loads flan-t5-base. Same output as transformers on the CPU
   and the GPU. T5 checkpoints saved without `shared.weight`, as MADLAD's is,
   now load from the decoder's or encoder's embedding.
+
+## 0.9.5
+
+- **Parakeet TDT 0.6B v3: fast speech to text in 25 European languages**
+  (#373). NVIDIA's model (CC-BY-4.0) transcribes English, Czech, German,
+  French, Spanish, Polish and 19 more, with punctuation and capitals, and
+  times every word by the frame it is heard in. `kjarni transcribe talk.mp3
+  -m parakeet` and `Transcriber::builder("parakeet-tdt-0.6b-v3")` take it, and
+  so do the server and every binding, for files, streams, live audio and
+  speakers. On the CPU it transcribed five minutes of a meeting in 18 s,
+  where Whisper large-v3-turbo took 91 s on the same machine. Its features,
+  encoder and every decoding step match transformers' `ParakeetForTDT`
+  (encoder to 3.3e-6). It hears the language itself; `language` names the
+  transcript's and refuses one it does not know, and it takes no prompt and
+  does not translate. CPU only for now.
+
+- **Opus-MT splits text as MarianTokenizer does** (#382). The `tokenizer.json`
+  files of opus-mt-es-en, en-fr, fr-en and zh-en were rebuilt with the
+  current Marian builder, as en-de and de-en already were, so text such as
+  German names or "$3" no longer picks pieces only the target language
+  uses. A copy downloaded before is recognised by its hash and fetched again
+  on first use. `published_opus_mt_tokenizers_match_transformers` checks
+  every pair's downloaded file against `MarianTokenizer` on text in both
+  languages.
+
+- **The default context uses this machine's prompt speed and memory**
+  (#240). The first prompt of 512 tokens or more a model processes is timed,
+  and its speed is kept in `prompt-speed.json` in the cache folder, by model,
+  device and weight size; from then on the default context comes from it
+  instead of an estimate measured on one machine. On an i7-13700, Qwen2.5
+  0.5B processed 659 prompt tokens a second, which took its default from
+  18,432 tokens to its full 32,768. Free memory is read without the caller
+  giving it: on the CPU the RAM available before the weights load, so a
+  `--context` too large for the machine is warned about as on the GPU; on
+  AMD GPUs under Linux from the driver's counters; on Windows from DXGI for
+  any GPU; on macOS the shared memory. `DecoderGenerator::observe_prefill`
+  reports each prompt's processing time.
+
+- **Speech is written as FLAC, Opus and MP3 as well as WAV** (#445).
+  `kjarni speak -o` picks the format from the extension (`.wav`, `.flac`,
+  `.opus` or `.ogg`, `.mp3`, `.pcm`), `/v1/audio/speech` takes
+  `response_format` `mp3`, `opus` and `flac` beside `wav` and `pcm` (WAV
+  stays the default; `aac` is refused), and `Speech::encode(AudioFormat)` and
+  `Speech::write(path)` do the same in Rust, with `Encode`/`encode` and an
+  extension-aware `Save`/`save`/`write` in C#, Python, Go and C++
+  (`kjarni_audio_encode` and `kjarni_audio_write` in C). The encoders are pure
+  Rust and permissively licensed: `flacenc` (Apache-2.0), `opus-pure`
+  (BSD-3-Clause) and `rusty_mp3` (Apache-2.0); the browser build keeps WAV
+  and PCM. For 7 s of Kokoro speech: WAV 344 kB, FLAC 167 kB (the same
+  samples), MP3 at 64 kbps 58 kB (27.7 dB SNR against the WAV), Opus at 32
+  kbps 27 kB (15.9 dB, as libopus gives at the same settings); ffmpeg decodes
+  each without errors. `audio::encode_audio` and `audio::wav_f32_bytes` write
+  them from `kjarni-transformers` directly. A save to a path with another
+  extension still writes a 16-bit WAV.
+
+- **When each word of synthesised speech is spoken** (#447).
+  `Speaker::speak_timed` gives the speech and a `SpokenWord` (text, phonemes,
+  start, end) for every word and punctuation mark, over any number of
+  pieces; `kjarni speak --words words.json` writes them. The times are
+  Kokoro's pipeline's rule (`join_timestamps`: half-frames, spaces split
+  between neighbours) on the frames the duration predictor gives each
+  phoneme, now in `kjarni_models::tts::timing`, and the G2P gives its tokens
+  with `EnglishG2p::tokens`. On the ten parity sentences, misaki's tokens and
+  PyTorch's durations give Kokoro's own times exactly, Kjarni's G2P gives
+  misaki's tokens, and `speak_timed` gives the same times for the eight read
+  without a fallback.
+
+- **Speech accuracy per language** (#292). `bench/SPEECH_WER.md`: word
+  error rate on 200 FLEURS test sentences in each of ten languages for
+  Whisper large-v3-turbo and small, Qwen3-ASR 0.6B and Parakeet TDT 0.6B v3,
+  through `kjarni serve`, normalised as Whisper's evaluation does.
+  `bench/speech_wer.py` reproduces it and takes other models and
+  languages.
 
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`

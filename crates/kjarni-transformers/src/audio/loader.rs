@@ -398,7 +398,7 @@ fn convert_to_mono(samples: &[f32], channels: usize) -> Vec<f32> {
 }
 
 /// Resample audio to target sample rate using linear interpolation
-fn resample(samples: &[f32], from_rate: u32, to_rate: u32) -> Result<Vec<f32>> {
+pub(super) fn resample(samples: &[f32], from_rate: u32, to_rate: u32) -> Result<Vec<f32>> {
     if from_rate == to_rate {
         return Ok(samples.to_vec());
     }

@@ -6,7 +6,7 @@
 //! clip is at most 30 seconds, so both decode it as one window, and the text
 //! must be the same. Whisper is compared with a language given and timed
 //! segments, and with the language detected and one segment; Kjarni decodes
-//! both with timestamps, as transformers' reference does. Kyutai STT and Nemotron Diarization have references from
+//! both with timestamps, as transformers' reference does. Kyutai STT, Parakeet and Nemotron Diarization have references from
 //! their own libraries, checked by the tests [`ELSEWHERE`] names, as do the
 //! text-to-speech models.
 //!
@@ -23,7 +23,7 @@ use serde_json::Value;
 
 /// Speech models whose reference comes from another library, and the test
 /// that checks it.
-const ELSEWHERE: [(&str, &str); 3] = [
+const ELSEWHERE: [(&str, &str); 4] = [
     (
         "kyutai-stt-1b-en-fr",
         "crates/kjarni-models/tests/kyutai_stt.rs, against Kyutai's moshi, on the CPU and the GPU",
@@ -31,6 +31,10 @@ const ELSEWHERE: [(&str, &str); 3] = [
     (
         "nemotron-diarization",
         "crates/kjarni-models/tests/nemotron_diarization.rs, against transformers, on the CPU (it has no GPU path)",
+    ),
+    (
+        "parakeet-tdt-0.6b-v3",
+        "crates/kjarni-models/tests/parakeet.rs, against transformers' ParakeetForTDT, on the CPU",
     ),
     (
         "kokoro-82m",

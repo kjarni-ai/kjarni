@@ -7,15 +7,16 @@ use kjarni_models::models::kokoro::gpu::GpuDecoder;
 use kjarni_models::models::kokoro::{KokoroModel, Noise, Voice};
 use kjarni_models::tts::g2p::byt5::Byt5Fallback;
 use kjarni_models::tts::g2p::overrides::{self, BadPronunciation, Reading};
-use kjarni_models::tts::g2p::{EnglishG2p, Fallback, lexicon_file};
+use kjarni_models::tts::g2p::{EnglishG2p, Fallback, PhonemeToken, lexicon_file};
+use kjarni_models::tts::timing::{TokenIds, token_spans};
 use kjarni_transformers::WgpuContext;
 use kjarni_transformers::models::{ModelArchitecture, ModelType};
 
 use crate::common::{KjarniDevice, KjarniError, ensure_model_downloaded};
 
 use super::builder::SpeakerBuilder;
-use super::text::{crossfade, pieces};
-use super::types::{SpeakOptions, SpeakerError, SpeakerResult, Speech};
+use super::text::{Piece, crossfade, pieces, pieces_at};
+use super::types::{SpeakOptions, SpeakerError, SpeakerResult, Speech, SpokenWord, TimedSpeech};
 
 /// Samples two pieces of speech overlap by where they join: 10 ms.
 const JOIN_SAMPLES: usize = 240;
@@ -199,17 +200,29 @@ impl Speaker {
         speed: f32,
         piece: usize,
     ) -> SpeakerResult<Vec<f32>> {
+        Ok(self.synthesize_timed(phonemes, voice, speed, piece)?.0)
+    }
+
+    /// [`Self::synthesize`], with the frames each token lasts.
+    fn synthesize_timed(
+        &self,
+        phonemes: &str,
+        voice: &Voice,
+        speed: f32,
+        piece: usize,
+    ) -> SpeakerResult<(Vec<f32>, Vec<usize>)> {
         let noise = Noise::Seed(self.seed ^ piece as u64);
         let Some(gpu) = &self.gpu else {
-            return Ok(self.model.synthesize(phonemes, voice, speed, noise)?.audio);
+            let out = self.model.synthesize(phonemes, voice, speed, noise)?;
+            return Ok((out.audio, out.durations));
         };
         let ids = self.model.tokenize(phonemes)?;
         let style = voice.style(phonemes.chars().count());
         let prosody = self.model.predict(&ids, style, speed)?;
         // The readback drives the device itself, so this needs no runtime.
-        Ok(futures::executor::block_on(
-            self.model.decode_gpu(gpu, &prosody, style, noise),
-        )?)
+        let audio =
+            futures::executor::block_on(self.model.decode_gpu(gpu, &prosody, style, noise))?;
+        Ok((audio, prosody.durations))
     }
 
     /// The registry name, or the name of the folder the model was loaded from.
@@ -326,17 +339,46 @@ impl Speaker {
     /// The phonemes Kokoro reads for `text` in a voice's English: American
     /// for `a…` voices, British for `b…`.
     pub fn phonemes(&self, text: &str, voice: Option<&str>) -> SpeakerResult<String> {
+        Ok(self.spoken(text, voice)?.0)
+    }
+
+    /// [`Self::phonemes`], and each token read with the byte offset of its
+    /// phonemes in them.
+    fn spoken(
+        &self,
+        text: &str,
+        voice: Option<&str>,
+    ) -> SpeakerResult<(String, Vec<(PhonemeToken, usize)>)> {
         let british = dialect(voice.unwrap_or(&self.voice))?;
         let g2p = self.g2p(british)?;
-        let mut out = Vec::new();
+        let mut out = String::new();
+        let mut tokens = Vec::new();
         // Paragraphs one at a time; within one, the G2P sees whole sentences.
         for paragraph in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            let ps = g2p.phonemize(paragraph).map_err(pronunciation)?;
-            if !ps.trim().is_empty() {
-                out.push(ps.trim().to_string());
+            let read = g2p.tokens(paragraph).map_err(pronunciation)?;
+            let ps: String = read
+                .iter()
+                .map(|t| format!("{}{}", t.phonemes, t.whitespace))
+                .collect();
+            if ps.trim().is_empty() {
+                continue;
             }
+            if !out.is_empty() {
+                out.push(' ');
+            }
+            // Where the paragraph's phonemes, less leading space, start.
+            let base = out.len() as isize - (ps.len() - ps.trim_start().len()) as isize;
+            let mut at = 0;
+            for t in read {
+                let len = t.phonemes.len() + t.whitespace.len();
+                if !t.phonemes.is_empty() {
+                    tokens.push((t, (base + at as isize) as usize));
+                }
+                at += len;
+            }
+            out.push_str(ps.trim());
         }
-        Ok(out.join(" "))
+        Ok((out, tokens))
     }
 
     /// `text` spoken in the default voice and speed.
@@ -355,6 +397,78 @@ impl Speaker {
             samples: audio,
             sample_rate: self.sample_rate(),
         })
+    }
+
+    /// `text` spoken with `options`, as [`Self::speak_with`], with when each
+    /// of its words and punctuation marks is spoken. The times are Kokoro's
+    /// pipeline's, from the frames its duration predictor gives each phoneme.
+    pub fn speak_timed(&self, text: &str, options: &SpeakOptions) -> SpeakerResult<TimedSpeech> {
+        let (name, voice, speed) = self.resolve(options)?;
+        let (phonemes, tokens) = self.spoken(text, Some(&name))?;
+        let pieces = pieces_at(&phonemes);
+        if pieces.is_empty() {
+            return Err(SpeakerError::EmptyText);
+        }
+        let rate = self.sample_rate() as f32;
+        let mut audio = Vec::new();
+        let mut words = Vec::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            let (samples, durations) = self.synthesize_timed(&piece.text, &voice, speed, i)?;
+            let start = audio.len() - JOIN_SAMPLES.min(audio.len()).min(samples.len());
+            let offset = start as f32 / rate;
+            for (token, span) in self.piece_spans(piece, &tokens, &durations) {
+                words.push(SpokenWord {
+                    text: token.text.clone(),
+                    phonemes: token.phonemes.clone(),
+                    start: offset + span.start as f32,
+                    end: offset + span.end as f32,
+                });
+            }
+            crossfade(&mut audio, &samples, JOIN_SAMPLES);
+        }
+        Ok(TimedSpeech {
+            speech: Speech {
+                samples: audio,
+                sample_rate: self.sample_rate(),
+            },
+            words,
+        })
+    }
+
+    /// The tokens a piece holds, each with its time in the piece's audio.
+    fn piece_spans<'t>(
+        &self,
+        piece: &Piece,
+        tokens: &'t [(PhonemeToken, usize)],
+        durations: &[usize],
+    ) -> Vec<(&'t PhonemeToken, kjarni_models::tts::timing::Span)> {
+        // Each token's phonemes in the piece's text, in order.
+        let mut placed: Vec<(&PhonemeToken, usize, usize)> = tokens
+            .iter()
+            .filter_map(|(t, at)| {
+                let start = piece.position(*at)?;
+                let end = (start + t.phonemes.len()).min(piece.text.len());
+                Some((t, start, end))
+            })
+            .collect();
+        placed.sort_by_key(|&(_, start, _)| start);
+        let ids = |s: &str| s.chars().filter(|&c| self.model.knows(c)).count();
+        let counts: Vec<TokenIds> = placed
+            .iter()
+            .enumerate()
+            .map(|(k, &(_, start, end))| {
+                let next = placed.get(k + 1).map_or(piece.text.len(), |p| p.1).max(end);
+                TokenIds {
+                    phonemes: ids(&piece.text[start..end]),
+                    space: ids(&piece.text[end..next]),
+                }
+            })
+            .collect();
+        token_spans(&counts, durations, self.model.frames_per_second())
+            .into_iter()
+            .zip(placed)
+            .filter_map(|(span, (t, _, _))| Some((t, span?)))
+            .collect()
     }
 
     /// Phonemes, as [`Self::phonemes`] gives them or in another language's

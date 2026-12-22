@@ -375,6 +375,21 @@ impl KokoroModel {
 
     /// Token ids for a phoneme string, with the boundary token at each end.
     /// Characters outside the vocabulary are dropped, as Kokoro drops them.
+    /// Whether `c` is a phoneme Kokoro has an id for; [`Self::tokenize`]
+    /// leaves out the rest.
+    pub fn knows(&self, c: char) -> bool {
+        let mut buf = [0u8; 4];
+        self.inner
+            .config
+            .vocab
+            .contains_key(&*c.encode_utf8(&mut buf))
+    }
+
+    /// Frames a second: the sample rate over [`Self::samples_per_frame`].
+    pub fn frames_per_second(&self) -> f64 {
+        self.sample_rate() as f64 / self.samples_per_frame() as f64
+    }
+
     pub fn tokenize(&self, phonemes: &str) -> Result<Vec<u32>> {
         let vocab = &self.inner.config.vocab;
         let mut ids = vec![0];

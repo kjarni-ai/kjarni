@@ -1603,6 +1603,19 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             out UIntPtr written);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_audio_encode(
+            ref KjarniAudio audio,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string format,
+            byte[]? output,
+            UIntPtr outputLen,
+            out UIntPtr written);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_audio_write(
+            ref KjarniAudio audio,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_image_index_new(
             [MarshalAs(UnmanagedType.LPUTF8Str)] string? modelDir,
             out IntPtr handle);

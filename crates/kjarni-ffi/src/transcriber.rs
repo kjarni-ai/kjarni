@@ -20,7 +20,7 @@ use std::sync::Arc;
 #[repr(C)]
 pub struct KjarniTranscriberConfig {
     pub device: KjarniDevice,
-    /// Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b".
+    /// Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr", "qwen3-asr-0.6b" or "parakeet-tdt-0.6b-v3".
     pub model_name: *const c_char,
     /// Spoken language as an ISO code such as "en" or "is". Null detects it from
     /// the audio.
@@ -456,6 +456,40 @@ unsafe fn read_segments(
     Ok(rust_segments)
 }
 
+/// The voices of a transcription being formatted, for their speakers'
+/// names; the embeddings are not needed and are left empty. Null reads as
+/// none.
+unsafe fn read_voice_names(
+    voices: *const KjarniSpeakerVoice,
+    len: usize,
+) -> Result<Vec<kjarni::transcriber::SpeakerVoice>, KjarniErrorCode> {
+    if len == 0 || voices.is_null() {
+        return Ok(Vec::new());
+    }
+    let raw_voices = unsafe { std::slice::from_raw_parts(voices, len) };
+    let mut out = Vec::with_capacity(len);
+    for raw in raw_voices {
+        let Ok(speaker) = usize::try_from(raw.speaker) else {
+            continue;
+        };
+        let name = if raw.name.is_null() {
+            None
+        } else {
+            match unsafe { CStr::from_ptr(raw.name) }.to_str() {
+                Ok(s) => Some(s.to_string()),
+                Err(_) => return Err(KjarniErrorCode::InvalidUtf8),
+            }
+        };
+        out.push(kjarni::transcriber::SpeakerVoice {
+            speaker,
+            embedding: Vec::new(),
+            speech_secs: raw.speech_secs,
+            name,
+        });
+    }
+    Ok(out)
+}
+
 unsafe fn format_subtitles(
     fn_name: &'static str,
     segments: *const KjarniTranscriptionSegment,
@@ -508,12 +542,16 @@ unsafe fn format_transcription(
                 Ok(segments) => segments,
                 Err(code) => return code,
             };
+            let voices = match read_voice_names(t.voices, t.voices_len) {
+                Ok(voices) => voices,
+                Err(code) => return code,
+            };
             let result = TranscriptionResult {
                 text,
                 segments,
                 language: String::new(),
                 duration_secs: t.duration_secs,
-                voices: Vec::new(),
+                voices,
             };
             *out = crate::owned_c_string(&format(&result));
             KjarniErrorCode::Ok
@@ -523,7 +561,8 @@ unsafe fn format_transcription(
 
 /// Format a whole transcription as SubRip (`.srt`) subtitle text.
 ///
-/// Uses its segments, as `kjarni_transcription_to_srt` does. A transcription
+/// Uses its segments, as `kjarni_transcription_to_srt` does, and labels a
+/// speaker whose entry in `voices` has a `name` with it, `Host: `. A transcription
 /// with no segments but some text becomes one cue from 0 to `duration_secs`
 /// (0 when the duration is negative or not finite); one with no text gives an
 /// empty string.
@@ -553,7 +592,8 @@ pub unsafe extern "C" fn kjarni_transcription_srt(
 
 /// Format a whole transcription as WebVTT (`.vtt`) subtitle text.
 ///
-/// Uses its segments, as `kjarni_transcription_to_vtt` does. A transcription
+/// Uses its segments, as `kjarni_transcription_to_vtt` does, and puts the
+/// `name` of a speaker's entry in `voices` in its voice span, `<v Host>`. A transcription
 /// with no segments but some text becomes one cue from 0 to `duration_secs`
 /// (0 when the duration is negative or not finite); one with no text gives
 /// just the `WEBVTT` header.
@@ -1545,6 +1585,82 @@ mod tests {
                 (String::new(), "WEBVTT\n\n".to_string())
             );
         }
+    }
+
+    #[test]
+    fn a_transcription_names_speakers_from_its_voices() {
+        let texts = [
+            CString::new("Ask not.").unwrap(),
+            CString::new("Four score.").unwrap(),
+        ];
+        let mut segs: Vec<KjarniTranscriptionSegment> = texts
+            .iter()
+            .enumerate()
+            .map(|(i, t)| KjarniTranscriptionSegment {
+                start: i as f32,
+                end: i as f32 + 1.0,
+                text: t.as_ptr() as *mut c_char,
+                speaker: i as i32,
+            })
+            .collect();
+        let host = CString::new("Host").unwrap();
+        let mut voices = [
+            KjarniSpeakerVoice {
+                speaker: 0,
+                speech_secs: 1.0,
+                name: host.as_ptr() as *mut c_char,
+                embedding: [0.0; KJARNI_VOICE_EMBEDDING_DIM],
+            },
+            KjarniSpeakerVoice {
+                speaker: 1,
+                speech_secs: 1.0,
+                name: ptr::null_mut(),
+                embedding: [0.0; KJARNI_VOICE_EMBEDDING_DIM],
+            },
+        ];
+        let mut t = KjarniTranscription {
+            text: ptr::null_mut(),
+            language: ptr::null_mut(),
+            duration_secs: 2.0,
+            segments: segs.as_mut_ptr(),
+            len: segs.len(),
+            words: ptr::null_mut(),
+            words_len: 0,
+            voices: voices.as_mut_ptr(),
+            voices_len: voices.len(),
+        };
+        let format = |t: &KjarniTranscription| unsafe {
+            let mut srt = ptr::null_mut();
+            let mut vtt = ptr::null_mut();
+            assert_eq!(kjarni_transcription_srt(t, &mut srt), KjarniErrorCode::Ok);
+            assert_eq!(kjarni_transcription_vtt(t, &mut vtt), KjarniErrorCode::Ok);
+            let out = (
+                CStr::from_ptr(srt).to_str().unwrap().to_string(),
+                CStr::from_ptr(vtt).to_str().unwrap().to_string(),
+            );
+            crate::kjarni_string_free(srt);
+            crate::kjarni_string_free(vtt);
+            out
+        };
+        let (srt, vtt) = format(&t);
+        assert_eq!(
+            srt,
+            "1\n00:00:00,000 --> 00:00:01,000\nHost: Ask not.\n\n\
+             2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n"
+        );
+        assert_eq!(
+            vtt,
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Host>Ask not.\n\n\
+             00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n"
+        );
+
+        // Without voices, as a binding that leaves them out passes it.
+        t.voices = ptr::null_mut();
+        t.voices_len = 0;
+        assert!(format(&t).0.contains("Speaker 1: Ask not."));
+        // A null pointer with a length reads as no voices too.
+        t.voices_len = 2;
+        assert!(format(&t).0.contains("Speaker 1: Ask not."));
     }
 
     #[test]

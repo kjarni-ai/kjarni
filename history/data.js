@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797896815956,
+  "lastUpdate": 1797899447658,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11520,6 +11520,66 @@ window.BENCHMARK_DATA = {
             "value": 26.68,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.013"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9a9251995b96f0886097e279820a5d6a04b6e68e",
+          "message": "Speaker voice embeddings and an exact speaker count (#321, #323) (#494)\n\n* Add ECAPA-TDNN speaker embeddings, matching SpeechBrain\n\n* Give each speaker a voice embedding, and split voices for an exact speaker count\n\n* Speaker voices and an exact speaker count in the C API, every binding, the CLI and the server\n\n* C#: keep the 0.9.4 Transcriber constructor, so programs built against it still run\n\n* Voices and an exact speaker count for the diarizer on its own\n\nDiarization gets each speaker's voice, and DiarizerBuilder num_speakers and\nknown_voices, as the transcriber has. kjarni diarize takes --num-speakers and\n--known-voices and prints voices with --format json; /v1/audio/diarizations\ntakes num_speakers and returns voices, and so do verbose_json transcripts.\nThe C diarizer config and result grow at the end, and every binding follows;\nC# keeps the 0.9.4 Diarizer constructor.\n\n* Name the models the new speaker tests download, as TESTING.md asks",
+          "timestamp": "2026-12-22T00:05:20Z",
+          "tree_id": "99b70a30c2d8a27c038173b35821ea798976fda9",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/9a9251995b96f0886097e279820a5d6a04b6e68e"
+        },
+        "date": 1797899447238,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 505.46,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.35,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 642.57,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.947"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 44.09,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.970"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 470.08,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.995"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.19,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.987"
           }
         ]
       }

@@ -35,6 +35,13 @@ fn wasm_stream_matches_the_model_stream() {
         frames += n;
     }
     assert_eq!(frames, expected.get_array2("live").unwrap().nrows());
+
+    let n = wasm.finish_core();
+    let want = direct.finish(&model).unwrap();
+    assert_eq!(n, want.nrows());
+    assert_eq!(wasm.first_frame() as usize, frames);
+    assert_eq!(wasm.onsets_core(), want.as_slice().unwrap());
+    assert_eq!(frames + n, expected.get_array2("finished").unwrap().nrows());
 }
 
 #[test]

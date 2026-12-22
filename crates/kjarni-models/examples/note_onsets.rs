@@ -38,6 +38,9 @@ fn main() -> Result<()> {
                 all.append(Axis(0), ready.view())?;
             }
         }
+        if let Some(rest) = stream.finish(&model) {
+            all.append(Axis(0), rest.view())?;
+        }
         all
     } else {
         model.onsets(&audio)?

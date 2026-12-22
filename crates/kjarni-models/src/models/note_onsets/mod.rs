@@ -191,7 +191,8 @@ struct HeadState {
 /// memory hears only `ahead` frames past each step of `step` frames, so
 /// values differ slightly from [`NoteOnsets::onsets`], less the larger
 /// `ahead` is. A step is ready [`OnsetStream::delay`] samples after its last
-/// frame. The stream starts after silence.
+/// frame. The stream starts after silence, and [`OnsetStream::finish`] ends it
+/// with silence and returns the frames still waiting.
 pub struct OnsetStream {
     step: usize,
     ahead: usize,
@@ -204,6 +205,8 @@ pub struct OnsetStream {
     velocity_features: Vec<f32>,
     heads: HeadState,
     returned: usize,
+    /// Samples pushed since the stream started.
+    heard: usize,
 }
 
 /// The default step: 40 ms.
@@ -231,6 +234,7 @@ impl OnsetStream {
             velocity_features: Vec::new(),
             heads: HeadState::default(),
             returned: 0,
+            heard: 0,
         }
     }
 
@@ -251,35 +255,75 @@ impl OnsetStream {
     /// are. The values do not depend on how the audio is divided into pushes.
     pub fn push(&mut self, model: &NoteOnsets, samples: &[f32]) -> Option<Array2<f32>> {
         self.audio.extend_from_slice(samples);
+        self.heard += samples.len();
+        self.read(model);
+        self.steps(model, false)
+    }
+
+    /// Ends the stream as if silence followed and returns every frame not yet
+    /// returned, `[frames, keys]`, or `None` if there are none. The last steps
+    /// hear what is left instead of `ahead` frames. Pushed audio of `n`
+    /// samples gives `n / 160 + 1` frames in all, as many as
+    /// [`NoteOnsets::onsets`] gives. The stream then starts again at frame 0.
+    pub fn finish(&mut self, model: &NoteOnsets) -> Option<Array2<f32>> {
+        let out = if self.heard == 0 {
+            None
+        } else {
+            self.audio
+                .resize(self.audio.len() + model.mel.window() / 2, 0.0);
+            self.read(model);
+            self.add_features(model, &[], true);
+            self.steps(model, true)
+        };
+        *self = Self::with_ahead(model, self.step, self.ahead);
+        out
+    }
+
+    /// Features for every frame whose window has arrived, [`CHUNK`] frames
+    /// at a time.
+    fn read(&mut self, model: &NoteOnsets) {
         while let Some(spare) = self.audio.len().checked_sub(model.mel.window()) {
             let count = (spare / HOP + 1).min(CHUNK);
             let mel = model.log_mel(&self.audio, count);
             self.audio.drain(..count * HOP);
-            self.onset_features
-                .extend(model.onset.features(&mut self.onset, &mel, false));
-            self.velocity_features
-                .extend(model.velocity.features(&mut self.velocity, &mel, false));
+            self.add_features(model, &mel, false);
         }
+    }
 
+    /// `last`: silence follows, so the convolutions give their last frames.
+    fn add_features(&mut self, model: &NoteOnsets, mel: &[f32], last: bool) {
+        self.onset_features
+            .extend(model.onset.features(&mut self.onset, mel, last));
+        self.velocity_features
+            .extend(model.velocity.features(&mut self.velocity, mel, last));
+    }
+
+    /// Runs every step that has heard `ahead` frames past it, or, at the end,
+    /// every step left with what remains.
+    fn steps(&mut self, model: &NoteOnsets, end: bool) -> Option<Array2<f32>> {
         let (wo, wv) = (model.onset.width(), model.velocity.width());
-        let need = self.step + self.ahead;
         let mut out: Option<Array2<f32>> = None;
-        while self.onset_features.len() >= need * wo {
+        loop {
+            let rows = self.onset_features.len() / wo;
+            if rows == 0 || (!end && rows < self.step + self.ahead) {
+                return out;
+            }
+            let need = rows.min(self.step + self.ahead);
+            let keep = rows.min(self.step);
             let view = |v, w| ArrayView2::from_shape((need, w), v).expect("whole rows");
             let ready = model.heads(
                 &mut self.heads,
                 view(&self.onset_features[..need * wo], wo),
                 view(&self.velocity_features[..need * wv], wv),
-                self.step,
+                keep,
             );
-            self.onset_features.drain(..self.step * wo);
-            self.velocity_features.drain(..self.step * wv);
-            self.returned += self.step;
+            self.onset_features.drain(..keep * wo);
+            self.velocity_features.drain(..keep * wv);
+            self.returned += keep;
             match &mut out {
                 None => out = Some(ready),
                 Some(o) => o.append(Axis(0), ready.view()).expect("the same keys"),
             }
         }
-        out
     }
 }

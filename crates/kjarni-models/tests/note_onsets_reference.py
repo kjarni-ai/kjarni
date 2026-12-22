@@ -97,6 +97,20 @@ class Net(nn.Module):
             out.append(torch.sigmoid(self.reg_onset_fc(z))[0, :STEP])
         return torch.cat(out)
 
+    def finished(self, audio):
+        """Live, then silence: every frame of the whole recording, the last
+        steps hearing what is left of the recording instead of AHEAD frames."""
+        half = N_FFT // 2
+        fa, fv = self.features(nn.functional.pad(audio, (half, half)))
+        frames, state, out = fa.shape[1], {}, []
+        for s in range(0, frames, STEP):
+            end = min(s + STEP + AHEAD, frames)
+            a, v = (torch.sigmoid(m.fc(step(m.gru, f[:, s:end], state, m)))
+                    for m, f in ((self.reg_onset_model, fa), (self.velocity_model, fv)))
+            z = step(self.reg_onset_gru, self.join(a, v), state, "last")
+            out.append(torch.sigmoid(self.reg_onset_fc(z))[0, :STEP])
+        return torch.cat(out)
+
 
 def step(gru, x, state, key):
     for layer in range(gru.num_layers):
@@ -141,7 +155,8 @@ def main():
     keep = {k: v.contiguous() for k, v in net.state_dict().items() if "num_batches" not in k}
     save_file(keep, OUT / "model.safetensors")
     whole, live, long = net.whole(audio), net.live(audio), net.whole(audio.repeat(LONG))
-    expected = {"audio": audio, "whole": whole, "live": live, "long": long}
+    finished = net.finished(audio)
+    expected = {"audio": audio, "whole": whole, "live": live, "long": long, "finished": finished}
     save_file({k: v.contiguous() for k, v in expected.items()}, OUT / "expected.safetensors")
     print(whole.shape, live.shape, "values", float(whole.min()), "to", float(whole.max()),
           "spread over time", whole.std(0).tolist())

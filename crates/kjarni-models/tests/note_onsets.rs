@@ -1,5 +1,6 @@
 //! The onset network against PyTorch, on a tiny random checkpoint written by
-//! `note_onsets_reference.py` beside this file: whole recordings and live.
+//! `note_onsets_reference.py` beside this file: whole recordings, live, and
+//! live through to the end.
 
 use std::path::{Path, PathBuf};
 
@@ -77,6 +78,51 @@ fn live_does_not_depend_on_the_size_of_a_push() {
     for size in [77, 160, 640, 5000] {
         assert_close(&stream(&model, &audio, size), &want);
     }
+}
+
+/// A stream of `audio` pushed `size` samples at a time, then finished.
+fn finished(model: &NoteOnsets, audio: &[f32], size: usize) -> Array2<f32> {
+    let mut stream = OnsetStream::with_ahead(model, STEP, AHEAD);
+    let mut all = Array2::zeros((0, model.keys()));
+    for chunk in audio.chunks(size) {
+        if let Some(ready) = stream.push(model, chunk) {
+            all.append(Axis(0), ready.view()).unwrap();
+        }
+    }
+    assert_eq!(stream.frames(), all.nrows());
+    let rest = stream.finish(model).unwrap();
+    all.append(Axis(0), rest.view()).unwrap();
+    assert_eq!(stream.frames(), 0, "a finished stream starts again");
+    all
+}
+
+#[test]
+fn finishing_matches_pytorch() {
+    let (model, audio) = (model(), audio());
+    let want = expected().get_array2("finished").unwrap();
+    assert_eq!(want.nrows(), audio.len() / HOP + 1);
+    for size in [77, 1024, audio.len()] {
+        assert_close(&finished(&model, &audio, size), &want);
+    }
+}
+
+#[test]
+fn a_finished_stream_starts_again() {
+    let (model, audio) = (model(), audio());
+    let mut stream = OnsetStream::with_ahead(&model, STEP, AHEAD);
+    assert!(
+        stream.finish(&model).is_none(),
+        "nothing pushed, nothing to give"
+    );
+    stream.push(&model, &audio[..5000]);
+    stream.finish(&model).unwrap();
+    let mut again = Array2::zeros((0, model.keys()));
+    for chunk in audio.chunks(1024) {
+        if let Some(ready) = stream.push(&model, chunk) {
+            again.append(Axis(0), ready.view()).unwrap();
+        }
+    }
+    assert_close(&again, &expected().get_array2("live").unwrap());
 }
 
 #[test]

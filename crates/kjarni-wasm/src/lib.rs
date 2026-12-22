@@ -963,15 +963,23 @@ impl WasmOnsetStream {
         self.push_core(samples) as u32
     }
 
-    /// The index of the first frame the last push made ready; frame `i` is
-    /// centred `i / 100` seconds into the stream.
+    /// Ends the stream as if silence followed; returns how many frames were
+    /// still waiting, which [`Self::onsets`] then gives. Every 160 samples
+    /// pushed make a frame, and one more. The next push starts a new stream.
+    #[wasm_bindgen]
+    pub fn finish(&mut self) -> u32 {
+        self.finish_core() as u32
+    }
+
+    /// The index of the first frame the last push or finish made ready;
+    /// frame `i` is centred `i / 100` seconds into the stream.
     #[wasm_bindgen(js_name = firstFrame)]
     pub fn first_frame(&self) -> u32 {
         self.first as u32
     }
 
     /// How strongly each key starts, `frames × keys`, for the frames the last
-    /// push made ready. A note is a peak over time.
+    /// push or finish made ready. A note is a peak over time.
     #[wasm_bindgen]
     pub fn onsets(&self) -> Vec<f32> {
         self.onsets.clone()
@@ -1007,8 +1015,19 @@ impl WasmOnsetStream {
 
     pub fn push_core(&mut self, samples: &[f32]) -> usize {
         self.first = self.stream.frames();
+        let ready = self.stream.push(&self.model, samples);
+        self.keep(ready)
+    }
+
+    pub fn finish_core(&mut self) -> usize {
+        self.first = self.stream.frames();
+        let ready = self.stream.finish(&self.model);
+        self.keep(ready)
+    }
+
+    fn keep(&mut self, ready: Option<ndarray::Array2<f32>>) -> usize {
         self.onsets.clear();
-        let Some(ready) = self.stream.push(&self.model, samples) else {
+        let Some(ready) = ready else {
             return 0;
         };
         self.onsets.extend(ready.iter());

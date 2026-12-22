@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797899447658,
+  "lastUpdate": 1797938665899,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11580,6 +11580,54 @@ window.BENCHMARK_DATA = {
             "value": 27.19,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.987"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d4a4617bd0f17307eda4f0b20ac66052cac7b43e",
+          "message": "Parakeet TDT 0.6B v3: fast speech to text in 25 languages (#373) (#495)",
+          "timestamp": "2026-12-22T09:26:40Z",
+          "tree_id": "bf11b8539f31d77972f31895b1cce27d82acfc38",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/d4a4617bd0f17307eda4f0b20ac66052cac7b43e"
+        },
+        "date": 1797938665184,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 499.57,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.13,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 593.21,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.000"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 25.88,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.005"
           }
         ]
       }

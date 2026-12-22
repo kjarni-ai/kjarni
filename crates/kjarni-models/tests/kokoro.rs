@@ -215,3 +215,100 @@ async fn speech_matches_pytorch() {
         seconds / spoken
     );
 }
+
+/// When Kokoro's pipeline says each token of the parity sentences is spoken:
+/// `kokoro-82m-word-times.json`, written by `tts_word_times.py` from misaki's
+/// tokens and the durations above.
+#[derive(Deserialize)]
+struct WordTimes {
+    cases: Vec<WordTimesCase>,
+}
+
+#[derive(Deserialize)]
+struct WordTimesCase {
+    voice: String,
+    text: String,
+    tokens: Vec<TimedToken>,
+}
+
+#[derive(Deserialize)]
+struct TimedToken {
+    text: String,
+    phonemes: String,
+    whitespace: String,
+    start: Option<f64>,
+    end: Option<f64>,
+}
+
+fn word_times() -> WordTimes {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../kjarni/tests/parity/kokoro-82m-word-times.json");
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
+/// misaki's tokens and PyTorch's durations give Kokoro's pipeline's times
+/// exactly, for every token of the ten sentences.
+#[test]
+fn token_times_match_kokoros_pipeline() {
+    use kjarni_models::tts::timing::{TokenIds, token_spans};
+    let r = reference();
+    let times = word_times();
+    assert_eq!(r.cases.len(), times.cases.len());
+    for (case, timed) in r.cases.iter().zip(&times.cases) {
+        assert_eq!(case.voice, timed.voice);
+        // Every phoneme of these sentences is in Kokoro's vocabulary.
+        assert_eq!(case.ids.len(), case.phonemes.chars().count() + 2);
+        let ids: Vec<TokenIds> = timed
+            .tokens
+            .iter()
+            .map(|t| TokenIds {
+                phonemes: t.phonemes.chars().count(),
+                space: t.whitespace.chars().count(),
+            })
+            .collect();
+        let spans = token_spans(&ids, &case.durations, 40.0);
+        for (t, span) in timed.tokens.iter().zip(&spans) {
+            let got = span.map(|s| (s.start, s.end));
+            let want = t.start.zip(t.end);
+            assert_eq!(got, want, "{:?} in {:?}", t.text, timed.text);
+        }
+    }
+}
+
+/// Kjarni's G2P splits the sentences into misaki's tokens, each with the
+/// same space after it and, where the dictionaries read it, the same
+/// phonemes; a word misaki sent to espeak-ng has none without a fallback.
+#[tokio::test]
+#[ignore = "downloads kjarni-ai/Kokoro-82M (355 MB)"]
+async fn g2p_tokens_are_misakis() {
+    use kjarni_models::tts::g2p::{EnglishG2p, lexicon_file};
+    model().await;
+    let dir = ModelType::Kokoro82M.cache_dir(&get_default_cache_dir());
+    let lexicon = lexicon_file(&dir).unwrap();
+    let mut read_by_fallback = Vec::new();
+    for case in word_times().cases {
+        let british = case.voice.starts_with('b');
+        let g2p = EnglishG2p::from_file(&lexicon, british, None).unwrap();
+        let tokens = g2p.tokens(&case.text).unwrap();
+        let got: Vec<(&str, &str)> = tokens
+            .iter()
+            .map(|t| (t.text.as_str(), t.whitespace.as_str()))
+            .collect();
+        let want: Vec<(&str, &str)> = case
+            .tokens
+            .iter()
+            .map(|t| (t.text.as_str(), t.whitespace.as_str()))
+            .collect();
+        assert_eq!(got, want, "{}", case.text);
+        for (k, m) in tokens.iter().zip(&case.tokens) {
+            if k.phonemes.is_empty() {
+                read_by_fallback.push(m.text.clone());
+            } else {
+                assert_eq!(k.phonemes, m.phonemes, "{:?} in {}", m.text, case.text);
+            }
+        }
+    }
+    read_by_fallback.sort();
+    read_by_fallback.dedup();
+    assert_eq!(read_by_fallback, ["Kjarni"]);
+}

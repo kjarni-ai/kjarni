@@ -185,6 +185,7 @@ async fn main() -> Result<()> {
         Commands::Speak {
             input,
             output,
+            words,
             voice,
             speed,
             model,
@@ -201,6 +202,7 @@ async fn main() -> Result<()> {
             commands::speak::run(commands::speak::SpeakArgs {
                 input: &input,
                 output: output.as_deref(),
+                words: words.as_deref(),
                 voice: &voice,
                 speed,
                 model: &model,

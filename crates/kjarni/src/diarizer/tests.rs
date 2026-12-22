@@ -99,6 +99,53 @@ async fn a_shared_model_takes_a_limit_per_use() {
     );
 }
 
+/// Kennedy alone in `speech.wav` is recognised in `two_speakers.flac`, and
+/// an exact count of 3 splits a third voice off the two the model hears.
+#[tokio::test]
+#[ignore = "downloads nemotron-diarization and ecapa-voxceleb"]
+async fn voices_name_speakers_and_an_exact_count_splits_them() {
+    let diarizer = Diarizer::builder().quiet().build().await.unwrap();
+    let alone = diarizer.diarize_file(fixture("speech.wav")).unwrap();
+    assert_eq!(alone.voices.len(), 1);
+    let kennedy = KnownVoice {
+        name: "Kennedy".into(),
+        embedding: alone.voices[0].embedding.clone(),
+    };
+    let named = diarizer
+        .with_known_voices(vec![kennedy])
+        .unwrap()
+        .diarize_file(fixture("two_speakers.flac"))
+        .unwrap();
+    let names: Vec<_> = named.voices.iter().map(|v| v.name.as_deref()).collect();
+    assert_eq!(names, [Some("Kennedy"), None]);
+
+    let three = diarizer
+        .with_num_speakers(Some(3))
+        .unwrap()
+        .diarize_file(fixture("two_speakers.flac"))
+        .unwrap();
+    assert_eq!(three.speakers, 3);
+    let secs: Vec<f32> = three.voices.iter().map(|v| v.speech_secs).collect();
+    // Measured: Kennedy keeps 12.3 s, the reader's 15.3 s split as 13.8 and 1.5.
+    for (got, want) in secs.iter().zip([12.32, 13.81, 1.5]) {
+        assert!((got - want).abs() < 0.05, "{secs:?}");
+    }
+    assert_eq!(secs.len(), 3);
+}
+
+#[tokio::test]
+async fn an_exact_count_is_checked() {
+    let err =
+        |b: DiarizerBuilder| async move { b.quiet().build().await.err().unwrap().to_string() };
+    assert!(
+        err(Diarizer::builder().num_speakers(0))
+            .await
+            .contains("at least 1")
+    );
+    let both = err(Diarizer::builder().num_speakers(2).max_speakers(2)).await;
+    assert!(both.contains("not both"), "{both}");
+}
+
 #[tokio::test]
 async fn no_speakers_is_refused() {
     assert!(matches!(
@@ -115,7 +162,7 @@ fn speakers_are_numbered_in_the_order_they_are_heard() {
         (0..30, 2) | (120..150, 2) | (50..100, 5) => 0.9,
         _ => 0.01,
     });
-    let d = diarization(&probs, 1.5);
+    let d = diarization(&probs, 1.5).0;
     assert_eq!(d.speakers, 2);
     let got: Vec<(usize, u32, u32)> = d
         .turns
@@ -142,7 +189,7 @@ fn a_dropped_speaker_s_frames_go_to_the_nearest_kept_one() {
     let folded = fold_speakers(probs.clone(), 2);
     assert!(folded.column(6).iter().all(|&p| p == 0.0));
     // Speaker 0 is heard at 1.49 s, nearer 1.5 to 2.0 s than speaker 4.
-    let d = diarization(&folded, 4.0);
+    let d = diarization(&folded, 4.0).0;
     let got: Vec<(usize, u32, u32)> = d
         .turns
         .iter()
@@ -157,8 +204,8 @@ fn a_dropped_speaker_s_frames_go_to_the_nearest_kept_one() {
     assert_eq!(got, [(0, 0, 200), (1, 250, 400)]);
     // At a limit of 3, the same turns.
     assert_eq!(
-        diarization(&fold_speakers(probs.clone(), 3), 4.0),
-        diarization(&probs, 4.0)
+        diarization(&fold_speakers(probs.clone(), 3), 4.0).0,
+        diarization(&probs, 4.0).0
     );
 }
 
@@ -195,6 +242,7 @@ fn rttm_round_trips_through_a_parser() {
         ],
         speakers: 2,
         duration_secs: 35.0,
+        voices: Vec::new(),
     };
     let rttm = d.to_rttm("my meeting");
     assert_eq!(

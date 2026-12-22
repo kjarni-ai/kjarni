@@ -2,7 +2,7 @@
 
 import os
 from enum import IntEnum
-from typing import Callable, List, NamedTuple, Optional, Sequence, Union
+from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Union
 from ctypes import (
     CFUNCTYPE, c_bool, c_void_p, c_char_p, c_int, c_int8, c_int32, c_float, c_size_t, c_uint32, byref,
     POINTER, Structure,
@@ -24,6 +24,28 @@ class KjarniTranscriberConfig(Structure):
         ("speakers", c_int32),
         ("prompt", c_char_p),
         ("max_speakers", c_int32),
+        ("num_speakers", c_int32),
+        ("known_voice_names", POINTER(c_char_p)),
+        ("known_voice_embeddings", POINTER(c_float)),
+        ("known_voices_len", c_size_t),
+    ]
+
+
+#: Numbers in a voice embedding.
+VOICE_EMBEDDING_DIM = 192
+
+#: Voices more alike than this, by :func:`voice_similarity`, are taken for the
+#: same speaker. Measured on LibriSpeech test-clean: 1% of different speakers'
+#: 3 s clips score above it.
+SAME_SPEAKER_THRESHOLD = 0.30
+
+
+class KjarniSpeakerVoice(Structure):
+    _fields_ = [
+        ("speaker", c_int32),
+        ("speech_secs", c_float),
+        ("name", c_char_p),
+        ("embedding", c_float * VOICE_EMBEDDING_DIM),
     ]
 
 
@@ -56,7 +78,13 @@ class KjarniTranscription(Structure):
         ("len", c_size_t),
         ("words", POINTER(KjarniTranscriptionWord)),
         ("words_len", c_size_t),
+        ("voices", POINTER(KjarniSpeakerVoice)),
+        ("voices_len", c_size_t),
     ]
+
+
+_lib.kjarni_voice_similarity.restype = c_float
+_lib.kjarni_voice_similarity.argtypes = [POINTER(c_float), POINTER(c_float), c_size_t]
 
 
 _lib.kjarni_transcriber_config_default.restype = KjarniTranscriberConfig
@@ -187,6 +215,28 @@ class Segment(NamedTuple):
     words: Sequence[Word] = ()
 
 
+class SpeakerVoice(NamedTuple):
+    """A speaker's voice in a transcript, to recognise them in another."""
+    #: The speaker, as numbered in segments and words.
+    speaker: int
+    #: ECAPA-TDNN's 192 numbers for the voice; compare two with
+    #: :func:`voice_similarity`, or pass them back as ``known_voices``.
+    embedding: List[float]
+    #: Seconds of the speaker's speech, heard alone, it was taken from.
+    speech_secs: float
+    #: The known voice it matched, or None.
+    name: Optional[str] = None
+
+
+def voice_similarity(a: Sequence[float], b: Sequence[float]) -> float:
+    """How alike two voice embeddings are, from -1 to 1; above
+    :data:`SAME_SPEAKER_THRESHOLD` they are taken for the same speaker."""
+    if len(a) != len(b):
+        raise ValueError(f"embeddings of {len(a)} and {len(b)} numbers")
+    n = len(a)
+    return _lib.kjarni_voice_similarity((c_float * n)(*a), (c_float * n)(*b), n)
+
+
 class Transcript(NamedTuple):
     """The result of transcribing audio."""
     text: str
@@ -194,6 +244,9 @@ class Transcript(NamedTuple):
     language: str
     duration_secs: float
     segments: List[Segment]
+    #: With ``speakers=True``, each speaker's voice, for those heard alone for
+    #: at least a second.
+    voices: List[SpeakerVoice] = []
 
     def to_srt(self) -> str:
         """Format this transcript as SubRip (.srt) subtitle text.
@@ -293,6 +346,8 @@ class Transcriber:
         speakers: bool = False,
         prompt: Optional[str] = None,
         max_speakers: int = 0,
+        num_speakers: int = 0,
+        known_voices: Optional[Dict[str, Sequence[float]]] = None,
     ):
         """Load a speech-to-text model (Whisper, Kyutai or Qwen3-ASR), downloading it on first use.
 
@@ -326,6 +381,14 @@ class Transcriber:
             max_speakers: With `speakers`, at most this many speakers: the voices
                 heard longest are kept, and the words of the others go to whoever
                 is heard nearest them. 0 for no limit.
+            num_speakers: With `speakers`, exactly this many speakers, for a
+                recording known to have that many: fewer are kept as
+                `max_speakers` does, and when too few are heard, voices are told
+                apart by their sound and split. 0 for as many as are heard.
+            known_voices: With `speakers`, names for voices, as
+                ``{"Anna": embedding}`` with embeddings from an earlier
+                transcript's ``voices``: a speaker whose voice matches one gets
+                its name in ``SpeakerVoice.name``.
         """
         config = _lib.kjarni_transcriber_config_default()
         config.device = KjarniDevice.GPU if device == "gpu" else KjarniDevice.CPU
@@ -334,6 +397,11 @@ class Transcriber:
         config.word_timestamps = 1 if word_timestamps else 0
         config.speakers = 1 if speakers else 0
         config.max_speakers = max_speakers
+        config.num_speakers = num_speakers
+        if known_voices:
+            self._known = _known_voices(known_voices)
+            (config.known_voice_names, config.known_voice_embeddings,
+             config.known_voices_len) = self._known
         config.prompt = encode_or_none(prompt)
         if model:
             config.model_name = model.encode("utf-8")
@@ -467,9 +535,41 @@ class Transcriber:
                 Segment(s.start, s.end, _decode(s.text), speaker(s.speaker), words[i])
                 for i, s in ((i, raw.segments[i]) for i in range(raw.len))
             ]
-            return Transcript(_decode(raw.text), _decode(raw.language), raw.duration_secs, segments)
+            voices = _read_voices(raw.voices, raw.voices_len)
+            return Transcript(
+                _decode(raw.text), _decode(raw.language), raw.duration_secs, segments, voices
+            )
         finally:
             _lib.kjarni_transcription_free(raw)
+
+
+def _known_voices(known_voices):
+    """Names and embeddings as C arrays, and how many: keep the arrays alive
+    while the library reads them."""
+    names = list(known_voices)
+    numbers = []
+    for name in names:
+        e = list(known_voices[name])
+        if len(e) != VOICE_EMBEDDING_DIM:
+            raise ValueError(
+                f"the voice {name!r} has {len(e)} numbers, not {VOICE_EMBEDDING_DIM}"
+            )
+        numbers += e
+    return (
+        (c_char_p * len(names))(*(n.encode("utf-8") for n in names)),
+        (c_float * len(numbers))(*numbers),
+        len(names),
+    )
+
+
+def _read_voices(voices, n):
+    return [
+        SpeakerVoice(
+            v.speaker, list(v.embedding), v.speech_secs,
+            None if v.name is None else _decode(v.name),
+        )
+        for v in (voices[i] for i in range(n))
+    ]
 
 
 def _float_buffer(samples):

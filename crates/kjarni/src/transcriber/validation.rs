@@ -42,6 +42,46 @@ pub fn validate_speakers(speakers: bool, max_speakers: Option<usize>) -> Transcr
     }
 }
 
+/// `num_speakers` is at least 1, has speakers on, and is not given with
+/// `max_speakers`.
+pub fn validate_num_speakers(
+    speakers: bool,
+    max_speakers: Option<usize>,
+    num_speakers: Option<usize>,
+) -> TranscriberResult<()> {
+    match num_speakers {
+        Some(0) => Err(TranscriberError::InvalidConfig(
+            "num_speakers must be at least 1".into(),
+        )),
+        Some(_) if !speakers => Err(TranscriberError::InvalidConfig(
+            "num_speakers needs speakers turned on".into(),
+        )),
+        Some(_) if max_speakers.is_some() => Err(TranscriberError::InvalidConfig(
+            "give num_speakers or max_speakers, not both".into(),
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// Every known voice has a name and a 192-number embedding.
+pub fn validate_known_voices(voices: &[super::KnownVoice]) -> TranscriberResult<()> {
+    for v in voices {
+        if v.name.trim().is_empty() {
+            return Err(TranscriberError::InvalidConfig(
+                "a known voice needs a name".into(),
+            ));
+        }
+        let dim = kjarni_models::models::ecapa::EMBEDDING_DIM;
+        if v.embedding.len() != dim || v.embedding.iter().any(|x| !x.is_finite()) {
+            return Err(TranscriberError::InvalidConfig(format!(
+                "the known voice {:?} needs {dim} finite numbers, as a transcript's voices have",
+                v.name
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// Sanity-check transcription configuration values.
 pub fn validate_config(language: Option<&str>, max_tokens: usize) -> TranscriberResult<()> {
     if let Some(lang) = language {

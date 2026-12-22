@@ -25,6 +25,42 @@
   `WasmPitchStream` does the same for 22,050 Hz samples pushed from the page,
   about 14 ms of work per 46 ms of audio on one thread.
 
+- **Recognise a speaker across recordings** (#321). With speakers on, a
+  transcript has `voices`: each speaker's ECAPA-TDNN embedding (SpeechBrain's
+  `spkrec-ecapa-voxceleb`, 192 numbers, an 83 MB download with the diarizer),
+  taken from up to 30 s of their speech heard alone. Its embeddings match
+  SpeechBrain's to float precision. `voice_similarity` compares two, and
+  `SAME_SPEAKER_THRESHOLD` (0.30) is where they are taken for one speaker:
+  on LibriSpeech test-clean, 1% of different speakers' 3 s clips score above
+  it and 2.7% of the same speaker's below. `known_voices` gives the
+  transcriber names for voices, and a speaker whose voice matches one gets
+  its name. `kjarni transcribe --format json` prints the transcript with its
+  words and voices, and `--known-voices FILE` reads names back from one. In C
+  the transcript's `voices` and `kjarni_voice_similarity`, and the config's
+  `known_voice_names` and `known_voice_embeddings`; the same in every binding.
+  The diarizer on its own gives the same: `Diarization` has `voices`,
+  `DiarizerBuilder::known_voices` names them, `kjarni diarize --format json`
+  prints them and takes `--known-voices FILE`, and the server's
+  `/v1/audio/diarizations` and `verbose_json` transcripts return them.
+
+- **An exact number of speakers** (#323). `num_speakers(n)`,
+  `--num-speakers N`, the server's `num_speakers` field and `num_speakers` in
+  the C config and every binding. With too many voices heard, the `n` heard
+  longest are kept, as `max_speakers` does; with too few, each voice's speech
+  is cut into 1.5 s windows, embedded and clustered, and voices are split
+  until there are `n`, past the diarizer's 8 too. On LibriSpeech mixes of 3
+  and 5 speakers the diarizer was already right; on two of 10 speakers, where
+  it hears 8, words given the right speaker went from 78.2% to 80.0% and from
+  82.8% to 87.7%. Live transcription takes `n` as the most speakers. The
+  diarizer on its own takes it too: `DiarizerBuilder::num_speakers`,
+  `kjarni diarize --num-speakers N` and `num_speakers` on
+  `/v1/audio/diarizations`.
+
+- **C structs grew at the end.** `KjarniTranscriberConfig` (now 88 bytes;
+  `num_speakers` fills what was padding) and `KjarniTranscription` (now 72
+  bytes), `KjarniDiarizerConfig` (now 48) and `KjarniDiarization` (now 48): a
+  C or C++ program must be recompiled against the new header.
+
 ## 0.9.4
 
 - **When anyone is speaking: Silero VAD** (#354). `kjarni vad talk.mp3` prints

@@ -1214,12 +1214,83 @@ struct Segment {
     std::vector<Word> words;
 };
 
+/// A speaker's voice in a transcript, to recognise them in another.
+struct SpeakerVoice {
+    /// The speaker, as numbered in segments and words.
+    int speaker{};
+    /// ECAPA-TDNN's 192 numbers for the voice; compare two with
+    /// `voice_similarity`, or pass them back as known voices.
+    std::vector<float> embedding;
+    /// Seconds of the speaker's speech, heard alone, it was taken from.
+    float speech_secs{};
+    /// The known voice it matched, if any.
+    std::optional<std::string> name;
+};
+
+/// A voice to recognise: a name and an embedding from an earlier transcript
+/// or diarization.
+struct KnownVoice {
+    std::string name;
+    std::vector<float> embedding;
+};
+
+namespace detail {
+
+/// Known voices as the C arrays a config points at, alive while this is.
+struct KnownVoiceArrays {
+    std::vector<const char*> names;
+    std::vector<float> numbers;
+
+    explicit KnownVoiceArrays(const std::vector<KnownVoice>& voices) {
+        for (const auto& v : voices) {
+            names.push_back(v.name.c_str());
+            if (v.embedding.size() == KJARNI_VOICE_EMBEDDING_DIM) {
+                numbers.insert(numbers.end(), v.embedding.begin(), v.embedding.end());
+            } else {
+                // The library refuses an embedding that is not 192 numbers.
+                numbers.insert(numbers.end(), KJARNI_VOICE_EMBEDDING_DIM, std::nanf(""));
+            }
+        }
+    }
+
+    template <typename Config>
+    void fill(Config& cfg) const {
+        if (names.empty()) return;
+        cfg.known_voice_names = names.data();
+        cfg.known_voice_embeddings = numbers.data();
+        cfg.known_voices_len = names.size();
+    }
+};
+
+inline std::vector<SpeakerVoice> copy_voices(const KjarniSpeakerVoice* voices, std::size_t len) {
+    std::vector<SpeakerVoice> out;
+    for (std::size_t i = 0; i < len; ++i) {
+        const auto& v = voices[i];
+        out.push_back({v.speaker, std::vector<float>(std::begin(v.embedding), std::end(v.embedding)),
+                       v.speech_secs, v.name ? std::optional<std::string>{v.name} : std::nullopt});
+    }
+    return out;
+}
+
+}  // namespace detail
+
+/// How alike two voice embeddings are, from -1 to 1; above
+/// `KJARNI_SAME_SPEAKER_THRESHOLD` they are taken for the same speaker. 0
+/// when their lengths differ.
+inline float voice_similarity(std::span<const float> a, std::span<const float> b) {
+    if (a.size() != b.size()) return 0.f;
+    return kjarni_voice_similarity(a.data(), b.data(), a.size());
+}
+
 struct Transcript {
     std::string text;
     /// ISO code of the language transcribed: the one given, or the one detected.
     std::string language;
     float duration_secs{};
     std::vector<Segment> segments;
+    /// With `TranscriberOptions::speakers`, each speaker's voice, for those
+    /// heard alone for at least a second.
+    std::vector<SpeakerVoice> voices;
 };
 
 namespace detail {
@@ -1483,6 +1554,14 @@ struct TranscriberOptions {
     /// if it were said just before the recording; Qwen3-ASR as its
     /// context. Empty for none. Kyutai takes no prompt.
     std::string prompt;
+    /// With `speakers`, exactly this many speakers, for a recording known to
+    /// have that many: fewer are kept as `max_speakers` does, and when too few
+    /// are heard, voices are told apart by their sound and split. 0 for as
+    /// many as are heard. Not with `max_speakers`.
+    int num_speakers = 0;
+    /// With `speakers`, names for voices: a speaker whose voice matches one
+    /// gets its name in `SpeakerVoice::name`.
+    std::vector<KnownVoice> known_voices;
 };
 
 /// Speech to text with Whisper, Kyutai or Qwen3-ASR.
@@ -1502,6 +1581,9 @@ public:
         cfg.speakers = opts.speakers ? 1 : 0;
         cfg.max_speakers = opts.max_speakers;
         cfg.prompt = detail::or_null(opts.prompt);
+        cfg.num_speakers = opts.num_speakers;
+        const detail::KnownVoiceArrays known{opts.known_voices};
+        known.fill(cfg);
 
         KjarniTranscriber* raw = nullptr;
         if (auto e = detail::check(kjarni_transcriber_new(&cfg, &raw)); !e) {
@@ -1635,6 +1717,7 @@ private:
                      w.probability < 0 ? std::nullopt : std::optional<float>{w.probability}});
             }
         }
+        t.voices = detail::copy_voices(raw.voices, raw.voices_len);
         return t;
     }
 
@@ -1831,6 +1914,13 @@ struct DiarizerOptions {
     /// to anyone else goes to the kept speaker heard nearest it. 0 for no limit.
     std::size_t max_speakers = 0;
     bool quiet = true;
+    /// Exactly this many speakers, for a recording known to have that many:
+    /// when too few are heard, voices are told apart by their sound and split.
+    /// 0 for as many as are heard. Not with `max_speakers`.
+    std::size_t num_speakers = 0;
+    /// Names for voices: a speaker whose voice matches one gets its name in
+    /// `SpeakerVoice::name`.
+    std::vector<KnownVoice> known_voices;
 };
 
 /// One stretch of speech by one speaker.
@@ -1850,6 +1940,8 @@ struct Diarization {
     std::size_t speakers = 0;
     /// The recording's length in seconds.
     float duration_secs = 0;
+    /// Each speaker's voice, for those heard alone for at least a second.
+    std::vector<SpeakerVoice> voices;
 
     /// The turns as RTTM, the format pyannote and the DIHARD scoring tools read:
     /// one `SPEAKER` line a turn, speakers as `speaker_1`, `speaker_2` and so on.
@@ -1857,7 +1949,11 @@ struct Diarization {
         std::vector<KjarniSpeakerTurn> raw;
         raw.reserve(turns.size());
         for (const auto& t : turns) raw.push_back(KjarniSpeakerTurn{t.start, t.end, t.speaker});
-        const KjarniDiarization d{raw.empty() ? nullptr : raw.data(), raw.size(), speakers, duration_secs};
+        KjarniDiarization d{};
+        d.turns = raw.empty() ? nullptr : raw.data();
+        d.len = raw.size();
+        d.speakers = speakers;
+        d.duration_secs = duration_secs;
         const std::string id{file_id};
         return detail::take_string(kjarni_diarization_to_rttm(&d, id.c_str()));
     }
@@ -1869,11 +1965,14 @@ class Diarizer {
 public:
     using Options = DiarizerOptions;
 
-    /// Loads the model, downloading it (about 400 MB) on first use.
+    /// Loads the models, downloading them (about 480 MB) on first use.
     [[nodiscard]] static Result<Diarizer> create(const DiarizerOptions& opts = {}) {
         KjarniDiarizerConfig cfg = kjarni_diarizer_config_default();
         cfg.max_speakers = opts.max_speakers;
         cfg.quiet = opts.quiet ? 1 : 0;
+        cfg.num_speakers = opts.num_speakers;
+        const detail::KnownVoiceArrays known{opts.known_voices};
+        known.fill(cfg);
         KjarniDiarizer* raw = nullptr;
         if (auto e = detail::check(kjarni_diarizer_new(&cfg, &raw)); !e) {
             return std::unexpected(e.error());
@@ -1913,6 +2012,7 @@ private:
         for (std::size_t i = 0; i < raw.len; ++i) {
             d.turns.push_back(SpeakerTurn{raw.turns[i].start, raw.turns[i].end, raw.turns[i].speaker});
         }
+        d.voices = detail::copy_voices(raw.voices, raw.voices_len);
         return d;
     }
 

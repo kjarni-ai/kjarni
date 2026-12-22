@@ -23,7 +23,8 @@ mod presets;
 pub(crate) mod speakers;
 mod subtitle;
 mod types;
-mod validation;
+pub(crate) mod validation;
+pub(crate) mod voices;
 mod windowed;
 
 #[cfg(test)]
@@ -47,3 +48,4 @@ pub use types::{
     TranscriptionSegment, TranscriptionStage, TranscriptionWord,
 };
 pub(crate) use validation::validate_audio_path;
+pub use voices::{KnownVoice, SAME_SPEAKER_THRESHOLD, SpeakerVoice, voice_similarity};

@@ -1,17 +1,22 @@
 """High-level Diarizer API: who speaks when, without a transcript."""
 
 import os
-from typing import List, NamedTuple, Optional, Sequence, Union
+from typing import Dict, List, NamedTuple, Optional, Sequence, Union
 from ctypes import c_void_p, c_char_p, c_int, c_int32, c_float, c_size_t, c_uint32, byref, POINTER, Structure
 
 from ._ffi import _lib, check_error, take_string
-from .transcriber import _float_buffer
+from .transcriber import (
+    KjarniSpeakerVoice, SpeakerVoice, _float_buffer, _known_voices, _read_voices)
 
 
 class KjarniDiarizerConfig(Structure):
     _fields_ = [
         ("max_speakers", c_size_t),
         ("quiet", c_int32),
+        ("num_speakers", c_size_t),
+        ("known_voice_names", POINTER(c_char_p)),
+        ("known_voice_embeddings", POINTER(c_float)),
+        ("known_voices_len", c_size_t),
     ]
 
 
@@ -29,6 +34,8 @@ class KjarniDiarization(Structure):
         ("len", c_size_t),
         ("speakers", c_size_t),
         ("duration_secs", c_float),
+        ("voices", POINTER(KjarniSpeakerVoice)),
+        ("voices_len", c_size_t),
     ]
 
 
@@ -68,6 +75,9 @@ class Diarization(NamedTuple):
     """How many speakers are heard."""
     duration: float
     """The recording's length in seconds."""
+    voices: List[SpeakerVoice] = []
+    """Each speaker's voice, for those heard alone for at least a second: compare
+    them with :func:`voice_similarity`, or pass them back as ``known_voices``."""
 
     def to_rttm(self, file_id: str = "audio") -> str:
         """The turns as RTTM, the format pyannote and the DIHARD scoring tools read."""
@@ -82,7 +92,8 @@ def _take(d: KjarniDiarization) -> Diarization:
     try:
         turns = [SpeakerTurn(d.turns[i].start, d.turns[i].end, d.turns[i].speaker)
                  for i in range(d.len)]
-        return Diarization(turns, d.speakers, d.duration_secs)
+        return Diarization(
+            turns, d.speakers, d.duration_secs, _read_voices(d.voices, d.voices_len))
     finally:
         _lib.kjarni_diarization_free(d)
 
@@ -96,19 +107,38 @@ class Diarizer:
         ...     print(f"{turn.start:.2f} - {turn.end:.2f}  Speaker {turn.speaker + 1}")
     """
 
-    def __init__(self, max_speakers: Optional[int] = None, quiet: bool = False):
-        """Load the model, downloading it (about 400 MB) on first use.
+    def __init__(
+        self,
+        max_speakers: Optional[int] = None,
+        quiet: bool = False,
+        num_speakers: Optional[int] = None,
+        known_voices: Optional[Dict[str, Sequence[float]]] = None,
+    ):
+        """Load the models, downloading them (about 480 MB) on first use.
 
         Args:
             max_speakers: At most this many speakers, the ones heard longest; speech
                 the model gives to anyone else goes to the kept speaker heard nearest it
             quiet: Suppress download progress
+            num_speakers: Exactly this many speakers, for a recording known to have
+                that many: when too few are heard, voices are told apart by their
+                sound and split. Not with ``max_speakers``
+            known_voices: Names for voices, as ``{name: embedding}`` from
+                ``SpeakerVoice.embedding``; a speaker whose voice matches one gets
+                its name in ``SpeakerVoice.name``
         """
         if max_speakers is not None and max_speakers < 1:
             raise ValueError("max_speakers must be at least 1")
+        if num_speakers is not None and num_speakers < 1:
+            raise ValueError("num_speakers must be at least 1")
         config = _lib.kjarni_diarizer_config_default()
         config.max_speakers = max_speakers or 0
         config.quiet = 1 if quiet else 0
+        config.num_speakers = num_speakers or 0
+        if known_voices:
+            known = _known_voices(known_voices)
+            (config.known_voice_names, config.known_voice_embeddings,
+             config.known_voices_len) = known
         self._handle = c_void_p()
         check_error(_lib.kjarni_diarizer_new(byref(config), byref(self._handle)))
 

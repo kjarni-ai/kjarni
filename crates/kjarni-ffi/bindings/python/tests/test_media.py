@@ -10,11 +10,13 @@ from kjarni import (
     TranscriptionStage,
     KjarniException,
     LiveWord,
+    SAME_SPEAKER_THRESHOLD,
     Segment,
     Transcriber,
     Transcript,
     segments_to_srt,
     segments_to_vtt,
+    voice_similarity,
 )
 
 
@@ -143,8 +145,13 @@ class SubtitleFormattingTest(unittest.TestCase):
             self.skipTest("sizes are for 64-bit builds")
         self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionSegment), 24)
         self.assertEqual(ctypes.sizeof(t.KjarniTranscriptionWord), 32)
-        self.assertEqual(ctypes.sizeof(t.KjarniTranscription), 56)
-        self.assertEqual(ctypes.sizeof(t.KjarniTranscriberConfig), 64)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscription), 72)
+        self.assertEqual(ctypes.sizeof(t.KjarniTranscriberConfig), 88)
+        self.assertEqual(ctypes.sizeof(t.KjarniSpeakerVoice), 784)
+        from kjarni import diarizer as d
+        self.assertEqual(ctypes.sizeof(d.KjarniDiarizerConfig), 48)
+        self.assertEqual(ctypes.sizeof(d.KjarniDiarization), 48)
+        self.assertEqual(t.KjarniTranscriberConfig.num_speakers.offset, 60)
 
     def test_cues_name_their_speaker(self):
         segs = [Segment(0.0, 1.5, " Ask not.", speaker=1), Segment(1.5, 2.0, " Hm.")]
@@ -183,6 +190,21 @@ class SpeakerTest(unittest.TestCase):
         self.assertTrue(all(w.speaker == 0 for w in words))
         # Whisper's words say how sure it was of each.
         self.assertTrue(all(0.0 <= w.probability <= 1.0 for w in words))
+
+    def test_recognises_a_voice_in_another_recording(self):
+        # Kennedy alone in speech.wav, then in two_speakers.flac: his voice
+        # matches speaker 0 there (0.9896 in the Rust tests), not the reader.
+        transcriber = Transcriber(language="en", quiet=True, speakers=True)
+        kennedy = transcriber.transcribe_file(SPEECH_WAV).voices[0].embedding
+        two = transcriber.transcribe_file(TWO_SPEAKERS)
+        self.assertEqual([v.speaker for v in two.voices], [0, 1])
+        self.assertAlmostEqual(voice_similarity(kennedy, two.voices[0].embedding), 0.9896, places=3)
+        self.assertLess(voice_similarity(kennedy, two.voices[1].embedding), SAME_SPEAKER_THRESHOLD)
+
+        named = Transcriber(language="en", quiet=True, speakers=True, known_voices={"Kennedy": kennedy})
+        self.assertEqual([v.name for v in named.transcribe_file(TWO_SPEAKERS).voices], ["Kennedy", None])
+        with self.assertRaisesRegex(ValueError, "192"):
+            Transcriber(language="en", quiet=True, speakers=True, known_voices={"A": [1.0]})
 
     def test_a_prompt_reaches_the_model(self):
         transcriber = Transcriber(language="en", quiet=True, prompt="Read by Jon for LibreVox.")
@@ -254,9 +276,26 @@ class DiarizerTest(unittest.TestCase):
         self.assertEqual(one.speakers, 1)
         self.assertTrue(all(t.speaker == 0 for t in one.turns))
 
+    def test_voices_name_speakers_and_an_exact_count_splits_them(self):
+        alone = self.diarizer.diarize(SPEECH_WAV)
+        self.assertEqual(len(alone.voices), 1)
+        named = Diarizer(
+            quiet=True, known_voices={"Kennedy": alone.voices[0].embedding}
+        ).diarize(TWO_SPEAKERS)
+        self.assertEqual([v.name for v in named.voices], ["Kennedy", None])
+        three = Diarizer(num_speakers=3, quiet=True).diarize(TWO_SPEAKERS)
+        self.assertEqual(three.speakers, 3)
+        for voice, secs in zip(three.voices, [12.32, 13.81, 1.5]):
+            self.assertAlmostEqual(voice.speech_secs, secs, delta=0.05)
+        self.assertEqual(len(three.voices), 3)
+
     def test_bad_input(self):
         with self.assertRaises(ValueError):
             Diarizer(max_speakers=0)
+        with self.assertRaises(ValueError):
+            Diarizer(num_speakers=0)
+        with self.assertRaises(KjarniException):
+            Diarizer(num_speakers=2, max_speakers=2, quiet=True)
         with self.assertRaises(KjarniException):
             self.diarizer.diarize("/no/such/file.wav")
 

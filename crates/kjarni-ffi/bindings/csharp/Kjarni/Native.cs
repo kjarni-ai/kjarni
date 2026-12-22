@@ -1009,6 +1009,20 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public int Speakers;
             public IntPtr Prompt;
             public int MaxSpeakers;
+            public int NumSpeakers;
+            public IntPtr KnownVoiceNames;
+            public IntPtr KnownVoiceEmbeddings;
+            public UIntPtr KnownVoicesLen;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniSpeakerVoice
+        {
+            public int Speaker;
+            public float SpeechSecs;
+            public IntPtr Name;
+            [MarshalAs(UnmanagedType.ByValArray, SizeConst = 192)]
+            public float[] Embedding;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -1041,6 +1055,8 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public UIntPtr Len;
             public IntPtr Words;
             public UIntPtr WordsLen;
+            public IntPtr Voices;
+            public UIntPtr VoicesLen;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -1082,6 +1098,10 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         {
             public UIntPtr MaxSpeakers;
             public int Quiet;
+            public UIntPtr NumSpeakers;
+            public IntPtr KnownVoiceNames;
+            public IntPtr KnownVoiceEmbeddings;
+            public UIntPtr KnownVoicesLen;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -1099,6 +1119,8 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public UIntPtr Len;
             public UIntPtr Speakers;
             public float DurationSecs;
+            public IntPtr Voices;
+            public UIntPtr VoicesLen;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -1239,6 +1261,9 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_transcription_free(KjarniTranscription transcription);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern float kjarni_voice_similarity(float[] a, float[] b, UIntPtr len);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniErrorCode kjarni_transcription_to_srt(

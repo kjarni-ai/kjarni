@@ -5,13 +5,14 @@ use futures::{StreamExt, pin_mut};
 use std::io::{self, Write};
 use std::path::Path;
 
-use kjarni::transcriber::{Transcriber, TranscriptionResult};
+use kjarni::transcriber::{KnownVoice, Transcriber, TranscriptionResult};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutputFormat {
     Text,
     Srt,
     Vtt,
+    Json,
 }
 
 impl OutputFormat {
@@ -20,12 +21,16 @@ impl OutputFormat {
             "text" => Ok(Self::Text),
             "srt" => Ok(Self::Srt),
             "vtt" => Ok(Self::Vtt),
-            other => Err(anyhow!("Unknown format: '{}'. Use: text, srt, vtt", other)),
+            "json" => Ok(Self::Json),
+            other => Err(anyhow!(
+                "Unknown format: '{}'. Use: text, srt, vtt, json",
+                other
+            )),
         }
     }
 
     fn needs_timestamps(self) -> bool {
-        matches!(self, Self::Srt | Self::Vtt)
+        matches!(self, Self::Srt | Self::Vtt | Self::Json)
     }
 }
 
@@ -39,6 +44,8 @@ pub async fn run(
     timestamps: bool,
     speakers: bool,
     max_speakers: Option<usize>,
+    num_speakers: Option<usize>,
+    known_voices: Option<&str>,
     prompt: Option<&str>,
     carry_prompt: bool,
     format: &str,
@@ -48,7 +55,8 @@ pub async fn run(
     quiet: bool,
 ) -> Result<()> {
     let output_format = OutputFormat::parse(format)?;
-    let speakers = speakers || max_speakers.is_some();
+    let speakers =
+        speakers || max_speakers.is_some() || num_speakers.is_some() || known_voices.is_some();
     let need_timestamps = timestamps || speakers || output_format.needs_timestamps();
 
     // Validate input file exists
@@ -92,6 +100,12 @@ pub async fn run(
         builder = builder.speakers(true);
     }
 
+    if let Some(n) = num_speakers {
+        builder = builder.num_speakers(n);
+    }
+    if let Some(file) = known_voices {
+        builder = builder.known_voices(read_known_voices(file)?);
+    }
     if let Some(n) = max_speakers {
         builder = builder.max_speakers(n);
     }
@@ -183,6 +197,7 @@ fn render_output(result: &TranscriptionResult, format: OutputFormat, timestamps:
             .unwrap_or_default()
     };
     match format {
+        OutputFormat::Json => format!("{:#}\n", transcript_json(result)),
         OutputFormat::Srt => result.to_srt(),
         OutputFormat::Vtt => result.to_vtt(),
         OutputFormat::Text => {
@@ -226,6 +241,104 @@ fn render_output(result: &TranscriptionResult, format: OutputFormat, timestamps:
             }
         }
     }
+}
+
+/// The transcript as JSON: segments with their words, speakers numbered from
+/// 0 as in the API, and each speaker's voice.
+fn transcript_json(result: &TranscriptionResult) -> serde_json::Value {
+    use serde_json::json;
+    let segments: Vec<_> = result
+        .segments
+        .iter()
+        .map(|s| {
+            let words: Vec<_> = s
+                .words
+                .iter()
+                .map(|w| {
+                    json!({
+                        "start": w.start,
+                        "end": w.end,
+                        "text": w.text,
+                        "speaker": w.speaker,
+                        "probability": w.probability,
+                    })
+                })
+                .collect();
+            json!({
+                "start": s.start,
+                "end": s.end,
+                "text": s.text,
+                "speaker": s.speaker,
+                "words": words,
+            })
+        })
+        .collect();
+    json!({
+        "text": result.text,
+        "language": result.language,
+        "duration_secs": result.duration_secs,
+        "segments": segments,
+        "voices": voices_json(&result.voices),
+    })
+}
+
+/// Speakers' voices as JSON: speaker, name, seconds of speech and embedding,
+/// the shape `--known-voices` reads back.
+pub(crate) fn voices_json(voices: &[kjarni::transcriber::SpeakerVoice]) -> serde_json::Value {
+    voices
+        .iter()
+        .map(|v| {
+            serde_json::json!({
+                "speaker": v.speaker,
+                "name": v.name,
+                "speech_secs": v.speech_secs,
+                "embedding": v.embedding,
+            })
+        })
+        .collect()
+}
+
+/// Known voices from `file`: a list of `{"name", "embedding"}`, or a
+/// transcript from `--format json` whose voices have names. Voices without a
+/// name are left out.
+pub(crate) fn read_known_voices(file: &str) -> Result<Vec<KnownVoice>> {
+    let text = std::fs::read_to_string(file)
+        .map_err(|e| anyhow!("Cannot read known voices from {file}: {e}"))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&text).map_err(|e| anyhow!("{file} is not JSON: {e}"))?;
+    let list = match &value {
+        serde_json::Value::Array(list) => list,
+        serde_json::Value::Object(o) => match o.get("voices") {
+            Some(serde_json::Value::Array(list)) => list,
+            _ => return Err(anyhow!("{file} has no \"voices\" list")),
+        },
+        _ => return Err(anyhow!("{file} should hold a list of voices")),
+    };
+    let mut voices = Vec::new();
+    for v in list {
+        let Some(name) = v.get("name").and_then(|n| n.as_str()) else {
+            continue;
+        };
+        let embedding = v
+            .get("embedding")
+            .and_then(|e| e.as_array())
+            .and_then(|e| {
+                e.iter()
+                    .map(|x| x.as_f64().map(|x| x as f32))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .ok_or_else(|| {
+                anyhow!("the voice {name:?} in {file} has no list of numbers as its embedding")
+            })?;
+        voices.push(KnownVoice {
+            name: name.to_string(),
+            embedding,
+        });
+    }
+    if voices.is_empty() {
+        return Err(anyhow!("{file} has no voice with a name"));
+    }
+    Ok(voices)
 }
 
 /// Format seconds as HH:MM:SS.mmm or MM:SS.mmm
@@ -274,9 +387,56 @@ mod tests {
         assert!(OutputFormat::Srt.needs_timestamps());
         assert!(OutputFormat::Vtt.needs_timestamps());
 
-        let err = OutputFormat::parse("json").unwrap_err().to_string();
+        assert_eq!(OutputFormat::parse("json").unwrap(), OutputFormat::Json);
+        assert!(OutputFormat::Json.needs_timestamps());
+
+        let err = OutputFormat::parse("xml").unwrap_err().to_string();
         assert!(err.contains("Unknown format"));
-        assert!(err.contains("text, srt, vtt"));
+        assert!(err.contains("text, srt, vtt, json"));
+    }
+
+    /// A transcript's voices, saved with `--format json` and given names,
+    /// come back as known voices; voices left without a name are skipped.
+    #[test]
+    fn json_voices_come_back_as_known_voices() {
+        use kjarni::transcriber::SpeakerVoice;
+        let voice = |speaker: usize, x: f32| SpeakerVoice {
+            speaker,
+            embedding: vec![x; 192],
+            speech_secs: 4.5,
+            name: None,
+        };
+        let result = TranscriptionResult {
+            text: " Hi.".into(),
+            segments: vec![TranscriptionSegment {
+                start: 0.0,
+                end: 1.0,
+                text: " Hi.".into(),
+                speaker: Some(1),
+                ..Default::default()
+            }],
+            language: "en".into(),
+            duration_secs: 1.0,
+            voices: vec![voice(0, 0.5), voice(1, -0.25)],
+        };
+        let out = render_output(&result, OutputFormat::Json, false);
+        let mut json: serde_json::Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(json["segments"][0]["speaker"], 1);
+        assert_eq!(json["voices"][1]["speech_secs"], 4.5);
+        assert_eq!(json["voices"][0]["name"], serde_json::Value::Null);
+        json["voices"][1]["name"] = "Anna".into();
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("voices.json");
+        std::fs::write(&file, json.to_string()).unwrap();
+        let known = read_known_voices(file.to_str().unwrap()).unwrap();
+        assert_eq!(known.len(), 1);
+        assert_eq!(known[0].name, "Anna");
+        assert_eq!(known[0].embedding, vec![-0.25; 192]);
+
+        std::fs::write(&file, r#"[{"name": "A", "embedding": "no"}]"#).unwrap();
+        let err = read_known_voices(file.to_str().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("no list of numbers"), "{err}");
     }
 
     #[test]
@@ -297,6 +457,7 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 3.0,
+            voices: Vec::new(),
         };
         assert_eq!(
             render_output(&result, OutputFormat::Text, false),
@@ -359,6 +520,7 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 5.0,
+            voices: Vec::new(),
         };
 
         assert_eq!(

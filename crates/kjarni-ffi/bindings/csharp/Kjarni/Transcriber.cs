@@ -66,6 +66,36 @@ namespace Kjarni
     public record TranscriptionProgress(TranscriptionStage Stage, int Current, int Total);
 
     /// <summary>
+    /// A speaker's voice in a transcript, to recognise them in another.
+    /// </summary>
+    /// <param name="Speaker">The speaker, as numbered in segments and words.</param>
+    /// <param name="Embedding">ECAPA-TDNN's 192 numbers for the voice; compare two with
+    /// <see cref="Similarity"/>, or pass them back as known voices.</param>
+    /// <param name="SpeechSecs">Seconds of the speaker's speech, heard alone, it was taken from.</param>
+    /// <param name="Name">The known voice it matched, or null.</param>
+    public record SpeakerVoice(int Speaker, float[] Embedding, float SpeechSecs, string? Name = null)
+    {
+        /// <summary>Numbers in a voice embedding.</summary>
+        public const int EmbeddingDim = 192;
+
+        /// <summary>
+        /// Voices more alike than this, by <see cref="Similarity"/>, are taken for the same speaker.
+        /// Measured on LibriSpeech test-clean: 1% of different speakers' 3 s clips score above it.
+        /// </summary>
+        public const float SameSpeakerThreshold = 0.30f;
+
+        /// <summary>How alike two voice embeddings are, from -1 to 1.</summary>
+        public static float Similarity(float[] a, float[] b)
+        {
+            if (a == null) throw new ArgumentNullException(nameof(a));
+            if (b == null) throw new ArgumentNullException(nameof(b));
+            if (a.Length != b.Length)
+                throw new ArgumentException($"embeddings of {a.Length} and {b.Length} numbers");
+            return Native.kjarni_voice_similarity(a, b, (UIntPtr)a.Length);
+        }
+    }
+
+    /// <summary>
     /// The result of transcribing audio.
     /// </summary>
     /// <param name="Text">The whole transcript.</param>
@@ -74,6 +104,11 @@ namespace Kjarni
     /// <param name="Segments">The transcript split into timed pieces.</param>
     public record Transcript(string Text, string Language, float DurationSecs, TranscriptSegment[] Segments)
     {
+        /// <summary>
+        /// With speakers on, each speaker's voice, for those heard alone for at least a second.
+        /// </summary>
+        public IReadOnlyList<SpeakerVoice> Voices { get; init; } = Array.Empty<SpeakerVoice>();
+
         /// <summary>
         /// Format this transcript as SubRip (<c>.srt</c>) subtitle text.
         /// Without segments, the whole text is one cue from 0 to the duration.
@@ -251,6 +286,12 @@ namespace Kjarni
         /// <param name="maxSpeakers">With <paramref name="speakers"/>, at most this many speakers, for a
         /// recording known to have that few: the voices heard longest are kept, and the words of the
         /// others go to whoever is heard nearest them. 0 for no limit.</param>
+        /// <param name="numSpeakers">With <paramref name="speakers"/>, exactly this many speakers, for a
+        /// recording known to have that many: fewer are kept as <paramref name="maxSpeakers"/> does, and when
+        /// too few are heard, voices are told apart by their sound and split. 0 for as many as are heard.</param>
+        /// <param name="knownVoices">With <paramref name="speakers"/>, names for voices, each embedding from an
+        /// earlier transcript's <see cref="Transcript.Voices"/>: a speaker whose voice matches one gets its name
+        /// in <see cref="SpeakerVoice.Name"/>.</param>
         public Transcriber(
             string? model = null,
             string? language = null,
@@ -261,7 +302,9 @@ namespace Kjarni
             bool wordTimestamps = false,
             bool speakers = false,
             string? prompt = null,
-            int maxSpeakers = 0)
+            int maxSpeakers = 0,
+            int numSpeakers = 0,
+            IReadOnlyDictionary<string, float[]>? knownVoices = null)
         {
             var config = Native.kjarni_transcriber_config_default();
             config.Device = device == "gpu" ? KjarniDevice.Gpu : KjarniDevice.Cpu;
@@ -270,6 +313,11 @@ namespace Kjarni
             config.WordTimestamps = wordTimestamps ? 1 : 0;
             config.Speakers = speakers ? 1 : 0;
             config.MaxSpeakers = maxSpeakers;
+            config.NumSpeakers = numSpeakers;
+            using var known = new KnownVoiceArrays(knownVoices, nameof(knownVoices));
+            config.KnownVoiceNames = known.Names;
+            config.KnownVoiceEmbeddings = known.Embeddings;
+            config.KnownVoicesLen = known.Count;
 
             var modelPtr = Native.Utf8OrNull(model);
             var languagePtr = Native.Utf8OrNull(language);
@@ -290,6 +338,26 @@ namespace Kjarni
                 Marshal.FreeCoTaskMem(modelPathPtr);
                 Marshal.FreeCoTaskMem(promptPtr);
             }
+        }
+
+        /// <summary>
+        /// The 0.9.4 signature, for programs built against it. Every argument is required here, so a
+        /// call that leaves any out uses the constructor above.
+        /// </summary>
+        public Transcriber(
+            string? model,
+            string? language,
+            bool translate,
+            string device,
+            bool quiet,
+            string? modelPath,
+            bool wordTimestamps,
+            bool speakers,
+            string? prompt,
+            int maxSpeakers)
+            : this(model, language, translate, device, quiet, modelPath, wordTimestamps, speakers, prompt,
+                   maxSpeakers, 0, null)
+        {
         }
 
         /// <summary>
@@ -483,7 +551,10 @@ namespace Kjarni
                         Words = words[i],
                     };
                 }
-                return new Transcript(PtrToString(raw.Text), PtrToString(raw.Language), raw.DurationSecs, segments);
+                return new Transcript(PtrToString(raw.Text), PtrToString(raw.Language), raw.DurationSecs, segments)
+                {
+                    Voices = KnownVoiceArrays.Read(raw.Voices, raw.VoicesLen),
+                };
             }
             finally
             {
@@ -657,6 +728,72 @@ namespace Kjarni
         {
             if (_handle == IntPtr.Zero)
                 throw new ObjectDisposedException(nameof(LiveTranscription));
+        }
+    }
+
+    /// <summary>Known voices as the C arrays the library reads, pinned until disposed.</summary>
+    internal sealed class KnownVoiceArrays : IDisposable
+    {
+        private readonly IntPtr[] _names;
+        private GCHandle _namesPin;
+        private GCHandle _numbersPin;
+
+        internal IntPtr Names { get; }
+        internal IntPtr Embeddings { get; }
+        internal UIntPtr Count { get; }
+
+        internal KnownVoiceArrays(IReadOnlyDictionary<string, float[]>? voices, string paramName)
+        {
+            var known = voices ?? new Dictionary<string, float[]>();
+            _names = new IntPtr[known.Count];
+            var numbers = new float[known.Count * SpeakerVoice.EmbeddingDim];
+            int k = 0;
+            try
+            {
+                foreach (var (name, embedding) in known)
+                {
+                    if (embedding == null || embedding.Length != SpeakerVoice.EmbeddingDim)
+                        throw new ArgumentException(
+                            $"the voice \"{name}\" needs {SpeakerVoice.EmbeddingDim} numbers", paramName);
+                    Array.Copy(embedding, 0, numbers, k * SpeakerVoice.EmbeddingDim, SpeakerVoice.EmbeddingDim);
+                    _names[k++] = Native.Utf8OrNull(name);
+                }
+            }
+            catch
+            {
+                foreach (var name in _names) Marshal.FreeCoTaskMem(name);
+                throw;
+            }
+            _namesPin = GCHandle.Alloc(_names, GCHandleType.Pinned);
+            _numbersPin = GCHandle.Alloc(numbers, GCHandleType.Pinned);
+            Count = (UIntPtr)known.Count;
+            if (known.Count > 0)
+            {
+                Names = _namesPin.AddrOfPinnedObject();
+                Embeddings = _numbersPin.AddrOfPinnedObject();
+            }
+        }
+
+        /// <summary>The voices in a native array of <paramref name="len"/>.</summary>
+        internal static IReadOnlyList<SpeakerVoice> Read(IntPtr voices, UIntPtr len)
+        {
+            var result = new SpeakerVoice[(int)len];
+            var size = Marshal.SizeOf<Native.KjarniSpeakerVoice>();
+            for (int i = 0; i < result.Length; i++)
+            {
+                var v = Marshal.PtrToStructure<Native.KjarniSpeakerVoice>(IntPtr.Add(voices, i * size));
+                result[i] = new SpeakerVoice(
+                    v.Speaker, v.Embedding, v.SpeechSecs,
+                    v.Name == IntPtr.Zero ? null : Marshal.PtrToStringUTF8(v.Name));
+            }
+            return result;
+        }
+
+        public void Dispose()
+        {
+            foreach (var name in _names) Marshal.FreeCoTaskMem(name);
+            if (_namesPin.IsAllocated) _namesPin.Free();
+            if (_numbersPin.IsAllocated) _numbersPin.Free();
         }
     }
 }

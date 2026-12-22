@@ -456,7 +456,8 @@ pub fn endpoint_for(task: ModelTask) -> &'static str {
         | ModelTask::SpeakerDiarization
         | ModelTask::ForcedAlignment
         | ModelTask::VoiceActivityDetection
-        | ModelTask::MusicTranscription => "none",
+        | ModelTask::MusicTranscription
+        | ModelTask::SpeakerEmbedding => "none",
         ModelTask::Seq2Seq | ModelTask::TextToText => "summarize",
     }
 }

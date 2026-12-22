@@ -4,7 +4,6 @@ use std::sync::Arc;
 use futures::Stream;
 
 use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE};
-use kjarni_models::models::nemotron_diarization::NemotronDiarizer;
 use kjarni_models::models::parakeet::{LANGUAGES as PARAKEET_LANGUAGES, Parakeet, TimedWord};
 use kjarni_models::models::qwen3_asr::{
     AsrOptions, LANGUAGES, Qwen3AsrModel, Qwen3ForcedAligner, language_name, split_at_pauses,
@@ -297,11 +296,15 @@ pub struct Transcriber {
     timestamps: bool,
     word_timestamps: bool,
     /// Says who speaks, with `TranscriberBuilder::speakers`.
-    diarizer: Option<Arc<NemotronDiarizer>>,
+    diarizer: Option<super::Diarizer>,
     /// Times Qwen3-ASR's words, with word times or speakers.
     aligner: Option<Arc<Qwen3ForcedAligner>>,
     /// The most speakers a transcript names, with `TranscriberBuilder::max_speakers`.
     max_speakers: Option<usize>,
+    /// Exactly this many speakers, with `TranscriberBuilder::num_speakers`.
+    num_speakers: Option<usize>,
+    /// Voices to name speakers after, with `TranscriberBuilder::known_voices`.
+    known_voices: Arc<Vec<super::KnownVoice>>,
     /// Names and terms to expect, with `TranscriberBuilder::prompt`.
     prompt: Option<String>,
     /// Whisper reads the prompt before every window, not the first, with
@@ -342,7 +345,7 @@ impl Transcriber {
         task: Task,
         timestamps: bool,
         word_timestamps: bool,
-        diarizer: Option<Arc<NemotronDiarizer>>,
+        diarizer: Option<super::Diarizer>,
         max_speakers: Option<usize>,
         prompt: Option<String>,
         max_tokens_per_chunk: usize,
@@ -360,6 +363,8 @@ impl Transcriber {
             diarizer,
             aligner: None,
             max_speakers,
+            num_speakers: None,
+            known_voices: Arc::new(Vec::new()),
             prompt,
             carry_prompt: false,
             max_tokens_per_chunk,
@@ -397,6 +402,8 @@ impl Transcriber {
             diarizer: self.diarizer.clone(),
             aligner: self.aligner.clone(),
             max_speakers: self.max_speakers,
+            num_speakers: self.num_speakers,
+            known_voices: self.known_voices.clone(),
             prompt: self.prompt.clone(),
             carry_prompt: self.carry_prompt,
             max_tokens_per_chunk: self.max_tokens_per_chunk,
@@ -438,12 +445,30 @@ impl Transcriber {
         max_speakers: Option<usize>,
     ) -> TranscriberResult<Self> {
         validation::validate_speakers(diarizer.is_some(), max_speakers)?;
-        self.diarizer = diarizer.map(|d| d.model.clone());
+        validation::validate_num_speakers(diarizer.is_some(), max_speakers, self.num_speakers)?;
+        self.diarizer = diarizer.cloned();
         self.max_speakers = max_speakers;
         if self.diarizer.is_some() {
             self.timestamps = true;
             self.word_timestamps = true;
         }
+        Ok(self)
+    }
+
+    /// This transcriber naming exactly `n` speakers, or as many as it hears
+    /// for `None`, as [`TranscriberBuilder::num_speakers`] does. Needs
+    /// speakers, and no `max_speakers`.
+    pub fn with_num_speakers(mut self, n: Option<usize>) -> TranscriberResult<Self> {
+        validation::validate_num_speakers(self.diarizer.is_some(), self.max_speakers, n)?;
+        self.num_speakers = n;
+        Ok(self)
+    }
+
+    /// This transcriber naming the speakers whose voices match `voices`, as
+    /// [`TranscriberBuilder::known_voices`] does.
+    pub fn with_known_voices(mut self, voices: Vec<super::KnownVoice>) -> TranscriberResult<Self> {
+        validation::validate_known_voices(&voices)?;
+        self.known_voices = Arc::new(voices);
         Ok(self)
     }
 
@@ -467,7 +492,9 @@ impl Transcriber {
     pub fn live(&self, sample_rate: u32) -> TranscriberResult<LiveTranscription> {
         let session = self.live_session(sample_rate)?;
         match &self.diarizer {
-            Some(diarizer) => session.with_speakers(diarizer, self.max_speakers),
+            Some(diarizer) => {
+                session.with_speakers(&diarizer.model, self.num_speakers.or(self.max_speakers))
+            }
             None => Ok(session),
         }
     }
@@ -590,6 +617,7 @@ impl Transcriber {
             segments,
             language,
             duration_secs,
+            voices: Vec::new(),
         })
     }
 
@@ -638,6 +666,7 @@ impl Transcriber {
             // Parakeet does not say which language it heard.
             language: self.language.clone().unwrap_or_else(|| "und".to_string()),
             duration_secs,
+            voices: Vec::new(),
         })
     }
 
@@ -688,16 +717,24 @@ impl Transcriber {
                 std::borrow::Cow::Owned(resample_linear(samples, rate, DIARIZER_SAMPLE_RATE))
             };
             let probs = diarizer
+                .model
                 .speaker_probabilities_with(&audio, |done, total| {
                     self.report(control, TranscriptionStage::Diarizing, done, total, None)
                         .map_err(|_| Cancelled.into())
                 })
                 .map_err(failed_or_cancelled)?;
-            let probs = match self.max_speakers {
+            let probs = match self.num_speakers.or(self.max_speakers) {
                 Some(n) => super::speakers::keep_speakers(probs, n),
                 None => probs,
             };
-            super::speakers::label_speakers(&mut result, &probs);
+            let encoder = &diarizer.encoder;
+            let probs = match self.num_speakers {
+                Some(n) => super::voices::split_speakers(encoder, probs, &audio, n)?,
+                None => probs,
+            };
+            let order = super::speakers::label_speakers(&mut result, &probs);
+            result.voices = super::voices::voices(encoder, &probs, &audio, &order)?;
+            super::voices::name_voices(&mut result.voices, &self.known_voices);
         }
         Ok(result)
     }
@@ -775,6 +812,7 @@ impl Transcriber {
                 .collect(),
             language: result.language,
             duration_secs,
+            voices: Vec::new(),
         })
     }
 
@@ -878,6 +916,7 @@ impl Transcriber {
             segments,
             language: code,
             duration_secs,
+            voices: Vec::new(),
         })
     }
 

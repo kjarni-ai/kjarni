@@ -625,6 +625,36 @@ void test_transcriber() {
     auto limited = kjarni::Transcriber::create({.max_speakers = 2});
     ok(!limited && limited.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
        "a speaker limit without speakers is refused");
+    auto exact = kjarni::Transcriber::create({.num_speakers = 2});
+    ok(!exact && exact.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "an exact speaker count without speakers is refused");
+    auto short_voice = kjarni::Transcriber::create(
+        {.speakers = true, .known_voices = {{"A", std::vector<float>(3, 1.f)}}});
+    ok(!short_voice && short_voice.error().message().find("192 finite numbers") != std::string::npos,
+       "a known voice of the wrong length is refused");
+
+    // Kennedy alone in speech.wav, then in two_speakers.flac: his voice
+    // matches speaker 0 there (0.9896 in the Rust tests), not the reader.
+    const auto flac = (repo_root() / "crates/kjarni/tests/fixtures/two_speakers.flac").string();
+    auto speakers = kjarni::Transcriber::create({.language = "en", .speakers = true});
+    ok(speakers.has_value(), "a transcriber with speakers loads");
+    if (speakers) {
+        auto alone = speakers->transcribe_file(wav.string());
+        auto two = speakers->transcribe_file(flac);
+        ok(alone && alone->voices.size() == 1 && two && two->voices.size() == 2, "each speaker has a voice");
+        if (alone && alone->voices.size() == 1 && two && two->voices.size() == 2) {
+            const auto& kennedy = alone->voices[0].embedding;
+            ok(std::fabs(kjarni::voice_similarity(kennedy, two->voices[0].embedding) - 0.9896f) < 1e-3f,
+               "Kennedy's voice matches him in another recording");
+            ok(kjarni::voice_similarity(kennedy, two->voices[1].embedding) < KJARNI_SAME_SPEAKER_THRESHOLD,
+               "and not the reader");
+            auto named = kjarni::Transcriber::create(
+                {.language = "en", .speakers = true, .known_voices = {{"Kennedy", kennedy}}});
+            auto t = named ? named->transcribe_file(flac) : std::unexpected(named.error());
+            ok(t && t->voices.size() == 2 && t->voices[0].name == "Kennedy" && !t->voices[1].name,
+               "a known voice names its speaker");
+        }
+    }
 }
 
 void test_models() {
@@ -1052,6 +1082,25 @@ void test_diarizer() {
     if (!one) { ok(false, "a limited diarizer loads"); return; }
     auto single = one->diarize_file(flac);
     ok(single.has_value() && single->speakers == 1, "a limit of one names one speaker");
+
+    const auto wav = (repo_root() / "crates/kjarni/tests/fixtures/speech.wav").string();
+    auto alone = d->diarize_file(wav);
+    ok(alone.has_value() && alone->voices.size() == 1, "one voice in speech.wav");
+    if (alone && alone->voices.size() == 1) {
+        auto named = kjarni::Diarizer::create({.known_voices = {{"Kennedy", alone->voices[0].embedding}}});
+        auto heard = named ? named->diarize_file(flac) : kjarni::Result<kjarni::Diarization>{};
+        ok(heard.has_value() && heard->voices.size() == 2 && heard->voices[0].name == "Kennedy" &&
+               !heard->voices[1].name,
+           "a known voice names Kennedy in another recording");
+    }
+    auto three = kjarni::Diarizer::create({.num_speakers = 3});
+    auto split = three ? three->diarize_file(flac) : kjarni::Result<kjarni::Diarization>{};
+    const float secs[] = {12.32f, 13.81f, 1.5f};
+    bool close = split.has_value() && split->speakers == 3 && split->voices.size() == 3;
+    for (std::size_t i = 0; close && i < 3; ++i) close = std::abs(split->voices[i].speech_secs - secs[i]) < 0.05f;
+    ok(close, "an exact count of three splits a third voice off");
+    auto both = kjarni::Diarizer::create({.max_speakers = 2, .num_speakers = 2});
+    ok(!both.has_value(), "num_speakers with max_speakers is refused");
 }
 
 // ─── Voice detector ──────────────────────────────────────────────

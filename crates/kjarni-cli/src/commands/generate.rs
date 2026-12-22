@@ -389,6 +389,7 @@ mod tests {
             ModelArchitecture::NemotronDiarization,
             ModelArchitecture::SileroVad,
             ModelArchitecture::BasicPitch,
+            ModelArchitecture::EcapaTdnn,
             ModelArchitecture::Qwen3ForcedAligner,
             ModelArchitecture::Kokoro,
             ModelArchitecture::Clip,
@@ -415,6 +416,7 @@ mod tests {
                 | ModelArchitecture::NemotronDiarization
                 | ModelArchitecture::SileroVad
                 | ModelArchitecture::BasicPitch
+                | ModelArchitecture::EcapaTdnn
                 | ModelArchitecture::Qwen3ForcedAligner
                 | ModelArchitecture::Kokoro
                 | ModelArchitecture::Clip => false,

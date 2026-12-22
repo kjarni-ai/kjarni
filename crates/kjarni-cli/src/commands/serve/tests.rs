@@ -615,6 +615,7 @@ mod audio_files {
             ],
             language: "en".into(),
             duration_secs: 3726.0,
+            voices: Vec::new(),
         }
     }
 
@@ -659,6 +660,7 @@ mod audio_files {
             ],
             language: "en".into(),
             duration_secs: 20.0,
+            voices: Vec::new(),
         };
         assert_eq!(
             srt(&long),
@@ -1818,6 +1820,8 @@ mod with_models {
             ("speakers", "yes"),
             ("max_speakers", "0"),
             ("max_speakers", "two"),
+            ("num_speakers", "0"),
+            ("num_speakers", "two"),
             ("timestamp_granularities[]", "sentence"),
         ] {
             let (status, body) = send(app(), upload("speech.wav", &[(field, value)])).await;
@@ -1834,6 +1838,7 @@ mod with_models {
         for (field, value) in [
             ("max_speakers", "0"),
             ("max_speakers", "two"),
+            ("num_speakers", "0"),
             ("response_format", "srt"),
         ] {
             let request = upload_to("/v1/audio/diarizations", "speech.wav", &[(field, value)]);

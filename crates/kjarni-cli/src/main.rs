@@ -316,9 +316,21 @@ async fn main() -> Result<()> {
         Commands::Diarize {
             file,
             max_speakers,
+            num_speakers,
+            known_voices,
             format,
             quiet,
-        } => commands::diarize::run(&file, max_speakers, &format, quiet).await,
+        } => {
+            commands::diarize::run(
+                &file,
+                max_speakers,
+                num_speakers,
+                known_voices.as_deref(),
+                &format,
+                quiet,
+            )
+            .await
+        }
         Commands::Vad {
             file,
             threshold,
@@ -346,6 +358,8 @@ async fn main() -> Result<()> {
             timestamps,
             speakers,
             max_speakers,
+            num_speakers,
+            known_voices,
             prompt,
             carry_prompt,
             format,
@@ -363,6 +377,8 @@ async fn main() -> Result<()> {
                 timestamps,
                 speakers,
                 max_speakers,
+                num_speakers,
+                known_voices.as_deref(),
                 prompt.as_deref(),
                 carry_prompt,
                 &format,

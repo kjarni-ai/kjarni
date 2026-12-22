@@ -9,7 +9,7 @@ use axum::Json;
 use axum::extract::{Multipart, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
-use kjarni::speaker::SpeakOptions;
+use kjarni::speaker::{AudioFormat, SpeakOptions};
 use kjarni::transcriber::{Task, TranscriptionResult};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -432,18 +432,18 @@ fn voices(voices: &[kjarni::transcriber::SpeakerVoice]) -> Value {
         .collect()
 }
 
-/// A `response_format` `/v1/audio/speech` can give. MP3, Opus, AAC and FLAC
-/// come with kjarni-ai/kjarni#445.
-fn speech_format(name: Option<&str>) -> Result<(&'static str, &'static str), ApiError> {
+/// A `response_format` `/v1/audio/speech` can give: OpenAI's names except
+/// `aac`, and WAV when none is given.
+fn speech_format(name: Option<&str>) -> Result<AudioFormat, ApiError> {
     match name.unwrap_or("wav") {
-        "wav" => Ok(("wav", "audio/wav")),
-        "pcm" => Ok(("pcm", "audio/pcm")),
+        "wav" => Ok(AudioFormat::Wav),
+        "pcm" => Ok(AudioFormat::Pcm),
+        "flac" => Ok(AudioFormat::Flac),
+        "opus" => Ok(AudioFormat::Opus),
+        "mp3" => Ok(AudioFormat::Mp3),
         other => Err(ApiError::invalid(
             "response_format",
-            format!(
-                "response_format must be wav or pcm for now, not '{other}'; mp3, opus, \
-                 aac and flac come with kjarni-ai/kjarni#445"
-            ),
+            format!("response_format must be wav, mp3, opus, flac or pcm, not '{other}'"),
         )),
     }
 }
@@ -464,7 +464,7 @@ pub async fn speech(
     if request.input.trim().is_empty() {
         return Err(ApiError::invalid("input", "input must not be empty"));
     }
-    let (format, content_type) = speech_format(request.response_format.as_deref())?;
+    let format = speech_format(request.response_format.as_deref())?;
     let model = resolve(request.model.as_deref(), &app.models.defaults.speak)?;
     let speaker = app.models.speaker(&model).await?;
     let options = SpeakOptions {
@@ -474,11 +474,10 @@ pub async fn speech(
     let speech = compute(async { speaker.speak_with(&request.input, &options) })
         .await
         .map_err(|e| ApiError::bad_request(e.to_string()))?;
-    let bytes = match format {
-        "wav" => speech.to_wav(),
-        _ => speech.to_pcm16(),
-    };
-    Ok(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
+    let bytes = compute(async { speech.encode(format) })
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    Ok(([(header::CONTENT_TYPE, format.content_type())], bytes).into_response())
 }
 
 #[cfg(test)]
@@ -524,12 +523,19 @@ mod tests {
 
     #[test]
     fn speech_formats_default_to_wav_and_refuse_what_s_not_supported() {
-        assert_eq!(speech_format(None).unwrap(), ("wav", "audio/wav"));
-        assert_eq!(speech_format(Some("wav")).unwrap(), ("wav", "audio/wav"));
-        assert_eq!(speech_format(Some("pcm")).unwrap(), ("pcm", "audio/pcm"));
-        let err = speech_format(Some("mp3")).unwrap_err();
+        assert_eq!(speech_format(None).unwrap(), AudioFormat::Wav);
+        for (name, format) in [
+            ("wav", AudioFormat::Wav),
+            ("pcm", AudioFormat::Pcm),
+            ("flac", AudioFormat::Flac),
+            ("opus", AudioFormat::Opus),
+            ("mp3", AudioFormat::Mp3),
+        ] {
+            assert_eq!(speech_format(Some(name)).unwrap(), format);
+        }
+        let err = speech_format(Some("aac")).unwrap_err();
         assert_eq!(err.param, Some("response_format"));
-        assert!(err.message.contains("#445"), "{}", err.message);
+        assert!(err.message.contains("mp3, opus"), "{}", err.message);
     }
 
     #[test]

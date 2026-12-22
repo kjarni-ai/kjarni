@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Spanish speech** (#438). Kokoro's Spanish voices (`ef_dora`,
+  `em_alex`, `em_santa`) read Spanish text: `kjarni speak -v ef_dora "Hola,
+  ¿cómo estás?"`, `Speaker::speak_with` with an `e…` voice, and the same in
+  the server and every binding. Kokoro's pipeline reads Spanish with
+  espeak-ng; Kjarni has its own rules for the same symbols
+  (`kjarni_models::tts::g2p::spanish`): stress from the spelling, glides and
+  diphthongs, function words, b, d and g as stops or fricatives by their
+  neighbours within and across words, and numbers, times, dates, amounts
+  and common abbreviations read as words. They give
+  Kokoro's pipeline's phonemes exactly for 195 of 200 sentences and for 97
+  of 100 held out from writing them; the rest differ in a vowel or a stress
+  espeak-ng gives a few words of its own. No dictionaries are needed, so
+  Spanish text works with phonemes-only model folders too, and
+  `pronounce`/`--lexicon` words are read in Spanish voices as well.
+
 - **Parakeet TDT 0.6B v3: fast speech to text in 25 European languages**
   (#373). NVIDIA's model (CC-BY-4.0) transcribes English, Czech, German,
   French, Spanish, Polish and 19 more, with punctuation and capitals, and

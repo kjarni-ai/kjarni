@@ -347,9 +347,10 @@ pub enum Commands {
         quiet: bool,
     },
 
-    /// Speak text aloud, or into a WAV file
+    /// Speak text aloud, or into an audio file
     ///
-    /// Kokoro-82M in American (a…) or British (b…) English voices. Plays the
+    /// Kokoro-82M in American (a…) or British (b…) English voices, or Spanish
+    /// (e…) ones such as ef_dora. Plays the
     /// speech as it is made unless -o names a file. Text comes from the
     /// arguments, a file, or stdin.
     Speak {

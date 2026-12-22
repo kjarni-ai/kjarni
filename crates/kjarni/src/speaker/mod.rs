@@ -3,7 +3,9 @@
 //! English text becomes the phonemes Kokoro was trained on, with misaki's
 //! dictionaries and byt5-g2p for words they lack, and Kokoro speaks them at
 //! 24 kHz in one of its voices: `af_heart` and the other `a…` voices in
-//! American English, the `b…` voices in British.
+//! American English, the `b…` voices in British. Spanish text, for the `e…`
+//! voices (`ef_dora`, `em_alex`, `em_santa`), is read by Kjarni's Spanish
+//! rules, which need no dictionaries.
 //!
 //! # Quick Start
 //!

@@ -2219,6 +2219,34 @@ public:
         return detail::check(kjarni_audio_write_wav(&a, p.c_str()));
     }
 
+    /// Writes the audio in the format the path's extension names (`.wav`,
+    /// `.flac`, `.opus` or `.ogg`, `.mp3`, `.pcm`); a 16-bit WAV for any other.
+    [[nodiscard]] std::expected<void, Error> write(std::string_view path) const {
+        const std::string p{path};
+        KjarniAudio a = raw_.raw();
+        return detail::check(kjarni_audio_write(&a, p.c_str()));
+    }
+
+    /// The bytes of a file in `format`: "wav", "wav-float", "pcm", "flac",
+    /// "opus" or "mp3".
+    [[nodiscard]] Result<std::vector<std::uint8_t>> encode(std::string_view format) const {
+        const std::string f{format};
+        KjarniAudio a = raw_.raw();
+        std::size_t needed = 0;
+        if (auto e = detail::check(kjarni_audio_encode(&a, f.c_str(), nullptr, 0, &needed)); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::uint8_t> bytes(needed);
+        std::size_t written = 0;
+        if (auto e = detail::check(
+                kjarni_audio_encode(&a, f.c_str(), bytes.data(), bytes.size(), &written));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        bytes.resize(written);
+        return bytes;
+    }
+
     /// The bytes of a mono 16-bit PCM WAV file.
     [[nodiscard]] Result<std::vector<std::uint8_t>> to_wav() const {
         KjarniAudio a = raw_.raw();

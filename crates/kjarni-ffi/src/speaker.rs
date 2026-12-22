@@ -10,7 +10,8 @@ use crate::{
 };
 use kjarni::common::KjarniError;
 use kjarni::speaker::{
-    DEFAULT_MODEL, DEFAULT_VOICE, SpeakOptions, Speaker, SpeakerError, SpeakerResult, Speech,
+    AudioFormat, DEFAULT_MODEL, DEFAULT_VOICE, SpeakOptions, Speaker, SpeakerError, SpeakerResult,
+    Speech,
 };
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr;
@@ -734,6 +735,112 @@ pub unsafe extern "C" fn kjarni_audio_to_wav(
     )
 }
 
+/// Audio as the bytes of a file in `format`: `wav` (16-bit), `wav-float`,
+/// `pcm` (16-bit, no header), `flac`, `opus` (in Ogg) or `mp3`.
+///
+/// `written` receives the size the file needs. With `out` null that is all,
+/// so a caller can ask for the size first; otherwise the file is written to
+/// `out` if `out_len` is at least that, and the call fails with
+/// `KJARNI_ERROR_INVALID_CONFIG` if not. Asking for the size encodes the
+/// audio, so for a compressed format each call does the work.
+///
+/// # Safety
+///
+/// - `audio` must point to audio whose `samples` holds `len` floats (null when
+///   `len` is 0).
+/// - `format` must be a nul-terminated string.
+/// - `out` must be null or point to `out_len` writable bytes.
+/// - `written` must be a valid, writable pointer.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_audio_encode(
+    audio: *const KjarniAudio,
+    format: *const c_char,
+    out: *mut u8,
+    out_len: usize,
+    written: *mut usize,
+) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_audio_encode",
+        KjarniErrorCode::Panic,
+        || -> KjarniErrorCode {
+            unsafe {
+                if written.is_null() || format.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                *written = 0;
+                let Ok(name) = CStr::from_ptr(format).to_str() else {
+                    return KjarniErrorCode::InvalidUtf8;
+                };
+                let format = match name.parse::<AudioFormat>() {
+                    Ok(f) => f,
+                    Err(e) => {
+                        set_last_error(e.to_string());
+                        return KjarniErrorCode::InvalidConfig;
+                    }
+                };
+                let speech = match read_audio(audio) {
+                    Ok(s) => s,
+                    Err(code) => return code,
+                };
+                let bytes = match speech.encode(format) {
+                    Ok(b) => b,
+                    Err(e) => return fail(e),
+                };
+                *written = bytes.len();
+                if out.is_null() {
+                    return KjarniErrorCode::Ok;
+                }
+                if out_len < bytes.len() {
+                    set_last_error(format!(
+                        "The {format} file needs {} bytes, and the buffer has {out_len}",
+                        bytes.len()
+                    ));
+                    return KjarniErrorCode::InvalidConfig;
+                }
+                ptr::copy_nonoverlapping(bytes.as_ptr(), out, bytes.len());
+                KjarniErrorCode::Ok
+            }
+        },
+    )
+}
+
+/// Write audio to `path` in the format its extension names: `.wav`,
+/// `.flac`, `.opus` or `.ogg`, `.mp3`, or `.pcm`; any other extension gets a
+/// 16-bit PCM WAV file.
+///
+/// # Safety
+///
+/// - `audio` must point to audio whose `samples` holds `len` floats (null when
+///   `len` is 0).
+/// - `path` must be a nul-terminated string.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kjarni_audio_write(
+    audio: *const KjarniAudio,
+    path: *const c_char,
+) -> KjarniErrorCode {
+    crate::panic::guard(
+        "kjarni_audio_write",
+        KjarniErrorCode::Panic,
+        || -> KjarniErrorCode {
+            unsafe {
+                if path.is_null() {
+                    return KjarniErrorCode::NullPointer;
+                }
+                let Ok(path) = CStr::from_ptr(path).to_str() else {
+                    return KjarniErrorCode::InvalidUtf8;
+                };
+                match read_audio(audio) {
+                    Ok(speech) => match speech.write(path) {
+                        Ok(()) => KjarniErrorCode::Ok,
+                        Err(e) => fail(e),
+                    },
+                    Err(code) => code,
+                }
+            }
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -825,6 +932,56 @@ mod tests {
                 KjarniErrorCode::Ok
             );
             assert_eq!(std::fs::read(&file).unwrap(), wav);
+
+            let mut size = 0;
+            assert_eq!(
+                kjarni_audio_encode(&first, c"wav".as_ptr(), ptr::null_mut(), 0, &mut size),
+                KjarniErrorCode::Ok
+            );
+            assert_eq!(size, wav.len());
+            for (name, start) in [
+                (c"flac", &b"fLaC"[..]),
+                (c"opus", b"OggS"),
+                (c"mp3", b"\xff"),
+            ] {
+                assert_eq!(
+                    kjarni_audio_encode(&first, name.as_ptr(), ptr::null_mut(), 0, &mut size),
+                    KjarniErrorCode::Ok
+                );
+                let mut bytes = vec![0u8; size];
+                assert_eq!(
+                    kjarni_audio_encode(
+                        &first,
+                        name.as_ptr(),
+                        bytes.as_mut_ptr(),
+                        size - 1,
+                        &mut size
+                    ),
+                    KjarniErrorCode::InvalidConfig
+                );
+                assert_eq!(
+                    kjarni_audio_encode(
+                        &first,
+                        name.as_ptr(),
+                        bytes.as_mut_ptr(),
+                        bytes.len(),
+                        &mut size
+                    ),
+                    KjarniErrorCode::Ok
+                );
+                assert!(bytes.starts_with(start), "{name:?}");
+                let file = dir.path().join(format!("hello.{}", name.to_str().unwrap()));
+                let c_file = CString::new(file.to_str().unwrap()).unwrap();
+                assert_eq!(
+                    kjarni_audio_write(&first, c_file.as_ptr()),
+                    KjarniErrorCode::Ok
+                );
+                assert_eq!(std::fs::read(&file).unwrap(), bytes);
+            }
+            assert_eq!(
+                kjarni_audio_encode(&first, c"aac".as_ptr(), ptr::null_mut(), 0, &mut size),
+                KjarniErrorCode::InvalidConfig
+            );
 
             for audio in [first, again, quick, b] {
                 kjarni_audio_free(audio);

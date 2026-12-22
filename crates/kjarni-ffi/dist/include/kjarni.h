@@ -3328,6 +3328,43 @@ enum KjarniErrorCode kjarni_audio_to_wav(const struct KjarniAudio *audio,
                                          uintptr_t *written);
 
 /**
+ * Audio as the bytes of a file in `format`: `wav` (16-bit), `wav-float`,
+ * `pcm` (16-bit, no header), `flac`, `opus` (in Ogg) or `mp3`.
+ *
+ * `written` receives the size the file needs. With `out` null that is all,
+ * so a caller can ask for the size first; otherwise the file is written to
+ * `out` if `out_len` is at least that, and the call fails with
+ * `KJARNI_ERROR_INVALID_CONFIG` if not. Asking for the size encodes the
+ * audio, so for a compressed format each call does the work.
+ *
+ * # Safety
+ *
+ * - `audio` must point to audio whose `samples` holds `len` floats (null when
+ *   `len` is 0).
+ * - `format` must be a nul-terminated string.
+ * - `out` must be null or point to `out_len` writable bytes.
+ * - `written` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_audio_encode(const struct KjarniAudio *audio,
+                                         const char *format,
+                                         uint8_t *out,
+                                         uintptr_t out_len,
+                                         uintptr_t *written);
+
+/**
+ * Write audio to `path` in the format its extension names: `.wav`,
+ * `.flac`, `.opus` or `.ogg`, `.mp3`, or `.pcm`; any other extension gets a
+ * 16-bit PCM WAV file.
+ *
+ * # Safety
+ *
+ * - `audio` must point to audio whose `samples` holds `len` floats (null when
+ *   `len` is 0).
+ * - `path` must be a nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_audio_write(const struct KjarniAudio *audio, const char *path);
+
+/**
  * Get default summarizer configuration.
  */
 struct KjarniSummarizerConfig kjarni_summarizer_config_default(void);

@@ -349,6 +349,59 @@ mod kokoro_82m {
         assert_eq!(checked, 8);
     }
 
+    /// Where the audio itself starts again after each pause of 120 ms or
+    /// more, a word starts within 100 ms: the times are of the audio made,
+    /// across pieces. (They start a little early by design, halfway into
+    /// the space before the word.)
+    #[tokio::test]
+    async fn words_start_where_the_audio_does() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let text = "Text to speech turns written words into sound. A small model like this one \
+            can read a document aloud, voice the subtitles of a film, or describe a picture for \
+            someone who cannot see it, all on an ordinary laptop. On the third of March, the \
+            temperature fell to minus twelve degrees; nobody seemed surprised! The quick brown \
+            fox jumps over the lazy dog, and then it runs back into the forest before anyone \
+            notices.";
+        let timed = speaker.speak_timed(text, &SpeakOptions::default()).unwrap();
+        let rate = timed.speech.sample_rate as usize;
+        let win = rate / 200;
+        let loud: Vec<bool> = timed
+            .speech
+            .samples
+            .chunks(win)
+            .map(|c| c.iter().fold(0.0f32, |m, s| m.max(s.abs())) >= 0.01)
+            .collect();
+        let mut onsets = Vec::new();
+        let mut quiet = 0;
+        for (i, &l) in loud.iter().enumerate() {
+            if l {
+                if quiet * win >= rate * 12 / 100 {
+                    onsets.push((i * win) as f32 / rate as f32);
+                }
+                quiet = 0;
+            } else {
+                quiet += 1;
+            }
+        }
+        assert!(onsets.len() >= 8, "{onsets:?}");
+        for t in onsets {
+            let nearest = timed
+                .words
+                .iter()
+                .filter(|w| w.is_word())
+                .map(|w| (w.start - t).abs())
+                .fold(f32::MAX, f32::min);
+            assert!(
+                nearest <= 0.1,
+                "speech resumes at {t:.2} s, the nearest word {nearest:.3} s off"
+            );
+        }
+    }
+
     /// Over several pieces, each piece's times move by where its audio
     /// starts, so the words run in order to the end of the audio.
     #[tokio::test]

@@ -66,6 +66,81 @@ const LANGUAGES: &[&str] = &[
 /// Each timestamp token represents 0.02 seconds.
 const TIMESTAMP_RESOLUTION: f32 = 0.02;
 
+/// What Whisper writes for a stretch of silence.
+const BLANK_AUDIO: &str = "[BLANK_AUDIO]";
+
+/// Passes a streamed decode on to its caller, keeping back the segments that
+/// [`WhisperModel::transcribe_samples`] drops: one that opens past the
+/// window's audio, in its padding, and [`BLANK_AUDIO`]. A segment's text is
+/// held only while it could still be one of those, so text flows as it is
+/// decoded. Timestamps and other special tokens pass at once.
+struct SegmentGate<'a> {
+    on_token: &'a mut dyn FnMut(u32, &str) -> bool,
+    /// Off for a decode without timestamps, which has no segments.
+    timed: bool,
+    timestamp_begin: u32,
+    first_special: u32,
+    /// How much of the window is audio, in seconds.
+    audio_secs: f32,
+    /// Where the open segment starts in the window, once a timestamp opens it.
+    open: Option<f32>,
+    held: Vec<(u32, String)>,
+    text: String,
+    flowing: bool,
+}
+
+impl<'a> SegmentGate<'a> {
+    /// Takes one decoded token; false when the caller wants no more.
+    fn token(&mut self, id: u32, text: &str) -> bool {
+        if !self.timed || (id >= self.first_special && id < self.timestamp_begin) {
+            return (self.on_token)(id, text);
+        }
+        if id >= self.timestamp_begin {
+            let at = (id - self.timestamp_begin) as f32 * TIMESTAMP_RESOLUTION;
+            // Any timestamp after the opening one closes the segment, and
+            // the next opens where it ends.
+            if self.open.is_some() && !self.close() {
+                return false;
+            }
+            self.open = Some(at);
+            return (self.on_token)(id, text);
+        }
+        if self.open.is_some_and(|start| start >= self.audio_secs) {
+            return true;
+        }
+        if self.flowing {
+            return (self.on_token)(id, text);
+        }
+        self.text.push_str(text);
+        self.held.push((id, text.to_string()));
+        if BLANK_AUDIO.starts_with(self.text.trim_start()) {
+            return true;
+        }
+        self.flowing = true;
+        self.flush()
+    }
+
+    /// Ends the open segment, passing on what it held unless it is dropped.
+    fn close(&mut self) -> bool {
+        let trimmed = self.text.trim();
+        let keep = !trimmed.is_empty() && trimmed != BLANK_AUDIO;
+        let sent = if keep { self.flush() } else { true };
+        self.held.clear();
+        self.text.clear();
+        self.flowing = false;
+        sent
+    }
+
+    fn flush(&mut self) -> bool {
+        for (id, text) in self.held.drain(..) {
+            if !(self.on_token)(id, &text) {
+                return false;
+            }
+        }
+        true
+    }
+}
+
 /// The most tokens of a prompt kept, from its end: half the decoder's 448
 /// positions less `<|startofprev|>`, as OpenAI's transcribe keeps.
 pub const MAX_PROMPT_TOKENS: usize = 223;
@@ -688,9 +763,20 @@ impl WhisperModel {
         encoder_hidden_states: &Array3<f32>,
         config: &WhisperTranscriberConfig,
         chunk: &AudioChunk,
-        mut on_token: Option<&mut dyn FnMut(u32, &str) -> bool>,
+        on_token: Option<&mut dyn FnMut(u32, &str) -> bool>,
     ) -> Result<WhisperChunkResult> {
         let chunk_time_offset = chunk.start_secs;
+        let mut on_token = on_token.map(|on_token| SegmentGate {
+            on_token,
+            timed: config.timestamps,
+            timestamp_begin: self.timestamp_begin(),
+            first_special: self.first_special_token(),
+            audio_secs: chunk.duration_secs,
+            open: None,
+            held: Vec::new(),
+            text: String::new(),
+            flowing: false,
+        });
         let timestamp_begin = self.timestamp_begin();
         let audio_end = audio_end_timestamp(chunk, timestamp_begin);
         let tokenizer = self.tokenizer();
@@ -721,11 +807,11 @@ impl WhisperModel {
         let mut probs: Vec<f32> = vec![token_probability(&last_logits, next_token)];
 
         // Notify callback
-        if let Some(ref mut cb) = on_token
+        if let Some(ref mut gate) = on_token
             && next_token != eos_token_id
         {
             let text = tokenizer.decode(&[next_token], false).unwrap_or_default();
-            if !cb(next_token, &text) {
+            if !gate.token(next_token, &text) {
                 let times = self
                     .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)?
                     .pop()
@@ -765,14 +851,18 @@ impl WhisperModel {
                 break;
             }
 
-            if let Some(ref mut cb) = on_token
+            if let Some(ref mut gate) = on_token
                 && next_token != eos_token_id
             {
                 let text = tokenizer.decode(&[next_token], false).unwrap_or_default();
-                if !cb(next_token, &text) {
+                if !gate.token(next_token, &text) {
                     break;
                 }
             }
+        }
+        // Text after the last timestamp is a segment of its own.
+        if let Some(ref mut gate) = on_token {
+            gate.close();
         }
 
         let times = self
@@ -1388,7 +1478,7 @@ impl WhisperModel {
                 // Whisper writes [BLANK_AUDIO] for a stretch of silence.
                 result
                     .segments
-                    .retain(|s| s.start < end && s.text.trim() != "[BLANK_AUDIO]");
+                    .retain(|s| s.start < end && s.text.trim() != BLANK_AUDIO);
                 for segment in &mut result.segments {
                     segment.end = segment.end.min(end);
                     for word in &mut segment.words {
@@ -1477,6 +1567,81 @@ mod tests {
 
     /// <|endoftext|> in the multilingual vocabulary.
     const EOT_TOKEN: u32 = 50257;
+
+    /// The multilingual vocabulary's `<|0.00|>`.
+    const TS: u32 = 50364;
+
+    /// Feeds `tokens` through a gate over a window of `audio_secs` of audio
+    /// and returns what reached the caller in order, a timestamp as "|".
+    fn gated(audio_secs: f32, tokens: &[(u32, &str)]) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        let mut cb = |id: u32, text: &str| {
+            out.push(if id >= TS { "|".into() } else { text.into() });
+            true
+        };
+        let mut gate = SegmentGate {
+            on_token: &mut cb,
+            timed: true,
+            timestamp_begin: TS,
+            first_special: EOT_TOKEN,
+            audio_secs,
+            open: None,
+            held: Vec::new(),
+            text: String::new(),
+            flowing: false,
+        };
+        for &(id, text) in tokens {
+            assert!(gate.token(id, text));
+        }
+        gate.close();
+        out
+    }
+
+    #[test]
+    fn a_streamed_segment_flows_once_it_cannot_be_dropped() {
+        let out = gated(
+            10.0,
+            &[(TS, ""), (1, " Four"), (2, " score"), (TS + 50, "")],
+        );
+        assert_eq!(out, ["|", " Four", " score", "|"]);
+        // " [" might begin [BLANK_AUDIO]; " [Music" cannot, and both go out.
+        let out = gated(10.0, &[(TS, ""), (3, " ["), (4, "Music"), (5, "]")]);
+        assert_eq!(out, ["|", " [", "Music", "]"]);
+    }
+
+    #[test]
+    fn a_streamed_blank_audio_segment_is_dropped() {
+        let blank = [
+            (3, " ["),
+            (6, "BL"),
+            (7, "ANK"),
+            (8, "_"),
+            (9, "AUDIO"),
+            (5, "]"),
+        ];
+        let mut tokens = vec![(TS, "")];
+        tokens.extend(blank);
+        tokens.extend([(TS + 100, ""), (1, " Four"), (TS + 200, "")]);
+        assert_eq!(gated(10.0, &tokens), ["|", "|", " Four", "|"]);
+        // Trailing, without a closing timestamp.
+        let mut tokens = vec![(TS, "")];
+        tokens.extend(blank);
+        assert_eq!(gated(10.0, &tokens), ["|"]);
+    }
+
+    #[test]
+    fn a_streamed_segment_in_the_padding_is_dropped() {
+        // Audio ends at 4 s; a segment opening at 4 s is in the padding.
+        let tokens = [
+            (TS, ""),
+            (1, " Four"),
+            (TS + 200, ""),
+            (TS + 200, ""),
+            (2, " you"),
+            (TS + 250, ""),
+        ];
+        assert_eq!(gated(4.0, &tokens), ["|", " Four", "|", "|", "|"]);
+    }
 
     /// Ten seconds at 16 kHz: speech (a tone) up to `quiet_from`, silence after.
     fn speech_then_silence(quiet_from: f32) -> Vec<f32> {

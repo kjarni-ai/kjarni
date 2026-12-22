@@ -1,8 +1,8 @@
 //! Whisper loaded from a folder transcribes as transformers 4.57 does with the
 //! same folder in float32 on the CPU: streamed, the ids of
-//! `generate(do_sample=False)`; whole, the text of
-//! `generate(return_timestamps=True)`, since the transcriber decodes with
-//! timestamps to drop text past the end of the audio.
+//! `generate(return_timestamps=True)`, timestamps included; whole, its text.
+//! The transcriber decodes with timestamps either way, to find speech after a
+//! window ends early and to drop text past the end of the audio.
 //!
 //! Golden values: `tests/golden/whisper.json`, from `scripts/references/whisper.py`.
 //!
@@ -37,23 +37,24 @@ async fn whisper_from_a_folder_matches_transformers() {
             }
         };
 
-        let mut stream = transcriber.stream_file(&audio).await.unwrap();
-        let mut ids = Vec::new();
-        while let Some(token) = stream.next().await {
-            let token = token.unwrap();
-            if !token.is_special {
-                ids.push(token.id);
-            }
-        }
-        let want: Vec<u32> = serde_json::from_value(model["cases"]["auto"]["ids"].clone()).unwrap();
-        // transformers returns the prompt and the closing <|endoftext|> too:
-        // every id from <|endoftext|> up is special.
+        // Every id from <|endoftext|> up is special; timestamps start 107 later.
         let end_of_text = if model["multilingual"].as_bool().unwrap() {
             50257
         } else {
             50256
         };
-        let want_text: Vec<u32> = want.into_iter().filter(|&id| id < end_of_text).collect();
+        let kept = |id: u32| id < end_of_text || id >= end_of_text + 107;
+        let mut stream = transcriber.stream_file(&audio).await.unwrap();
+        let mut ids = Vec::new();
+        while let Some(token) = stream.next().await {
+            let id = token.unwrap().id;
+            if kept(id) {
+                ids.push(id);
+            }
+        }
+        let want: Vec<u32> =
+            serde_json::from_value(model["cases"]["timestamps"]["ids"].clone()).unwrap();
+        let want_text: Vec<u32> = want.into_iter().filter(|&id| kept(id)).collect();
         if ids != want_text {
             failures.push(format!(
                 "{name}: streamed ids\n  kjarni: {ids:?}\n  hf:     {want_text:?}"

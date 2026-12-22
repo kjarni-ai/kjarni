@@ -2790,6 +2790,7 @@ mod tests {
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
+            ("parakeet-tdt-0.6b-v3", "nvidia_parakeet-tdt-0.6b-v3"),
             ("silero-vad", "kjarni-ai_silero-vad"),
             ("basic-pitch", "kjarni-ai_basic-pitch"),
             (

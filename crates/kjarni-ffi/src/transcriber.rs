@@ -20,7 +20,7 @@ use std::sync::Arc;
 #[repr(C)]
 pub struct KjarniTranscriberConfig {
     pub device: KjarniDevice,
-    /// Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b".
+    /// Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr", "qwen3-asr-0.6b" or "parakeet-tdt-0.6b-v3".
     pub model_name: *const c_char,
     /// Spoken language as an ISO code such as "en" or "is". Null detects it from
     /// the audio.

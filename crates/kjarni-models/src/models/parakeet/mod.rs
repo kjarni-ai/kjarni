@@ -92,7 +92,7 @@ impl ParakeetConfig {
             e.subsampling_factor
         );
         ensure!(
-            e.hidden_size % e.num_attention_heads == 0,
+            e.hidden_size.is_multiple_of(e.num_attention_heads),
             "hidden_size {} does not split into {} heads",
             e.hidden_size,
             e.num_attention_heads

@@ -22,6 +22,7 @@ pub mod parakeet;
 pub mod phi;
 pub mod qwen;
 pub mod qwen3_5;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod qwen3_asr;
 pub mod silero_vad;
 pub mod t5;

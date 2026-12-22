@@ -298,7 +298,8 @@ class Transcriber:
 
         Args:
             model: e.g. "whisper-small" (the default), "whisper-large-v3-turbo",
-                "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b"
+                "whisper-large-v3", "kyutai-stt-1b-en-fr", "qwen3-asr-0.6b" or
+                "parakeet-tdt-0.6b-v3"
             language: ISO code such as "en" or "is"; None detects it from the audio
             translate: Translate the speech into English instead of transcribing it
             device: "cpu" or "gpu"

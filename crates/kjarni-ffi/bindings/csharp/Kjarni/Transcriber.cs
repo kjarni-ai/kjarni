@@ -230,7 +230,7 @@ namespace Kjarni
         /// <summary>
         /// Load a speech-to-text model (Whisper, Kyutai or Qwen3-ASR), downloading it on first use.
         /// </summary>
-        /// <param name="model">Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b".</param>
+        /// <param name="model">Model name, e.g. "whisper-small" (the default), "whisper-large-v3-turbo", "whisper-large-v3", "kyutai-stt-1b-en-fr", "qwen3-asr-0.6b" or "parakeet-tdt-0.6b-v3".</param>
         /// <param name="language">ISO code such as "en" or "is"; null detects it from the audio.</param>
         /// <param name="translate">Translate the speech into English instead of transcribing it.</param>
         /// <param name="device">Compute device - "cpu" or "gpu".</param>

@@ -1,0 +1,10 @@
+/home/olafurj/.cache/claude-kjarni/wt-parakeet/target-wasm/wasm32-unknown-unknown/debug/deps/getrandom-478ed7356721bf7f.d: /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/lib.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/backends.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/error.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/util.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/../README.md /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/backends/wasm_js.rs
+
+/home/olafurj/.cache/claude-kjarni/wt-parakeet/target-wasm/wasm32-unknown-unknown/debug/deps/libgetrandom-478ed7356721bf7f.rmeta: /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/lib.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/backends.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/error.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/util.rs /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/../README.md /home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/backends/wasm_js.rs
+
+/home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/lib.rs:
+/home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/backends.rs:
+/home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/error.rs:
+/home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/util.rs:
+/home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/../README.md:
+/home/olafurj/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/getrandom-0.4.4/src/backends/wasm_js.rs:

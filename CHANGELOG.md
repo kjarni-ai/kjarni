@@ -4,6 +4,13 @@
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of
   long passages and recognizes `。！？` as sentence breaks (#486).
+- **Known voices name speakers in subtitles and text** (#509). A speaker whose
+  voice matched a known voice is labelled with its name, `Host: ` in text and
+  SRT and `<v Host>` in WebVTT, in `kjarni transcribe --known-voices`, in
+  `TranscriptionResult::to_srt` / `to_vtt` and in every binding's `to_srt` /
+  `to_vtt`; the others keep `Speaker 1`. `TranscriptionResult::speaker_label`
+  gives the label. `kjarni_transcription_srt` and `kjarni_transcription_vtt`
+  read the names from the transcription's `voices`.
 
 ## 0.9.5
 

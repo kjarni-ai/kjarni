@@ -66,6 +66,13 @@
   misaki's tokens, and `speak_timed` gives the same times for the eight read
   without a fallback.
 
+- **Speech accuracy per language** (#292). `bench/SPEECH_WER.md`: word
+  error rate on 200 FLEURS test sentences in each of ten languages for
+  Whisper large-v3-turbo and small, Qwen3-ASR 0.6B and Parakeet TDT 0.6B v3,
+  through `kjarni serve`, normalised as Whisper's evaluation does.
+  `bench/speech_wer.py` reproduces it and takes other models and
+  languages.
+
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
   gives, for 22,050 Hz audio, the probability that each note from A0 to C8

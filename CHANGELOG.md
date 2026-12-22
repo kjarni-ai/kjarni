@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Spanish speech** (#438). Kokoro's Spanish voices (`ef_dora`,
-  `em_alex`, `em_santa`) read Spanish text: `kjarni speak -v ef_dora "Hola,
+  `em_alex`, `em_santa`) read Spanish text: `kjarni speak --voice ef_dora "Hola,
   ¿cómo estás?"`, `Speaker::speak_with` with an `e…` voice, and the same in
   the server and every binding. Kokoro's pipeline reads Spanish with
   espeak-ng; Kjarni has its own rules for the same symbols

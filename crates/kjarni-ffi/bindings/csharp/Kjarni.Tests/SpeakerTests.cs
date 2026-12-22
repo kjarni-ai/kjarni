@@ -37,6 +37,35 @@ namespace Kjarni.Tests
         }
 
         [Fact]
+        public void TheFileNamePicksTheFormat()
+        {
+            using var speaker = TinyA();
+            var speech = speaker.SpeakPhonemes("həlˈO wˈɜɹld.");
+            Assert.Equal(speech.ToWav(), speech.Encode("wav"));
+            var dir = Directory.CreateTempSubdirectory();
+            try
+            {
+                foreach (var (name, start) in new[] { ("flac", "fLaC"), ("opus", "OggS"), ("mp3", "\xff") })
+                {
+                    var bytes = speech.Encode(name);
+                    Assert.Equal(start.Select(c => (byte)c), bytes.Take(start.Length));
+                    var path = Path.Combine(dir.FullName, "hello." + name);
+                    speech.Save(path);
+                    Assert.Equal(bytes, File.ReadAllBytes(path));
+                }
+                var other = Path.Combine(dir.FullName, "hello.audio");
+                speech.Save(other);
+                Assert.Equal(speech.ToWav(), File.ReadAllBytes(other));
+            }
+            finally
+            {
+                dir.Delete(true);
+            }
+            var err = Assert.Throws<KjarniException>(() => speech.Encode("aac"));
+            Assert.Equal(KjarniErrorCode.InvalidConfig, err.ErrorCode);
+        }
+
+        [Fact]
         public void BadVoicesSpeedsAndTextAreErrors()
         {
             using var speaker = TinyA();

@@ -72,6 +72,10 @@ tokio = { version = "1", features = ["sync", "macros", "rt", "time"] }
 tokio-stream = { version = "0.1.18", default-features = false }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# Audio encoders, pure Rust: FLAC, Opus in Ogg, and MP3.
+flacenc = { version = "0.5.1", default-features = false }
+opus-pure = "0.2.6"
+rusty_mp3 = "1.7.0"
 faer = { workspace = true, features = ["rayon"] }
 tokenizers = { version = "0.22", default-features = false, features = ["onig"] }
 # Constrained decoding: JSON schemas and grammars turned into a per-step

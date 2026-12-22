@@ -1,8 +1,10 @@
+mod encode;
 mod loader;
 mod mel;
 mod stft;
 mod wav;
 
+pub use encode::{AudioFormat, encode_audio};
 pub use loader::{
     AUDIO_EXTENSIONS, AudioData, AudioLoaderConfig, create_sine_wave, load_audio, load_audio_bytes,
     load_audio_for_whisper,
@@ -13,4 +15,4 @@ pub use mel::{
     whisper_log_mel_unpadded,
 };
 pub use stft::{hann_window, istft, stft_magnitude_phase};
-pub use wav::{pcm16_bytes, wav_bytes};
+pub use wav::{pcm16_bytes, wav_bytes, wav_f32_bytes};

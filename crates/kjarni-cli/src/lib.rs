@@ -356,7 +356,7 @@ pub enum Commands {
         /// Text, or a file of it. Reads stdin if empty.
         input: Vec<String>,
 
-        /// Write a .wav (or raw 16-bit .pcm) file instead of playing
+        /// Write a file instead of playing: .wav, .flac, .opus (or .ogg), .mp3, or raw 16-bit .pcm
         #[arg(short, long, value_name = "FILE")]
         output: Option<String>,
 

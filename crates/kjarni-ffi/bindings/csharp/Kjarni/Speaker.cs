@@ -50,8 +50,54 @@ namespace Kjarni
             }
         }
 
-        /// <summary>Writes the audio to <paramref name="path"/> as a mono 16-bit PCM WAV file.</summary>
-        public void Save(string path) => File.WriteAllBytes(path, ToWav());
+        /// <summary>
+        /// The audio as a file in <paramref name="format"/>: <c>wav</c> (16-bit), <c>wav-float</c>,
+        /// <c>pcm</c> (16-bit, no header), <c>flac</c>, <c>opus</c> (in Ogg) or <c>mp3</c>.
+        /// </summary>
+        public byte[] Encode(string format)
+        {
+            if (format == null) throw new ArgumentNullException(nameof(format));
+            var handle = GCHandle.Alloc(Samples, GCHandleType.Pinned);
+            try
+            {
+                var audio = Pinned(handle);
+                Native.CheckError(Native.kjarni_audio_encode(ref audio, format, null, UIntPtr.Zero, out var size));
+                var bytes = new byte[(int)size];
+                Native.CheckError(Native.kjarni_audio_encode(ref audio, format, bytes, size, out _));
+                return bytes;
+            }
+            finally
+            {
+                handle.Free();
+            }
+        }
+
+        /// <summary>
+        /// Writes the audio to <paramref name="path"/> in the format its extension names
+        /// (<c>.wav</c>, <c>.flac</c>, <c>.opus</c> or <c>.ogg</c>, <c>.mp3</c>, <c>.pcm</c>),
+        /// and as a mono 16-bit PCM WAV file for any other extension.
+        /// </summary>
+        public void Save(string path)
+        {
+            if (path == null) throw new ArgumentNullException(nameof(path));
+            var handle = GCHandle.Alloc(Samples, GCHandleType.Pinned);
+            try
+            {
+                var audio = Pinned(handle);
+                Native.CheckError(Native.kjarni_audio_write(ref audio, path));
+            }
+            finally
+            {
+                handle.Free();
+            }
+        }
+
+        private Native.KjarniAudio Pinned(GCHandle pinned) => new Native.KjarniAudio
+        {
+            Samples = pinned.AddrOfPinnedObject(),
+            Len = (UIntPtr)Samples.Length,
+            SampleRate = (uint)SampleRate,
+        };
 
         internal static Speech Copy(IntPtr samples, UIntPtr len, uint sampleRate)
         {

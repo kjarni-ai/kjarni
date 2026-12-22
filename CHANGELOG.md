@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+- **Speech is written as FLAC, Opus and MP3 as well as WAV** (#445).
+  `kjarni speak -o` picks the format from the extension (`.wav`, `.flac`,
+  `.opus` or `.ogg`, `.mp3`, `.pcm`), `/v1/audio/speech` takes
+  `response_format` `mp3`, `opus` and `flac` beside `wav` and `pcm` (WAV
+  stays the default; `aac` is refused), and `Speech::encode(AudioFormat)` and
+  `Speech::write(path)` do the same in Rust, with `Encode`/`encode` and an
+  extension-aware `Save`/`save`/`write` in C#, Python, Go and C++
+  (`kjarni_audio_encode` and `kjarni_audio_write` in C). The encoders are pure
+  Rust and permissively licensed: `flacenc` (Apache-2.0), `opus-pure`
+  (BSD-3-Clause) and `rusty_mp3` (Apache-2.0); the browser build keeps WAV
+  and PCM. For 7 s of Kokoro speech: WAV 344 kB, FLAC 167 kB (the same
+  samples), MP3 at 64 kbps 58 kB (27.7 dB SNR against the WAV), Opus at 32
+  kbps 27 kB (15.9 dB, as libopus gives at the same settings); ffmpeg decodes
+  each without errors. `audio::encode_audio` and `audio::wav_f32_bytes` write
+  them from `kjarni-transformers` directly. A save to a path with another
+  extension still writes a 16-bit WAV.
+
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
   gives, for 22,050 Hz audio, the probability that each note from A0 to C8

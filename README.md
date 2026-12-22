@@ -56,7 +56,7 @@ kjarni speak "Hello from Kjarni." -o hello.wav
 kjarni speak --voice bm_george "Say [Kjarni](/kjˈɑɹni/) the way I want it said."   # plays aloud
 ```
 
-American and British voices. Words can be given their pronunciation inline, or from a file with `--lexicon`.
+American and British voices. Words can be given their pronunciation inline, or from a file with `--lexicon`. `-o` writes WAV, FLAC, Opus or MP3, by the file's extension.
 
 ### 4. Find photos by describing them
 

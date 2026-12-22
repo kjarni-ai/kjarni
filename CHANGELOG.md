@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- **When notes start on piano or guitar, from your own weights**, in
+  `kjarni-models` for now: the onset half of Kong et al.'s high-resolution
+  piano transcription network. `NoteOnsets::onsets` gives, for a 16 kHz
+  recording, a value for each of 88 keys every 10 ms that peaks where a note
+  starts; `OnsetStream` does it live, by default 204 ms after the sound, or
+  sooner or later with `with_ahead`. Both match PyTorch to 1e-4. In the
+  browser it is `WasmOnsetStream`, about 0.4 s of work per second of audio on
+  one thread of a desktop. No weights are in the registry; the
+  `note_onsets` example prints the notes in a recording with weights from a
+  file.
+
 ## 0.9.5
 
 - **Parakeet TDT 0.6B v3: fast speech to text in 25 European languages**

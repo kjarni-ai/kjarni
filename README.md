@@ -214,7 +214,7 @@ The main advantage is overhead: Kjarni installs in 28 MB, starts in a tenth of a
 | Start to first embedding | **91 ms** | 2.8 s | |
 | Whisper small, CPU | 10.7× real time | 10.6× (openai-whisper) | |
 
-Measured on one Linux machine (i7-13700, RTX A2000). Every number, chart and method: [bench/BENCHMARKS.md](bench/BENCHMARKS.md).
+Measured on one Linux machine (i7-13700, RTX A2000). Every number, chart and method: [bench/BENCHMARKS.md](bench/BENCHMARKS.md). Speech accuracy for each model in ten languages: [bench/SPEECH_WER.md](bench/SPEECH_WER.md).
 
 ## Documentation
 

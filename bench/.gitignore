@@ -1,3 +1,4 @@
 # Raw outputs kept only for the agreement checks in run_encoders.py.
 compare/results/*.npy
 __pycache__/
+.speech_wer/

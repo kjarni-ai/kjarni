@@ -17,10 +17,130 @@ use crate::common::{KjarniDevice, KjarniError, ensure_model_downloaded};
 
 use super::builder::SpeakerBuilder;
 use super::text::{Piece, crossfade, pieces, pieces_at};
-use super::types::{SpeakOptions, SpeakerError, SpeakerResult, Speech, SpokenWord, TimedSpeech};
+use super::types::{
+    Fit, FitOptions, FittedSpeech, SpeakOptions, SpeakerError, SpeakerResult, Speech, SpokenWord,
+    TimedSpeech,
+};
 
 /// Samples two pieces of speech overlap by where they join: 10 ms.
 const JOIN_SAMPLES: usize = 240;
+
+/// Samples faded in and out where a fitted line is cut: 5 ms.
+const EDGE_FADE: usize = 120;
+
+/// A line to fit: its pieces, its tokens with where they are in the
+/// phonemes, and each piece's raw durations.
+struct Line {
+    pieces: Vec<Piece>,
+    tokens: Vec<(PhonemeToken, usize)>,
+    raw: Vec<Vec<f32>>,
+}
+
+/// Samples in pieces of these lengths once joined.
+fn joined_length(lengths: &[usize]) -> usize {
+    lengths.iter().fold(0, |total, &len| {
+        total - JOIN_SAMPLES.min(total).min(len) + len
+    })
+}
+
+/// Where the speech is: from the first token's start to the last word's
+/// end, or the whole of `total` seconds when nothing is timed.
+fn speech_span(words: &[SpokenWord], total: f32) -> (f32, f32) {
+    let start = words.first().map_or(0.0, |w| w.start);
+    let end = words
+        .iter()
+        .rev()
+        .find(|w| w.is_word())
+        .or(words.last())
+        .map_or(total, |w| w.end);
+    (start.min(total), end.min(total).max(start.min(total)))
+}
+
+/// The speed within `fit`'s limits whose length is within its tolerance of
+/// `target`, `preferred` if that one is, else the nearest found. Length
+/// never rises with speed (each token's frames only round down further), so
+/// the speeds between a too-slow and a too-fast one are halved down; each
+/// length is the durations alone, cheap to ask for.
+fn choose_speed(length: impl Fn(f32) -> f32, target: f32, preferred: f32, fit: &FitOptions) -> f32 {
+    let off = |l: f32| (l - target).abs();
+    let speed = preferred.clamp(fit.min_speed, fit.max_speed);
+    let len = length(speed);
+    if off(len) <= fit.tolerance {
+        return speed;
+    }
+    // The limit on the side the speed must move to: nothing past it.
+    let edge = if len > target {
+        fit.max_speed
+    } else {
+        fit.min_speed
+    };
+    let edge_len = length(edge);
+    if (len > target) == (edge_len > target) {
+        return edge;
+    }
+    let mut best = if off(edge_len) < off(len) {
+        (edge, edge_len)
+    } else {
+        (speed, len)
+    };
+    let (mut slow, mut fast) = if len > target {
+        (speed, edge)
+    } else {
+        (edge, speed)
+    };
+    for _ in 0..40 {
+        let mid = (slow + fast) / 2.0;
+        let l = length(mid);
+        if off(l) < off(best.1) {
+            best = (mid, l);
+        }
+        if off(l) <= fit.tolerance || fast - slow < 1e-5 {
+            break;
+        }
+        if l > target {
+            slow = mid;
+        } else {
+            fast = mid;
+        }
+    }
+    best.0
+}
+
+/// Speech cut to where it is spoken, faded in and out over 5 ms, with its
+/// tokens moved to match and those outside it left out.
+fn cut_to_speech(timed: TimedSpeech, rate: u32) -> (Speech, Vec<SpokenWord>) {
+    let total = timed.speech.duration();
+    let (start, end) = speech_span(&timed.words, total);
+    let at = |t: f32| ((t * rate as f32).round() as usize).min(timed.speech.samples.len());
+    let (from, to) = (at(start), at(end));
+    let mut samples = timed.speech.samples[from..to].to_vec();
+    let fade = EDGE_FADE.min(samples.len() / 2);
+    let n = samples.len();
+    for i in 0..fade {
+        let g = (i + 1) as f32 / (fade + 1) as f32;
+        samples[i] *= g;
+        samples[n - 1 - i] *= g;
+    }
+    let length = n as f32 / rate as f32;
+    let offset = from as f32 / rate as f32;
+    let words = timed
+        .words
+        .into_iter()
+        .filter(|w| w.end > offset && w.start - offset < length)
+        .map(|w| SpokenWord {
+            start: (w.start - offset).max(0.0),
+            end: (w.end - offset).min(length),
+            ..w
+        })
+        .collect();
+    (
+        Speech {
+            samples,
+            sample_rate: rate,
+        },
+        words,
+    )
+}
 
 /// byt5-g2p, loaded from its folder the first time a word needs it.
 struct LazyByt5 {
@@ -450,21 +570,24 @@ impl Speaker {
         if pieces.is_empty() {
             return Err(SpeakerError::EmptyText);
         }
-        let rate = self.sample_rate() as f32;
+        self.speak_pieces(&pieces, &tokens, &voice, speed)
+    }
+
+    /// The pieces spoken at `speed` and joined, with every token's time.
+    fn speak_pieces(
+        &self,
+        pieces: &[Piece],
+        tokens: &[(PhonemeToken, usize)],
+        voice: &Voice,
+        speed: f32,
+    ) -> SpeakerResult<TimedSpeech> {
         let mut audio = Vec::new();
-        let mut words = Vec::new();
+        let mut durations = Vec::new();
+        let mut lengths = Vec::new();
         for (i, piece) in pieces.iter().enumerate() {
-            let (samples, durations) = self.synthesize_timed(&piece.text, &voice, speed, i)?;
-            let start = audio.len() - JOIN_SAMPLES.min(audio.len()).min(samples.len());
-            let offset = start as f32 / rate;
-            for (token, span) in self.piece_spans(piece, &tokens, &durations) {
-                words.push(SpokenWord {
-                    text: token.text.clone(),
-                    phonemes: token.phonemes.clone(),
-                    start: offset + span.start as f32,
-                    end: offset + span.end as f32,
-                });
-            }
+            let (samples, frames) = self.synthesize_timed(&piece.text, voice, speed, i)?;
+            lengths.push(samples.len());
+            durations.push(frames);
             crossfade(&mut audio, &samples, JOIN_SAMPLES);
         }
         Ok(TimedSpeech {
@@ -472,8 +595,130 @@ impl Speaker {
                 samples: audio,
                 sample_rate: self.sample_rate(),
             },
-            words,
+            words: self.place(pieces, tokens, &durations, &lengths),
         })
+    }
+
+    /// Every token's time in the joined audio of `pieces`, from each piece's
+    /// durations and its length in samples.
+    fn place(
+        &self,
+        pieces: &[Piece],
+        tokens: &[(PhonemeToken, usize)],
+        durations: &[Vec<usize>],
+        lengths: &[usize],
+    ) -> Vec<SpokenWord> {
+        let rate = self.sample_rate() as f32;
+        let mut total = 0;
+        let mut words = Vec::new();
+        for ((piece, frames), &len) in pieces.iter().zip(durations).zip(lengths) {
+            // Where the piece starts once joined to the audio before it.
+            let start = total - JOIN_SAMPLES.min(total).min(len);
+            total = start + len;
+            let offset = start as f32 / rate;
+            for (token, span) in self.piece_spans(piece, tokens, frames) {
+                words.push(SpokenWord {
+                    text: token.text.clone(),
+                    phonemes: token.phonemes.clone(),
+                    start: offset + span.start as f32,
+                    end: offset + span.end as f32,
+                });
+            }
+        }
+        words
+    }
+
+    /// How long `text`'s speech lasts at the speaker's speed, from the
+    /// first token's start to the last word's end, without making audio:
+    /// [`Self::speak_to_fit`] fits this length.
+    pub fn predict_length(&self, text: &str, options: &SpeakOptions) -> SpeakerResult<f32> {
+        let (name, voice, speed) = self.resolve(options)?;
+        let line = self.line(text, &name, &voice)?;
+        Ok(self.line_length(&line, speed))
+    }
+
+    /// `text` spoken to last `seconds`, as a translated caption must in the
+    /// time its line had: the silence at either end is cut, and the speed
+    /// chosen within `fit`'s limits so the speech lasts `seconds`. A line
+    /// that is too long even at the fastest speed is spoken at that speed
+    /// and reported [`Fit::TooLong`], for the caller to let it run on or ask
+    /// for a shorter line; one too short at the slowest is [`Fit::Short`].
+    /// The speed starts from the speaker's own. A time of 0 or less fits
+    /// nothing.
+    pub fn speak_to_fit(
+        &self,
+        text: &str,
+        seconds: f32,
+        options: &SpeakOptions,
+        fit: &FitOptions,
+    ) -> SpeakerResult<FittedSpeech> {
+        fit.check()?;
+        let fit = &FitOptions {
+            tolerance: fit.tolerance.max(0.0),
+            ..*fit
+        };
+        // No time at all, or none that is a number, fits nothing.
+        let seconds = if seconds.is_nan() { 0.0 } else { seconds };
+        let (name, voice, speed) = self.resolve(options)?;
+        let line = self.line(text, &name, &voice)?;
+        let length = |s: f32| self.line_length(&line, s);
+        let speed = choose_speed(length, seconds, speed, fit);
+        let predicted = length(speed);
+        let timed = self.speak_pieces(&line.pieces, &line.tokens, &voice, speed)?;
+        let (speech, words) = cut_to_speech(timed, self.sample_rate());
+        let outcome = if (predicted - seconds).abs() <= fit.tolerance {
+            Fit::Fits
+        } else if predicted > seconds {
+            Fit::TooLong
+        } else {
+            Fit::Short
+        };
+        Ok(FittedSpeech {
+            speech,
+            words,
+            speed,
+            fit: outcome,
+        })
+    }
+
+    /// A line's phonemes, pieces, tokens and raw durations.
+    fn line(&self, text: &str, name: &str, voice: &Voice) -> SpeakerResult<Line> {
+        let (phonemes, tokens) = self.spoken(text, Some(name))?;
+        let pieces = pieces_at(&phonemes);
+        if pieces.is_empty() {
+            return Err(SpeakerError::EmptyText);
+        }
+        let raw = pieces
+            .iter()
+            .map(|p| {
+                let ids = self.model.tokenize(&p.text)?;
+                let style = voice.style(p.text.chars().count());
+                self.model.raw_durations(&ids, style)
+            })
+            .collect::<anyhow::Result<Vec<_>>>()?;
+        Ok(Line {
+            pieces,
+            tokens,
+            raw,
+        })
+    }
+
+    /// The speech's length at `speed`, from the durations alone.
+    fn line_length(&self, line: &Line, speed: f32) -> f32 {
+        let durations: Vec<Vec<usize>> = line
+            .raw
+            .iter()
+            .map(|r| KokoroModel::durations_at(r, speed))
+            .collect();
+        let frame = self.model.samples_per_frame();
+        let lengths: Vec<usize> = durations
+            .iter()
+            .map(|d| d.iter().sum::<usize>() * frame)
+            .collect();
+        let words = self.place(&line.pieces, &line.tokens, &durations, &lengths);
+        let total = joined_length(&lengths) as f32 / self.sample_rate() as f32;
+        let (start, end) = speech_span(&words, total);
+        end - start
     }
 
     /// The tokens a piece holds, each with its time in the piece's audio.
@@ -586,5 +831,95 @@ fn unknown_model(name: &str) -> String {
     match similar.first() {
         Some((suggestion, _)) => format!("Unknown model '{name}'. Did you mean '{suggestion}'?"),
         None => format!("Unknown model '{name}'. Use kokoro-82m."),
+    }
+}
+
+#[cfg(test)]
+mod fit_tests {
+    use super::*;
+
+    /// 3 s of speech at speed 1, in 25 ms steps as Kokoro's frames round.
+    fn stepped(s: f32) -> f32 {
+        (3.0 / s / 0.025).floor() * 0.025
+    }
+
+    #[test]
+    fn the_speed_found_fits_the_time() {
+        let fit = FitOptions::default();
+        for target in [2.4, 2.5, 2.9, 3.0, 3.3, 3.7] {
+            let s = choose_speed(stepped, target, 1.0, &fit);
+            assert!(
+                (fit.min_speed..=fit.max_speed).contains(&s),
+                "{target}: {s}"
+            );
+            assert!(
+                (stepped(s) - target).abs() <= fit.tolerance,
+                "{target}: {s} gives {}",
+                stepped(s)
+            );
+        }
+    }
+
+    #[test]
+    fn the_preferred_speed_is_kept_when_it_fits() {
+        let fit = FitOptions::default();
+        assert_eq!(choose_speed(stepped, 3.0, 1.0, &fit), 1.0);
+        assert_eq!(choose_speed(stepped, 2.75, 1.1, &fit), 1.1);
+    }
+
+    #[test]
+    fn past_the_limits_the_limit_is_taken() {
+        let fit = FitOptions::default();
+        // 3 s at 1.3 is still 2.3 s: too long for 1 s.
+        assert_eq!(choose_speed(stepped, 1.0, 1.0, &fit), 1.3);
+        assert_eq!(choose_speed(stepped, 0.0, 1.0, &fit), 1.3);
+        // 3 s at 0.8 is 3.75 s: short of 6 s.
+        assert_eq!(choose_speed(stepped, 6.0, 1.0, &fit), 0.8);
+    }
+
+    #[test]
+    fn speech_spans_from_the_first_token_to_the_last_word() {
+        let w = |text: &str, start, end| SpokenWord {
+            text: text.into(),
+            phonemes: String::new(),
+            start,
+            end,
+        };
+        let words = [w("“", 0.2, 0.25), w("Hi", 0.25, 0.6), w(".", 0.6, 0.9)];
+        assert_eq!(speech_span(&words, 1.2), (0.2, 0.6));
+        assert_eq!(speech_span(&[], 1.2), (0.0, 1.2));
+        assert_eq!(speech_span(&[w("!", 0.1, 0.4)], 1.2), (0.1, 0.4));
+    }
+
+    #[test]
+    fn a_cut_keeps_the_speech_and_moves_its_words() {
+        let rate = 1000;
+        let timed = TimedSpeech {
+            speech: Speech {
+                samples: vec![1.0; 1000],
+                sample_rate: rate,
+            },
+            words: vec![
+                SpokenWord {
+                    text: "Hi".into(),
+                    phonemes: String::new(),
+                    start: 0.25,
+                    end: 0.75,
+                },
+                SpokenWord {
+                    text: ".".into(),
+                    phonemes: String::new(),
+                    start: 0.75,
+                    end: 0.9,
+                },
+            ],
+        };
+        let (speech, words) = cut_to_speech(timed, rate);
+        assert_eq!(speech.samples.len(), 500);
+        assert_eq!(words.len(), 1);
+        assert_eq!((words[0].start, words[0].end), (0.0, 0.5));
+        // Faded in and out, untouched between.
+        assert!(speech.samples[0] < 0.01 && speech.samples[499] < 0.01);
+        assert_eq!(speech.samples[250], 1.0);
     }
 }

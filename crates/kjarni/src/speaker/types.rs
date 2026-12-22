@@ -143,6 +143,66 @@ pub struct TimedSpeech {
     pub words: Vec<SpokenWord>,
 }
 
+/// The limits within which [`Speaker::speak_to_fit`](super::Speaker::speak_to_fit)
+/// may change the speed, and how near the length must come.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FitOptions {
+    /// The slowest speed: 0.8 by default.
+    pub min_speed: f32,
+    /// The fastest speed: 1.3 by default; much past it speech sounds rushed.
+    pub max_speed: f32,
+    /// How far from the time given the speech may end, in seconds: 0.05.
+    /// Below 0 counts as 0.
+    pub tolerance: f32,
+}
+
+impl Default for FitOptions {
+    fn default() -> Self {
+        Self {
+            min_speed: 0.8,
+            max_speed: 1.3,
+            tolerance: 0.05,
+        }
+    }
+}
+
+impl FitOptions {
+    pub(super) fn check(&self) -> SpeakerResult<()> {
+        for s in [self.min_speed, self.max_speed] {
+            if s <= 0.0 || !s.is_finite() {
+                return Err(SpeakerError::InvalidSpeed(s));
+            }
+        }
+        if self.min_speed > self.max_speed {
+            return Err(SpeakerError::InvalidSpeed(self.min_speed));
+        }
+        Ok(())
+    }
+}
+
+/// How a line fitted the time it was given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    /// Within the tolerance.
+    Fits,
+    /// Shorter even at the slowest speed: the rest of the time is free.
+    Short,
+    /// Longer even at the fastest speed, at which it was spoken.
+    TooLong,
+}
+
+/// A line spoken to fit a time.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FittedSpeech {
+    /// The speech, cut to where it is spoken.
+    pub speech: Speech,
+    /// Its tokens, timed from the start of `speech`.
+    pub words: Vec<SpokenWord>,
+    /// The speed it was spoken at.
+    pub speed: f32,
+    pub fit: Fit,
+}
+
 /// What one call may set differently from the speaker's defaults.
 #[derive(Debug, Clone, Default)]
 pub struct SpeakOptions {

@@ -237,3 +237,31 @@ fn tiny_kokoro_adds_voices_after_loading() {
     };
     assert_eq!(say(&a), say(&b));
 }
+
+/// The durations known before any audio are the ones synthesis uses, at
+/// every speed, including PyTorch's for the tiny model's cases.
+#[test]
+fn durations_before_audio_are_synthesis_durations() {
+    let model = KokoroModel::from_folder(&dir()).unwrap();
+    let expected: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(dir().join("expected.json")).unwrap())
+            .unwrap();
+    for case in expected["cases"].as_array().unwrap() {
+        let phonemes = case["phonemes"].as_str().unwrap();
+        let voice = model.voice(case["voice"].as_str().unwrap()).unwrap();
+        let ids = model.tokenize(phonemes).unwrap();
+        let style = voice.style(phonemes.chars().count());
+        let raw = model.raw_durations(&ids, style).unwrap();
+        assert_eq!(raw.len(), ids.len());
+        let speed = case["speed"].as_f64().unwrap() as f32;
+        let want: Vec<usize> = serde_json::from_value(case["durations"].clone()).unwrap();
+        assert_eq!(KokoroModel::durations_at(&raw, speed), want, "{phonemes}");
+        for speed in [0.8, 1.0, 1.17, 1.3] {
+            assert_eq!(
+                KokoroModel::durations_at(&raw, speed),
+                model.predict(&ids, style, speed).unwrap().durations,
+                "{phonemes} at {speed}"
+            );
+        }
+    }
+}

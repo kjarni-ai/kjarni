@@ -35,6 +35,18 @@
   with no pad between them: `stt-2.6b-en` gives moshi's tokens, and "my
   fellow" is two words.
 
+- **Speech fitted to the time a caption has** (#448).
+  `Speaker::speak_to_fit(text, seconds, options, FitOptions)` cuts the
+  silence from either end and picks the speed, between 0.8 and 1.3 by
+  default, at which the speech lasts `seconds` to within 50 ms; a line too
+  long even at 1.3 is spoken at 1.3 and reported `Fit::TooLong`, for the
+  caller to let it run into the gap after it or ask for a shorter line, and
+  one too short at 0.8 is `Fit::Short`. The length is known before any audio
+  from the duration predictor alone (`Speaker::predict_length`,
+  `KokoroModel::raw_durations` and `durations_at`), so the search costs one
+  predictor pass; the audio made at the chosen speed is the predicted length
+  to a sample.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

@@ -439,6 +439,72 @@ mod kokoro_82m {
         }
     }
 
+    /// Lines given less time than they take, about what they take, and
+    /// more: each lasts its time to 50 ms at a speed between 0.8 and 1.3, or
+    /// is reported too long (at 1.3) or short (at 0.8); the length known
+    /// before the audio is the audio's.
+    #[tokio::test]
+    async fn lines_are_spoken_in_the_time_they_are_given() {
+        use crate::speaker::{Fit, FitOptions};
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let fit = FitOptions::default();
+        let lines = [
+            "Hello world.",
+            "The quick brown fox jumps over the lazy dog.",
+            "On the third of March, the temperature fell to minus twelve degrees; nobody seemed surprised!",
+            "“Wait,” she said. “Not yet.”",
+        ];
+        let mut outcomes = Vec::new();
+        for line in lines {
+            let natural = speaker
+                .predict_length(line, &SpeakOptions::default())
+                .unwrap();
+            for factor in [0.6, 0.85, 1.0, 1.15, 1.5] {
+                let target = natural * factor;
+                let out = speaker
+                    .speak_to_fit(line, target, &SpeakOptions::default(), &fit)
+                    .unwrap();
+                let took = out.speech.duration();
+                assert!(
+                    (0.8..=1.3).contains(&out.speed),
+                    "{line} {factor}: {}",
+                    out.speed
+                );
+                match out.fit {
+                    Fit::Fits => assert!(
+                        (took - target).abs() <= 0.05,
+                        "{line} {factor}: {took} for {target}"
+                    ),
+                    Fit::TooLong => assert!(out.speed == 1.3 && took > target, "{line} {factor}"),
+                    Fit::Short => assert!(out.speed == 0.8 && took < target, "{line} {factor}"),
+                }
+                let options = SpeakOptions {
+                    speed: Some(out.speed),
+                    ..Default::default()
+                };
+                let predicted = speaker.predict_length(line, &options).unwrap();
+                assert!(
+                    (predicted - took).abs() < 2.0 / 24_000.0,
+                    "{line}: {predicted} vs {took}"
+                );
+                let first = out.words.first().unwrap();
+                assert_eq!(first.start, 0.0);
+                assert!(out.words.iter().all(|w| w.end <= took + 1e-6));
+                outcomes.push(out.fit);
+            }
+        }
+        // At 1.5 times the time each line is short, at 0.6 too long; the rest fit.
+        assert_eq!(
+            outcomes.iter().filter(|f| **f == Fit::Fits).count(),
+            12,
+            "{outcomes:?}"
+        );
+    }
+
     /// Over several pieces, each piece's times move by where its audio
     /// starts, so the words run in order to the end of the audio.
     #[tokio::test]

@@ -456,6 +456,30 @@ impl KokoroModel {
 
     /// The first half of synthesis: how long each token lasts, F0 and
     /// energy, and the text features the decoder reads.
+    /// The frames the duration predictor gives each token at speed 1, before
+    /// rounding: only the first part of [`Self::predict`], so a length can be
+    /// known before any audio is made. [`Self::durations_at`] gives the
+    /// frames at any speed from them, as `predict` would.
+    pub fn raw_durations(&self, ids: &[u32], style: ArrayView1<f32>) -> Result<Vec<f32>> {
+        let p = &*self.inner;
+        self.check_style(style)?;
+        ensure!(!ids.is_empty(), "no tokens to speak");
+        let bert = p.bert.forward(ids)?;
+        let d_en = matmul(&p.bert_encoder, bert.view());
+        let encoded = p
+            .predictor
+            .encode(d_en.view(), style.slice(s![p.config.style_dim..]));
+        Ok(p.predictor.durations(encoded.view(), 1.0).to_vec())
+    }
+
+    /// Each token's frames at `speed`, from [`Self::raw_durations`]: the same
+    /// rounding [`Self::predict`] does.
+    pub fn durations_at(raw: &[f32], speed: f32) -> Vec<usize> {
+        raw.iter()
+            .map(|&d| (d / speed).round_ties_even().max(1.0) as usize)
+            .collect()
+    }
+
     pub fn predict(&self, ids: &[u32], style: ArrayView1<f32>, speed: f32) -> Result<Prosody> {
         let p = &*self.inner;
         self.check_style(style)?;

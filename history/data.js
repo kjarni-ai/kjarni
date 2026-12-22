@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1797938665899,
+  "lastUpdate": 1797941486764,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -11628,6 +11628,66 @@ window.BENCHMARK_DATA = {
             "value": 25.88,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.005"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "be29c41975ecb77b7e375abc973ab8f838fa1d55",
+          "message": "Write speech as FLAC, Opus and MP3 as well as WAV (#445) (#498)\n\naudio::encode_audio writes mono samples as 16-bit or float WAV, raw PCM,\nFLAC (flacenc), Opus in Ogg (opus-pure) or MP3 (rusty_mp3), all pure Rust\nand permissively licensed, and left out of the browser build. kjarni speak\n-o picks the format from the extension, /v1/audio/speech takes mp3, opus\nand flac, and Speech::encode and Speech::write come to Rust, C, C++,\nPython, Go and C#.",
+          "timestamp": "2026-12-22T11:05:12Z",
+          "tree_id": "07c10a146b29cd6ea1a063c2dab2316cd060f25b",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/be29c41975ecb77b7e375abc973ab8f838fa1d55"
+        },
+        "date": 1797941486068,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 687.02,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.028"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 61.9,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.025"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 497.53,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.915"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 29.6,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.818"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 469.2,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.006"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.17,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
           }
         ]
       }

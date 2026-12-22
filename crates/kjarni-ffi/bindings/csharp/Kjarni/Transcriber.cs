@@ -111,14 +111,18 @@ namespace Kjarni
 
         /// <summary>
         /// Format this transcript as SubRip (<c>.srt</c>) subtitle text.
-        /// Without segments, the whole text is one cue from 0 to the duration.
+        /// Without segments, the whole text is one cue from 0 to the duration. A speaker whose
+        /// voice in <see cref="Voices"/> has a name is labelled with it (<c>Host: </c>); the
+        /// others <c>Speaker 1: </c>.
         /// </summary>
         /// <returns>The formatted SRT subtitles, or an empty string if there is no speech.</returns>
         public string ToSrt() => FormatTranscript(isVtt: false);
 
         /// <summary>
         /// Format this transcript as WebVTT (<c>.vtt</c>) subtitle text.
-        /// Without segments, the whole text is one cue from 0 to the duration.
+        /// Without segments, the whole text is one cue from 0 to the duration. A speaker whose
+        /// voice in <see cref="Voices"/> has a name has it in the voice span
+        /// (<c>&lt;v Host&gt;</c>); the others <c>&lt;v Speaker 1&gt;</c>.
         /// </summary>
         /// <returns>The formatted WebVTT subtitles, beginning with <c>WEBVTT</c>.</returns>
         public string ToVtt() => FormatTranscript(isVtt: true);
@@ -210,6 +214,38 @@ namespace Kjarni
             }
         }
 
+        /// <summary>
+        /// The named voices as native structs in unmanaged memory, for the speakers' labels; the
+        /// block and the names are added to <paramref name="owned"/>, to free. The embeddings are
+        /// not needed and are left zero.
+        /// </summary>
+        private static (IntPtr Voices, int Len) NativeVoiceNames(
+            IReadOnlyList<SpeakerVoice>? voices, List<IntPtr> owned)
+        {
+            var named = new List<SpeakerVoice>();
+            foreach (var v in voices ?? Array.Empty<SpeakerVoice>())
+                if (!string.IsNullOrEmpty(v.Name)) named.Add(v);
+            if (named.Count == 0) return (IntPtr.Zero, 0);
+
+            var size = Marshal.SizeOf<Native.KjarniSpeakerVoice>();
+            var block = Marshal.AllocHGlobal(size * named.Count);
+            owned.Add(block);
+            for (int i = 0; i < named.Count; i++)
+            {
+                var name = AllocUtf8(named[i].Name);
+                owned.Add(name);
+                var native = new Native.KjarniSpeakerVoice
+                {
+                    Speaker = named[i].Speaker,
+                    SpeechSecs = named[i].SpeechSecs,
+                    Name = name,
+                    Embedding = new float[SpeakerVoice.EmbeddingDim],
+                };
+                Marshal.StructureToPtr(native, block + i * size, false);
+            }
+            return (block, named.Count);
+        }
+
         private string FormatTranscript(bool isVtt)
         {
             var segments = Segments ?? Array.Empty<TranscriptSegment>();
@@ -221,6 +257,7 @@ namespace Kjarni
                 pin = GCHandle.Alloc(nativeSegs, GCHandleType.Pinned);
                 var text = AllocUtf8(Text);
                 owned.Add(text);
+                var (voices, voicesLen) = NativeVoiceNames(Voices, owned);
                 var transcription = new Native.KjarniTranscription
                 {
                     Text = text,
@@ -228,6 +265,8 @@ namespace Kjarni
                     DurationSecs = DurationSecs,
                     Segments = nativeSegs.Length == 0 ? IntPtr.Zero : pin.AddrOfPinnedObject(),
                     Len = (UIntPtr)nativeSegs.Length,
+                    Voices = voices,
+                    VoicesLen = (UIntPtr)voicesLen,
                 };
                 Native.CheckError(isVtt
                     ? Native.kjarni_transcription_vtt(ref transcription, out var resultPtr)

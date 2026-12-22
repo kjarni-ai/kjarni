@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.5
 
 - **Parakeet TDT 0.6B v3: fast speech to text in 25 European languages**
   (#373). NVIDIA's model (CC-BY-4.0) transcribes English, Czech, German,

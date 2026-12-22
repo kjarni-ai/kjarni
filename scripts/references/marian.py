@@ -1,5 +1,7 @@
 """Reference for the Marian tests in crates/kjarni-transformers/tests/tokenizer_vocab_files.rs:
-MarianTokenizer ids for hard texts, with >>code<< targets for en-ROMANCE.
+MarianTokenizer ids for hard texts, with >>code<< targets for en-ROMANCE, and
+for the tokenizer.json files the registry downloads from kjarni-ai, the ids
+MarianTokenizer gives for text in each model's source language.
 
 usage: python marian.py WORK_DIR   (writes tests/golden/marian.json)
 """
@@ -31,4 +33,28 @@ for repo in REPOS:
     decode = {"ids": tids, "text": tok.decode(tids, skip_special_tokens=True)}
     out["models"][repo] = {"dir": d, "cases": cases, "decode": decode}
     print(repo, len(cases), file=sys.stderr)
+# The registry's tokenizer.json for each Opus-MT pair, against MarianTokenizer
+# on the Helsinki-NLP folder it was built from, on text in both languages.
+SOURCE_TEXTS = {
+    "en": ["Hello world.", "The government is responsible for it.", "It's a well-known fact, isn't it?",
+           "Prices: $3.50, 12% off, 1,000,000 units!", "Dr. Smith met Ms. O'Neill in New York on 3 May.",
+           "UPPER lower MiXeD", "Line one\nLine two\ttab"],
+    "de": ["Die Bundesregierung ist zuständig.", "überall Größe Äpfel", "Müller sagt: Straße, Größe, Fuß.",
+           "Ärger über Öl und Übermut.", "Ich habe keine Zeit.", "Das Bundesverfassungsgericht entschied am Dienstag.",
+           "Wir sehen uns morgen um 8 Uhr."],
+    "es": ["¿Dónde está la estación?", "El gobierno es responsable.", "Mañana vamos a la playa con los niños."],
+    "fr": ["Où est la gare ?", "Le gouvernement est responsable.", "L'été dernier, nous sommes allés à Montréal."],
+    "zh": ["我们明天见。", "政府负责。", "北京是中国的首都。"],
+}
+published = {}
+for pair in ["en-de", "de-en", "en-es", "es-en", "en-fr", "fr-en", "en-zh", "zh-en"]:
+    tok = MarianTokenizer.from_pretrained(snapshot(f"Helsinki-NLP/opus-mt-{pair}", ["*.json", "*.spm"]))
+    d = snapshot(f"kjarni-ai/opus-mt-{pair}", ["tokenizer.json"])
+    # Text in the target language too, such as German names in English
+    # input, where the target-only pieces showed up. Chinese characters are
+    # left out of en-zh: its source model knows none of them (see the test).
+    source, target = pair.split("-")
+    texts = SOURCE_TEXTS[source] + (SOURCE_TEXTS[target] if target != "zh" else [])
+    published[pair] = {"dir": d, "cases": [{"text": t, "ids": tok(t).input_ids} for t in texts]}
+out["published"] = published
 write("marian", out)

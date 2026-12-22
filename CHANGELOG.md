@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Opus-MT splits text as MarianTokenizer does** (#382). The `tokenizer.json`
+  files of opus-mt-es-en, en-fr, fr-en and zh-en were rebuilt with the
+  current Marian builder, as en-de and de-en already were, so text such as
+  German names or "$3" no longer picks pieces only the target language
+  uses. A copy downloaded before is recognised by its hash and fetched again
+  on first use. `published_opus_mt_tokenizers_match_transformers` checks
+  every pair's downloaded file against `MarianTokenizer` on text in both
+  languages.
+
 - **Which notes are played, on piano, guitar, voice and more: Basic Pitch**
   (Spotify, Apache-2.0), in `kjarni-models` for now. `BasicPitch::window`
   gives, for 22,050 Hz audio, the probability that each note from A0 to C8

@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Parakeet TDT 0.6B v3: fast speech to text in 25 European languages**
+  (#373). NVIDIA's model (CC-BY-4.0) transcribes English, Czech, German,
+  French, Spanish, Polish and 19 more, with punctuation and capitals, and
+  times every word by the frame it is heard in. `kjarni transcribe talk.mp3
+  -m parakeet` and `Transcriber::builder("parakeet-tdt-0.6b-v3")` take it, and
+  so do the server and every binding, for files, streams, live audio and
+  speakers. On the CPU it transcribed five minutes of a meeting in 18 s,
+  where Whisper large-v3-turbo took 91 s on the same machine. Its features,
+  encoder and every decoding step match transformers' `ParakeetForTDT`
+  (encoder to 3.3e-6). It hears the language itself; `language` names the
+  transcript's and refuses one it does not know, and it takes no prompt and
+  does not translate. CPU only for now.
+
 - **Opus-MT splits text as MarianTokenizer does** (#382). The `tokenizer.json`
   files of opus-mt-es-en, en-fr, fr-en and zh-en were rebuilt with the
   current Marian builder, as en-de and de-en already were, so text such as

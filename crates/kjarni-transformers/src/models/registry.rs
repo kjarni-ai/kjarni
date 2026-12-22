@@ -61,6 +61,10 @@ pub enum ModelArchitecture {
     /// Qwen3-ASR: an audio encoder feeding a dense Qwen 3 decoder.
     Qwen3Asr,
 
+    /// NVIDIA's Parakeet TDT: a FastConformer encoder and a transducer that
+    /// predicts each token and how far to move on.
+    ParakeetTdt,
+
     /// Kyutai streaming speech to text: Mimi audio frames into a causal
     /// transformer that writes text a fixed delay behind.
     KyutaiStt,
@@ -116,6 +120,7 @@ impl ModelArchitecture {
             Self::GPT => "GPT",
             Self::Whisper => "Whisper (ASR)",
             Self::Qwen3Asr => "Qwen3-ASR",
+            Self::ParakeetTdt => "Parakeet TDT",
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
             Self::SileroVad => "Silero VAD",
@@ -150,6 +155,7 @@ impl ModelArchitecture {
             | Self::Marian
             | Self::Whisper
             | Self::Qwen3Asr
+            | Self::ParakeetTdt
             | Self::Qwen3ForcedAligner
             | Self::KyutaiStt
             | Self::Kokoro => "encoder-decoder",
@@ -281,6 +287,7 @@ pub enum ModelType {
     WhisperLargeV3Turbo,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
+    ParakeetTdt0_6bV3,
     KyutaiStt1bEnFr,
     NemotronDiarization,
     SileroVad,
@@ -447,6 +454,7 @@ impl ModelType {
             Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
+            Self::ParakeetTdt0_6bV3 => "parakeet-tdt-0.6b-v3",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
             Self::SileroVad => "silero-vad",
@@ -1338,6 +1346,23 @@ impl ModelType {
                 params_millions: 782,
             },
 
+            Self::ParakeetTdt0_6bV3 => ModelInfo {
+                architecture: ModelArchitecture::ParakeetTdt,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/parakeet-tdt-0.6b-v3/resolve/489dfcb1aa2f4c64a2aa64ffb3718f349b8f5f10/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/parakeet-tdt-0.6b-v3/resolve/489dfcb1aa2f4c64a2aa64ffb3718f349b8f5f10/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/parakeet-tdt-0.6b-v3/resolve/489dfcb1aa2f4c64a2aa64ffb3718f349b8f5f10/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "NVIDIA's Parakeet TDT 0.6B v3 (CC-BY-4.0): fast speech to text with word times in 25 European languages.",
+                size_mb: 2508,
+                params_millions: 627,
+            },
+
             Self::Qwen3Asr1_7B => ModelInfo {
                 architecture: ModelArchitecture::Qwen3Asr,
                 task: ModelTask::SpeechToText,
@@ -1645,6 +1670,9 @@ impl ModelType {
             "qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b" | "qwen/qwen3-asr-1.7b-hf" => {
                 Some(Self::Qwen3Asr1_7B)
             }
+            "parakeet-tdt-0.6b-v3" | "parakeet" | "nvidia/parakeet-tdt-0.6b-v3" => {
+                Some(Self::ParakeetTdt0_6bV3)
+            }
             "kyutai-stt-1b-en-fr"
             | "kyutai-stt-1b-en_fr"
             | "kyutai/stt-1b-en_fr"
@@ -1710,6 +1738,7 @@ impl ModelType {
             Self::Qwen2_5_1_5B_Instruct => "Qwen_Qwen2.5-1.5B-Instruct".to_string(),
             Self::Qwen3Asr0_6B => "Qwen_Qwen3-ASR-0.6B-hf".to_string(),
             Self::Qwen3Asr1_7B => "Qwen_Qwen3-ASR-1.7B-hf".to_string(),
+            Self::ParakeetTdt0_6bV3 => "kjarni-ai_parakeet-tdt-0.6b-v3".to_string(),
             Self::MiniLML6V2 => "sentence-transformers_all-MiniLM-L6-v2".to_string(),
             Self::MiniLML6V2CrossEncoder => "cross-encoder_ms-marco-MiniLM-L-6-v2".to_string(),
             Self::MpnetBaseV2 => "sentence-transformers_all-mpnet-base-v2".to_string(),
@@ -2846,6 +2875,7 @@ mod tests {
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
+            ("parakeet-tdt-0.6b-v3", "kjarni-ai_parakeet-tdt-0.6b-v3"),
             ("silero-vad", "kjarni-ai_silero-vad"),
             ("basic-pitch", "kjarni-ai_basic-pitch"),
             ("ecapa-voxceleb", "kjarni-ai_ecapa-voxceleb"),

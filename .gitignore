@@ -33,3 +33,4 @@ crates/kjarni-ffi/bindings/python/*.egg-info/
 
 # Python bytecode
 __pycache__/
+target-wasm/

@@ -367,6 +367,22 @@ pub enum Commands {
         #[arg(long, value_name = "FILE", conflicts_with = "phonemes")]
         words: Option<String>,
 
+        /// Speak a caption file (.srt or .vtt) as one track for -o: each
+        /// caption at its time, sped up or slowed (0.8 to 1.3) to fit it, a
+        /// voice for each speaker it names, silence between
+        #[arg(long, value_name = "FILE", conflicts_with_all = ["phonemes", "words", "show_phonemes"], requires = "output")]
+        srt: Option<String>,
+
+        /// With --srt: the voice for each speaker, as "Speaker 1=am_michael,Speaker 2=af_heart";
+        /// the others are given voices in turn, the same each run
+        #[arg(long, value_name = "LIST", requires = "srt")]
+        voices: Option<String>,
+
+        /// With --srt: mix the speech over this recording's or video's audio,
+        /// lowered by 12 dB while a caption is spoken
+        #[arg(long, value_name = "FILE", requires = "srt")]
+        mix: Option<String>,
+
         /// Voice: af_heart, bm_george and the rest of --list-voices; several
         /// separated by commas are mixed
         #[arg(long, default_value = "af_heart")]

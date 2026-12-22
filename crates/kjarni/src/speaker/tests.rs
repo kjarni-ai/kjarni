@@ -505,6 +505,78 @@ mod kokoro_82m {
         );
     }
 
+    /// Captions with two speakers: each is spoken at its own start in its
+    /// speaker's voice, within its time, or into the gap after it when it
+    /// is too long; a caption of sounds alone is not spoken; the track
+    /// lasts to the last caption's end. A speech alone in the track is the
+    /// fitted line's, sample for sample.
+    #[tokio::test]
+    async fn captions_are_spoken_in_place_by_their_speakers() {
+        use crate::speaker::{CaptionOptions, Fit, FitOptions, parse_captions};
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let srt = "1\n00:00:00,500 --> 00:00:02,500\nSpeaker 1: Good morning, everyone.\n\n\
+            2\n00:00:03,000 --> 00:00:04,000\nSpeaker 2: Thanks for having me here today, it is a real pleasure.\n\n\
+            3\n00:00:07,000 --> 00:00:08,000\n[applause]\n\n\
+            4\n00:00:08,000 --> 00:00:10,500\nSpeaker 1: Let us begin.\n";
+        let cues = parse_captions(srt).unwrap();
+        let options = CaptionOptions {
+            voices: vec![("Speaker 2".into(), "bm_george".into())],
+            ..Default::default()
+        };
+        let track = speaker.speak_captions(&cues, &options).unwrap();
+        assert_eq!(
+            track.voices,
+            [
+                ("Speaker 1".to_string(), "af_heart".to_string()),
+                ("Speaker 2".to_string(), "bm_george".to_string())
+            ]
+        );
+        assert_eq!(
+            track.cues.iter().map(|c| c.index).collect::<Vec<_>>(),
+            [0, 1, 3]
+        );
+        let rate = track.speech.sample_rate as f32;
+        assert_eq!(track.speech.samples.len(), (10.5 * rate) as usize);
+        let fit = FitOptions::default();
+        for spoken in &track.cues {
+            let cue = &cues[spoken.index];
+            assert_eq!(spoken.start, cue.start);
+            assert!(matches!(spoken.fit, Fit::Fits | Fit::Short), "{spoken:?}");
+            let limit = if spoken.ran_on { 7.0 } else { cue.end };
+            assert!(spoken.end <= limit + fit.tolerance, "{spoken:?}");
+        }
+        // The long line runs into the gap; the others keep to their times.
+        assert!(track.cues[1].ran_on && track.cues[1].end > 4.0);
+        assert!(!track.cues[0].ran_on && !track.cues[2].ran_on);
+        assert_eq!(track.cues[1].voice, "bm_george");
+        // Silence where nothing is spoken.
+        let quiet = |a: f32, b: f32| {
+            track.speech.samples[(a * rate) as usize..(b * rate) as usize]
+                .iter()
+                .all(|s| *s == 0.0)
+        };
+        assert!(quiet(0.0, 0.5));
+        assert!(quiet(track.cues[1].end + 0.01, 8.0));
+        // The first line is the fitted line itself, placed at 0.5 s.
+        let alone = speaker
+            .speak_to_fit(
+                "Good morning, everyone.",
+                2.0,
+                &SpeakOptions::default(),
+                &fit,
+            )
+            .unwrap();
+        let at = (0.5 * rate) as usize;
+        assert_eq!(
+            &track.speech.samples[at..at + alone.speech.samples.len()],
+            &alone.speech.samples[..]
+        );
+    }
+
     /// Over several pieces, each piece's times move by where its audio
     /// starts, so the words run in order to the end of the audio.
     #[tokio::test]

@@ -1,12 +1,17 @@
 //! Text to speech with Kokoro.
 
 use anyhow::{Result, anyhow};
-use kjarni::speaker::{AudioFormat, SpeakOptions, Speaker, SpokenWord};
+use kjarni::speaker::{
+    AudioFormat, CaptionOptions, Fit, SpeakOptions, Speaker, SpokenWord, parse_captions,
+};
 
 pub struct SpeakArgs<'a> {
     pub input: &'a [String],
     pub output: Option<&'a str>,
     pub words: Option<&'a str>,
+    pub srt: Option<&'a str>,
+    pub voices: Option<&'a str>,
+    pub mix: Option<&'a str>,
     pub voice: &'a str,
     pub speed: f32,
     pub model: &'a str,
@@ -52,6 +57,13 @@ pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
             println!("{voice}");
         }
         return Ok(());
+    }
+
+    if let Some(captions) = args.srt {
+        let path = args
+            .output
+            .ok_or_else(|| anyhow!("--srt needs -o for the track"))?;
+        return speak_captions(&speaker, captions, path, &args);
     }
 
     let text = crate::commands::util::resolve_inputs(args.input)?.join("\n");
@@ -127,6 +139,73 @@ fn output_format(path: &str) -> Result<AudioFormat> {
     })
 }
 
+/// `--srt`: the captions spoken as one track, mixed over `--mix` if given.
+fn speak_captions(speaker: &Speaker, captions: &str, path: &str, args: &SpeakArgs) -> Result<()> {
+    let text =
+        std::fs::read_to_string(captions).map_err(|e| anyhow!("Cannot read {captions}: {e}"))?;
+    let cues = parse_captions(&text)?;
+    if cues.is_empty() {
+        return Err(anyhow!("No captions in {captions}"));
+    }
+    let options = CaptionOptions {
+        voices: args
+            .voices
+            .map(parse_voices)
+            .transpose()?
+            .unwrap_or_default(),
+        ..Default::default()
+    };
+    let track = speaker.speak_captions(&cues, &options)?;
+    let speech = match args.mix {
+        Some(original) => track.mix_over_file(original, 12.0)?,
+        None => track.speech.clone(),
+    };
+    let bytes = if path.to_ascii_lowercase().ends_with(".pcm") {
+        speech.to_pcm16()
+    } else {
+        speech.to_wav()
+    };
+    std::fs::write(path, bytes)?;
+    if !args.quiet {
+        for (name, voice) in &track.voices {
+            eprintln!("{name}: {voice}");
+        }
+        for cue in &track.cues {
+            let c = &cues[cue.index];
+            let note = match (cue.fit, cue.ran_on) {
+                (_, true) => "ran into the gap after it",
+                (Fit::TooLong, _) => "too long even at 1.3x: overlaps what follows",
+                _ => continue,
+            };
+            eprintln!(
+                "caption {} at {:.2} s ({:.1} s): {note}",
+                cue.index + 1,
+                c.start,
+                c.end - c.start
+            );
+        }
+        eprintln!(
+            "{} captions spoken in {:.1} s of audio, written to {path}",
+            track.cues.len(),
+            speech.duration()
+        );
+    }
+    Ok(())
+}
+
+/// `"Speaker 1=am_michael,Speaker 2=af_heart"` as pairs.
+fn parse_voices(list: &str) -> Result<Vec<(String, String)>> {
+    list.split(',')
+        .filter(|p| !p.trim().is_empty())
+        .map(|pair| {
+            let (name, voice) = pair
+                .split_once('=')
+                .ok_or_else(|| anyhow!("--voices takes NAME=VOICE pairs, not '{pair}'"))?;
+            Ok((name.trim().to_string(), voice.trim().to_string()))
+        })
+        .collect()
+}
+
 /// Each spoken token as `{"text", "phonemes", "start", "end"}`, times in
 /// seconds to the millisecond.
 fn words_json(words: &[SpokenWord]) -> Result<String> {
@@ -148,6 +227,18 @@ fn words_json(words: &[SpokenWord]) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn voices_are_name_voice_pairs() {
+        assert_eq!(
+            parse_voices("Speaker 1=am_michael, Anna = af_heart,").unwrap(),
+            [
+                ("Speaker 1".to_string(), "am_michael".to_string()),
+                ("Anna".to_string(), "af_heart".to_string())
+            ]
+        );
+        assert!(parse_voices("am_michael").is_err());
+    }
 
     #[test]
     fn words_are_written_as_json_to_the_millisecond() {

@@ -24,11 +24,16 @@
 //! ```
 
 mod builder;
+mod captions;
 mod model;
 mod text;
 mod types;
 
 pub use builder::SpeakerBuilder;
+pub use captions::{
+    CAPTION_VOICES, CaptionOptions, CaptionTrack, Cue, SpokenCue, assign_voices, parse_captions,
+    spoken_text,
+};
 pub use model::{Speaker, SpeechStream};
 pub use text::MAX_PHONEMES;
 pub use types::{

@@ -219,6 +219,13 @@ fn render_output(result: &TranscriptionResult, format: OutputFormat, timestamps:
                 for segment in &result.segments {
                     match turns.last_mut() {
                         Some((who, text)) if *who == segment.speaker => {
+                            // Kyutai's and Parakeet's segments open without
+                            // the space Whisper's have.
+                            if !segment.text.starts_with(char::is_whitespace)
+                                && !text.ends_with(char::is_whitespace)
+                            {
+                                text.push(' ');
+                            }
                             text.push_str(&segment.text)
                         }
                         _ => turns.push((segment.speaker, segment.text.clone())),
@@ -461,6 +468,34 @@ mod tests {
             "[00:00.000 --> 00:01.000] Speaker 1: Ask not.\n\
              [00:01.000 --> 00:02.000] Speaker 1: What you can do.\n\
              [00:02.000 --> 00:03.000] Speaker 2: Four score.\n"
+        );
+    }
+
+    /// Kyutai's and Parakeet's segments open without a space; a turn still
+    /// has one between its sentences.
+    #[test]
+    fn a_turn_spaces_segments_that_open_without_one() {
+        let seg = |start: f32, text: &str, speaker: usize| TranscriptionSegment {
+            start,
+            end: start + 1.0,
+            text: text.into(),
+            speaker: Some(speaker),
+            ..Default::default()
+        };
+        let result = TranscriptionResult {
+            text: "Ask not. What you can do. Four score.".into(),
+            segments: vec![
+                seg(0.0, "Ask not.", 0),
+                seg(1.0, "What you can do.", 0),
+                seg(2.0, "Four score.", 1),
+            ],
+            language: "en".into(),
+            duration_secs: 3.0,
+            voices: Vec::new(),
+        };
+        assert_eq!(
+            render_output(&result, OutputFormat::Text, false),
+            "Speaker 1: Ask not. What you can do.\n\nSpeaker 2: Four score.\n"
         );
     }
 

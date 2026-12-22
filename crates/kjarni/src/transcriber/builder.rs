@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use kjarni_models::models::kyutai_stt::{KyutaiModel, KyutaiOptions};
+use kjarni_models::models::parakeet::Parakeet;
 use kjarni_models::models::qwen3_asr::Qwen3AsrModel;
 use kjarni_models::models::whisper::WhisperModel;
 use kjarni_transformers::models::base::ModelLoadConfig;
@@ -223,7 +224,7 @@ impl TranscriberBuilder {
                     .or_else(|| resolve_model_type(&self.model_id))
                     .ok_or_else(|| {
                         TranscriberError::InvalidConfig(format!(
-                            "Unknown model: '{}'. Try 'whisper-small', 'whisper-large-v3-turbo', 'whisper-large-v3' or 'qwen3-asr-0.6b'.",
+                            "Unknown model: '{}'. Try 'whisper-small', 'whisper-large-v3-turbo', 'whisper-large-v3', 'qwen3-asr-0.6b' or 'parakeet-tdt-0.6b-v3'.",
                             self.model_id
                         ))
                     })?,
@@ -238,6 +239,7 @@ impl TranscriberBuilder {
             (None, Some(mt)) => match mt.architecture() {
                 ModelArchitecture::Qwen3Asr => ModelKind::Qwen3Asr,
                 ModelArchitecture::KyutaiStt => ModelKind::Kyutai,
+                ModelArchitecture::ParakeetTdt => ModelKind::Parakeet,
                 _ => ModelKind::Whisper,
             },
             (None, None) => ModelKind::Whisper,
@@ -247,9 +249,12 @@ impl TranscriberBuilder {
         validation::validate_config(self.language.as_deref(), self.max_tokens_per_chunk)?;
         super::model::check_settings(kind, self.language.as_deref(), self.task)?;
         validation::validate_speakers(self.speakers, self.max_speakers)?;
-        if self.prompt.is_some() && kind == ModelKind::Kyutai {
+        if self.prompt.is_some() {
+            super::model::check_prompt(kind)?;
+        }
+        if kind == ModelKind::Parakeet && self.device == Device::Wgpu {
             return Err(TranscriberError::InvalidConfig(
-                "Kyutai takes no prompt; use a Whisper or Qwen3-ASR model to give one".into(),
+                "Parakeet runs on the CPU for now; leave the device at its default".into(),
             ));
         }
 
@@ -291,6 +296,16 @@ impl TranscriberBuilder {
                 KyutaiModel::from_registry(mt, None, &kyutai, self.quiet)
                     .await
                     .map(kyutai_engine),
+                mt.cli_name().to_string(),
+            ),
+            (Some(path), _) if kind == ModelKind::Parakeet => (
+                Parakeet::from_pretrained(path).map(|m| Engine::Parakeet(Arc::new(m))),
+                crate::common::folder_name(path),
+            ),
+            (None, Some(mt)) if kind == ModelKind::Parakeet => (
+                Parakeet::from_registry(mt, None, self.quiet)
+                    .await
+                    .map(|m| Engine::Parakeet(Arc::new(m))),
                 mt.cli_name().to_string(),
             ),
             (Some(path), _) if qwen => (
@@ -378,8 +393,9 @@ fn check_speech_folder(path: &std::path::Path) -> TranscriberResult<ModelKind> {
         Some("whisper") => Ok(ModelKind::Whisper),
         Some("qwen3_asr") => Ok(ModelKind::Qwen3Asr),
         Some("stt") => Ok(ModelKind::Kyutai),
+        Some("parakeet_tdt") => Ok(ModelKind::Parakeet),
         other => Err(TranscriberError::InvalidConfig(format!(
-            "{} is not a Whisper, Qwen3-ASR or Kyutai model: its config.json has model_type {}",
+            "{} is not a Whisper, Qwen3-ASR, Kyutai or Parakeet TDT model: its config.json has model_type {}",
             path.display(),
             other.map_or("missing".to_string(), |t| format!("'{t}'"))
         ))),
@@ -398,7 +414,9 @@ fn resolve_model_type(id: &str) -> Option<ModelType> {
         other => ModelType::from_cli_name(other).filter(|m| {
             matches!(
                 m.architecture(),
-                ModelArchitecture::Qwen3Asr | ModelArchitecture::KyutaiStt
+                ModelArchitecture::Qwen3Asr
+                    | ModelArchitecture::KyutaiStt
+                    | ModelArchitecture::ParakeetTdt
             )
         }),
     }

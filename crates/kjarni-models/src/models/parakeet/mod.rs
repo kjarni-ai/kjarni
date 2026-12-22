@@ -29,6 +29,12 @@ use tokenizers::Tokenizer;
 
 /// The sample rate the model takes.
 pub const SAMPLE_RATE: u32 = 16_000;
+/// The languages Parakeet TDT 0.6B v3 transcribes, as ISO 639-1 codes. It
+/// hears which one is spoken itself.
+pub const LANGUAGES: [&str; 25] = [
+    "bg", "cs", "da", "de", "el", "en", "es", "et", "fi", "fr", "hr", "hu", "it", "lt", "lv", "mt",
+    "nl", "pl", "pt", "ro", "ru", "sk", "sl", "sv", "uk",
+];
 /// Seconds per log-mel frame.
 const MEL_SECONDS: f32 = 0.01;
 const LAYER_NORM_EPS: f32 = 1e-5;

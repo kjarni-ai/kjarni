@@ -69,6 +69,9 @@ pub(super) enum Ear {
         model: Arc<Qwen3AsrModel>,
         options: AsrOptions,
     },
+    Parakeet {
+        model: Arc<kjarni_models::models::parakeet::Parakeet>,
+    },
     /// Hears what a test says it hears, given the samples, their offset and
     /// whether the pass is the last over them.
     #[cfg(test)]
@@ -159,6 +162,18 @@ impl Ear {
                     offset + from as f32 / RATE as f32,
                     offset + to as f32 / RATE as f32,
                 ))
+            }
+            Ear::Parakeet { model } => {
+                let decoding = model.transcribe(samples)?;
+                Ok(model
+                    .words(&decoding.tokens)?
+                    .into_iter()
+                    .map(|w| Heard {
+                        text: w.text,
+                        start: offset + w.start,
+                        end: offset + w.end,
+                    })
+                    .collect())
             }
             #[cfg(test)]
             Ear::Script(f) => Ok(f(samples, offset, last)),

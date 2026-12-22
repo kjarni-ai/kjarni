@@ -491,6 +491,7 @@ mod tests {
             ],
             language: "en".into(),
             duration_secs: 3.0,
+            voices: Vec::new(),
         };
         assert_eq!(
             render_output(&result, OutputFormat::Text, false),

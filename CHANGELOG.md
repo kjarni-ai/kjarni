@@ -2,6 +2,51 @@
 
 ## Unreleased
 
+- MCP `extract_entities` uses shorter chunks to find names near the end of
+  long passages and recognizes `。！？` as sentence breaks (#486).
+- **Known voices name speakers in subtitles and text** (#509). A speaker whose
+  voice matched a known voice is labelled with its name, `Host: ` in text and
+  SRT and `<v Host>` in WebVTT, in `kjarni transcribe --known-voices`, in
+  `TranscriptionResult::to_srt` / `to_vtt` and in every binding's `to_srt` /
+  `to_vtt`; the others keep `Speaker 1`. `TranscriptionResult::speaker_label`
+  gives the label. `kjarni_transcription_srt` and `kjarni_transcription_vtt`
+  read the names from the transcription's `voices`.
+- **A streamed Whisper transcript is the whole transcript.** Streaming
+  without timestamps, as `kjarni transcribe -m whisper-small talk.mp3` does,
+  decoded each window as one segment: it neither went back for speech after
+  a window ended early nor dropped text Whisper invents in a window's
+  padding. On a LibriVox recording of the Gettysburg Address it lost the
+  opening notice and title, and the closing line, and ended on an invented
+  "you". Streams now decode with timestamps, as `transcribe_file` does, and
+  carry the same text; a segment is held back only while it could still be
+  `[BLANK_AUDIO]` or start in the padding. Timestamp tokens come through as
+  special tokens. Streaming is slower for it: whisper-small streamed the
+  three-minute recording in 30 s, where it had taken 4 s for less of it.
+- **MADLAD-400: translation between about 400 languages** (#350).
+  `madlad400-3b` (Apache-2.0, 5.9 GB in bfloat16, at kjarni-ai/madlad400-3b-mt)
+  translates into any language whose `<2xx>` token its vocabulary has;
+  `Translator` adds the token from the target, given as a code (`is`,
+  `sr_Latn`) or a name (`Icelandic`). It is now the default for pairs without
+  an Opus-MT model (#90), in `default_model`, `kjarni translate`, the server
+  and the bindings, replacing flan-t5-base there; a translator given no
+  languages still loads flan-t5-base. Same output as transformers on the CPU
+  and the GPU. T5 checkpoints saved without `shared.weight`, as MADLAD's is,
+  now load from the decoder's or encoder's embedding.
+- **Live captions in another language** (#351). `Translator::live(from, to)`
+  takes a live transcription's words as they come and gives back each caption,
+  translated, once its words are final: at the end of a sentence, where the
+  speaker changes, or after 60 words. Tentative words are never translated, so
+  a translation never changes, and the captions joined are the translation of
+  the finished transcript. Each `TranslatedCaption` has its text, translation,
+  start and end times, speaker, and how long the translation took. With
+  Opus-MT en→de on Gettysburg's 13-word sentences that is 360 ms a caption on
+  the CPU and 160 ms on the GPU. `kjarni listen --language en --translate-to de`
+  prints each sentence's translation under it (`--translate-model` picks the
+  model); `/v1/audio/live` takes `translate_from` and `translate_to` and sends
+  a `translation` event after each caption's words. In C,
+  `kjarni_live_translate` and `kjarni_live_captions`; in C++, Python, Go and
+  C#, `translate` and `captions` on the live transcription. `Translator` is
+  now `Clone`, sharing the loaded model.
 - **When notes start on piano or guitar, from your own weights**, in
   `kjarni-models` for now: the onset half of Kong et al.'s high-resolution
   piano transcription network. `NoteOnsets::onsets` gives, for a 16 kHz

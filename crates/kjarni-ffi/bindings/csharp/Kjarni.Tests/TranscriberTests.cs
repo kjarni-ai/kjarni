@@ -128,6 +128,40 @@ namespace Kjarni.Tests
         }
 
         /// <summary>
+        /// Translated captions: one per sentence, sharing the translator's model once the
+        /// translator is disposed.
+        /// </summary>
+        [SkippableFact]
+        public void LiveCaptionsComeTranslated()
+        {
+            Heavy.SkipIfSet();
+            var (samples, rate) = ReadWav(Fixtures.SpeechWav);
+            var captions = new List<TranslatedCaption>();
+            using (var live = Kyutai.Value.Live(rate))
+            {
+                using (var translator = new Translator(model: "opus-mt-en-de", quiet: true))
+                {
+                    Assert.Throws<KjarniException>(() => live.Translate(translator, "en", "xx"));
+                    live.Translate(translator, "en", "de");
+                }
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    captions.AddRange(live.Captions());
+                }
+                live.Finish();
+                captions.AddRange(live.Captions());
+            }
+            Assert.Equal(2, captions.Count);
+            Assert.Equal(
+                "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+                string.Join(" ", captions.Select(c => c.Text)));
+            Assert.Contains("Land", string.Join(" ", captions.Select(c => c.Translation)));
+            Assert.All(captions, c => Assert.True(c.Speaker is null && c.Start <= c.End));
+        }
+
+        /// <summary>
         /// One voice with speakers on: every final word is speaker 0, and words wait as
         /// not final until the speaker model has heard them.
         /// </summary>
@@ -485,6 +519,32 @@ namespace Kjarni.Tests
             }
             var timed = new Transcript("ignored", "en", 9f, new[] { new TranscriptSegment(0f, 1f, "One.") });
             Assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n", timed.ToSrt());
+        }
+
+        [Fact]
+        public void KnownVoicesNameTheirSpeakers()
+        {
+            var segs = new[]
+            {
+                new TranscriptSegment(0f, 1f, " Ask not.", Speaker: 0),
+                new TranscriptSegment(1f, 2f, " Four score.", Speaker: 1),
+            };
+            var transcript = new Transcript("", "en", 2f, segs)
+            {
+                Voices = new[]
+                {
+                    new SpeakerVoice(0, new float[SpeakerVoice.EmbeddingDim], 1f, "Host"),
+                    new SpeakerVoice(1, new float[SpeakerVoice.EmbeddingDim], 1f),
+                },
+            };
+            Assert.Equal(
+                "1\n00:00:00,000 --> 00:00:01,000\nHost: Ask not.\n\n" +
+                "2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n",
+                transcript.ToSrt());
+            Assert.Equal(
+                "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Host>Ask not.\n\n" +
+                "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n",
+                transcript.ToVtt());
         }
     }
 }

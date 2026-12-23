@@ -108,6 +108,7 @@ MODELS = {
     "opus-mt-en-es": ("kjarni-ai/opus-mt-en-es", "translation"),
     "opus-mt-es-en": ("kjarni-ai/opus-mt-es-en", "translation"),
     "opus-mt-en-zh": ("kjarni-ai/opus-mt-en-zh", "translation"),
+    "madlad400-3b": ("kjarni-ai/madlad400-3b-mt", "language-token"),
     "opus-mt-zh-en": ("kjarni-ai/opus-mt-zh-en", "translation"),
     "flan-t5-base": ("kjarni-ai/flan-t5-base", "text2text"),
     "flan-t5-large": ("kjarni-ai/flan-t5-large", "text2text"),
@@ -136,6 +137,20 @@ SEQ2SEQ_INPUTS = {
              "summarize: " + ARTICLE],
     "byt5": ["<eng-us>: barbecued", "<eng-us>: library", "<ice>: Reykjavík"],
 }
+
+# MADLAD-400: (from, to, text), in several scripts, the target as a `<2xx>`
+# token before the text.
+LANGUAGE_TOKEN_INPUTS = [
+    ("en", "is", "The weather is beautiful today."),
+    ("en", "de", "Where is the train station?"),
+    ("de", "en", "Das Meeting ist am Donnerstag um zehn."),
+    ("zh", "en", "今天天气很好。"),
+    ("is", "en", "Ég las góða bók í gær."),
+    ("en", "cs", "Kjarni runs language models on your own computer."),
+    ("ru", "en", "Привет, как у тебя дела?"),
+    ("en", "ja", "Where is the train station?"),
+    ("en", "fr", "Äpfel and naïve café prices in the montaña rose 10%."),
+]
 
 
 def r(values):
@@ -265,6 +280,26 @@ def seq2seq(path, inputs, prefix=""):
     return {"generation_config": gc.to_diff_dict(), "settings": settings, "texts": out}
 
 
+def language_token(path):
+    """What Kjarni's `Translator` runs for a T5 that names its target with a
+    `<2xx>` token: beam search with 4 beams up to 512 tokens by default, or
+    greedy."""
+    tok = AutoTokenizer.from_pretrained(path)
+    model = AutoModelForSeq2SeqLM.from_pretrained(path, torch_dtype=torch.float32).eval()
+    out = []
+    for source, target, text in LANGUAGE_TOKEN_INPUTS:
+        enc = tok(f"<2{target}> {text}", return_tensors="pt")
+        case = {"from": source, "to": target, "text": text, "ids": enc.input_ids[0].tolist()}
+        for mode, kw in (("default", {"num_beams": 4}), ("greedy", {"num_beams": 1})):
+            with torch.no_grad():
+                gen = model.generate(**enc, max_length=512, do_sample=False, **kw)
+            case[mode] = tok.decode(gen[0], skip_special_tokens=True)
+        out.append(case)
+    settings = {"num_beams": 4, "max_length": 512}
+    return {"generation_config": model.generation_config.to_diff_dict(),
+            "settings": settings, "texts": out}
+
+
 def main():
     names = sys.argv[1:] or list(MODELS)
     for name in names:
@@ -282,6 +317,8 @@ def main():
             result = ner(path)
         elif task == "summarization":
             result = seq2seq(path, SEQ2SEQ_INPUTS["summarization"])
+        elif task == "language-token":
+            result = language_token(path)
         elif task == "translation":
             lang = name.split("-")[2]
             # opus-mt-en-zh writes several Chinese languages; Kjarni's "zh" is

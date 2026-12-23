@@ -1086,7 +1086,13 @@ impl Transcriber {
                 return Ok(Box::pin(stream));
             }
         };
-        let mut config = self.build_config();
+        // Decoded with timestamps either way, as `transcribe_samples` decodes:
+        // they find speech after a window ends early and keep text Whisper
+        // invents in a window's padding out of the stream.
+        let mut config = WhisperTranscriberConfig {
+            timestamps: true,
+            ..self.build_config()
+        };
         let mel_config = model.expected_mel_config();
 
         let panic_tx = tx.clone();

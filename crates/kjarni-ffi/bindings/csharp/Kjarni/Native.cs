@@ -1319,6 +1319,38 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         public static extern void kjarni_live_words_free(KjarniLiveWords words);
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniTranslatedCaption
+        {
+            public float Start;
+            public float End;
+            public int Speaker;
+            public IntPtr Text;
+            public IntPtr Translation;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniTranslatedCaptions
+        {
+            public IntPtr Captions;
+            public UIntPtr Len;
+        }
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_live_translate(
+            IntPtr live,
+            IntPtr translator,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string from,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string to);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_live_captions(
+            IntPtr live,
+            out KjarniTranslatedCaptions captions);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_translated_captions_free(KjarniTranslatedCaptions captions);
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniCaptureConfig
         {
             public int Source;

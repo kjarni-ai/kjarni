@@ -23,7 +23,8 @@ use super::validation::{
     Directions, translation_input, validate_folder_for_translation, validate_for_translation,
 };
 
-/// High-level translation API
+/// High-level translation API. A clone shares the loaded model.
+#[derive(Clone)]
 pub struct Translator {
     /// Underlying seq2seq generator.
     generator: Arc<Seq2SeqGenerator>,
@@ -73,13 +74,14 @@ impl Translator {
 
         let (from, to) = (builder.default_from.clone(), builder.default_to.clone());
 
-        // A Marian folder's directions need its tokenizer, so they are read
-        // once it is loaded; the rest are known now.
+        // A folder's directions, and those of a model naming its targets
+        // with tokens, need the tokenizer, so they are read once it is
+        // loaded; the rest are known now.
         let known_directions = match &builder.model_path {
             Some(path) => {
                 let architecture = folder_architecture(path)?;
                 validate_folder_for_translation(&folder_name(path), architecture)?;
-                (architecture != ModelArchitecture::Marian).then_some(Directions::Prompt)
+                None
             }
             None => {
                 let model_type = ModelType::from_cli_name(&builder.model)
@@ -89,7 +91,7 @@ impl Translator {
                     builder.model, model_type
                 );
                 validate_for_translation(model_type)?;
-                Some(Directions::of(model_type))
+                (model_type != ModelType::Madlad400_3B).then(|| Directions::of(model_type))
             }
         };
         // Unknown default languages fail before the model is loaded.
@@ -126,13 +128,23 @@ impl Translator {
         let mut generator = gen_builder.build().await?;
         generator.use_task_defaults();
 
-        let directions = match (known_directions, &builder.model_path) {
-            (Some(directions), _) => directions,
-            (None, Some(path)) => {
+        let directions = match known_directions {
+            Some(directions) => directions,
+            None => {
                 let tokenizer = generator.encoder_decoder().model.tokenizer();
-                Directions::of_marian_folder(path, |token| tokenizer.token_to_id(token).is_some())
+                let vocab = tokenizer.get_vocab(true);
+                match Directions::of_language_tokens(vocab.keys().map(String::as_str)) {
+                    Some(directions) => directions,
+                    None => match &builder.model_path {
+                        Some(path) if folder_architecture(path)? == ModelArchitecture::Marian => {
+                            Directions::of_marian_folder(path, |token| {
+                                tokenizer.token_to_id(token).is_some()
+                            })
+                        }
+                        _ => Directions::Prompt,
+                    },
+                }
             }
-            (None, None) => unreachable!("a registry model's directions are known"),
         };
         debug!("Translator directions: {directions:?}");
         let (default_from, default_to) =
@@ -172,7 +184,7 @@ impl Translator {
     }
 
     /// The language `input` names for this model.
-    fn language(&self, input: &str) -> TranslatorResult<String> {
+    pub(super) fn language(&self, input: &str) -> TranslatorResult<String> {
         self.directions
             .language(input)
             .ok_or_else(|| TranslatorError::UnknownLanguage(input.to_string()))

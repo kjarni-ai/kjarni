@@ -282,6 +282,7 @@ pub enum ModelType {
     OpusMtEnEs,
     OpusMtZhEn,
     OpusMtEnZh,
+    Madlad400_3B,
     WhisperSmall,
     WhisperLargeV3,
     WhisperLargeV3Turbo,
@@ -449,6 +450,7 @@ impl ModelType {
             Self::OpusMtEnEs => "opus-mt-en-es",
             Self::OpusMtZhEn => "opus-mt-zh-en",
             Self::OpusMtEnZh => "opus-mt-en-zh",
+            Self::Madlad400_3B => "madlad400-3b",
             Self::WhisperSmall => "whisper-small",
             Self::WhisperLargeV3 => "whisper-large-v3",
             Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
@@ -1227,6 +1229,23 @@ impl ModelType {
                 params_millions: 78,
             },
 
+            Self::Madlad400_3B => ModelInfo {
+                architecture: ModelArchitecture::T5,
+                task: ModelTask::Translation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/madlad400-3b-mt/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/madlad400-3b-mt/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/madlad400-3b-mt/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "MADLAD-400: translation between about 400 languages with one model.",
+                size_mb: 5900,
+                params_millions: 2940,
+            },
+
             Self::OpusMtEnZh => ModelInfo {
                 architecture: ModelArchitecture::Marian,
                 task: ModelTask::Translation,
@@ -1659,6 +1678,9 @@ impl ModelType {
             "opus-mt-en-es" | "helsinki-nlp/opus-mt-en-es" => Some(Self::OpusMtEnEs),
             "opus-mt-zh-en" | "helsinki-nlp/opus-mt-zh-en" => Some(Self::OpusMtZhEn),
             "opus-mt-en-zh" | "helsinki-nlp/opus-mt-en-zh" => Some(Self::OpusMtEnZh),
+            "madlad400-3b" | "madlad400-3b-mt" | "google/madlad400-3b-mt" => {
+                Some(Self::Madlad400_3B)
+            }
             "whisper-small" | "openai/whisper-small" => Some(Self::WhisperSmall),
             "whisper-large-v3" | "openai/whisper-large-v3" => Some(Self::WhisperLargeV3),
             "whisper-large-v3-turbo" | "openai/whisper-large-v3-turbo" => {
@@ -2884,6 +2906,7 @@ mod tests {
                 "Qwen_Qwen3-ForcedAligner-0.6B-hf",
             ),
             ("kokoro-82m", "kjarni-ai_Kokoro-82M"),
+            ("madlad400-3b", "kjarni-ai_madlad400-3b-mt"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
             ("clip-vit-base-32", "laion_CLIP-ViT-B-32-laion2B-s34B-b79K"),

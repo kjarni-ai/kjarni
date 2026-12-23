@@ -17,7 +17,8 @@ pub struct KjarniTranslatorConfig {
     pub cache_dir: *const c_char,
     /// Model name. Null picks by the `from` and `to` below: Opus-MT for English and
     /// German, French, Spanish or Chinese in either direction, otherwise
-    /// "flan-t5-base", which often returns the input unchanged.
+    /// "madlad400-3b" (6 GB). With either left null, "flan-t5-base", which often
+    /// returns the input unchanged.
     pub model_name: *const c_char,
     /// Default source language ("english", "en", ...), used when a call passes
     /// none. Null for no default.
@@ -48,10 +49,10 @@ pub extern "C" fn kjarni_translator_config_default() -> KjarniTranslatorConfig {
 
 /// Opaque handle to a Translator.
 pub struct KjarniTranslator {
-    inner: Translator,
+    pub(crate) inner: Translator,
 }
 
-fn error_code(e: &TranslatorError) -> KjarniErrorCode {
+pub(crate) fn error_code(e: &TranslatorError) -> KjarniErrorCode {
     match e {
         TranslatorError::UnknownModel(_) => KjarniErrorCode::ModelNotFound,
         TranslatorError::IncompatibleModel { .. }
@@ -312,7 +313,7 @@ mod tests {
         assert_eq!(model_for(Some("en"), Some("de")), "opus-mt-en-de");
         assert_eq!(model_for(Some("German"), Some("English")), "opus-mt-de-en");
         assert_eq!(model_for(Some("en"), Some("fr")), "opus-mt-en-fr");
-        assert_eq!(model_for(Some("en"), Some("is")), FALLBACK_MODEL);
+        assert_eq!(model_for(Some("en"), Some("is")), "madlad400-3b");
         assert_eq!(model_for(None, Some("de")), FALLBACK_MODEL);
         assert_eq!(model_for(None, None), FALLBACK_MODEL);
     }

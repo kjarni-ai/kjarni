@@ -677,6 +677,35 @@ mod tests {
         );
     }
 
+    /// Without timestamps a stream decoded each window as one segment, so it
+    /// neither went back for speech after a window ended early nor dropped
+    /// text Whisper invents in a window's padding: it lost this recording's
+    /// LibriVox notice and title, and ended on "Now we are in". It carries the
+    /// same text as the whole transcript.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_stream_without_timestamps_carries_the_whole_transcript() {
+        use futures::StreamExt;
+        let transcriber = whisper_small_en().await;
+        let whole = transcriber
+            .transcribe_file(gettysburg_fixture())
+            .expect("Transcription failed");
+        let stream = transcriber
+            .stream_file(gettysburg_fixture())
+            .await
+            .expect("Stream failed");
+        futures::pin_mut!(stream);
+        let mut text = String::new();
+        while let Some(token) = stream.next().await {
+            let token = token.expect("Token error");
+            if !token.is_special {
+                text.push_str(&token.text);
+            }
+        }
+        let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(words(&text), words(&whole.text));
+    }
+
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn test_stream_file() {
@@ -769,7 +798,7 @@ mod tests {
             .unwrap();
         assert_eq!(on_cpu.text, EXPECTED);
 
-        // Streaming decodes with timestamps off, which needs `<|notimestamps|>`.
+        // Streamed, the text is the same; timestamps come as special tokens.
         let mut stream = Transcriber::builder("whisper-large-v3")
             .language("en")
             .cpu()
@@ -782,7 +811,10 @@ mod tests {
             .unwrap();
         let mut streamed = String::new();
         while let Some(token) = futures::StreamExt::next(&mut stream).await {
-            streamed.push_str(&token.unwrap().text);
+            let token = token.unwrap();
+            if !token.is_special {
+                streamed.push_str(&token.text);
+            }
         }
         assert_eq!(streamed, EXPECTED);
 

@@ -1366,8 +1366,60 @@ mod marian_folder_directions {
     }
 }
 
+mod language_token_directions {
+    use super::super::validation::{Directions, translation_input};
+
+    fn madlad() -> Directions {
+        Directions::of_language_tokens([
+            "<2is>",
+            "<2de>",
+            "<2zh>",
+            "<2sr_Latn>",
+            "▁hello",
+            "<s>",
+            "<2>",
+            "<unk>",
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn targets_are_the_vocabularys_language_tokens() {
+        assert_eq!(
+            madlad(),
+            Directions::LanguageToken {
+                codes: ["de", "is", "sr_Latn", "zh"].map(String::from).to_vec()
+            }
+        );
+        assert_eq!(Directions::of_language_tokens(["▁hello", "<s>"]), None);
+    }
+
+    #[test]
+    fn languages_are_codes_by_name_or_code() {
+        let d = madlad();
+        assert_eq!(d.language("Icelandic").as_deref(), Some("is"));
+        assert_eq!(d.language("is").as_deref(), Some("is"));
+        assert_eq!(d.language("German").as_deref(), Some("de"));
+        assert_eq!(d.language("Chinese").as_deref(), Some("zh"));
+        assert_eq!(d.language("sr_latn").as_deref(), Some("sr_Latn"));
+        assert_eq!(d.language("French"), None);
+        assert_eq!(d.language("xx"), None);
+    }
+
+    #[test]
+    fn the_target_token_starts_the_input() {
+        let d = madlad();
+        let (from, to) = (d.language("en"), d.language("Icelandic").unwrap());
+        assert_eq!(from, None);
+        assert_eq!(
+            translation_input(&d, "madlad400-3b", "Hello", "en", &to).unwrap(),
+            "<2is> Hello"
+        );
+    }
+}
+
 mod default_model_tests {
-    use crate::translator::{FALLBACK_MODEL, default_model};
+    use crate::translator::{MANY_LANGUAGES_MODEL, default_model};
 
     #[test]
     fn english_and_german_get_their_dedicated_models() {
@@ -1408,9 +1460,139 @@ mod default_model_tests {
 
     #[test]
     fn other_pairs_fall_back_to_the_general_model() {
-        assert_eq!(default_model("fr", "de"), FALLBACK_MODEL);
-        assert_eq!(default_model("en", "is"), FALLBACK_MODEL);
-        assert_eq!(default_model("de", "de"), FALLBACK_MODEL);
-        assert_eq!(default_model("not-a-language", "de"), FALLBACK_MODEL);
+        assert_eq!(default_model("fr", "de"), MANY_LANGUAGES_MODEL);
+        assert_eq!(default_model("en", "is"), MANY_LANGUAGES_MODEL);
+        assert_eq!(default_model("de", "de"), MANY_LANGUAGES_MODEL);
+        // MADLAD knows codes the language table does not.
+        assert_eq!(default_model("en", "sr_Latn"), MANY_LANGUAGES_MODEL);
+    }
+}
+
+mod live_translation {
+    use crate::transcriber::{LiveWord, Transcriber};
+    use crate::translator::{MAX_CAPTION_WORDS, Translator};
+
+    fn audio(name: &str) -> Vec<f32> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures")
+            .join(name);
+        let config = kjarni_transformers::audio::AudioLoaderConfig {
+            target_sample_rate: 16_000,
+            normalize: false,
+            ..Default::default()
+        };
+        kjarni_transformers::audio::load_audio(&path, &config)
+            .unwrap()
+            .samples
+    }
+
+    async fn opus_en_de() -> Translator {
+        Translator::builder("opus-mt-en-de")
+            .cpu()
+            .quiet()
+            .build()
+            .await
+            .unwrap()
+    }
+
+    fn word(text: &str, start: f32, is_final: bool, speaker: Option<usize>) -> LiveWord {
+        LiveWord {
+            text: text.into(),
+            start,
+            is_final,
+            speaker,
+        }
+    }
+
+    /// Captions close at a sentence end, a new speaker and the word limit;
+    /// words not final are left for later.
+    #[tokio::test]
+    #[ignore = "downloads opus-mt-en-de"]
+    async fn captions_close_at_sentence_ends_and_new_speakers() {
+        let translator = opus_en_de().await;
+        let mut live = translator.live("en", "de").unwrap();
+        let got = live
+            .push(&[
+                word("Good", 0.0, true, Some(0)),
+                word("morning.", 0.4, true, Some(0)),
+                word("How", 1.0, true, Some(0)),
+                word("are", 1.2, false, Some(0)),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!((got[0].start, got[0].end), (0.0, 0.4));
+        assert_eq!(got[0].text, "Good morning.");
+        assert_eq!(
+            got[0].translation,
+            translator
+                .translate("Good morning.", "en", "de")
+                .await
+                .unwrap()
+        );
+        assert_eq!(live.pending().len(), 1);
+        // A new speaker closes the caption before their words.
+        let got = live
+            .push(&[
+                word("are", 1.2, true, Some(0)),
+                word("you", 1.4, true, Some(0)),
+                word("Fine", 2.0, true, Some(1)),
+            ])
+            .await
+            .unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(
+            (got[0].text.as_str(), got[0].speaker),
+            ("How are you", Some(0))
+        );
+        let rest = live.finish().await.unwrap();
+        assert_eq!((rest[0].text.as_str(), rest[0].speaker), ("Fine", Some(1)));
+        assert!(live.finish().await.unwrap().is_empty());
+        // Speech with no full stop is cut at the word limit.
+        let many: Vec<LiveWord> = (0..MAX_CAPTION_WORDS + 3)
+            .map(|i| word("and", i as f32, true, None))
+            .collect();
+        let got = live.push(&many).await.unwrap();
+        assert_eq!(got.len(), 1);
+        assert_eq!(live.pending().len(), 3);
+        assert!(translator.live("en", "xx").is_err());
+    }
+
+    /// The fixture through a live Whisper session, 100 ms at a time, its
+    /// captions translated as they are finished: together they are the
+    /// translation of the finished transcript, word for word.
+    #[tokio::test]
+    #[ignore = "downloads whisper-small and opus-mt-en-de"]
+    async fn live_captions_translate_as_the_finished_transcript_does() {
+        let transcriber = Transcriber::builder("whisper-small")
+            .cpu()
+            .language("en")
+            .quiet()
+            .build()
+            .await
+            .unwrap();
+        let translator = opus_en_de().await;
+        let mut session = transcriber.live(16_000).unwrap();
+        let mut live = translator.live("en", "de").unwrap();
+        let (mut finals, mut captions) = (Vec::new(), Vec::new());
+        for piece in audio("gettysburg_40s.mp3").chunks(1_600) {
+            let words = session.push(piece).unwrap();
+            finals.extend(words.iter().filter(|w| w.is_final).cloned());
+            captions.extend(live.push(&words).await.unwrap());
+        }
+        let words = session.finish().unwrap();
+        finals.extend(words.iter().cloned());
+        captions.extend(live.push(&words).await.unwrap());
+        captions.extend(live.finish().await.unwrap());
+
+        let transcript: Vec<&str> = finals.iter().map(|w| w.text.trim()).collect();
+        let transcript = transcript.join(" ");
+        let said: Vec<&str> = captions.iter().map(|c| c.text.as_str()).collect();
+        assert_eq!(said.join(" "), transcript);
+        assert!(captions.len() >= 3, "{captions:#?}");
+        let whole = translator.translate(&transcript, "en", "de").await.unwrap();
+        let live: Vec<&str> = captions.iter().map(|c| c.translation.as_str()).collect();
+        assert_eq!(live.join(" "), whole);
+        assert!(captions.windows(2).all(|c| c[0].end <= c[1].start));
     }
 }

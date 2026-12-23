@@ -137,6 +137,29 @@ class KjarniLiveWords(Structure):
     ]
 
 
+class KjarniTranslatedCaption(Structure):
+    _fields_ = [
+        ("start", c_float),
+        ("end", c_float),
+        ("speaker", c_int32),
+        ("text", c_char_p),
+        ("translation", c_char_p),
+    ]
+
+
+class KjarniTranslatedCaptions(Structure):
+    _fields_ = [
+        ("captions", POINTER(KjarniTranslatedCaption)),
+        ("len", c_size_t),
+    ]
+
+
+_lib.kjarni_live_translate.restype = c_int
+_lib.kjarni_live_translate.argtypes = [c_void_p, c_void_p, c_char_p, c_char_p]
+_lib.kjarni_live_captions.restype = c_int
+_lib.kjarni_live_captions.argtypes = [c_void_p, POINTER(KjarniTranslatedCaptions)]
+_lib.kjarni_translated_captions_free.restype = None
+_lib.kjarni_translated_captions_free.argtypes = [KjarniTranslatedCaptions]
 _lib.kjarni_transcriber_live.restype = c_int
 _lib.kjarni_transcriber_live.argtypes = [c_void_p, c_uint32, POINTER(c_void_p)]
 _lib.kjarni_live_push.restype = c_int
@@ -189,6 +212,20 @@ class LiveWord(NamedTuple):
     speaker: Optional[int] = None
 
 
+class TranslatedCaption(NamedTuple):
+    """A caption of a live transcription and its translation, from
+    `LiveTranscription.captions`."""
+    #: What was said, its final words joined by spaces.
+    text: str
+    #: ``text`` in the target language.
+    translation: str
+    #: When its first and last words were spoken, in seconds from the session's start.
+    start: float
+    end: float
+    #: Who said it, as in :attr:`LiveWord.speaker`.
+    speaker: Optional[int] = None
+
+
 class Word(NamedTuple):
     """A word of a transcript and when it was spoken, in seconds from the start."""
     #: The word with its leading space and attached punctuation.
@@ -209,7 +246,7 @@ class Segment(NamedTuple):
     text: str
     #: Who said it, numbered from 0 in the order speakers are first heard, with
     #: ``speakers=True``; otherwise None. Subtitles label a segment with a
-    #: speaker as ``Speaker 1``, numbered from 1.
+    #: speaker as ``Speaker 1``, numbered from 1, or by its voice's name.
     speaker: Optional[int] = None
     #: Its words, with ``word_timestamps=True`` or ``speakers=True``.
     words: Sequence[Word] = ()
@@ -251,14 +288,18 @@ class Transcript(NamedTuple):
     def to_srt(self) -> str:
         """Format this transcript as SubRip (.srt) subtitle text.
 
-        Without segments, the whole text is one cue from 0 to the duration.
+        Without segments, the whole text is one cue from 0 to the duration. A
+        speaker whose voice has a name, from ``known_voices``, is labelled with
+        it ("Host: "); the others "Speaker 1: ".
         """
         return _format_transcript(self, _lib.kjarni_transcription_srt)
 
     def to_vtt(self) -> str:
         """Format this transcript as WebVTT (.vtt) subtitle text.
 
-        Without segments, the whole text is one cue from 0 to the duration.
+        Without segments, the whole text is one cue from 0 to the duration. A
+        speaker whose voice has a name, from ``known_voices``, has it in the
+        voice span ("<v Host>"); the others "<v Speaker 1>".
         """
         return _format_transcript(self, _lib.kjarni_transcription_vtt)
 
@@ -310,12 +351,20 @@ def _format_transcript(transcript: "Transcript", c_fn) -> str:
     seg_list = list(transcript.segments)
     c_segments, _keep = _c_segments(seg_list)
     text = (transcript.text or "").encode("utf-8")
+    # Speakers' names, for the labels; the embeddings are not needed.
+    named = [v for v in transcript.voices if v.name]
+    c_voices = (KjarniSpeakerVoice * len(named))(
+        *(KjarniSpeakerVoice(speaker=v.speaker, speech_secs=v.speech_secs,
+                             name=v.name.encode("utf-8")) for v in named)
+    )
     c_transcript = KjarniTranscription(
         text=text,
         language=None,
         duration_secs=transcript.duration_secs,
         segments=c_segments if seg_list else None,
         len=len(seg_list),
+        voices=c_voices if named else None,
+        voices_len=len(named),
     )
     out = c_void_p()
     check_error(c_fn(byref(c_transcript), byref(out)))
@@ -600,6 +649,36 @@ class LiveTranscription:
 
     def __init__(self, handle: c_void_p):
         self._handle = handle
+
+    def translate(self, translator, source: str, target: str) -> None:
+        """Also translate the session's captions from ``source`` into ``target``
+        with a `Translator`, each once its words are final: a sentence, a
+        speaker's words up to a new speaker, or 60 words. Collect them with
+        `captions` after a push or finish. The session shares the translator's
+        model, so the translator may be closed first."""
+        self._check_open()
+        check_error(_lib.kjarni_live_translate(
+            self._handle, translator._handle, source.encode("utf-8"), target.encode("utf-8")))
+
+    def captions(self) -> List[TranslatedCaption]:
+        """The captions translated since the last call, in order. A translation
+        that failed raises here, once; the captions after it are not translated."""
+        self._check_open()
+        raw = KjarniTranslatedCaptions()
+        try:
+            check_error(_lib.kjarni_live_captions(self._handle, byref(raw)))
+            return [
+                TranslatedCaption(
+                    _decode(c.text),
+                    _decode(c.translation),
+                    c.start,
+                    c.end,
+                    c.speaker if c.speaker >= 0 else None,
+                )
+                for c in (raw.captions[i] for i in range(raw.len))
+            ]
+        finally:
+            _lib.kjarni_translated_captions_free(raw)
 
     def push(self, samples: Sequence[float]) -> List[LiveWord]:
         """Add mono samples in -1..1 at the session's sample rate, any number at a

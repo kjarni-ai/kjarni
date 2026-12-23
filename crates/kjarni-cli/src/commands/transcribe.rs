@@ -193,7 +193,7 @@ fn streams(no_stream: bool, need_timestamps: bool) -> bool {
 
 fn render_output(result: &TranscriptionResult, format: OutputFormat, timestamps: bool) -> String {
     let speaker = |s: Option<usize>| {
-        s.map(|s| format!("Speaker {}: ", s + 1))
+        s.map(|s| format!("{}: ", result.speaker_label(s)))
             .unwrap_or_default()
     };
     match format {
@@ -469,6 +469,40 @@ mod tests {
              [00:01.000 --> 00:02.000] Speaker 1: What you can do.\n\
              [00:02.000 --> 00:03.000] Speaker 2: Four score.\n"
         );
+    }
+
+    #[test]
+    fn known_voices_name_their_turns() {
+        let seg = |start: f32, text: &str, speaker: usize| TranscriptionSegment {
+            start,
+            end: start + 1.0,
+            text: text.into(),
+            speaker: Some(speaker),
+            ..Default::default()
+        };
+        let result = TranscriptionResult {
+            text: " Ask not. Four score.".into(),
+            segments: vec![seg(0.0, " Ask not.", 0), seg(1.0, " Four score.", 1)],
+            language: "en".into(),
+            duration_secs: 2.0,
+            voices: vec![kjarni::transcriber::SpeakerVoice {
+                speaker: 0,
+                embedding: Vec::new(),
+                speech_secs: 1.0,
+                name: Some("Host".into()),
+            }],
+        };
+        assert_eq!(
+            render_output(&result, OutputFormat::Text, false),
+            "Host: Ask not.\n\nSpeaker 2: Four score.\n"
+        );
+        assert_eq!(
+            render_output(&result, OutputFormat::Text, true),
+            "[00:00.000 --> 00:01.000] Host: Ask not.\n\
+             [00:01.000 --> 00:02.000] Speaker 2: Four score.\n"
+        );
+        assert!(render_output(&result, OutputFormat::Srt, false).contains("\nHost: Ask not."));
+        assert!(render_output(&result, OutputFormat::Vtt, false).contains("<v Host>Ask not."));
     }
 
     /// Kyutai's and Parakeet's segments open without a space; a turn still

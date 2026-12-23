@@ -1318,8 +1318,26 @@ inline Result<std::string> format_transcript(const Transcript& t) {
         raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str()),
                                                  s.speaker.value_or(-1)});
     }
-    const KjarniTranscription c{const_cast<char*>(t.text.c_str()), nullptr, t.duration_secs,
-                                raw.empty() ? nullptr : raw.data(), raw.size(), nullptr, 0};
+    // Speakers' names, for the labels; the embeddings are not needed.
+    std::vector<KjarniSpeakerVoice> voices;
+    for (const auto& v : t.voices) {
+        if (v.name && !v.name->empty()) {
+            KjarniSpeakerVoice raw_voice{};
+            raw_voice.speaker = v.speaker;
+            raw_voice.speech_secs = v.speech_secs;
+            raw_voice.name = const_cast<char*>(v.name->c_str());
+            voices.push_back(raw_voice);
+        }
+    }
+    const KjarniTranscription c{const_cast<char*>(t.text.c_str()),
+                                nullptr,
+                                t.duration_secs,
+                                raw.empty() ? nullptr : raw.data(),
+                                raw.size(),
+                                nullptr,
+                                0,
+                                voices.empty() ? nullptr : voices.data(),
+                                voices.size()};
     char* out = nullptr;
     if (auto e = check(Fn(&c, &out)); !e) {
         return std::unexpected(e.error());
@@ -1339,7 +1357,9 @@ inline Result<std::string> format_transcript(const Transcript& t) {
 
 /// Formats a transcript as SubRip (`.srt`) subtitle text.
 ///
-/// Without segments, the whole text is one cue from 0 to `duration_secs`.
+/// Without segments, the whole text is one cue from 0 to `duration_secs`. A
+/// speaker whose voice in `voices` has a name is labelled with it (`Host: `);
+/// the others `Speaker 1: `.
 [[nodiscard]] inline Result<std::string> to_srt(const Transcript& transcript) {
     return detail::format_transcript<kjarni_transcription_srt>(transcript);
 }
@@ -1355,7 +1375,9 @@ inline Result<std::string> format_transcript(const Transcript& t) {
 
 /// Formats a transcript as WebVTT (`.vtt`) subtitle text.
 ///
-/// Without segments, the whole text is one cue from 0 to `duration_secs`.
+/// Without segments, the whole text is one cue from 0 to `duration_secs`. A
+/// speaker whose voice in `voices` has a name has it in the voice span
+/// (`<v Host>`); the others `<v Speaker 1>`.
 [[nodiscard]] inline Result<std::string> to_vtt(const Transcript& transcript) {
     return detail::format_transcript<kjarni_transcription_vtt>(transcript);
 }
@@ -1375,9 +1397,52 @@ struct LiveWord {
     std::optional<int> speaker;
 };
 
+class Translator;
+
+/// A caption of a live transcription and its translation, from
+/// `LiveTranscription::captions`.
+struct TranslatedCaption {
+    /// When its first and last words were spoken, in seconds from the session's start.
+    float start{};
+    float end{};
+    /// Who said it, as `LiveWord::speaker`.
+    std::optional<int> speaker;
+    /// What was said, its final words joined by spaces.
+    std::string text;
+    /// `text` in the target language.
+    std::string translation;
+};
+
 /// A transcription fed audio as it is recorded, from `Transcriber::live`.
 class LiveTranscription {
 public:
+    /// Also translates the session's captions from `from` into `to`, each once
+    /// its words are final: a sentence, a speaker's words up to a new speaker,
+    /// or 60 words. Collect them with `captions` after a push or finish. The
+    /// session shares the translator's model, so the translator may go first.
+    [[nodiscard]] Result<void> translate(const Translator& translator, std::string_view from,
+                                         std::string_view to);
+
+    /// The captions translated since the last call, in order. A translation
+    /// that failed is the error here, once; the captions after it are not
+    /// translated.
+    [[nodiscard]] Result<std::vector<TranslatedCaption>> captions() {
+        detail::Owning<KjarniTranslatedCaptions, kjarni_translated_captions_free> out;
+        if (auto e = detail::check(kjarni_live_captions(handle_.get(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<TranslatedCaption> captions;
+        const auto& raw = out.raw();
+        captions.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            const auto& c = raw.captions[i];
+            captions.push_back({c.start, c.end,
+                                c.speaker >= 0 ? std::optional<int>(c.speaker) : std::nullopt,
+                                c.text ? c.text : "", c.translation ? c.translation : ""});
+        }
+        return captions;
+    }
+
     /// Adds mono samples in -1..1 at the session's sample rate, any number at a
     /// time, and returns the words they complete, possibly none.
     [[nodiscard]] Result<std::vector<LiveWord>> push(std::span<const float> samples) {
@@ -1778,7 +1843,8 @@ private:
 
 struct TranslatorOptions {
     /// Empty picks by `from` and `to`: Opus-MT for English and German, French, Spanish
-    /// or Chinese in either direction, otherwise flan-t5-base.
+    /// or Chinese in either direction, otherwise madlad400-3b (6 GB). Without both,
+    /// flan-t5-base.
     std::string model;
     std::string cache_dir;
     /// Default languages for `translate(text)`, e.g. "en" and "de".
@@ -1823,6 +1889,7 @@ public:
     }
 
 private:
+    friend class LiveTranscription;
     explicit Translator(KjarniTranslator* raw) noexcept : handle_(raw) {}
 
     [[nodiscard]] Result<std::string> run(std::string_view text, const char* from, const char* to) const {
@@ -1836,6 +1903,13 @@ private:
 
     detail::Handle<KjarniTranslator, kjarni_translator_free> handle_;
 };
+
+inline Result<void> LiveTranscription::translate(const Translator& translator,
+                                                 std::string_view from, std::string_view to) {
+    const std::string f{from}, t{to};
+    return detail::check(
+        kjarni_live_translate(handle_.get(), translator.handle_.get(), f.c_str(), t.c_str()));
+}
 
 // ─── Pronouncer ──────────────────────────────────────────────────
 

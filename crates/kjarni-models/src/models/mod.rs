@@ -18,6 +18,7 @@ pub mod kyutai_stt;
 pub mod mistral;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod nemotron_diarization;
+pub mod note_onsets;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod parakeet;
 pub mod phi;

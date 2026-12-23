@@ -13,6 +13,7 @@ pub mod lexicon;
 pub mod normalize;
 pub mod numbers;
 pub mod overrides;
+pub mod spanish;
 pub mod token;
 
 #[cfg(test)]

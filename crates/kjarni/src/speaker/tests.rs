@@ -2,7 +2,7 @@ use std::path::PathBuf;
 
 use super::DEFAULT_MODEL;
 use super::model::Speaker;
-use super::types::{SpeakOptions, SpeakerError};
+use super::types::{SpeakOptions, SpeakerError, Speech};
 
 /// The tiny random Kokoro kjarni-models tests with, which has no
 /// dictionaries: enough to speak phonemes without a download.
@@ -244,22 +244,59 @@ mod kokoro_82m {
             speaker.speak_with("Hello world.", &british).unwrap(),
             speech
         );
-        // A voice in another language speaks phonemes, not English text.
-        let spanish = SpeakOptions {
-            voice: Some("ef_dora".into()),
+        // A voice in a language Kjarni reads no text in speaks phonemes.
+        let french = SpeakOptions {
+            voice: Some("ff_siwis".into()),
             ..Default::default()
         };
         assert!(matches!(
-            speaker.speak_with("Hola.", &spanish),
+            speaker.speak_with("Bonjour.", &french),
             Err(SpeakerError::UnsupportedLanguage(_))
         ));
         assert!(
             speaker
-                .speak_phonemes("ˈola.", &spanish)
+                .speak_phonemes("bɔ̃ʒˈuʁ.", &french)
                 .unwrap()
                 .duration()
                 > 0.0
         );
+    }
+
+    #[tokio::test]
+    async fn speaks_spanish_in_spanish_voices() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let spanish = SpeakOptions {
+            voice: Some("ef_dora".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            speaker
+                .phonemes("Hola, ¿cómo estás?", Some("ef_dora"))
+                .unwrap(),
+            "ˈola, ¿kˈomo estˈas?"
+        );
+        // The same as the phonemes spoken directly.
+        let text = speaker.speak_with("Hola, ¿cómo estás?", &spanish).unwrap();
+        let phonemes = speaker
+            .speak_phonemes("ˈola, ¿kˈomo estˈas?", &spanish)
+            .unwrap();
+        assert_eq!(text, phonemes);
+        assert!((0.8..4.0).contains(&text.duration()), "{}", text.duration());
+        // Words given a pronunciation are read so in Spanish too.
+        let mut speaker = speaker;
+        speaker.pronounce("Kjarni", "/kjˈaɾni/").unwrap();
+        assert_eq!(
+            speaker.phonemes("Kjarni", Some("em_alex")).unwrap(),
+            "kjˈaɾni"
+        );
+        // Timed words in Spanish.
+        let timed = speaker.speak_timed("Buenos días.", &spanish).unwrap();
+        let words: Vec<&str> = timed.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, ["Buenos", "días", "."]);
     }
 
     #[tokio::test]
@@ -512,4 +549,107 @@ async fn speech_is_written_in_the_format_its_file_name_says() {
     speech.write(&pcm).unwrap();
     assert_eq!(std::fs::read(&pcm).unwrap(), speech.to_pcm16());
     assert_eq!(speech.encode(AudioFormat::Wav).unwrap(), speech.to_wav());
+}
+
+/// Words a transcriber heard against the words spoken: substitutions,
+/// insertions and deletions over the words spoken, ignoring case and
+/// punctuation.
+fn word_error_rate(said: &[String], heard: &[String]) -> f64 {
+    let words = |s: &String| -> Vec<String> {
+        s.to_lowercase()
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| !w.is_empty())
+            .map(str::to_string)
+            .collect()
+    };
+    let (mut errors, mut total) = (0, 0);
+    for (s, h) in said.iter().zip(heard) {
+        let (s, h) = (words(s), words(h));
+        let mut row: Vec<usize> = (0..=h.len()).collect();
+        for (i, a) in s.iter().enumerate() {
+            let mut next = vec![i + 1; h.len() + 1];
+            for (j, b) in h.iter().enumerate() {
+                next[j + 1] = (row[j] + usize::from(a != b))
+                    .min(row[j + 1] + 1)
+                    .min(next[j] + 1);
+            }
+            row = next;
+        }
+        errors += row[h.len()];
+        total += s.len();
+    }
+    errors as f64 / total as f64
+}
+
+#[test]
+fn word_error_rate_counts_edits_over_words_said() {
+    let said = vec!["El gato duerme.".to_string()];
+    assert_eq!(word_error_rate(&said, &["el gato duerme".into()]), 0.0);
+    assert_eq!(
+        word_error_rate(&said, &["el perro duerme mucho".into()]),
+        2.0 / 3.0
+    );
+}
+
+/// Spanish speech from Kjarni's phonemes is heard by Whisper as well as
+/// speech from the phonemes Kokoro's own pipeline gives, on the held-out
+/// sentences.
+#[tokio::test]
+#[ignore = "downloads kokoro-82m and whisper-large-v3-turbo"]
+async fn whisper_hears_spanish_speech() {
+    use crate::transcriber::Transcriber;
+    #[derive(serde::Deserialize)]
+    struct Sentence {
+        text: String,
+        phonemes: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        held_out: Vec<Sentence>,
+    }
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../kjarni-models/src/tts/g2p/testdata/espeak_es.json");
+    let reference: Reference =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let sentences = &reference.held_out[..30];
+
+    let speaker = Speaker::builder("kokoro-82m")
+        .voice("ef_dora")
+        .quiet()
+        .build()
+        .await
+        .unwrap();
+    let whisper = Transcriber::builder("whisper-large-v3-turbo")
+        .language("es")
+        .quiet()
+        .build()
+        .await
+        .unwrap();
+    let options = SpeakOptions::default();
+    let hear = |speech: Speech| {
+        whisper
+            .transcribe_audio(&speech.samples, speech.sample_rate)
+            .unwrap()
+            .text
+    };
+    let said: Vec<String> = sentences.iter().map(|s| s.text.clone()).collect();
+    let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+    for s in sentences {
+        ours.push(hear(speaker.speak_with(&s.text, &options).unwrap()));
+        theirs.push(hear(speaker.speak_phonemes(&s.phonemes, &options).unwrap()));
+    }
+    for ((s, o), t) in said.iter().zip(&ours).zip(&theirs) {
+        println!("{s}\n   kjarni: {o}\n   kokoro: {t}");
+    }
+    let (wer, reference_wer) = (
+        word_error_rate(&said, &ours),
+        word_error_rate(&said, &theirs),
+    );
+    println!(
+        "word error rate: {:.1}% from Kjarni's phonemes, {:.1}% from Kokoro's pipeline's",
+        wer * 100.0,
+        reference_wer * 100.0
+    );
+    assert!(wer <= reference_wer + 0.02, "{wer} against {reference_wer}");
+    assert!(wer < 0.1, "{wer}");
 }

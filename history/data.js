@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798055767164,
+  "lastUpdate": 1798058744155,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12312,6 +12312,54 @@ window.BENCHMARK_DATA = {
             "value": 38.03,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.986"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "b8c2a146418f4df6013f5de981934aa702af4fc5",
+          "message": "kjarni serve: transcription jobs for long recordings (#293) (#523)\n\nPOST /v1/audio/jobs takes the /v1/audio/transcriptions form and answers\nat once with a job id. GET /v1/audio/jobs/{id} gives the status, queue\nposition or progress, and once done the transcript in any\nresponse_format; DELETE cancels a job or removes a finished one; GET\n/v1/audio/jobs lists them.\n\n- Jobs start in the order sent, --jobs N at once (default 1).\n- The upload waits on disk and is deleted when its job ends; results\n  are dropped after --job-ttl minutes (default 60). Jobs are in memory.\n- webhook_url is POSTed the finished job's status; task=translate.\n- Models load inside the job, so the POST never waits on a download.",
+          "timestamp": "2026-12-23T19:51:35Z",
+          "tree_id": "44b4b2c25f1304846aa731d2be83b1df2e47d836",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/b8c2a146418f4df6013f5de981934aa702af4fc5"
+        },
+        "date": 1798058743634,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 688.53,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.009"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 60.87,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.983"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 947.34,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.989"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 51.11,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.966"
           }
         ]
       }

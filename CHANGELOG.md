@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of
   long passages and recognizes `。！？` as sentence breaks (#486).

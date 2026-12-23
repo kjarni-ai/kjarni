@@ -929,6 +929,116 @@ impl WasmPitchStream {
     }
 }
 
+// ─── WasmOnsetStream ─────────────────────────────────────────────
+
+/// When notes start on piano or guitar, live, on the CPU: a larger network
+/// than [`WasmPitchStream`]'s, for onsets alone.
+///
+/// Push 16 kHz mono samples as they arrive; each push says how many new
+/// frames are ready, one per 160 samples (10 ms), and [`Self::onsets`] gives
+/// them, 88 values a frame from A0 (MIDI 21) up. The page supplies the
+/// weights.
+#[wasm_bindgen]
+pub struct WasmOnsetStream {
+    model: kjarni_models::models::note_onsets::NoteOnsets,
+    stream: kjarni_models::models::note_onsets::OnsetStream,
+    first: usize,
+    onsets: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl WasmOnsetStream {
+    /// Loads the network from safetensors. Frames come 4 at a time, each step
+    /// `144 + 10 * ahead` ms after its last frame; 6 is the default elsewhere
+    /// in Kjarni, and more is closer to hearing the whole recording.
+    #[wasm_bindgen]
+    pub fn load(weights: &[u8], ahead: u32) -> Result<WasmOnsetStream, JsValue> {
+        WasmOnsetStream::load_core(weights, ahead as usize)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Adds samples; returns how many new frames are ready.
+    #[wasm_bindgen]
+    pub fn push(&mut self, samples: &[f32]) -> u32 {
+        self.push_core(samples) as u32
+    }
+
+    /// Ends the stream as if silence followed; returns how many frames were
+    /// still waiting, which [`Self::onsets`] then gives. Every 160 samples
+    /// pushed make a frame, and one more. The next push starts a new stream.
+    #[wasm_bindgen]
+    pub fn finish(&mut self) -> u32 {
+        self.finish_core() as u32
+    }
+
+    /// The index of the first frame the last push or finish made ready;
+    /// frame `i` is centred `i / 100` seconds into the stream.
+    #[wasm_bindgen(js_name = firstFrame)]
+    pub fn first_frame(&self) -> u32 {
+        self.first as u32
+    }
+
+    /// How strongly each key starts, `frames × keys`, for the frames the last
+    /// push or finish made ready. A note is a peak over time.
+    #[wasm_bindgen]
+    pub fn onsets(&self) -> Vec<f32> {
+        self.onsets.clone()
+    }
+
+    /// Samples a second [`push`](Self::push) takes: 16,000.
+    #[wasm_bindgen(js_name = sampleRate)]
+    pub fn sample_rate(&self) -> u32 {
+        kjarni_models::models::note_onsets::SAMPLE_RATE
+    }
+
+    /// Samples per frame: 160.
+    #[wasm_bindgen]
+    pub fn hop(&self) -> u32 {
+        kjarni_models::models::note_onsets::HOP as u32
+    }
+}
+
+/// The onset stream's logic, in plain Rust, so it can be asserted on the host.
+impl WasmOnsetStream {
+    pub fn load_core(weights: &[u8], ahead: usize) -> anyhow::Result<WasmOnsetStream> {
+        use kjarni_models::models::note_onsets::{DEFAULT_STEP, NoteOnsets, OnsetStream};
+        let t0 = now_ms();
+        let model = NoteOnsets::from_bytes(weights)?;
+        klog!("WasmOnsetStream::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmOnsetStream {
+            stream: OnsetStream::with_ahead(&model, DEFAULT_STEP, ahead),
+            model,
+            first: 0,
+            onsets: Vec::new(),
+        })
+    }
+
+    pub fn push_core(&mut self, samples: &[f32]) -> usize {
+        self.first = self.stream.frames();
+        let ready = self.stream.push(&self.model, samples);
+        self.keep(ready)
+    }
+
+    pub fn finish_core(&mut self) -> usize {
+        self.first = self.stream.frames();
+        let ready = self.stream.finish(&self.model);
+        self.keep(ready)
+    }
+
+    fn keep(&mut self, ready: Option<ndarray::Array2<f32>>) -> usize {
+        self.onsets.clear();
+        let Some(ready) = ready else {
+            return 0;
+        };
+        self.onsets.extend(ready.iter());
+        ready.nrows()
+    }
+
+    pub fn onsets_core(&self) -> &[f32] {
+        &self.onsets
+    }
+}
+
 // ─── WasmSpeaker ─────────────────────────────────────────────────
 
 /// Text to speech with Kokoro, on the CPU, in the page.
@@ -1123,6 +1233,13 @@ impl WasmSpeaker {
     pub fn phonemize(&self, text: &str) -> Result<String, JsValue> {
         self.phonemize_core(text)
             .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Spanish text as Kokoro's phonemes, for the `e…` voices. Needs no
+    /// lexicon.
+    #[wasm_bindgen]
+    pub fn phonemize_spanish(&self, text: &str) -> String {
+        kjarni_models::tts::g2p::spanish::SpanishG2p::new().phonemize(text)
     }
 
     /// English text spoken in `voice`: [`Self::phonemize`], then

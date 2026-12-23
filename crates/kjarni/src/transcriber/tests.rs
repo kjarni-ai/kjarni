@@ -990,6 +990,57 @@ mod tests {
         assert!(last > 35.0, "{last}");
     }
 
+    /// Korean words are timed too, split between spaces as the reference
+    /// splits them: the times transformers' aligner gives for this transcript.
+    #[tokio::test]
+    #[ignore = "downloads qwen3-asr-0.6b and qwen3-forced-aligner-0.6b"]
+    async fn qwen3_asr_times_korean_words() {
+        const TEXT: &str = "백팔접시의 첫 판 버항 힌두교에서는 신에게 바치는 단 것, 과일, 견과류, 요리 등 오십육 가지 다른 먹을거리들가 바바시함에게 차려졌습니다.";
+        const TIMES: [(&str, f32, f32); 19] = [
+            ("백팔접시의", 1.92, 2.16),
+            (" 첫", 2.16, 2.4),
+            (" 판", 2.4, 2.64),
+            (" 버항", 2.64, 3.12),
+            (" 힌두교에서는", 3.44, 4.16),
+            (" 신에게", 4.16, 4.64),
+            (" 바치는", 4.64, 5.2),
+            (" 단", 5.2, 5.52),
+            (" 것,", 5.52, 5.76),
+            (" 과일,", 6.08, 6.64),
+            (" 견과류,", 6.72, 7.28),
+            (" 요리", 7.36, 7.6),
+            (" 등", 7.6, 7.92),
+            (" 오십육", 8.24, 8.72),
+            (" 가지", 8.72, 9.04),
+            (" 다른", 9.04, 9.44),
+            (" 먹을거리들가", 9.44, 10.56),
+            (" 바바시함에게", 10.88, 12.32),
+            (" 차려졌습니다.", 12.32, 13.28),
+        ];
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/fixtures/korean_fleurs.flac");
+        let result = Transcriber::builder("qwen3-asr-0.6b")
+            .cpu()
+            .language("ko")
+            .word_timestamps(true)
+            .quiet()
+            .build()
+            .await
+            .unwrap()
+            .transcribe_file(path)
+            .unwrap();
+        assert_eq!(result.text, TEXT);
+        let [segment] = result.segments.as_slice() else {
+            panic!("{:?}", result.segments)
+        };
+        let got: Vec<(&str, f32, f32)> = segment
+            .words
+            .iter()
+            .map(|w| (w.text.as_str(), w.start, w.end))
+            .collect();
+        assert_eq!(got, TIMES);
+    }
+
     /// Settings Qwen3-ASR cannot honour fail before anything downloads.
     #[tokio::test]
     async fn qwen3_asr_refuses_translation_and_unknown_languages() {

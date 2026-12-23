@@ -54,3 +54,17 @@ returns after the second. 16-bit FLAC, mono, 16 kHz.
 **Provenance:** made from the two files above, both in the public domain.
 
 Used by `crates/kjarni-models/tests/nemotron_diarization.rs`.
+
+## korean_fleurs.flac
+
+16 seconds of Korean read aloud, with Latin names, numbers and brackets in
+the text: "108 접시의 Chhappan Bhog(힌두교에서는 신에게 바치는 단것, 과일, 견과류, 요리 등
+56가지 다른 먹을거리들)가 Baba Shyam에게 차려졌습니다." 16-bit FLAC, mono, 16 kHz.
+
+**Provenance:** `12210668677626112210.wav` from the `ko_kr` dev split of
+[FLEURS](https://huggingface.co/datasets/google/fleurs) (Conneau et al., 2022),
+converted to 16-bit FLAC. FLEURS is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Used by `crates/kjarni-models/tests/qwen3_forced_aligner.rs` and the
+Qwen3-ASR Korean word-time test in `crates/kjarni/src/transcriber/tests.rs`.

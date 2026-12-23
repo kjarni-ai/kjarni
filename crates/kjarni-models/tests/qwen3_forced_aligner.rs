@@ -118,13 +118,44 @@ const GETTYSBURG: [(&str, f32, f32); 67] = [
     ("in", 39.76, 40.0),
 ];
 
+/// A FLEURS (`ko_kr` dev) reading, mixed with Latin names, digits and a
+/// bracket written against its words: split between spaces only, as the
+/// reference splits Korean, "Bhog(힌두교에서는" is one word.
+const KOREAN: [(&str, f32, f32); 17] = [
+    ("108", 1.12, 1.52),
+    ("접시의", 1.92, 2.16),
+    ("Chhappan", 2.16, 2.64),
+    ("Bhog힌두교에서는", 3.44, 4.16),
+    ("신에게", 4.16, 4.64),
+    ("바치는", 4.64, 5.2),
+    ("단것", 5.2, 5.76),
+    ("과일", 6.08, 6.64),
+    ("견과류", 6.72, 7.28),
+    ("요리", 7.36, 7.6),
+    ("등", 7.6, 7.92),
+    ("56가지", 8.72, 9.04),
+    ("다른", 9.04, 9.44),
+    ("먹을거리들가", 9.44, 10.56),
+    ("Baba", 10.88, 11.2),
+    ("Shyam에게", 11.2, 12.32),
+    ("차려졌습니다", 12.32, 13.28),
+];
+
+const KOREAN_TEXT: &str = "108 접시의 Chhappan Bhog(힌두교에서는 신에게 바치는 단것, 과일, 견과류, 요리 등 56가지 다른 먹을거리들)가 Baba Shyam에게 차려졌습니다.";
+
 const KENNEDY_TEXT: &str = "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.";
 
 /// Qwen3-ASR 0.6B's transcript of the clip, numbers and web address included.
 const GETTYSBURG_TEXT: &str = "This is a Librevox recording. All Librevox recordings are in the public domain. For more information or to volunteer, please visit librevox.org. The Gettysburg Address. By Abraham Lincoln. November nineteenth. Eighteen sixty three. Four score and seven years ago, our fathers brought forth on this continent a new nation. conceived in liberty, and dedicated to the proposition that all men are created equal. Now we are in.";
 
-fn check(aligner: &Qwen3ForcedAligner, clip: &str, text: &str, expected: &[(&str, f32, f32)]) {
-    let words = aligner.align(&samples(clip), text).unwrap();
+fn check(
+    aligner: &Qwen3ForcedAligner,
+    clip: &str,
+    text: &str,
+    language: Option<&str>,
+    expected: &[(&str, f32, f32)],
+) {
+    let words = aligner.align_in(&samples(clip), text, language).unwrap();
     assert_eq!(
         words.iter().map(|w| w.text.as_str()).collect::<String>(),
         text,
@@ -151,6 +182,19 @@ fn check(aligner: &Qwen3ForcedAligner, clip: &str, text: &str, expected: &[(&str
 #[ignore = "requires model weights"]
 async fn words_are_timed_as_transformers_times_them() {
     let aligner = Qwen3ForcedAligner::from_registry(None, true).await.unwrap();
-    check(&aligner, "speech.wav", KENNEDY_TEXT, &KENNEDY);
-    check(&aligner, "gettysburg_40s.mp3", GETTYSBURG_TEXT, &GETTYSBURG);
+    check(&aligner, "speech.wav", KENNEDY_TEXT, None, &KENNEDY);
+    check(
+        &aligner,
+        "gettysburg_40s.mp3",
+        GETTYSBURG_TEXT,
+        None,
+        &GETTYSBURG,
+    );
+    check(
+        &aligner,
+        "korean_fleurs.flac",
+        KOREAN_TEXT,
+        Some("Korean"),
+        &KOREAN,
+    );
 }

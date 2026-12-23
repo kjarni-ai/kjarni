@@ -56,6 +56,37 @@
   `kjarni_live_translate` and `kjarni_live_captions`; in C++, Python, Go and
   C#, `translate` and `captions` on the live transcription. `Translator` is
   now `Clone`, sharing the loaded model.
+- **When notes start on piano or guitar, from your own weights**, in
+  `kjarni-models` for now: the onset half of Kong et al.'s high-resolution
+  piano transcription network. `NoteOnsets::onsets` gives, for a 16 kHz
+  recording, a value for each of 88 keys every 10 ms that peaks where a note
+  starts; `OnsetStream` does it live, by default 204 ms after the sound, or
+  sooner or later with `with_ahead`, and `finish` gives the frames still
+  waiting when the sound stops. All match PyTorch to 1e-4. In the
+  browser it is `WasmOnsetStream`, about 0.4 s of work per second of audio on
+  one thread of a desktop. No weights are in the registry; the
+  `note_onsets` example prints the notes in a recording with weights from a
+  file.
+- **Spanish speech** (#438). Kokoro's Spanish voices (`ef_dora`,
+  `em_alex`, `em_santa`) read Spanish text: `kjarni speak --voice ef_dora "Hola,
+  ¿cómo estás?"`, `Speaker::speak_with` with an `e…` voice, and the same in
+  the server and every binding. Kokoro's pipeline reads Spanish with
+  espeak-ng; Kjarni has its own rules for the same symbols
+  (`kjarni_models::tts::g2p::spanish`): stress from the spelling, glides and
+  diphthongs, function words, b, d and g as stops or fricatives by their
+  neighbours within and across words, and numbers, times, dates, amounts
+  and common abbreviations read as words. They give
+  Kokoro's pipeline's phonemes exactly for 195 of 200 sentences and for 97
+  of 100 held out from writing them; the rest differ in a vowel or a stress
+  espeak-ng gives a few words of its own. No dictionaries are needed, so
+  Spanish text works with phonemes-only model folders too, and
+  `pronounce`/`--lexicon` words are read in Spanish voices as well.
+- **Qwen3-ASR times its words in Korean** (#506). With word times or
+  speakers, Qwen3-ForcedAligner now times Korean transcripts. Their words run
+  between spaces, as transformers' processor splits Korean, and the times
+  match `Qwen3ASRForTokenClassification`'s on a FLEURS reading.
+  `Qwen3ForcedAligner::align_in` and `split_words_in` take the transcript's
+  language. Japanese is still untimed (#520).
 
 ## 0.9.5
 

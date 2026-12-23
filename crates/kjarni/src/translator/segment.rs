@@ -127,6 +127,22 @@ fn ends_sentence(before: &str, c: char, after: &[(usize, char)]) -> bool {
         || ABBREVIATIONS.contains(&word.to_lowercase().as_str()))
 }
 
+/// Whether `text` ends a sentence where it stops, as [`segments`] would split
+/// it when nothing but whitespace follows: for live captions, which cannot
+/// wait for the next word.
+pub(super) fn ends_with_sentence(text: &str) -> bool {
+    let text = text.trim_end();
+    let trimmed = text.trim_end_matches(is_closer);
+    let Some(c) = trimmed.chars().next_back() else {
+        return false;
+    };
+    if !is_terminator(c) {
+        return false;
+    }
+    let before = trimmed[..trimmed.len() - c.len_utf8()].trim_end_matches(is_terminator);
+    ends_sentence(before, c, &[])
+}
+
 fn is_terminator(c: char) -> bool {
     matches!(c, '.' | '!' | '?' | '…' | '。' | '！' | '？' | '｡')
 }
@@ -302,6 +318,31 @@ mod tests {
             texts("It ended in 1999. Then it began."),
             vec!["It ended in 1999.", "Then it began."]
         );
+    }
+
+    #[test]
+    fn a_sentence_end_is_known_without_what_follows() {
+        for done in [
+            "Hello there.",
+            "Really?",
+            "“Stop!”",
+            "Wait...",
+            "好。",
+            "In 1999.",
+        ] {
+            assert!(ends_with_sentence(done), "{done}");
+        }
+        for open in [
+            "Hello there",
+            "Ask Dr.",
+            "Section 3.",
+            "J.",
+            "e.g.",
+            "",
+            "  ",
+        ] {
+            assert!(!ends_with_sentence(open), "{open}");
+        }
     }
 
     #[test]

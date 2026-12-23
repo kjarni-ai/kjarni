@@ -9,6 +9,7 @@ use std::time::Duration;
 use anyhow::{Result, anyhow};
 use kjarni::capture::{Capture, CaptureOptions, Read, Source};
 use kjarni::transcriber::{LiveWord, Transcriber};
+use kjarni::translator::{TranslatedCaption, Translator, default_model};
 
 /// The rate audio is recorded at; the transcriber resamples it.
 const RATE: u32 = 24_000;
@@ -40,6 +41,18 @@ impl Input {
     }
 }
 
+/// `--translate-to` and `--translate-model`.
+pub struct Translation {
+    to: Option<String>,
+    model: Option<String>,
+}
+
+impl Translation {
+    pub fn new(to: Option<String>, model: Option<String>) -> Self {
+        Self { to, model }
+    }
+}
+
 /// Past this many seconds behind the recording, say once that the model is
 /// not keeping up.
 const LAG_WARNING_SECS: f32 = 3.0;
@@ -53,6 +66,7 @@ pub async fn run(
     gpu: bool,
     speakers: bool,
     max_speakers: Option<usize>,
+    translation: Translation,
     quiet: bool,
 ) -> Result<()> {
     let mut builder = Transcriber::builder(model).speakers(speakers);
@@ -71,6 +85,23 @@ pub async fn run(
     }
     let transcriber = builder.build().await.map_err(|e| anyhow!("{e}"))?;
 
+    let translator = match (&translation.to, language) {
+        (Some(to), Some(from)) => {
+            let model = translation
+                .model
+                .clone()
+                .unwrap_or_else(|| default_model(from, to).to_string());
+            let mut builder = Translator::builder(&model);
+            builder = if gpu { builder.gpu() } else { builder.cpu() };
+            if quiet {
+                builder = builder.quiet();
+            }
+            let translator = builder.build().await.map_err(|e| anyhow!("{e}"))?;
+            Some((translator, from.to_string(), to.clone()))
+        }
+        _ => None,
+    };
+
     let stop = Arc::new(AtomicBool::new(false));
     {
         let stop = stop.clone();
@@ -80,13 +111,27 @@ pub async fn run(
             }
         });
     }
-    tokio::task::spawn_blocking(move || listen(&transcriber, &input, &stop, quiet))
-        .await
-        .map_err(|e| anyhow!("{e}"))?
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let translation = translator
+            .as_ref()
+            .map(|(t, from, to)| t.live(from, to))
+            .transpose()?;
+        listen(&transcriber, &input, &stop, translation, &runtime, quiet)
+    })
+    .await
+    .map_err(|e| anyhow!("{e}"))?
 }
 
 /// Records and transcribes until `stop`.
-fn listen(transcriber: &Transcriber, input: &Input, stop: &AtomicBool, quiet: bool) -> Result<()> {
+fn listen(
+    transcriber: &Transcriber,
+    input: &Input,
+    stop: &AtomicBool,
+    mut translation: Option<kjarni::translator::LiveTranslation>,
+    runtime: &tokio::runtime::Handle,
+    quiet: bool,
+) -> Result<()> {
     let mut capture = Capture::open(input.options())?;
     let mut live = transcriber.live(capture.sample_rate())?;
     if !quiet {
@@ -108,7 +153,11 @@ fn listen(transcriber: &Transcriber, input: &Input, stop: &AtomicBool, quiet: bo
             Read::Nothing => continue,
             Read::Ended => break,
         };
-        out.print(&live.push(&samples)?)?;
+        let words = live.push(&samples)?;
+        out.print(&words)?;
+        if let Some(t) = &mut translation {
+            out.translations(&runtime.block_on(t.push(&words))?)?;
+        }
         let behind = capture.captured_secs() - live.duration_secs();
         if !warned && behind > LAG_WARNING_SECS {
             warned = true;
@@ -126,7 +175,13 @@ fn listen(transcriber: &Transcriber, input: &Input, stop: &AtomicBool, quiet: bo
     // Audio not yet heard is dropped, so Ctrl-C stops at once however far
     // behind the model is; the saved file has all of it.
     capture.stop()?;
-    out.print(&live.finish()?)?;
+    let words = live.finish()?;
+    out.print(&words)?;
+    if let Some(t) = &mut translation {
+        let mut captions = runtime.block_on(t.push(&words))?;
+        captions.extend(runtime.block_on(t.finish())?);
+        out.translations(&captions)?;
+    }
     out.end()
 }
 
@@ -196,6 +251,36 @@ impl Printer {
                 tentative.join(" ")
             )?;
             self.shown = true;
+        }
+        Ok(())
+    }
+
+    /// Writes each translation on a line of its own, after the words so far.
+    fn translations(&mut self, captions: &[TranslatedCaption]) -> Result<()> {
+        if captions.is_empty() {
+            return Ok(());
+        }
+        let mut stdout = std::io::stdout().lock();
+        self.write_translations(&mut stdout, captions)?;
+        stdout.flush()?;
+        Ok(())
+    }
+
+    fn write_translations(
+        &mut self,
+        out: &mut impl Write,
+        captions: &[TranslatedCaption],
+    ) -> Result<()> {
+        if self.shown {
+            write!(out, "{RESTORE_AND_CLEAR}")?;
+            self.shown = false;
+        }
+        if self.mid_line {
+            writeln!(out)?;
+            self.mid_line = false;
+        }
+        for caption in captions {
+            writeln!(out, "  → {}", caption.translation.trim())?;
         }
         Ok(())
     }
@@ -288,6 +373,44 @@ mod tests {
             "Bonjour, nous allons préparer des crêpes.\nPour cela?\nOui"
         );
         assert!(printer.mid_line);
+    }
+
+    /// A translation goes on a line of its own under the words so far,
+    /// clearing the grey words, which the next print gives again.
+    #[test]
+    fn translations_go_on_their_own_lines() {
+        let caption = |translation: &str| TranslatedCaption {
+            start: 0.0,
+            end: 0.0,
+            speaker: None,
+            text: String::new(),
+            translation: format!("{translation} "),
+            took: Duration::ZERO,
+        };
+        let mut printer = Printer {
+            tentative: true,
+            ..Printer::default()
+        };
+        let mut out = Vec::new();
+        printer.write(&mut out, &words(&["Hello."])).unwrap();
+        printer
+            .write_translations(&mut out, &[caption("Hallo.")])
+            .unwrap();
+        printer
+            .write(&mut out, &words(&["Fine", "thanks"]))
+            .unwrap();
+        printer.write(&mut out, &tentative(&["and"])).unwrap();
+        printer
+            .write_translations(&mut out, &[caption("Gut, danke"), caption("Und")])
+            .unwrap();
+        assert_eq!(
+            String::from_utf8(out).unwrap(),
+            format!(
+                "Hello.\n  → Hallo.\nFine thanks{SAVE_CURSOR}{GREY} and{RESET}\
+                 {RESTORE_AND_CLEAR}\n  → Gut, danke\n  → Und\n"
+            )
+        );
+        assert!(!printer.mid_line && !printer.shown);
     }
 
     /// With speakers, a line labelled `Speaker N:` opens where the speaker

@@ -870,6 +870,40 @@ typedef struct KjarniSyncStats {
 } KjarniSyncStats;
 
 /**
+ * A caption of a live transcription and its translation. The strings are
+ * owned by the enclosing [`KjarniTranslatedCaptions`].
+ */
+typedef struct KjarniTranslatedCaption {
+  /**
+   * When its first and last words were spoken, in seconds from the start
+   * of the session.
+   */
+  float start;
+  float end;
+  /**
+   * Who said it, as [`KjarniLiveWord::speaker`]: -1 without speakers.
+   */
+  int32_t speaker;
+  /**
+   * What was said, its final words joined by spaces.
+   */
+  char *text;
+  /**
+   * `text` in the target language.
+   */
+  char *translation;
+} KjarniTranslatedCaption;
+
+/**
+ * Translated captions, possibly none. Free with
+ * [`kjarni_translated_captions_free`].
+ */
+typedef struct KjarniTranslatedCaptions {
+  struct KjarniTranslatedCaption *captions;
+  uintptr_t len;
+} KjarniTranslatedCaptions;
+
+/**
  * A word heard. `text` is owned by the enclosing [`KjarniLiveWords`].
  */
 typedef struct KjarniLiveWord {
@@ -2554,6 +2588,47 @@ uintptr_t kjarni_indexer_dimension(const struct KjarniIndexer *indexer);
  *   been freed.
  */
 uintptr_t kjarni_indexer_chunk_size(const struct KjarniIndexer *indexer);
+
+/**
+ * Also translate the session's captions from `from` into `to` with
+ * `translator`, each once its words are final: a sentence, or a speaker's
+ * words up to a new speaker, or 60 words. Collect them with
+ * `kjarni_live_captions` after a push or finish. Words not final are not
+ * translated, so a translation never changes. The session shares the
+ * translator's model, so the translator may be freed first.
+ *
+ * # Safety
+ *
+ * - `live` and `translator` must be live handles.
+ * - `from` and `to` must be valid NUL-terminated UTF-8 strings.
+ */
+enum KjarniErrorCode kjarni_live_translate(struct KjarniLiveTranscription *live,
+                                           const struct KjarniTranslator *translator,
+                                           const char *from,
+                                           const char *to);
+
+/**
+ * The captions translated since the last call, in order. A translation that
+ * failed is the error here, once; the captions after it are not translated.
+ *
+ * # Safety
+ *
+ * - `live` must be a live handle.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_translated_captions_free` either way.
+ */
+enum KjarniErrorCode kjarni_live_captions(struct KjarniLiveTranscription *live,
+                                          struct KjarniTranslatedCaptions *out);
+
+/**
+ * Free captions from `kjarni_live_captions`, and every string in them.
+ *
+ * # Safety
+ *
+ * - `captions` must be a value written by `kjarni_live_captions`, passed here
+ *   exactly once.
+ */
+void kjarni_translated_captions_free(struct KjarniTranslatedCaptions captions);
 
 /**
  * Free the words from a push or finish, and every string in them.

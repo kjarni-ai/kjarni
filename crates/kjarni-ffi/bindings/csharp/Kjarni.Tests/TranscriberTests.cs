@@ -128,6 +128,40 @@ namespace Kjarni.Tests
         }
 
         /// <summary>
+        /// Translated captions: one per sentence, sharing the translator's model once the
+        /// translator is disposed.
+        /// </summary>
+        [SkippableFact]
+        public void LiveCaptionsComeTranslated()
+        {
+            Heavy.SkipIfSet();
+            var (samples, rate) = ReadWav(Fixtures.SpeechWav);
+            var captions = new List<TranslatedCaption>();
+            using (var live = Kyutai.Value.Live(rate))
+            {
+                using (var translator = new Translator(model: "opus-mt-en-de", quiet: true))
+                {
+                    Assert.Throws<KjarniException>(() => live.Translate(translator, "en", "xx"));
+                    live.Translate(translator, "en", "de");
+                }
+                int block = rate / 50;
+                for (int i = 0; i < samples.Length; i += block)
+                {
+                    live.Push(samples.AsSpan(i, Math.Min(block, samples.Length - i)));
+                    captions.AddRange(live.Captions());
+                }
+                live.Finish();
+                captions.AddRange(live.Captions());
+            }
+            Assert.Equal(2, captions.Count);
+            Assert.Equal(
+                "And so, my fellow Americans, ask not what your country can do for you. Ask what you can do for your country.",
+                string.Join(" ", captions.Select(c => c.Text)));
+            Assert.Contains("Land", string.Join(" ", captions.Select(c => c.Translation)));
+            Assert.All(captions, c => Assert.True(c.Speaker is null && c.Start <= c.End));
+        }
+
+        /// <summary>
         /// One voice with speakers on: every final word is speaker 0, and words wait as
         /// not final until the speaker model has heard them.
         /// </summary>

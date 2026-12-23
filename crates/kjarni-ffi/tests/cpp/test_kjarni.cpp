@@ -836,6 +836,40 @@ void test_live_transcription() {
     ok(said == text, "with speakers the final words are the same transcript");
     ok(all_first, "every final word is the one speaker's");
     ok(waiting > 0, "words wait as not final for their speaker");
+
+    // Translated captions: one per sentence, after its words, sharing the
+    // translator's model once the translator is gone.
+    auto translated = t->live(rate);
+    if (!translated) { ok(false, "a live session to translate starts"); return; }
+    {
+        auto mt = kjarni::Translator::create({.model = "opus-mt-en-de"});
+        if (!mt) { ok(false, "opus-mt-en-de loads"); return; }
+        ok(!translated->translate(*mt, "en", "xx").has_value(), "an unknown language is refused");
+        ok(translated->translate(*mt, "en", "de").has_value(), "translation starts");
+    }
+    std::vector<kjarni::TranslatedCaption> captions;
+    bool collected = true;
+    auto collect = [&] {
+        auto got = translated->captions();
+        collected = collected && got.has_value();
+        if (got) captions.insert(captions.end(), got->begin(), got->end());
+    };
+    for (std::size_t i = 0; i < samples.size(); i += block) {
+        const auto n = std::min(block, samples.size() - i);
+        (void)translated->push(std::span<const float>(samples).subspan(i, n));
+        collect();
+    }
+    (void)translated->finish();
+    collect();
+    ok(collected, "captions are collected");
+    std::string spoken, german;
+    for (const auto& c : captions) {
+        spoken += (spoken.empty() ? "" : " ") + c.text;
+        german += (german.empty() ? "" : " ") + c.translation;
+    }
+    ok(captions.size() == 2, "a caption for each sentence");
+    ok(spoken == text, "the captions are the transcript");
+    ok(german.find("Land") != std::string::npos, "the captions come in German");
 }
 
 void test_subtitles() {

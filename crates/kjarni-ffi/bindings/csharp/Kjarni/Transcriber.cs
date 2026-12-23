@@ -635,6 +635,19 @@ namespace Kjarni
     }
 
     /// <summary>
+    /// A caption of a live transcription and its translation, from
+    /// <see cref="LiveTranscription.Captions"/>: <paramref name="Text"/> is what was said,
+    /// its final words joined by spaces, and <paramref name="Translation"/> the same in the
+    /// target language. <paramref name="Start"/> and <paramref name="End"/> are when its
+    /// first and last words were spoken, in seconds from the session's start.
+    /// </summary>
+    public record TranslatedCaption(string Text, string Translation, float Start, float End)
+    {
+        /// <summary>Who said it, as <see cref="LiveWord.Speaker"/>.</summary>
+        public int? Speaker { get; init; }
+    }
+
+    /// <summary>
     /// A word heard live, and when it was spoken, in seconds from the session's start.
     /// </summary>
     public record LiveWord(string Text, float Start)
@@ -709,6 +722,57 @@ namespace Kjarni
                 Native.CheckError(Native.kjarni_live_push(_handle, ptr, (UIntPtr)samples.Length, out raw));
             }
             return Take(raw);
+        }
+
+        /// <summary>
+        /// Also translate the session's captions from <paramref name="from"/> into
+        /// <paramref name="to"/>, each once its words are final: a sentence, a speaker's words
+        /// up to a new speaker, or 60 words. Collect them with <see cref="Captions"/> after a
+        /// push or finish. The session shares the translator's model, so the translator may
+        /// be disposed first.
+        /// </summary>
+        public void Translate(Translator translator, string from, string to)
+        {
+            ThrowIfDisposed();
+            if (translator is null) throw new ArgumentNullException(nameof(translator));
+            Native.CheckError(Native.kjarni_live_translate(_handle, translator.Handle, from, to));
+            GC.KeepAlive(translator);
+        }
+
+        /// <summary>
+        /// The captions translated since the last call, in order. A translation that failed
+        /// throws here, once; the captions after it are not translated.
+        /// </summary>
+        public IReadOnlyList<TranslatedCaption> Captions()
+        {
+            ThrowIfDisposed();
+            var code = Native.kjarni_live_captions(_handle, out var raw);
+            TranslatedCaption[] captions;
+            try
+            {
+                var len = (int)raw.Len;
+                captions = new TranslatedCaption[len];
+                var size = Marshal.SizeOf<Native.KjarniTranslatedCaption>();
+                for (int i = 0; i < len; i++)
+                {
+                    var c = Marshal.PtrToStructure<Native.KjarniTranslatedCaption>(
+                        IntPtr.Add(raw.Captions, i * size));
+                    captions[i] = new TranslatedCaption(
+                        c.Text == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(c.Text) ?? "",
+                        c.Translation == IntPtr.Zero ? "" : Marshal.PtrToStringUTF8(c.Translation) ?? "",
+                        c.Start,
+                        c.End)
+                    {
+                        Speaker = c.Speaker >= 0 ? c.Speaker : null,
+                    };
+                }
+            }
+            finally
+            {
+                Native.kjarni_translated_captions_free(raw);
+            }
+            Native.CheckError(code);
+            return captions;
         }
 
         /// <summary>

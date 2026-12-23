@@ -777,6 +777,16 @@ pub enum Commands {
         #[arg(long, value_name = "N")]
         max_speakers: Option<usize>,
 
+        /// Also translate each sentence into this language once it is final,
+        /// and print the translation under it. Needs --language
+        #[arg(long, value_name = "LANG", requires = "language")]
+        translate_to: Option<String>,
+
+        /// The translation model for --translate-to. By default the one
+        /// kjarni translate picks for the pair
+        #[arg(long, value_name = "MODEL", requires = "translate_to")]
+        translate_model: Option<String>,
+
         /// Suppress progress output
         #[arg(short, long)]
         quiet: bool,
@@ -2752,6 +2762,26 @@ mod tests {
             }
             _ => panic!("Expected Listen command"),
         }
+    }
+
+    /// Translating needs the spoken language, and a translation model needs
+    /// a language to translate to.
+    #[test]
+    fn test_listen_translates_from_a_known_language() {
+        let cli = parse_args(&["listen", "-l", "en", "--translate-to", "de"]).unwrap();
+        match cli.command {
+            Commands::Listen {
+                translate_to,
+                translate_model,
+                ..
+            } => {
+                assert_eq!(translate_to.as_deref(), Some("de"));
+                assert!(translate_model.is_none());
+            }
+            _ => panic!("Expected Listen command"),
+        }
+        assert!(parse_args(&["listen", "--translate-to", "de"]).is_err());
+        assert!(parse_args(&["listen", "-l", "en", "--translate-model", "opus-mt-en-de"]).is_err());
     }
 }
 

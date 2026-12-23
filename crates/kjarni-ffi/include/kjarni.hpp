@@ -1397,9 +1397,52 @@ struct LiveWord {
     std::optional<int> speaker;
 };
 
+class Translator;
+
+/// A caption of a live transcription and its translation, from
+/// `LiveTranscription::captions`.
+struct TranslatedCaption {
+    /// When its first and last words were spoken, in seconds from the session's start.
+    float start{};
+    float end{};
+    /// Who said it, as `LiveWord::speaker`.
+    std::optional<int> speaker;
+    /// What was said, its final words joined by spaces.
+    std::string text;
+    /// `text` in the target language.
+    std::string translation;
+};
+
 /// A transcription fed audio as it is recorded, from `Transcriber::live`.
 class LiveTranscription {
 public:
+    /// Also translates the session's captions from `from` into `to`, each once
+    /// its words are final: a sentence, a speaker's words up to a new speaker,
+    /// or 60 words. Collect them with `captions` after a push or finish. The
+    /// session shares the translator's model, so the translator may go first.
+    [[nodiscard]] Result<void> translate(const Translator& translator, std::string_view from,
+                                         std::string_view to);
+
+    /// The captions translated since the last call, in order. A translation
+    /// that failed is the error here, once; the captions after it are not
+    /// translated.
+    [[nodiscard]] Result<std::vector<TranslatedCaption>> captions() {
+        detail::Owning<KjarniTranslatedCaptions, kjarni_translated_captions_free> out;
+        if (auto e = detail::check(kjarni_live_captions(handle_.get(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<TranslatedCaption> captions;
+        const auto& raw = out.raw();
+        captions.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            const auto& c = raw.captions[i];
+            captions.push_back({c.start, c.end,
+                                c.speaker >= 0 ? std::optional<int>(c.speaker) : std::nullopt,
+                                c.text ? c.text : "", c.translation ? c.translation : ""});
+        }
+        return captions;
+    }
+
     /// Adds mono samples in -1..1 at the session's sample rate, any number at a
     /// time, and returns the words they complete, possibly none.
     [[nodiscard]] Result<std::vector<LiveWord>> push(std::span<const float> samples) {
@@ -1846,6 +1889,7 @@ public:
     }
 
 private:
+    friend class LiveTranscription;
     explicit Translator(KjarniTranslator* raw) noexcept : handle_(raw) {}
 
     [[nodiscard]] Result<std::string> run(std::string_view text, const char* from, const char* to) const {
@@ -1859,6 +1903,13 @@ private:
 
     detail::Handle<KjarniTranslator, kjarni_translator_free> handle_;
 };
+
+inline Result<void> LiveTranscription::translate(const Translator& translator,
+                                                 std::string_view from, std::string_view to) {
+    const std::string f{from}, t{to};
+    return detail::check(
+        kjarni_live_translate(handle_.get(), translator.handle_.get(), f.c_str(), t.c_str()));
+}
 
 // ─── Pronouncer ──────────────────────────────────────────────────
 

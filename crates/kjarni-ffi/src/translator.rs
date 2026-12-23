@@ -49,10 +49,10 @@ pub extern "C" fn kjarni_translator_config_default() -> KjarniTranslatorConfig {
 
 /// Opaque handle to a Translator.
 pub struct KjarniTranslator {
-    inner: Translator,
+    pub(crate) inner: Translator,
 }
 
-fn error_code(e: &TranslatorError) -> KjarniErrorCode {
+pub(crate) fn error_code(e: &TranslatorError) -> KjarniErrorCode {
     match e {
         TranslatorError::UnknownModel(_) => KjarniErrorCode::ModelNotFound,
         TranslatorError::IncompatibleModel { .. }

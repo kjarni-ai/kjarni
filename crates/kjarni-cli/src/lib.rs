@@ -566,6 +566,16 @@ pub enum Commands {
         #[arg(long, value_name = "N", default_value_t = 4)]
         live_streams: usize,
 
+        /// How many /v1/audio/jobs transcriptions run at once; the rest wait
+        /// their turn in the order they were sent
+        #[arg(long, value_name = "N", default_value_t = 1)]
+        jobs: usize,
+
+        /// Minutes a finished /v1/audio/jobs result is kept before it is
+        /// deleted
+        #[arg(long, value_name = "MINUTES", default_value_t = 60)]
+        job_ttl: u64,
+
         /// Don't log requests or startup messages
         #[arg(short, long)]
         quiet: bool,
@@ -604,6 +614,10 @@ pub enum Commands {
         /// API, and each speaker's voice embedding) or rttm
         #[arg(short, long, default_value = "text")]
         format: String,
+
+        /// Run the speaker model on the GPU
+        #[arg(long)]
+        gpu: bool,
 
         /// No download progress
         #[arg(short, long)]
@@ -2569,16 +2583,20 @@ mod tests {
                 num_speakers,
                 known_voices,
                 format,
+                gpu,
                 quiet,
             } => {
                 assert_eq!(file, "meeting.wav");
                 assert_eq!(max_speakers, None);
                 assert_eq!((num_speakers, known_voices), (None, None));
                 assert_eq!(format, "text");
+                assert!(!gpu);
                 assert!(!quiet);
             }
             _ => panic!("Expected Diarize command"),
         }
+        let cli = parse_args(&["diarize", "meeting.wav", "--gpu"]).unwrap();
+        assert!(matches!(cli.command, Commands::Diarize { gpu: true, .. }));
         let cli = parse_args(&[
             "diarize",
             "meeting.wav",

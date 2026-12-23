@@ -30,7 +30,7 @@ const ELSEWHERE: [(&str, &str); 4] = [
     ),
     (
         "nemotron-diarization",
-        "crates/kjarni-models/tests/nemotron_diarization.rs, against transformers, on the CPU (it has no GPU path)",
+        "crates/kjarni-models/tests/nemotron_diarization.rs, against transformers, on the CPU and the GPU",
     ),
     (
         "parakeet-tdt-0.6b-v3",

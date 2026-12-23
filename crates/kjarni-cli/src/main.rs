@@ -261,6 +261,8 @@ async fn main() -> Result<()> {
             gpu,
             placement,
             live_streams,
+            jobs,
+            job_ttl,
             quiet,
         } => {
             use commands::serve::{Defaults, Endpoint, ServeOptions};
@@ -311,6 +313,8 @@ async fn main() -> Result<()> {
                 placement,
                 prefix_cache,
                 live_streams,
+                jobs,
+                job_ttl_minutes: job_ttl,
                 quiet,
             })
             .await
@@ -321,6 +325,7 @@ async fn main() -> Result<()> {
             num_speakers,
             known_voices,
             format,
+            gpu,
             quiet,
         } => {
             commands::diarize::run(
@@ -329,6 +334,7 @@ async fn main() -> Result<()> {
                 num_speakers,
                 known_voices.as_deref(),
                 &format,
+                gpu,
                 quiet,
             )
             .await

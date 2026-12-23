@@ -83,12 +83,26 @@ impl Diarization {
 }
 
 /// Builds a [`Diarizer`].
-#[derive(Debug, Clone, Default)]
+#[derive(Clone, Default)]
 pub struct DiarizerBuilder {
     max_speakers: Option<usize>,
     num_speakers: Option<usize>,
     known_voices: Vec<KnownVoice>,
     quiet: bool,
+    gpu: bool,
+    context: Option<std::sync::Arc<kjarni_transformers::WgpuContext>>,
+}
+
+impl std::fmt::Debug for DiarizerBuilder {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("DiarizerBuilder")
+            .field("max_speakers", &self.max_speakers)
+            .field("num_speakers", &self.num_speakers)
+            .field("known_voices", &self.known_voices)
+            .field("quiet", &self.quiet)
+            .field("gpu", &(self.gpu || self.context.is_some()))
+            .finish()
+    }
 }
 
 impl DiarizerBuilder {
@@ -125,6 +139,19 @@ impl DiarizerBuilder {
         self
     }
 
+    /// Runs Nemotron's transformer on the GPU, with the same speaker
+    /// probabilities as on the CPU. The voice model stays on the CPU.
+    pub fn gpu(mut self) -> Self {
+        self.gpu = true;
+        self
+    }
+
+    /// Runs on the GPU of an existing context, shared with other models.
+    pub fn with_context(mut self, ctx: std::sync::Arc<kjarni_transformers::WgpuContext>) -> Self {
+        self.context = Some(ctx);
+        self
+    }
+
     /// Loads the model, downloading it on first use.
     pub async fn build(self) -> TranscriberResult<Diarizer> {
         if self.max_speakers == Some(0) {
@@ -138,7 +165,16 @@ impl DiarizerBuilder {
             self.num_speakers,
         )?;
         crate::transcriber::validation::validate_known_voices(&self.known_voices)?;
-        let mut diarizer = Diarizer::load(self.quiet).await?;
+        let context = match self.context {
+            Some(ctx) => Some(ctx),
+            None if self.gpu => Some(
+                kjarni_transformers::WgpuContext::new()
+                    .await
+                    .map_err(|_| TranscriberError::GpuUnavailable)?,
+            ),
+            None => None,
+        };
+        let mut diarizer = Diarizer::load_on(self.quiet, context).await?;
         diarizer.max_speakers = self.max_speakers;
         diarizer.num_speakers = self.num_speakers;
         diarizer.known_voices = std::sync::Arc::new(self.known_voices);

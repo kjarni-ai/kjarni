@@ -47,6 +47,12 @@
   `kjarni_live_translate` and `kjarni_live_captions`; in C++, Python, Go and
   C#, `translate` and `captions` on the live transcription. `Translator` is
   now `Clone`, sharing the loaded model.
+- **Qwen3-ASR times its words in Korean** (#506). With word times or
+  speakers, Qwen3-ForcedAligner now times Korean transcripts. Their words run
+  between spaces, as transformers' processor splits Korean, and the times
+  match `Qwen3ASRForTokenClassification`'s on a FLEURS reading.
+  `Qwen3ForcedAligner::align_in` and `split_words_in` take the transcript's
+  language. Japanese is still untimed (#520).
 
 ## 0.9.5
 

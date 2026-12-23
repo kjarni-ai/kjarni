@@ -71,6 +71,7 @@ async fn speaker_probabilities_match_transformers() {
 }
 
 #[tokio::test]
+#[ignore = "needs a GPU"]
 async fn speaker_probabilities_match_transformers_on_the_gpu() {
     let gpu = gpu_model().await;
     check_probabilities(gpu);
@@ -231,6 +232,7 @@ async fn streamed_probabilities_match_transformers_streaming() {
 }
 
 #[tokio::test]
+#[ignore = "needs a GPU"]
 async fn streamed_probabilities_match_transformers_streaming_on_the_gpu() {
     let model = gpu_model().await;
     let audio = samples("two_speakers.flac");

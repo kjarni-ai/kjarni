@@ -246,7 +246,7 @@ class Segment(NamedTuple):
     text: str
     #: Who said it, numbered from 0 in the order speakers are first heard, with
     #: ``speakers=True``; otherwise None. Subtitles label a segment with a
-    #: speaker as ``Speaker 1``, numbered from 1.
+    #: speaker as ``Speaker 1``, numbered from 1, or by its voice's name.
     speaker: Optional[int] = None
     #: Its words, with ``word_timestamps=True`` or ``speakers=True``.
     words: Sequence[Word] = ()
@@ -288,14 +288,18 @@ class Transcript(NamedTuple):
     def to_srt(self) -> str:
         """Format this transcript as SubRip (.srt) subtitle text.
 
-        Without segments, the whole text is one cue from 0 to the duration.
+        Without segments, the whole text is one cue from 0 to the duration. A
+        speaker whose voice has a name, from ``known_voices``, is labelled with
+        it ("Host: "); the others "Speaker 1: ".
         """
         return _format_transcript(self, _lib.kjarni_transcription_srt)
 
     def to_vtt(self) -> str:
         """Format this transcript as WebVTT (.vtt) subtitle text.
 
-        Without segments, the whole text is one cue from 0 to the duration.
+        Without segments, the whole text is one cue from 0 to the duration. A
+        speaker whose voice has a name, from ``known_voices``, has it in the
+        voice span ("<v Host>"); the others "<v Speaker 1>".
         """
         return _format_transcript(self, _lib.kjarni_transcription_vtt)
 
@@ -347,12 +351,20 @@ def _format_transcript(transcript: "Transcript", c_fn) -> str:
     seg_list = list(transcript.segments)
     c_segments, _keep = _c_segments(seg_list)
     text = (transcript.text or "").encode("utf-8")
+    # Speakers' names, for the labels; the embeddings are not needed.
+    named = [v for v in transcript.voices if v.name]
+    c_voices = (KjarniSpeakerVoice * len(named))(
+        *(KjarniSpeakerVoice(speaker=v.speaker, speech_secs=v.speech_secs,
+                             name=v.name.encode("utf-8")) for v in named)
+    )
     c_transcript = KjarniTranscription(
         text=text,
         language=None,
         duration_secs=transcript.duration_secs,
         segments=c_segments if seg_list else None,
         len=len(seg_list),
+        voices=c_voices if named else None,
+        voices_len=len(named),
     )
     out = c_void_p()
     check_error(c_fn(byref(c_transcript), byref(out)))
@@ -390,7 +402,8 @@ class Transcriber:
 
         Args:
             model: e.g. "whisper-small" (the default), "whisper-large-v3-turbo",
-                "whisper-large-v3", "kyutai-stt-1b-en-fr" or "qwen3-asr-0.6b"
+                "whisper-large-v3", "kyutai-stt-1b-en-fr", "qwen3-asr-0.6b" or
+                "parakeet-tdt-0.6b-v3"
             language: ISO code such as "en" or "is"; None detects it from the audio
             translate: Translate the speech into English instead of transcribing it
             device: "cpu" or "gpu"

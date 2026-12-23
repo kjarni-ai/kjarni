@@ -4,6 +4,7 @@ use std::sync::Arc;
 use futures::Stream;
 
 use kjarni_models::models::kyutai_stt::{KyutaiWord, mimi::SAMPLE_RATE as KYUTAI_SAMPLE_RATE};
+use kjarni_models::models::parakeet::{LANGUAGES as PARAKEET_LANGUAGES, Parakeet, TimedWord};
 use kjarni_models::models::qwen3_asr::{
     AsrOptions, LANGUAGES, Qwen3AsrModel, Qwen3ForcedAligner, language_name, split_at_pauses,
 };
@@ -51,6 +52,109 @@ fn qwen_pieces(samples: &[f32], timestamps: bool) -> Vec<std::ops::Range<usize>>
     split_at_pauses(samples, piece * rate, search * rate)
 }
 
+/// Parakeet hears a long recording in pieces of about this many seconds,
+/// each cut at the quietest point of its last `PARAKEET_SEARCH_SECS`. Its
+/// attention spans the whole piece, so memory grows with the square of it.
+const PARAKEET_PIECE_SECS: usize = 120;
+const PARAKEET_SEARCH_SECS: usize = 10;
+/// A timed Parakeet segment ends at a sentence's end or after this many
+/// words.
+const PARAKEET_SEGMENT_WORDS: usize = 24;
+
+/// The pieces Parakeet hears a recording in.
+fn parakeet_pieces(samples: &[f32]) -> Vec<std::ops::Range<usize>> {
+    let rate = WHISPER_SAMPLE_RATE as usize;
+    split_at_pauses(
+        samples,
+        PARAKEET_PIECE_SECS * rate,
+        PARAKEET_SEARCH_SECS * rate,
+    )
+}
+
+/// The timed words Parakeet hears in `samples[piece]`, in seconds from the
+/// start of `samples`.
+fn parakeet_words(
+    model: &Parakeet,
+    samples: &[f32],
+    piece: std::ops::Range<usize>,
+) -> TranscriberResult<Vec<TimedWord>> {
+    let offset = piece.start as f32 / WHISPER_SAMPLE_RATE as f32;
+    let failed = TranscriberError::TranscriptionFailed;
+    let decoding = model.transcribe(&samples[piece]).map_err(failed)?;
+    Ok(model
+        .words(&decoding.tokens)
+        .map_err(failed)?
+        .into_iter()
+        .map(|w| TimedWord {
+            start: w.start + offset,
+            end: w.end + offset,
+            ..w
+        })
+        .collect())
+}
+
+/// Segments of Parakeet's words: a sentence each, or at most
+/// `PARAKEET_SEGMENT_WORDS` words, from the start of the first to the end of
+/// the last.
+pub(super) fn parakeet_segments(
+    words: &[TimedWord],
+    timed_words: bool,
+) -> Vec<TranscriptionSegment> {
+    let mut segments = Vec::new();
+    let mut start = 0;
+    for i in 0..words.len() {
+        let sentence_end = words[i].text.ends_with(['.', '?', '!']);
+        if !(sentence_end || i + 1 - start == PARAKEET_SEGMENT_WORDS || i + 1 == words.len()) {
+            continue;
+        }
+        let group = &words[start..=i];
+        segments.push(TranscriptionSegment {
+            start: group[0].start,
+            end: group[group.len() - 1].end.max(group[0].start),
+            text: group
+                .iter()
+                .map(|w| w.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" "),
+            words: if timed_words {
+                group
+                    .iter()
+                    .enumerate()
+                    .map(|(k, w)| TranscriptionWord {
+                        // Joined to the word before by a space, as in the text.
+                        text: if k == 0 {
+                            w.text.clone()
+                        } else {
+                            format!(" {}", w.text)
+                        },
+                        start: w.start,
+                        end: w.end,
+                        speaker: None,
+                        probability: None,
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            speaker: None,
+        });
+        start = i + 1;
+    }
+    segments
+}
+
+/// Kyutai and Parakeet take no prompt.
+pub(crate) fn check_prompt(kind: ModelKind) -> TranscriberResult<()> {
+    let name = match kind {
+        ModelKind::Kyutai => "Kyutai",
+        ModelKind::Parakeet => "Parakeet",
+        ModelKind::Whisper | ModelKind::Qwen3Asr => return Ok(()),
+    };
+    Err(TranscriberError::InvalidConfig(format!(
+        "{name} takes no prompt; use a Whisper or Qwen3-ASR model to give one"
+    )))
+}
+
 /// Kyutai's word stream is fed this much audio at a time when streaming.
 const KYUTAI_FEED_SECS: f32 = 0.5;
 /// A timed Kyutai segment ends at a sentence's end or after this many words.
@@ -65,6 +169,7 @@ pub(crate) enum Engine {
     Qwen3Asr(Arc<Qwen3AsrModel>),
     /// A model shared by streams, one per job, stepped together.
     Kyutai(Arc<KyutaiEngine>),
+    Parakeet(Arc<Parakeet>),
 }
 
 /// Which family a speech model is.
@@ -73,6 +178,7 @@ pub(crate) enum ModelKind {
     Whisper,
     Qwen3Asr,
     Kyutai,
+    Parakeet,
 }
 
 impl Engine {
@@ -88,6 +194,7 @@ impl Engine {
             Engine::Whisper(_) => ModelKind::Whisper,
             Engine::Qwen3Asr(_) => ModelKind::Qwen3Asr,
             Engine::Kyutai(_) => ModelKind::Kyutai,
+            Engine::Parakeet(_) => ModelKind::Parakeet,
         }
     }
 
@@ -128,6 +235,26 @@ pub(crate) fn check_kyutai(
     }
 }
 
+/// Parakeet transcribes its 25 languages and hears which one is spoken: a
+/// language it knows is taken as the transcript's, one it does not is
+/// refused.
+fn check_parakeet(language: Option<&str>, task: Task) -> TranscriberResult<()> {
+    if task == Task::Translate {
+        return Err(TranscriberError::InvalidConfig(
+            "Parakeet transcribes but does not translate; use a Whisper model to translate".into(),
+        ));
+    }
+    match language {
+        Some(l) if !PARAKEET_LANGUAGES.contains(&l) => {
+            Err(TranscriberError::InvalidConfig(format!(
+                "Parakeet does not know the language '{l}'; it knows {}",
+                PARAKEET_LANGUAGES.join(", ")
+            )))
+        }
+        _ => Ok(()),
+    }
+}
+
 /// Refuses settings the model cannot honour, rather than quietly ignoring
 /// them. Whisper takes them all.
 pub(crate) fn check_settings(
@@ -140,6 +267,7 @@ pub(crate) fn check_settings(
         // Which languages a Kyutai model hears is in its files, so it is
         // checked once the model is loaded, by `check_kyutai`.
         ModelKind::Kyutai => return Ok(()),
+        ModelKind::Parakeet => return check_parakeet(language, task),
         ModelKind::Qwen3Asr => {}
     }
     if task == Task::Translate {
@@ -348,10 +476,8 @@ impl Transcriber {
     /// as [`TranscriberBuilder::prompt`] takes it; `None` or blank for none.
     pub fn with_prompt(mut self, prompt: Option<&str>) -> TranscriberResult<Self> {
         let prompt = prompt.map(str::trim).filter(|p| !p.is_empty());
-        if prompt.is_some() && self.model.kind() == ModelKind::Kyutai {
-            return Err(TranscriberError::InvalidConfig(
-                "Kyutai takes no prompt; use a Whisper or Qwen3-ASR model to give one".into(),
-            ));
+        if prompt.is_some() {
+            check_prompt(self.model.kind())?;
         }
         self.prompt = prompt.map(str::to_string);
         Ok(self)
@@ -388,6 +514,7 @@ impl Transcriber {
                     ..Default::default()
                 },
             },
+            Engine::Parakeet(m) => windowed::Ear::Parakeet { model: m.clone() },
         };
         LiveTranscription::start_windowed(ear, sample_rate)
     }
@@ -494,6 +621,55 @@ impl Transcriber {
         })
     }
 
+    /// Transcribes with Parakeet: each piece of a long recording on its own,
+    /// every word timed by the frames its tokens were emitted at.
+    fn transcribe_parakeet(
+        &self,
+        model: &Parakeet,
+        samples: &[f32],
+        duration_secs: f32,
+        control: &TranscribeControl,
+    ) -> TranscriberResult<TranscriptionResult> {
+        let pieces = parakeet_pieces(samples);
+        let mut words = Vec::new();
+        for (i, piece) in pieces.iter().enumerate() {
+            self.report(
+                control,
+                TranscriptionStage::Decoding,
+                i,
+                pieces.len(),
+                Some(&format!("Piece {}/{}", i + 1, pieces.len())),
+            )?;
+            words.extend(parakeet_words(model, samples, piece.clone())?);
+        }
+        self.report(control, TranscriptionStage::Stitching, 0, 0, None)?;
+        let text = words
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join(" ");
+        let segments = if self.timestamps {
+            parakeet_segments(&words, self.word_timestamps)
+        } else if text.is_empty() {
+            Vec::new()
+        } else {
+            vec![TranscriptionSegment {
+                start: 0.0,
+                end: duration_secs,
+                text: text.clone(),
+                ..Default::default()
+            }]
+        };
+        Ok(TranscriptionResult {
+            text,
+            segments,
+            // Parakeet does not say which language it heard.
+            language: self.language.clone().unwrap_or_else(|| "und".to_string()),
+            duration_secs,
+            voices: Vec::new(),
+        })
+    }
+
     /// Transcribe raw audio samples.
     pub fn transcribe_audio(
         &self,
@@ -577,6 +753,9 @@ impl Transcriber {
             }
             Engine::Kyutai(m) => {
                 return self.transcribe_kyutai(m, samples, duration_secs, control);
+            }
+            Engine::Parakeet(m) => {
+                return self.transcribe_parakeet(m, samples, duration_secs, control);
             }
         };
         let config = WhisperTranscriberConfig {
@@ -829,6 +1008,42 @@ impl Transcriber {
                 let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
                 return Ok(Box::pin(stream));
             }
+            Engine::Parakeet(m) => {
+                let model = m.clone();
+                let panic_tx = tx.clone();
+                let job = tokio::task::spawn_blocking(move || {
+                    let mut first = true;
+                    for piece in parakeet_pieces(&samples) {
+                        let words = match parakeet_words(&model, &samples, piece) {
+                            Ok(w) => w,
+                            Err(e) => {
+                                let _ = tx.blocking_send(Err(e));
+                                return;
+                            }
+                        };
+                        for word in words {
+                            let text = if first {
+                                word.text
+                            } else {
+                                format!(" {}", word.text)
+                            };
+                            first = false;
+                            // Parakeet's words are passed on whole; ids are not.
+                            let token = TranscribedToken {
+                                text,
+                                id: 0,
+                                is_special: false,
+                            };
+                            if tx.blocking_send(Ok(token)).is_err() {
+                                return;
+                            }
+                        }
+                    }
+                });
+                tokio::spawn(report_panic(job, panic_tx));
+                let stream = tokio_stream::wrappers::ReceiverStream::new(rx);
+                return Ok(Box::pin(stream));
+            }
             Engine::Qwen3Asr(m) => {
                 let model = m.clone();
                 let options = AsrOptions {
@@ -871,7 +1086,13 @@ impl Transcriber {
                 return Ok(Box::pin(stream));
             }
         };
-        let mut config = self.build_config();
+        // Decoded with timestamps either way, as `transcribe_samples` decodes:
+        // they find speech after a window ends early and keep text Whisper
+        // invents in a window's padding out of the stream.
+        let mut config = WhisperTranscriberConfig {
+            timestamps: true,
+            ..self.build_config()
+        };
         let mel_config = model.expected_mel_config();
 
         let panic_tx = tx.clone();

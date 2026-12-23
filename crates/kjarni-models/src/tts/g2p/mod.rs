@@ -478,6 +478,27 @@ impl EnglishG2p {
     /// pass a fallback that only notes the words it is asked for, to learn
     /// whether a model for them is worth downloading.
     pub fn phonemize_with(&self, text: &str, fallback: Option<&dyn Fallback>) -> Result<String> {
+        Ok(self
+            .tokens_with(text, fallback)?
+            .iter()
+            .map(|t| format!("{}{}", t.phonemes, t.whitespace))
+            .collect())
+    }
+
+    /// The tokens of `text` with the phonemes each is read as, in order:
+    /// [`Self::phonemize`]'s phonemes are each token's phonemes followed by
+    /// its whitespace. A word nothing can read has no phonemes.
+    pub fn tokens(&self, text: &str) -> Result<Vec<PhonemeToken>> {
+        self.tokens_with(text, self.fallback.as_deref())
+    }
+
+    /// [`Self::tokens`] with `fallback` in place of the one given at
+    /// construction, as [`Self::phonemize_with`].
+    pub fn tokens_with(
+        &self,
+        text: &str,
+        fallback: Option<&dyn Fallback>,
+    ) -> Result<Vec<PhonemeToken>> {
         let fall_back = |word: &str| match fallback {
             Some(f) => f.phonemes(word),
             None => Ok(None),
@@ -560,22 +581,37 @@ impl EnglishG2p {
                 }
             }
         }
-        let mut out = String::new();
-        for word in words {
-            let tk = match word {
-                Word::One(t) => t,
-                Word::Pieces(g) => merge(&g, Some("")),
-            };
-            let ps = tk
-                .phonemes
-                .unwrap_or_default()
-                .replace('ɾ', "T")
-                .replace('ʔ', "t");
-            out.push_str(&ps);
-            out.push_str(&tk.whitespace);
-        }
-        Ok(out)
+        Ok(words
+            .into_iter()
+            .map(|word| {
+                let tk = match word {
+                    Word::One(t) => t,
+                    Word::Pieces(g) => merge(&g, Some("")),
+                };
+                PhonemeToken {
+                    phonemes: tk
+                        .phonemes
+                        .unwrap_or_default()
+                        .replace('ɾ', "T")
+                        .replace('ʔ', "t"),
+                    text: tk.text,
+                    whitespace: tk.whitespace,
+                }
+            })
+            .collect())
     }
+}
+
+/// A token of text and how Kokoro reads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhonemeToken {
+    /// The text, as the G2P split it: a word, a number spelled out, or
+    /// punctuation.
+    pub text: String,
+    /// The phonemes it is read as; empty for a word nothing could read.
+    pub phonemes: String,
+    /// What follows it: a space, or nothing.
+    pub whitespace: String,
 }
 
 /// Where Kokoro's English dictionaries are beside its weights: the file

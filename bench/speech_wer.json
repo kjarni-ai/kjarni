@@ -1,0 +1,348 @@
+{
+ "languages": {
+  "cs_cz": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2526.18,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 99.31998372077942,
+    "wer": 0.14543552184148575
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2526.18,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 252.8513526916504,
+    "wer": 0.47318859534397073
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2526.18,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 484.1370093822479,
+    "wer": 0.14465079780277268
+   },
+   "whisper-small": {
+    "audio_secs": 2526.18,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 245.9038531780243,
+    "wer": 0.44153805911587757
+   }
+  },
+  "da_dk": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2305.5,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 91.17863440513611,
+    "wer": 0.20094451003541913
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2305.5,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 201.93942856788635,
+    "wer": 0.39268004722550176
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2305.5,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 446.5671865940094,
+    "wer": 0.1511216056670602
+   },
+   "whisper-small": {
+    "audio_secs": 2305.5,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 212.43133187294006,
+    "wer": 0.38701298701298703
+   }
+  },
+  "de_de": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2696.1,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 107.088045835495,
+    "wer": 0.07614446744881527
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2696.1,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 203.71493649482727,
+    "wer": 0.08971704623878538
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2696.1,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 446.8415403366089,
+    "wer": 0.06924315619967794
+   },
+   "whisper-small": {
+    "audio_secs": 2696.1,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 201.07320880889893,
+    "wer": 0.1308948700253048
+   }
+  },
+  "en_us": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2067.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 81.99351167678833,
+    "wer": 0.06368292139835226
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2067.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 157.96721529960632,
+    "wer": 0.057670897350256066
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2067.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 441.4051172733307,
+    "wer": 0.06301491872634157
+   },
+   "whisper-small": {
+    "audio_secs": 2067.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 175.32442235946655,
+    "wer": 0.09886439545758183
+   }
+  },
+  "es_419": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2514.66,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 98.00317907333374,
+    "wer": 0.05235103750237959
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2514.66,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 194.86615419387817,
+    "wer": 0.06358271463925376
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2514.66,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 433.7842490673065,
+    "wer": 0.04664001522939273
+   },
+   "whisper-small": {
+    "audio_secs": 2514.66,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 192.61669635772705,
+    "wer": 0.07424328954882924
+   }
+  },
+  "fi_fi": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2706.961,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 105.6565375328064,
+    "wer": 0.15451174289245984
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2706.961,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 235.986590385437,
+    "wer": 0.507416563658838
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2706.961,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 479.48703241348267,
+    "wer": 0.1084672435105068
+   },
+   "whisper-small": {
+    "audio_secs": 2706.961,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 231.20060801506042,
+    "wer": 0.29758961681087764
+   }
+  },
+  "fr_fr": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2090.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 83.81210851669312,
+    "wer": 0.06912789602561688
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2090.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 190.1348774433136,
+    "wer": 0.09681672631380675
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2090.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 463.0123333930969,
+    "wer": 0.0723300056507817
+   },
+   "whisper-small": {
+    "audio_secs": 2090.82,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 211.99226784706116,
+    "wer": 0.15822188736108495
+   }
+  },
+  "is_is": {
+   "whisper-large-v3-turbo": {
+    "audio_secs": 632.52,
+    "clips": 45,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 109.22983884811401,
+    "wer": 0.229607250755287
+   },
+   "whisper-small": {
+    "audio_secs": 632.52,
+    "clips": 45,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 65.96382713317871,
+    "wer": 0.7925478348439073
+   }
+  },
+  "nb_no": {
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2547.84,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 440.0784635543823,
+    "wer": 0.10583768391077361
+   },
+   "whisper-small": {
+    "audio_secs": 2547.84,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 202.49168944358826,
+    "wer": 0.2686283815851922
+   }
+  },
+  "sv_se": {
+   "parakeet-tdt-0.6b-v3": {
+    "audio_secs": 2265.6,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "CPU",
+    "kjarni": "0.9.4",
+    "secs": 89.20859146118164,
+    "wer": 0.1765868115584095
+   },
+   "qwen3-asr-0.6b": {
+    "audio_secs": 2265.6,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 196.70673871040344,
+    "wer": 0.3665102494443072
+   },
+   "whisper-large-v3-turbo": {
+    "audio_secs": 2265.6,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 440.5522952079773,
+    "wer": 0.11015065448258829
+   },
+   "whisper-small": {
+    "audio_secs": 2265.6,
+    "clips": 200,
+    "date": "2026-12-22",
+    "device": "GPU",
+    "kjarni": "0.9.4",
+    "secs": 189.96154356002808,
+    "wer": 0.25463077303037784
+   }
+  }
+ }
+}

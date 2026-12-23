@@ -56,7 +56,7 @@ kjarni speak "Hello from Kjarni." -o hello.wav
 kjarni speak --voice bm_george "Say [Kjarni](/kjˈɑɹni/) the way I want it said."   # plays aloud
 ```
 
-American and British voices. Words can be given their pronunciation inline, or from a file with `--lexicon`.
+American and British voices. Words can be given their pronunciation inline, or from a file with `--lexicon`. `-o` writes WAV, FLAC, Opus or MP3, by the file's extension.
 
 ### 4. Find photos by describing them
 
@@ -163,7 +163,7 @@ Every native binding goes through the same C ABI, so the same input gives the sa
 
 | Capability | Models | Rust · C# · Go · Python · C++ · CLI | Browser |
 | --- | --- | :-: | :-: |
-| **Speech to text**, with word times, SRT/VTT subtitles, and live from the microphone or what the computer plays | Whisper (small to large-v3-turbo), Qwen3-ASR, Kyutai STT | ✓ | ✓ Whisper |
+| **Speech to text**, with word times, SRT/VTT subtitles, and live from the microphone or what the computer plays | Whisper (small to large-v3-turbo), Qwen3-ASR, Kyutai STT, Parakeet TDT | ✓ | ✓ Whisper |
 | **Who spoke when** (speaker diarization), with a transcript, live, or on its own | Nemotron 3 Diarization | ✓ | |
 | **When anyone is speaking** (voice activity detection), in a file or a stream, and to keep noise out of live transcription | Silero VAD | ✓ | |
 | **Text to speech**, American and British voices, your own pronunciations | Kokoro-82M | ✓ | ✓ |
@@ -173,7 +173,7 @@ Every native binding goes through the same C ABI, so the same input gives the sa
 | **Reranking** | MS MARCO cross-encoder | ✓ | ✓ |
 | **Classification**: sentiment, emotion, toxicity, zero-shot labels | BERT, RoBERTa, DistilBERT families | ✓ | ✓ fixed labels |
 | **Named entities** | DistilBERT-NER | ✓ (not C++) | |
-| **Translation** | Marian (opus-mt), T5 | ✓ | |
+| **Translation** | Marian (opus-mt), T5, MADLAD-400 (about 400 languages) | ✓ | |
 | **Summarization** | BART, DistilBART | ✓ | |
 | **Chat and generation**, streaming, tool calls, JSON schema | Llama 3.x, Qwen 2.5, Qwen 3.5, Mistral, Phi-3.5, DeepSeek-R1 distill, GGUF Q4_K/Q6_K/Q8_0 | ✓ | ✓ |
 | **Image search by description** | CLIP | ✓ | |
@@ -201,7 +201,7 @@ Kjarni does not wrap ONNX Runtime, LibTorch or llama.cpp, and it is not a fork o
 - **CPU:** hand-tuned SIMD kernels (AVX2/FMA on x86, NEON on ARM), a BF16 path, and quantised matrix kernels for GGUF's Q4_K, Q6_K and Q8_0.
 - **GPU:** its own WGSL compute shaders on WebGPU: Vulkan, DX12 and Metal, on NVIDIA, AMD, Intel and Apple, with no CUDA to install. The same shaders run in the browser.
 - **Browser:** the engine compiles to WebAssembly (SIMD on the CPU, WebGPU where there is one).
-- **Models:** each architecture's code is its own (BERT, T5, BART, Marian, Whisper, Qwen3-ASR, Kyutai, Kokoro, Nemotron diarization, Llama, Qwen, Mistral, Phi, CLIP), with its own tokenizers, audio front ends and samplers.
+- **Models:** each architecture's code is its own (BERT, T5, BART, Marian, Whisper, Qwen3-ASR, Kyutai, Parakeet, Kokoro, Nemotron diarization, Llama, Qwen, Mistral, Phi, CLIP), with its own tokenizers, audio front ends and samplers.
 - **Files:** safetensors and GGUF, read memory-mapped from disk. One shared library that needs only the system C libraries.
 
 ## Speed and size
@@ -214,7 +214,7 @@ The main advantage is overhead: Kjarni installs in 28 MB, starts in a tenth of a
 | Start to first embedding | **91 ms** | 2.8 s | |
 | Whisper small, CPU | 10.7× real time | 10.6× (openai-whisper) | |
 
-Measured on one Linux machine (i7-13700, RTX A2000). Every number, chart and method: [bench/BENCHMARKS.md](bench/BENCHMARKS.md).
+Measured on one Linux machine (i7-13700, RTX A2000). Every number, chart and method: [bench/BENCHMARKS.md](bench/BENCHMARKS.md). Speech accuracy for each model in ten languages: [bench/SPEECH_WER.md](bench/SPEECH_WER.md).
 
 ## Documentation
 

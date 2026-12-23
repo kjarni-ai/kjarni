@@ -112,6 +112,7 @@ files every value came from, so the test runs on exactly those files.
 | Golden files | Written by | Read by |
 |---|---|---|
 | `tests/golden/{pytorch,marian,tokenizers,spm,templates,ner,whisper,seq2seq,chat}.json` | `python scripts/references/make.py` (one script per file in `scripts/references/`) | tests via `tests/support/golden.rs` |
+| `tests/golden/parakeet.json` | `python scripts/references/parakeet.py`, on its own: Parakeet needs transformers 5.6 or later | `crates/kjarni-models/tests/parakeet.rs`, `crates/kjarni/tests/parakeet_transcriber.rs` |
 | `tests/golden/kjq.json` | by hand: the published `.kjq` files, pinned by commit | `.kjq` tests, the browser tests (`tests/browser/models.mjs`) |
 | `crates/kjarni/tests/parity/decoder-*.json`, `gguf-*.json`, the encoder and seq2seq files | `crates/kjarni/tests/parity/make.py`, `decoders.py`, `llamacpp.py`, `speech.py` | `registry_decoder_parity.rs` and the other `crates/kjarni/tests/*parity*.rs` |
 | `bench/*.json` | `bench/qwen_logits.py`, `bench/qwen_f32_parity.py`, `bench/encoder_parity.py`, `bench/head_parity.py` | the Qwen and encoder parity tests in `kjarni-models` |

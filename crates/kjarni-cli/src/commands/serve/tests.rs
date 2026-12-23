@@ -978,7 +978,7 @@ mod http {
         let (status, body) = post(
             app(),
             "/v1/audio/speech",
-            json!({ "input": "Hello", "response_format": "mp3" }),
+            json!({ "input": "Hello", "response_format": "aac" }),
         )
         .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");

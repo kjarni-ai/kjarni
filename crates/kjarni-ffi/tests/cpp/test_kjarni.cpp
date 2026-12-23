@@ -995,6 +995,24 @@ void test_subtitles() {
     auto timed_srt = kjarni::to_srt(timed);
     ok(timed_srt && *timed_srt == "1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n",
        "a Transcript with segments uses them, not its text");
+
+    kjarni::Segment host_seg{0.f, 1.f, " Ask not."};
+    host_seg.speaker = 0;
+    kjarni::Segment guest_seg{1.f, 2.f, " Four score."};
+    guest_seg.speaker = 1;
+    kjarni::Transcript named{"", "en", 2.f, {host_seg, guest_seg}};
+    named.voices.push_back(kjarni::SpeakerVoice{0, {}, 1.f, "Host"});
+    named.voices.push_back(kjarni::SpeakerVoice{1, {}, 1.f, std::nullopt});
+    auto named_srt = kjarni::to_srt(named);
+    ok(named_srt && *named_srt ==
+           "1\n00:00:00,000 --> 00:00:01,000\nHost: Ask not.\n\n"
+           "2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n",
+       "a Transcript's SRT names a speaker by their known voice");
+    auto named_vtt = kjarni::to_vtt(named);
+    ok(named_vtt && *named_vtt ==
+           "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Host>Ask not.\n\n"
+           "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n",
+       "a Transcript's VTT puts a known voice's name in the voice span");
 }
 
 // ─── Summarizer and translator ───────────────────────────────────

@@ -40,8 +40,10 @@ const RERANK_MODEL: &str = "minilm-l6-v2-cross-encoder";
 const TRANSCRIBE_MODEL: &str = media::TRANSCRIBE_MODEL;
 const CLASSIFY_MODEL: &str = "distilbert-sentiment";
 const NER_MODEL: &str = "distilbert-ner";
+/// distilbert-ner loses recall late in a passage, well before its 512-token limit.
+const NER_CHUNK_TOKEN_LIMIT: usize = 256;
 /// How many text chunks one `recognize_batch` call takes. A long PDF can
-/// produce hundreds of 512-token rows; sending them together would need
+/// produce hundreds of rows; sending them together would need
 /// gigabytes for attention alone.
 const NER_INFER_BATCH: usize = 32;
 const SUMMARIZE_MODEL: &str = "distilbart-cnn";
@@ -494,7 +496,10 @@ impl Server {
         let recognizer = &self.recognizers[&model];
 
         // Room for special tokens and for a part tokenized alone coming out a little longer.
-        let budget = recognizer.max_seq_length().saturating_sub(8).max(32);
+        let budget = recognizer
+            .max_seq_length()
+            .saturating_sub(8)
+            .clamp(32, NER_CHUNK_TOKEN_LIMIT);
         let chunks = split_ner_chunks(
             &text,
             budget,
@@ -713,7 +718,7 @@ fn tools() -> Value {
         {
             "name": "extract_entities",
             "title": "Extract named entities",
-            "description": "Pull people, organisations, places and other named entities out of English text, locally, with distilbert-ner (PER, ORG, LOC, MISC). Give text or path, not both. Returns JSON: each entity with its type (label), the exact span (text), a score from 0 to 1, and start/end as character offsets (not bytes; end exclusive), plus a summary that lists the unique spans grouped by type. A text longer than about 512 tokens is split at paragraph and sentence boundaries and the offsets are remapped to the whole text, so entities near the end are not dropped. English only with the default model. Use it to name the people and places in a document; to classify sentiment or emotion use classify, and to find a passage in files use search_folder. The model downloads on first use (~260 MB) and then answers in tens of milliseconds on a desktop CPU.",
+            "description": "Pull people, organisations, places and other named entities out of English text, locally, with distilbert-ner (PER, ORG, LOC, MISC). Give text or path, not both. Returns JSON: each entity with its type (label), the exact span (text), a score from 0 to 1, and start/end as character offsets (not bytes; end exclusive), plus a summary that lists the unique spans grouped by type. Long text is split into chunks of up to about 256 tokens to improve recognition near the end of each passage. Offsets refer to the original text. The default model works best on normally cased English and may miss lowercase names or names split across paragraphs. Use it to name the people and places in a document; to classify sentiment or emotion use classify, and to find a passage in files use search_folder. The model downloads on first use (~260 MB) and then answers in tens of milliseconds on a desktop CPU.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -793,8 +798,8 @@ impl SubtitleFormat {
 /// `text` cut into parts of at most `budget` tokens, each an exact substring of
 /// `text` with its character offset, so entity spans remap to the whole document.
 ///
-/// Splits at paragraph and sentence breaks when it can, then between words, then
-/// by tokenizer spans when a run has no break (a long URL, CJK without spaces).
+/// Prefer paragraphs and sentences. Inside an oversized sentence use overlapping
+/// token windows so a word boundary cannot separate a first and last name.
 /// `count` must not hide truncation or treat a tokenize error as zero tokens.
 fn split_ner_chunks<'a>(
     text: &'a str,
@@ -814,13 +819,6 @@ fn split_ner_chunks<'a>(
         }
     }
 
-    fn char_to_byte(s: &str, char_idx: usize) -> usize {
-        s.char_indices()
-            .nth(char_idx)
-            .map(|(i, _)| i)
-            .unwrap_or(s.len())
-    }
-
     fn split_by_tokens(
         full: &str,
         span: Span,
@@ -837,28 +835,57 @@ fn split_ner_chunks<'a>(
         let content_budget = budget.saturating_sub(2).max(1);
         // Overlap so a name on a window edge is still whole in one chunk.
         let overlap = 32.min(content_budget / 4).max(1);
+        // A gap between token spans is a natural word boundary. Stay near the
+        // requested window size even for long runs without whitespace.
+        let boundary = |k: usize| spans[k - 1].1 < spans[k].0;
+        let bytes: Vec<_> = part
+            .char_indices()
+            .map(|(i, _)| i)
+            .chain([part.len()])
+            .collect();
         let mut out = Vec::new();
         let mut i = 0;
-        while i < spans.len() {
-            let mut j = i;
-            while j + 1 < spans.len() && (j + 1 - i + 1) <= content_budget {
-                j += 1;
+        loop {
+            let mut end = (i + content_budget).min(spans.len());
+            // Finish a run that had no word break (e.g. CJK or a URL) before
+            // starting the following words in their own window.
+            let run_end = (i > 0 && !boundary(i))
+                .then(|| (i + 1..=end.min(spans.len() - 1)).find(|&k| boundary(k)))
+                .flatten();
+            if let Some(k) = run_end {
+                end = k;
+            } else if end < spans.len() {
+                end = ((i + overlap + 1)..=end)
+                    .rev()
+                    .find(|&k| boundary(k))
+                    .unwrap_or(end);
             }
             let start_char = spans[i].0;
-            let end_char = spans[j].1;
-            let rel_byte_start = char_to_byte(part, start_char);
-            let rel_byte_end = char_to_byte(part, end_char);
             out.push(Span {
                 char_start: span.char_start + start_char,
-                byte_start: span.byte_start + rel_byte_start,
-                byte_end: span.byte_start + rel_byte_end,
+                byte_start: span.byte_start + bytes[start_char],
+                byte_end: span.byte_start + bytes[spans[end - 1].1],
             });
-            if j + 1 >= spans.len() {
+            if end == spans.len() {
                 break;
             }
-            i = (j + 1).saturating_sub(overlap).max(i + 1);
+            if run_end.is_some() {
+                i = end;
+                continue;
+            }
+            let next = end.saturating_sub(overlap).max(i + 1);
+            i = (next..end).find(|&k| boundary(k)).unwrap_or(next);
         }
         Ok(out)
+    }
+
+    // In a mixed-language document, keep a fresh English sentence separate
+    // from a long run of CJK text, even when there is no intervening space.
+    fn starts_after_cjk_stop(left: &str, right: &str) -> bool {
+        left.ends_with(['。', '！', '？'])
+            && right
+                .trim_start()
+                .starts_with(|c: char| c.is_ascii_alphabetic())
     }
 
     fn pieces(
@@ -870,10 +897,11 @@ fn split_ner_chunks<'a>(
         level: usize,
     ) -> Result<Vec<Span>> {
         let part = span.slice(full);
-        if count(part)? <= budget {
+        let tokens = count(part)?;
+        if tokens <= budget {
             return Ok(vec![span]);
         }
-        if level >= 3 {
+        if level >= 2 {
             return split_by_tokens(full, span, budget, token_spans);
         }
         let mut units: Vec<Span> = Vec::new();
@@ -898,33 +926,52 @@ fn split_ner_chunks<'a>(
                 };
                 units.extend(pieces(full, child, budget, count, token_spans, 1)?);
             }
-            1 => {
+            _ => {
                 let mut char_pos = span.char_start;
                 let mut rel = 0;
-                for piece in part.split_inclusive(['.', '!', '?', '\n']) {
+                // Try one sentence break before tokenizing every sentence.
+                // Balance a short overflow to limit batch padding. Otherwise
+                // aim for a full first window. Always check both token counts.
+                let breaks = ['.', '!', '?', '\n', '。', '！', '？'];
+                let target = if tokens <= budget + budget / 2 {
+                    part.len() / 2
+                } else {
+                    part.len().saturating_mul(budget) / tokens
+                };
+                if tokens <= 2 * budget
+                    && let Some(mid) = part
+                        .match_indices(breaks)
+                        .map(|(i, sep)| i + sep.len())
+                        .filter(|&i| i < part.len())
+                        .min_by_key(|&i| {
+                            (
+                                !starts_after_cjk_stop(&part[..i], &part[i..]),
+                                i.abs_diff(target),
+                            )
+                        })
+                    && count(&part[..mid])? <= budget
+                    && count(&part[mid..])? <= budget
+                {
+                    let cut = span.byte_start + mid;
+                    return Ok(vec![
+                        Span {
+                            byte_end: cut,
+                            ..span
+                        },
+                        Span {
+                            char_start: span.char_start + part[..mid].chars().count(),
+                            byte_start: cut,
+                            ..span
+                        },
+                    ]);
+                }
+                for piece in part.split_inclusive(breaks) {
                     let child = Span {
                         char_start: char_pos,
                         byte_start: span.byte_start + rel,
                         byte_end: span.byte_start + rel + piece.len(),
                     };
                     units.extend(pieces(full, child, budget, count, token_spans, 2)?);
-                    char_pos += piece.chars().count();
-                    rel += piece.len();
-                }
-            }
-            _ => {
-                let words: Vec<&str> = part.split_inclusive(' ').collect();
-                if words.len() <= 1 {
-                    return split_by_tokens(full, span, budget, token_spans);
-                }
-                let mut char_pos = span.char_start;
-                let mut rel = 0;
-                for piece in words {
-                    units.push(Span {
-                        char_start: char_pos,
-                        byte_start: span.byte_start + rel,
-                        byte_end: span.byte_start + rel + piece.len(),
-                    });
                     char_pos += piece.chars().count();
                     rel += piece.len();
                 }
@@ -948,7 +995,7 @@ fn split_ner_chunks<'a>(
                 && prev.byte_end == unit.byte_start
             {
                 let joined = &full[prev.byte_start..unit.byte_end];
-                if count(joined)? <= budget {
+                if !starts_after_cjk_stop(prev.slice(full), slice) && count(joined)? <= budget {
                     prev.byte_end = unit.byte_end;
                     continue;
                 }
@@ -958,7 +1005,7 @@ fn split_ner_chunks<'a>(
         if out.is_empty() {
             return split_by_tokens(full, span, budget, token_spans);
         }
-        // Anything still over budget (one huge "word") is cut by tokens.
+        // A window can tokenize differently when encoded on its own.
         let mut expanded = Vec::new();
         for unit in out {
             if count(unit.slice(full))? <= budget {
@@ -1004,8 +1051,21 @@ fn split_ner_chunks<'a>(
 }
 
 fn dedupe_entities(entities: &mut Vec<Entity>) {
-    let mut seen = std::collections::HashSet::<(usize, usize, String)>::new();
-    entities.retain(|e| seen.insert((e.start, e.end, e.label.clone())));
+    // A window edge can yield just the surname while the adjacent window
+    // sees the whole name. Prefer the longer prediction on overlap, then
+    // the higher score. Separate occurrences of the same name stay distinct.
+    entities.sort_by_key(|e| e.start);
+    entities.dedup_by(|next, prev| {
+        if next.start >= prev.end {
+            return false;
+        }
+        let next_len = next.end - next.start;
+        let prev_len = prev.end - prev.start;
+        if next_len > prev_len || (next_len == prev_len && next.score > prev.score) {
+            std::mem::swap(prev, next);
+        }
+        true
+    });
 }
 
 fn format_entities(entities: &[Entity]) -> String {
@@ -1141,6 +1201,10 @@ mod tests {
             let name = &tool["name"];
             assert_eq!(tool["inputSchema"]["type"], "object", "{name}");
             let description = tool["description"].as_str().unwrap();
+            if name == "extract_entities" {
+                assert!(description.contains("normally cased English"));
+                assert!(description.contains(&format!("{NER_CHUNK_TOKEN_LIMIT} tokens")));
+            }
             assert!(description.len() > 100, "{name}: describe it fully");
             // Every tool says what it returns and points to the sibling to
             // use instead, which is how agents choose between them.
@@ -1487,6 +1551,33 @@ mod tests {
     }
 
     #[test]
+    fn ner_chunks_keep_names_whole_at_word_boundaries() {
+        let count = |s: &str| Ok(s.split_whitespace().count() + 2);
+        let spans = |s: &str| {
+            let mut spans = Vec::new();
+            let mut start = 0;
+            for word in s.split_inclusive(' ') {
+                let end = start + word.trim_end().chars().count();
+                spans.push((start, end));
+                start += word.chars().count();
+            }
+            Ok(spans)
+        };
+        for n in 248..=258 {
+            let text = format!(
+                "{}Angela Merkel visited Berlin last autumn.",
+                "the ".repeat(n)
+            );
+            let parts = split_ner_chunks(&text, NER_CHUNK_TOKEN_LIMIT, &count, &spans).unwrap();
+            assert!(
+                parts.iter().any(|(_, p)| p.contains("Angela Merkel")),
+                "{n}"
+            );
+            assert!(parts.iter().all(|(_, p)| count(p).unwrap() <= 256));
+        }
+    }
+
+    #[test]
     fn ner_chunks_split_unbroken_runs_by_token_spans() {
         // No spaces or sentence breaks: structural split cannot cut this, so
         // the token-span fallback must.
@@ -1519,6 +1610,29 @@ mod tests {
     }
 
     #[test]
+    fn ner_overlap_keeps_whole_names_and_distinct_occurrences() {
+        let person = |start: usize, text: &str| Entity {
+            label: "PER".into(),
+            text: text.into(),
+            score: 0.9,
+            start,
+            end: start + text.chars().count(),
+        };
+        let mut entities = vec![
+            person(0, "Angela"),
+            person(0, "Angela Merkel"),
+            person(7, "Merkel"),
+            person(14, "Angela Merkel"),
+            person(14, "Angela Merkel"),
+            person(28, "John A."),
+            person(33, "A. Smith"),
+        ];
+        dedupe_entities(&mut entities);
+        let spans: Vec<_> = entities.iter().map(|e| (e.start, e.end)).collect();
+        assert_eq!(spans, [(0, 13), (14, 27), (33, 41)]);
+    }
+
+    #[test]
     fn format_entities_groups_by_type_and_marks_character_offsets() {
         let entities = vec![
             Entity {
@@ -1548,6 +1662,71 @@ mod tests {
         assert_eq!(v["entities"].as_array().unwrap().len(), 3);
         assert_eq!(v["summary"]["PER"], json!(["Ada"]));
         assert_eq!(v["summary"]["LOC"], json!(["Reykjavík"]));
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads distilbert-ner"]
+    async fn extract_entities_keeps_names_after_cjk_sentence_breaks() {
+        let mut server = Server::default();
+        for sep in ['。', '！', '？'] {
+            let prefix = format!("北京是中国的首都{sep}").repeat(64);
+            let text = format!("{prefix}Angela Merkel visited Berlin.");
+            let result = server
+                .extract_entities(&json!({"text": text}))
+                .await
+                .unwrap();
+            let output: Value = serde_json::from_str(&result).unwrap();
+            let entities = output["entities"].as_array().unwrap();
+            for (name, label, start, end) in [
+                ("Angela Merkel", "PER", 576, 589),
+                ("Berlin", "LOC", 598, 604),
+            ] {
+                assert_eq!(
+                    entities
+                        .iter()
+                        .filter(|e| e["text"] == name
+                            && e["label"] == label
+                            && e["start"] == start
+                            && e["end"] == end)
+                        .count(),
+                    1,
+                    "{sep} {name}: {entities:?}"
+                );
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads distilbert-ner"]
+    async fn extract_entities_finds_names_late_in_a_single_model_window() {
+        let mut server = Server::default();
+        // Both labels degrade late in a passage that still fits the model.
+        let prefix = "This is ordinary English filler without any names. ".repeat(44);
+        let text = format!("{prefix}Angela Merkel visited Berlin.");
+        let result = server
+            .extract_entities(&json!({"text": text}))
+            .await
+            .unwrap();
+        let tokens = server.recognizers[NER_MODEL].count_tokens(&text).unwrap();
+        assert!((400..=504).contains(&tokens), "{tokens} tokens");
+
+        let output: Value = serde_json::from_str(&result).unwrap();
+        let entities = output["entities"].as_array().unwrap();
+        for (name, label) in [("Angela Merkel", "PER"), ("Berlin", "LOC")] {
+            let start = text[..text.find(name).unwrap()].chars().count();
+            let end = start + name.chars().count();
+            assert_eq!(
+                entities
+                    .iter()
+                    .filter(|e| e["text"] == name
+                        && e["label"] == label
+                        && e["start"] == start
+                        && e["end"] == end)
+                    .count(),
+                1,
+                "{name} at {start}..{end}"
+            );
+        }
     }
 
     #[tokio::test(flavor = "multi_thread")]

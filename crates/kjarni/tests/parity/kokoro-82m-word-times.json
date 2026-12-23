@@ -1,0 +1,1371 @@
+{
+ "source": "kokoro-82m.json",
+ "versions": {
+  "misaki": "0.9.4",
+  "kokoro_join_timestamps": "0.9.4"
+ },
+ "cases": [
+  {
+   "voice": "af_heart",
+   "text": "Hello world.",
+   "tokens": [
+    {
+     "text": "Hello",
+     "phonemes": "həlˈO",
+     "whitespace": " ",
+     "start": 0.35,
+     "end": 0.625
+    },
+    {
+     "text": "world",
+     "phonemes": "wˈɜɹld",
+     "whitespace": "",
+     "start": 0.625,
+     "end": 1.3
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 1.3,
+     "end": 1.475
+    }
+   ]
+  },
+  {
+   "voice": "af_heart",
+   "text": "The quick brown fox jumps over the lazy dog.",
+   "tokens": [
+    {
+     "text": "The",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 0.25,
+     "end": 0.325
+    },
+    {
+     "text": "quick",
+     "phonemes": "kwˈɪk",
+     "whitespace": " ",
+     "start": 0.325,
+     "end": 0.575
+    },
+    {
+     "text": "brown",
+     "phonemes": "bɹˈWn",
+     "whitespace": " ",
+     "start": 0.575,
+     "end": 0.9375
+    },
+    {
+     "text": "fox",
+     "phonemes": "fˈɑks",
+     "whitespace": " ",
+     "start": 0.9375,
+     "end": 1.45
+    },
+    {
+     "text": "jumps",
+     "phonemes": "ʤˈʌmps",
+     "whitespace": " ",
+     "start": 1.45,
+     "end": 1.7625
+    },
+    {
+     "text": "over",
+     "phonemes": "ˈOvəɹ",
+     "whitespace": " ",
+     "start": 1.7625,
+     "end": 1.9375
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 1.9375,
+     "end": 2.025
+    },
+    {
+     "text": "lazy",
+     "phonemes": "lˈAzi",
+     "whitespace": " ",
+     "start": 2.025,
+     "end": 2.4
+    },
+    {
+     "text": "dog",
+     "phonemes": "dˈɔɡ",
+     "whitespace": "",
+     "start": 2.4,
+     "end": 3.0
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 3.0,
+     "end": 3.15
+    }
+   ]
+  },
+  {
+   "voice": "af_heart",
+   "text": "Kjarni runs transformer models locally, with no Python and no network after the first download.",
+   "tokens": [
+    {
+     "text": "Kjarni",
+     "phonemes": "kˈAʤˈɑɹni",
+     "whitespace": " ",
+     "start": 0.275,
+     "end": 0.9125
+    },
+    {
+     "text": "runs",
+     "phonemes": "ɹˈʌnz",
+     "whitespace": " ",
+     "start": 0.9125,
+     "end": 1.25
+    },
+    {
+     "text": "transformer",
+     "phonemes": "tɹænsfˈɔɹməɹ",
+     "whitespace": " ",
+     "start": 1.25,
+     "end": 1.9
+    },
+    {
+     "text": "models",
+     "phonemes": "mˈɑdᵊlz",
+     "whitespace": " ",
+     "start": 1.9,
+     "end": 2.3
+    },
+    {
+     "text": "locally",
+     "phonemes": "lˈOkəli",
+     "whitespace": "",
+     "start": 2.3,
+     "end": 3.05
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 3.05,
+     "end": 3.175
+    },
+    {
+     "text": "with",
+     "phonemes": "wɪð",
+     "whitespace": " ",
+     "start": 3.175,
+     "end": 3.375
+    },
+    {
+     "text": "no",
+     "phonemes": "nˈO",
+     "whitespace": " ",
+     "start": 3.375,
+     "end": 3.625
+    },
+    {
+     "text": "Python",
+     "phonemes": "pˈIθˌɑn",
+     "whitespace": " ",
+     "start": 3.625,
+     "end": 4.3375
+    },
+    {
+     "text": "and",
+     "phonemes": "ænd",
+     "whitespace": " ",
+     "start": 4.3375,
+     "end": 4.475
+    },
+    {
+     "text": "no",
+     "phonemes": "nˈO",
+     "whitespace": " ",
+     "start": 4.475,
+     "end": 4.65
+    },
+    {
+     "text": "network",
+     "phonemes": "nˈɛtwˌɜɹk",
+     "whitespace": " ",
+     "start": 4.65,
+     "end": 5.1
+    },
+    {
+     "text": "after",
+     "phonemes": "ˈæftəɹ",
+     "whitespace": " ",
+     "start": 5.1,
+     "end": 5.3625
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 5.3625,
+     "end": 5.4625
+    },
+    {
+     "text": "first",
+     "phonemes": "fˈɜɹst",
+     "whitespace": " ",
+     "start": 5.4625,
+     "end": 5.8
+    },
+    {
+     "text": "download",
+     "phonemes": "dˈWnlˌOd",
+     "whitespace": "",
+     "start": 5.8,
+     "end": 6.575
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 6.575,
+     "end": 6.725
+    }
+   ]
+  },
+  {
+   "voice": "af_heart",
+   "text": "On the third of March, the temperature fell to minus twelve degrees; nobody seemed surprised!",
+   "tokens": [
+    {
+     "text": "On",
+     "phonemes": "ˌɔn",
+     "whitespace": " ",
+     "start": 0.25,
+     "end": 0.3625
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 0.3625,
+     "end": 0.4625
+    },
+    {
+     "text": "third",
+     "phonemes": "θˈɜɹd",
+     "whitespace": " ",
+     "start": 0.4625,
+     "end": 0.7125
+    },
+    {
+     "text": "of",
+     "phonemes": "ʌv",
+     "whitespace": " ",
+     "start": 0.7125,
+     "end": 0.8
+    },
+    {
+     "text": "March",
+     "phonemes": "mˈɑɹʧ",
+     "whitespace": "",
+     "start": 0.8,
+     "end": 1.225
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 1.225,
+     "end": 1.325
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 1.325,
+     "end": 1.425
+    },
+    {
+     "text": "temperature",
+     "phonemes": "tˈɛmpɹəʧəɹ",
+     "whitespace": " ",
+     "start": 1.425,
+     "end": 1.925
+    },
+    {
+     "text": "fell",
+     "phonemes": "fˈɛl",
+     "whitespace": " ",
+     "start": 1.925,
+     "end": 2.15
+    },
+    {
+     "text": "to",
+     "phonemes": "tə",
+     "whitespace": " ",
+     "start": 2.15,
+     "end": 2.275
+    },
+    {
+     "text": "minus",
+     "phonemes": "mˈInəs",
+     "whitespace": " ",
+     "start": 2.275,
+     "end": 2.65
+    },
+    {
+     "text": "twelve",
+     "phonemes": "twˈɛlv",
+     "whitespace": " ",
+     "start": 2.65,
+     "end": 2.975
+    },
+    {
+     "text": "degrees",
+     "phonemes": "dəɡɹˈiz",
+     "whitespace": "",
+     "start": 2.975,
+     "end": 3.8
+    },
+    {
+     "text": ";",
+     "phonemes": ";",
+     "whitespace": " ",
+     "start": 3.8,
+     "end": 3.9375
+    },
+    {
+     "text": "nobody",
+     "phonemes": "nˈObˌɑdi",
+     "whitespace": " ",
+     "start": 3.9375,
+     "end": 4.325
+    },
+    {
+     "text": "seemed",
+     "phonemes": "sˈimd",
+     "whitespace": " ",
+     "start": 4.325,
+     "end": 4.6
+    },
+    {
+     "text": "surprised",
+     "phonemes": "səɹpɹˈIzd",
+     "whitespace": "",
+     "start": 4.6,
+     "end": 5.45
+    },
+    {
+     "text": "!",
+     "phonemes": "!",
+     "whitespace": "",
+     "start": 5.45,
+     "end": 5.6
+    }
+   ]
+  },
+  {
+   "voice": "af_heart",
+   "text": "Text to speech turns written words into sound. A small model like this one can read a document aloud, voice the subtitles of a film, or describe a picture for someone who cannot see it, all on an ordinary laptop.",
+   "tokens": [
+    {
+     "text": "Text",
+     "phonemes": "tˈɛkst",
+     "whitespace": " ",
+     "start": 0.275,
+     "end": 0.575
+    },
+    {
+     "text": "to",
+     "phonemes": "tə",
+     "whitespace": " ",
+     "start": 0.575,
+     "end": 0.7
+    },
+    {
+     "text": "speech",
+     "phonemes": "spˈiʧ",
+     "whitespace": " ",
+     "start": 0.7,
+     "end": 1.1375
+    },
+    {
+     "text": "turns",
+     "phonemes": "tˈɜɹnz",
+     "whitespace": " ",
+     "start": 1.1375,
+     "end": 1.575
+    },
+    {
+     "text": "written",
+     "phonemes": "ɹˈɪtn",
+     "whitespace": " ",
+     "start": 1.575,
+     "end": 1.9
+    },
+    {
+     "text": "words",
+     "phonemes": "wˈɜɹdz",
+     "whitespace": " ",
+     "start": 1.9,
+     "end": 2.2375
+    },
+    {
+     "text": "into",
+     "phonemes": "ˈɪntu",
+     "whitespace": " ",
+     "start": 2.2375,
+     "end": 2.4875
+    },
+    {
+     "text": "sound",
+     "phonemes": "sˈWnd",
+     "whitespace": "",
+     "start": 2.4875,
+     "end": 3.375
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": " ",
+     "start": 3.375,
+     "end": 3.5375
+    },
+    {
+     "text": "A",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 3.5375,
+     "end": 3.675
+    },
+    {
+     "text": "small",
+     "phonemes": "smˈɔl",
+     "whitespace": " ",
+     "start": 3.675,
+     "end": 4.075
+    },
+    {
+     "text": "model",
+     "phonemes": "mˈɑdᵊl",
+     "whitespace": " ",
+     "start": 4.075,
+     "end": 4.45
+    },
+    {
+     "text": "like",
+     "phonemes": "lˈIk",
+     "whitespace": " ",
+     "start": 4.45,
+     "end": 4.675
+    },
+    {
+     "text": "this",
+     "phonemes": "ðɪs",
+     "whitespace": " ",
+     "start": 4.675,
+     "end": 4.875
+    },
+    {
+     "text": "one",
+     "phonemes": "wˈʌn",
+     "whitespace": " ",
+     "start": 4.875,
+     "end": 5.1625
+    },
+    {
+     "text": "can",
+     "phonemes": "kæn",
+     "whitespace": " ",
+     "start": 5.1625,
+     "end": 5.375
+    },
+    {
+     "text": "read",
+     "phonemes": "ɹˈid",
+     "whitespace": " ",
+     "start": 5.375,
+     "end": 5.5625
+    },
+    {
+     "text": "a",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 5.5625,
+     "end": 5.625
+    },
+    {
+     "text": "document",
+     "phonemes": "dˈɑkjəmənt",
+     "whitespace": " ",
+     "start": 5.625,
+     "end": 6.175
+    },
+    {
+     "text": "aloud",
+     "phonemes": "əlˈWd",
+     "whitespace": "",
+     "start": 6.175,
+     "end": 6.875
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 6.875,
+     "end": 7.0125
+    },
+    {
+     "text": "voice",
+     "phonemes": "vˈYs",
+     "whitespace": " ",
+     "start": 7.0125,
+     "end": 7.35
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 7.35,
+     "end": 7.4875
+    },
+    {
+     "text": "subtitles",
+     "phonemes": "sˈʌbtˌITᵊlz",
+     "whitespace": " ",
+     "start": 7.4875,
+     "end": 8.0625
+    },
+    {
+     "text": "of",
+     "phonemes": "ʌv",
+     "whitespace": " ",
+     "start": 8.0625,
+     "end": 8.1375
+    },
+    {
+     "text": "a",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 8.1375,
+     "end": 8.2125
+    },
+    {
+     "text": "film",
+     "phonemes": "fˈɪlm",
+     "whitespace": "",
+     "start": 8.2125,
+     "end": 8.825
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 8.825,
+     "end": 8.925
+    },
+    {
+     "text": "or",
+     "phonemes": "ɔɹ",
+     "whitespace": " ",
+     "start": 8.925,
+     "end": 9.05
+    },
+    {
+     "text": "describe",
+     "phonemes": "dəskɹˈIb",
+     "whitespace": " ",
+     "start": 9.05,
+     "end": 9.4875
+    },
+    {
+     "text": "a",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 9.4875,
+     "end": 9.55
+    },
+    {
+     "text": "picture",
+     "phonemes": "pˈɪkʧəɹ",
+     "whitespace": " ",
+     "start": 9.55,
+     "end": 9.975
+    },
+    {
+     "text": "for",
+     "phonemes": "fɔɹ",
+     "whitespace": " ",
+     "start": 9.975,
+     "end": 10.125
+    },
+    {
+     "text": "someone",
+     "phonemes": "sˈʌmwˌʌn",
+     "whitespace": " ",
+     "start": 10.125,
+     "end": 10.45
+    },
+    {
+     "text": "who",
+     "phonemes": "hˌu",
+     "whitespace": " ",
+     "start": 10.45,
+     "end": 10.6
+    },
+    {
+     "text": "cannot",
+     "phonemes": "kənˈɑt",
+     "whitespace": " ",
+     "start": 10.6,
+     "end": 10.9875
+    },
+    {
+     "text": "see",
+     "phonemes": "sˈi",
+     "whitespace": " ",
+     "start": 10.9875,
+     "end": 11.2
+    },
+    {
+     "text": "it",
+     "phonemes": "ɪt",
+     "whitespace": "",
+     "start": 11.2,
+     "end": 11.6
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 11.6,
+     "end": 11.7375
+    },
+    {
+     "text": "all",
+     "phonemes": "ˈɔl",
+     "whitespace": " ",
+     "start": 11.7375,
+     "end": 12.025
+    },
+    {
+     "text": "on",
+     "phonemes": "ˌɔn",
+     "whitespace": " ",
+     "start": 12.025,
+     "end": 12.1625
+    },
+    {
+     "text": "an",
+     "phonemes": "ɐn",
+     "whitespace": " ",
+     "start": 12.1625,
+     "end": 12.2875
+    },
+    {
+     "text": "ordinary",
+     "phonemes": "ˈɔɹdᵊnˌɛɹi",
+     "whitespace": " ",
+     "start": 12.2875,
+     "end": 12.85
+    },
+    {
+     "text": "laptop",
+     "phonemes": "lˈæptˌɑp",
+     "whitespace": "",
+     "start": 12.85,
+     "end": 13.625
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 13.625,
+     "end": 13.775
+    }
+   ]
+  },
+  {
+   "voice": "bm_george",
+   "text": "Hello world.",
+   "tokens": [
+    {
+     "text": "Hello",
+     "phonemes": "həlˈQ",
+     "whitespace": " ",
+     "start": 0.225,
+     "end": 0.6875
+    },
+    {
+     "text": "world",
+     "phonemes": "wˈɜːld",
+     "whitespace": "",
+     "start": 0.6875,
+     "end": 1.45
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 1.45,
+     "end": 1.65
+    }
+   ]
+  },
+  {
+   "voice": "bm_george",
+   "text": "The quick brown fox jumps over the lazy dog.",
+   "tokens": [
+    {
+     "text": "The",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 0.225,
+     "end": 0.325
+    },
+    {
+     "text": "quick",
+     "phonemes": "kwˈɪk",
+     "whitespace": " ",
+     "start": 0.325,
+     "end": 0.6125
+    },
+    {
+     "text": "brown",
+     "phonemes": "bɹˈWn",
+     "whitespace": " ",
+     "start": 0.6125,
+     "end": 1.025
+    },
+    {
+     "text": "fox",
+     "phonemes": "fˈɒks",
+     "whitespace": " ",
+     "start": 1.025,
+     "end": 1.7125
+    },
+    {
+     "text": "jumps",
+     "phonemes": "ʤˈʌmps",
+     "whitespace": " ",
+     "start": 1.7125,
+     "end": 2.15
+    },
+    {
+     "text": "over",
+     "phonemes": "ˈQvə",
+     "whitespace": " ",
+     "start": 2.15,
+     "end": 2.3625
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 2.3625,
+     "end": 2.475
+    },
+    {
+     "text": "lazy",
+     "phonemes": "lˈAzi",
+     "whitespace": " ",
+     "start": 2.475,
+     "end": 2.875
+    },
+    {
+     "text": "dog",
+     "phonemes": "dˈɒɡ",
+     "whitespace": "",
+     "start": 2.875,
+     "end": 3.575
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 3.575,
+     "end": 3.775
+    }
+   ]
+  },
+  {
+   "voice": "bm_george",
+   "text": "Kjarni runs transformer models locally, with no Python and no network after the first download.",
+   "tokens": [
+    {
+     "text": "Kjarni",
+     "phonemes": "kˈAʤˈɑːni",
+     "whitespace": " ",
+     "start": 0.225,
+     "end": 0.8625
+    },
+    {
+     "text": "runs",
+     "phonemes": "ɹˈʌnz",
+     "whitespace": " ",
+     "start": 0.8625,
+     "end": 1.25
+    },
+    {
+     "text": "transformer",
+     "phonemes": "tɹansfˈɔːmə",
+     "whitespace": " ",
+     "start": 1.25,
+     "end": 1.975
+    },
+    {
+     "text": "models",
+     "phonemes": "mˈɒdᵊlz",
+     "whitespace": " ",
+     "start": 1.975,
+     "end": 2.4125
+    },
+    {
+     "text": "locally",
+     "phonemes": "lˈQkəli",
+     "whitespace": "",
+     "start": 2.4125,
+     "end": 3.225
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 3.225,
+     "end": 3.325
+    },
+    {
+     "text": "with",
+     "phonemes": "wɪð",
+     "whitespace": " ",
+     "start": 3.325,
+     "end": 3.525
+    },
+    {
+     "text": "no",
+     "phonemes": "nˈQ",
+     "whitespace": " ",
+     "start": 3.525,
+     "end": 3.7875
+    },
+    {
+     "text": "Python",
+     "phonemes": "pˈIθn",
+     "whitespace": " ",
+     "start": 3.7875,
+     "end": 4.5
+    },
+    {
+     "text": "and",
+     "phonemes": "and",
+     "whitespace": " ",
+     "start": 4.5,
+     "end": 4.65
+    },
+    {
+     "text": "no",
+     "phonemes": "nˈQ",
+     "whitespace": " ",
+     "start": 4.65,
+     "end": 4.85
+    },
+    {
+     "text": "network",
+     "phonemes": "nˈɛtwəːk",
+     "whitespace": " ",
+     "start": 4.85,
+     "end": 5.575
+    },
+    {
+     "text": "after",
+     "phonemes": "ˈɑːftə",
+     "whitespace": " ",
+     "start": 5.575,
+     "end": 5.8625
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 5.8625,
+     "end": 5.9875
+    },
+    {
+     "text": "first",
+     "phonemes": "fˈɜːst",
+     "whitespace": " ",
+     "start": 5.9875,
+     "end": 6.3875
+    },
+    {
+     "text": "download",
+     "phonemes": "dˈWnlQd",
+     "whitespace": "",
+     "start": 6.3875,
+     "end": 7.275
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 7.275,
+     "end": 7.475
+    }
+   ]
+  },
+  {
+   "voice": "bm_george",
+   "text": "On the third of March, the temperature fell to minus twelve degrees; nobody seemed surprised!",
+   "tokens": [
+    {
+     "text": "On",
+     "phonemes": "ˌɒn",
+     "whitespace": " ",
+     "start": 0.225,
+     "end": 0.3375
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 0.3375,
+     "end": 0.475
+    },
+    {
+     "text": "third",
+     "phonemes": "θˈɜːd",
+     "whitespace": " ",
+     "start": 0.475,
+     "end": 0.7875
+    },
+    {
+     "text": "of",
+     "phonemes": "ɒv",
+     "whitespace": " ",
+     "start": 0.7875,
+     "end": 0.9
+    },
+    {
+     "text": "March",
+     "phonemes": "mˈɑːʧ",
+     "whitespace": "",
+     "start": 0.9,
+     "end": 1.5
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 1.5,
+     "end": 1.6
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 1.6,
+     "end": 1.7
+    },
+    {
+     "text": "temperature",
+     "phonemes": "tˈɛmpɹɪʧə",
+     "whitespace": " ",
+     "start": 1.7,
+     "end": 2.2125
+    },
+    {
+     "text": "fell",
+     "phonemes": "fˈɛl",
+     "whitespace": " ",
+     "start": 2.2125,
+     "end": 2.525
+    },
+    {
+     "text": "to",
+     "phonemes": "tə",
+     "whitespace": " ",
+     "start": 2.525,
+     "end": 2.65
+    },
+    {
+     "text": "minus",
+     "phonemes": "mˈInəs",
+     "whitespace": " ",
+     "start": 2.65,
+     "end": 3.0875
+    },
+    {
+     "text": "twelve",
+     "phonemes": "twˈɛlv",
+     "whitespace": " ",
+     "start": 3.0875,
+     "end": 3.475
+    },
+    {
+     "text": "degrees",
+     "phonemes": "dɪɡɹˈiːz",
+     "whitespace": "",
+     "start": 3.475,
+     "end": 4.325
+    },
+    {
+     "text": ";",
+     "phonemes": ";",
+     "whitespace": " ",
+     "start": 4.325,
+     "end": 4.4375
+    },
+    {
+     "text": "nobody",
+     "phonemes": "nˈQbədi",
+     "whitespace": " ",
+     "start": 4.4375,
+     "end": 4.9375
+    },
+    {
+     "text": "seemed",
+     "phonemes": "sˈiːmd",
+     "whitespace": " ",
+     "start": 4.9375,
+     "end": 5.3
+    },
+    {
+     "text": "surprised",
+     "phonemes": "səpɹˈIzd",
+     "whitespace": "",
+     "start": 5.3,
+     "end": 6.275
+    },
+    {
+     "text": "!",
+     "phonemes": "!",
+     "whitespace": "",
+     "start": 6.275,
+     "end": 6.475
+    }
+   ]
+  },
+  {
+   "voice": "bm_george",
+   "text": "Text to speech turns written words into sound. A small model like this one can read a document aloud, voice the subtitles of a film, or describe a picture for someone who cannot see it, all on an ordinary laptop.",
+   "tokens": [
+    {
+     "text": "Text",
+     "phonemes": "tˈɛkst",
+     "whitespace": " ",
+     "start": 0.25,
+     "end": 0.55
+    },
+    {
+     "text": "to",
+     "phonemes": "tə",
+     "whitespace": " ",
+     "start": 0.55,
+     "end": 0.6875
+    },
+    {
+     "text": "speech",
+     "phonemes": "spˈiːʧ",
+     "whitespace": " ",
+     "start": 0.6875,
+     "end": 1.1625
+    },
+    {
+     "text": "turns",
+     "phonemes": "tˈɜːnz",
+     "whitespace": " ",
+     "start": 1.1625,
+     "end": 1.6375
+    },
+    {
+     "text": "written",
+     "phonemes": "ɹˈɪtᵊn",
+     "whitespace": " ",
+     "start": 1.6375,
+     "end": 1.95
+    },
+    {
+     "text": "words",
+     "phonemes": "wˈɜːdz",
+     "whitespace": " ",
+     "start": 1.95,
+     "end": 2.3375
+    },
+    {
+     "text": "into",
+     "phonemes": "ˈɪntuː",
+     "whitespace": " ",
+     "start": 2.3375,
+     "end": 2.6125
+    },
+    {
+     "text": "sound",
+     "phonemes": "sˈWnd",
+     "whitespace": "",
+     "start": 2.6125,
+     "end": 3.5
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": " ",
+     "start": 3.5,
+     "end": 3.6375
+    },
+    {
+     "text": "A",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 3.6375,
+     "end": 3.7625
+    },
+    {
+     "text": "small",
+     "phonemes": "smˈɔːl",
+     "whitespace": " ",
+     "start": 3.7625,
+     "end": 4.125
+    },
+    {
+     "text": "model",
+     "phonemes": "mˈɒdᵊl",
+     "whitespace": " ",
+     "start": 4.125,
+     "end": 4.45
+    },
+    {
+     "text": "like",
+     "phonemes": "lˈIk",
+     "whitespace": " ",
+     "start": 4.45,
+     "end": 4.675
+    },
+    {
+     "text": "this",
+     "phonemes": "ðɪs",
+     "whitespace": " ",
+     "start": 4.675,
+     "end": 4.9
+    },
+    {
+     "text": "one",
+     "phonemes": "wˈʌn",
+     "whitespace": " ",
+     "start": 4.9,
+     "end": 5.3625
+    },
+    {
+     "text": "can",
+     "phonemes": "kan",
+     "whitespace": " ",
+     "start": 5.3625,
+     "end": 5.575
+    },
+    {
+     "text": "read",
+     "phonemes": "ɹˈiːd",
+     "whitespace": " ",
+     "start": 5.575,
+     "end": 5.8125
+    },
+    {
+     "text": "a",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 5.8125,
+     "end": 5.9125
+    },
+    {
+     "text": "document",
+     "phonemes": "dˈɒkjʊmᵊnt",
+     "whitespace": " ",
+     "start": 5.9125,
+     "end": 6.4625
+    },
+    {
+     "text": "aloud",
+     "phonemes": "əlˈWd",
+     "whitespace": "",
+     "start": 6.4625,
+     "end": 7.2
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 7.2,
+     "end": 7.3375
+    },
+    {
+     "text": "voice",
+     "phonemes": "vˈYs",
+     "whitespace": " ",
+     "start": 7.3375,
+     "end": 7.675
+    },
+    {
+     "text": "the",
+     "phonemes": "ðə",
+     "whitespace": " ",
+     "start": 7.675,
+     "end": 7.8125
+    },
+    {
+     "text": "subtitles",
+     "phonemes": "sˈʌbtˌItᵊlz",
+     "whitespace": " ",
+     "start": 7.8125,
+     "end": 8.4125
+    },
+    {
+     "text": "of",
+     "phonemes": "ɒv",
+     "whitespace": " ",
+     "start": 8.4125,
+     "end": 8.4875
+    },
+    {
+     "text": "a",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 8.4875,
+     "end": 8.5875
+    },
+    {
+     "text": "film",
+     "phonemes": "fˈɪlm",
+     "whitespace": "",
+     "start": 8.5875,
+     "end": 9.275
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 9.275,
+     "end": 9.375
+    },
+    {
+     "text": "or",
+     "phonemes": "ɔː",
+     "whitespace": " ",
+     "start": 9.375,
+     "end": 9.5
+    },
+    {
+     "text": "describe",
+     "phonemes": "dɪskɹˈIb",
+     "whitespace": " ",
+     "start": 9.5,
+     "end": 10.0125
+    },
+    {
+     "text": "a",
+     "phonemes": "ɐ",
+     "whitespace": " ",
+     "start": 10.0125,
+     "end": 10.1125
+    },
+    {
+     "text": "picture",
+     "phonemes": "pˈɪkʧə",
+     "whitespace": " ",
+     "start": 10.1125,
+     "end": 10.525
+    },
+    {
+     "text": "for",
+     "phonemes": "fɔː",
+     "whitespace": " ",
+     "start": 10.525,
+     "end": 10.6625
+    },
+    {
+     "text": "someone",
+     "phonemes": "sˈʌmwʌn",
+     "whitespace": " ",
+     "start": 10.6625,
+     "end": 11.075
+    },
+    {
+     "text": "who",
+     "phonemes": "hˌuː",
+     "whitespace": " ",
+     "start": 11.075,
+     "end": 11.225
+    },
+    {
+     "text": "cannot",
+     "phonemes": "kˈanɒt",
+     "whitespace": " ",
+     "start": 11.225,
+     "end": 11.625
+    },
+    {
+     "text": "see",
+     "phonemes": "sˈiː",
+     "whitespace": " ",
+     "start": 11.625,
+     "end": 11.85
+    },
+    {
+     "text": "it",
+     "phonemes": "ɪt",
+     "whitespace": "",
+     "start": 11.85,
+     "end": 12.25
+    },
+    {
+     "text": ",",
+     "phonemes": ",",
+     "whitespace": " ",
+     "start": 12.25,
+     "end": 12.375
+    },
+    {
+     "text": "all",
+     "phonemes": "ˈɔːl",
+     "whitespace": " ",
+     "start": 12.375,
+     "end": 12.6375
+    },
+    {
+     "text": "on",
+     "phonemes": "ˌɒn",
+     "whitespace": " ",
+     "start": 12.6375,
+     "end": 12.7375
+    },
+    {
+     "text": "an",
+     "phonemes": "ɐn",
+     "whitespace": " ",
+     "start": 12.7375,
+     "end": 12.925
+    },
+    {
+     "text": "ordinary",
+     "phonemes": "ˈɔːdɪnəɹi",
+     "whitespace": " ",
+     "start": 12.925,
+     "end": 13.525
+    },
+    {
+     "text": "laptop",
+     "phonemes": "lˈaptɒp",
+     "whitespace": "",
+     "start": 13.525,
+     "end": 14.35
+    },
+    {
+     "text": ".",
+     "phonemes": ".",
+     "whitespace": "",
+     "start": 14.35,
+     "end": 14.55
+    }
+   ]
+  }
+ ]
+}

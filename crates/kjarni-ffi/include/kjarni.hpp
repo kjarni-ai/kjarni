@@ -1318,8 +1318,26 @@ inline Result<std::string> format_transcript(const Transcript& t) {
         raw.push_back(KjarniTranscriptionSegment{s.start, s.end, const_cast<char*>(s.text.c_str()),
                                                  s.speaker.value_or(-1)});
     }
-    const KjarniTranscription c{const_cast<char*>(t.text.c_str()), nullptr, t.duration_secs,
-                                raw.empty() ? nullptr : raw.data(), raw.size(), nullptr, 0};
+    // Speakers' names, for the labels; the embeddings are not needed.
+    std::vector<KjarniSpeakerVoice> voices;
+    for (const auto& v : t.voices) {
+        if (v.name && !v.name->empty()) {
+            KjarniSpeakerVoice raw_voice{};
+            raw_voice.speaker = v.speaker;
+            raw_voice.speech_secs = v.speech_secs;
+            raw_voice.name = const_cast<char*>(v.name->c_str());
+            voices.push_back(raw_voice);
+        }
+    }
+    const KjarniTranscription c{const_cast<char*>(t.text.c_str()),
+                                nullptr,
+                                t.duration_secs,
+                                raw.empty() ? nullptr : raw.data(),
+                                raw.size(),
+                                nullptr,
+                                0,
+                                voices.empty() ? nullptr : voices.data(),
+                                voices.size()};
     char* out = nullptr;
     if (auto e = check(Fn(&c, &out)); !e) {
         return std::unexpected(e.error());
@@ -1339,7 +1357,9 @@ inline Result<std::string> format_transcript(const Transcript& t) {
 
 /// Formats a transcript as SubRip (`.srt`) subtitle text.
 ///
-/// Without segments, the whole text is one cue from 0 to `duration_secs`.
+/// Without segments, the whole text is one cue from 0 to `duration_secs`. A
+/// speaker whose voice in `voices` has a name is labelled with it (`Host: `);
+/// the others `Speaker 1: `.
 [[nodiscard]] inline Result<std::string> to_srt(const Transcript& transcript) {
     return detail::format_transcript<kjarni_transcription_srt>(transcript);
 }
@@ -1355,7 +1375,9 @@ inline Result<std::string> format_transcript(const Transcript& t) {
 
 /// Formats a transcript as WebVTT (`.vtt`) subtitle text.
 ///
-/// Without segments, the whole text is one cue from 0 to `duration_secs`.
+/// Without segments, the whole text is one cue from 0 to `duration_secs`. A
+/// speaker whose voice in `voices` has a name has it in the voice span
+/// (`<v Host>`); the others `<v Speaker 1>`.
 [[nodiscard]] inline Result<std::string> to_vtt(const Transcript& transcript) {
     return detail::format_transcript<kjarni_transcription_vtt>(transcript);
 }
@@ -1821,7 +1843,8 @@ private:
 
 struct TranslatorOptions {
     /// Empty picks by `from` and `to`: Opus-MT for English and German, French, Spanish
-    /// or Chinese in either direction, otherwise flan-t5-base.
+    /// or Chinese in either direction, otherwise madlad400-3b (6 GB). Without both,
+    /// flan-t5-base.
     std::string model;
     std::string cache_dir;
     /// Default languages for `translate(text)`, e.g. "en" and "de".
@@ -2268,6 +2291,34 @@ public:
         const std::string p{path};
         KjarniAudio a = raw_.raw();
         return detail::check(kjarni_audio_write_wav(&a, p.c_str()));
+    }
+
+    /// Writes the audio in the format the path's extension names (`.wav`,
+    /// `.flac`, `.opus` or `.ogg`, `.mp3`, `.pcm`); a 16-bit WAV for any other.
+    [[nodiscard]] std::expected<void, Error> write(std::string_view path) const {
+        const std::string p{path};
+        KjarniAudio a = raw_.raw();
+        return detail::check(kjarni_audio_write(&a, p.c_str()));
+    }
+
+    /// The bytes of a file in `format`: "wav", "wav-float", "pcm", "flac",
+    /// "opus" or "mp3".
+    [[nodiscard]] Result<std::vector<std::uint8_t>> encode(std::string_view format) const {
+        const std::string f{format};
+        KjarniAudio a = raw_.raw();
+        std::size_t needed = 0;
+        if (auto e = detail::check(kjarni_audio_encode(&a, f.c_str(), nullptr, 0, &needed)); !e) {
+            return std::unexpected(e.error());
+        }
+        std::vector<std::uint8_t> bytes(needed);
+        std::size_t written = 0;
+        if (auto e = detail::check(
+                kjarni_audio_encode(&a, f.c_str(), bytes.data(), bytes.size(), &written));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        bytes.resize(written);
+        return bytes;
     }
 
     /// The bytes of a mono 16-bit PCM WAV file.

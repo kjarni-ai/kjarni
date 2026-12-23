@@ -49,6 +49,22 @@ class TinySpeakerTest(unittest.TestCase):
             speech.save(path)
             self.assertEqual(path.read_bytes(), wav)
 
+    def test_the_file_name_picks_the_format(self):
+        speech = self.speaker.speak_phonemes(HELLO)
+        self.assertEqual(speech.encode("wav"), speech.to_wav())
+        with TempDir() as d:
+            for name, start in (("a.flac", b"fLaC"), ("a.opus", b"OggS"), ("a.mp3", b"\xff"),
+                                ("a.audio", b"RIFF")):
+                speech.save(d / name)
+                data = (d / name).read_bytes()
+                self.assertTrue(data.startswith(start), name)
+                fmt = name.rsplit(".", 1)[1]
+                if fmt != "audio":
+                    self.assertEqual(speech.encode(fmt), data)
+        with self.assertRaises(KjarniException) as e:
+            speech.encode("aac")
+        self.assertEqual(e.exception.code, KjarniError.INVALID_CONFIG)
+
     def test_voices(self):
         self.assertEqual(self.speaker.voices, ["tiny_a", "tiny_b"])
 

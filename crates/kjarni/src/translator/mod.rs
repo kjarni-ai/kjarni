@@ -62,9 +62,14 @@ pub use model::Translator;
 pub use presets::{TranslatorPreset, TranslatorTier};
 pub use types::{TranslatorError, TranslatorResult};
 
-/// The general-purpose model for language pairs without a dedicated one. It often
-/// returns questions and short inputs unchanged, so callers should warn when using it.
+/// The model for a translator given no languages, which T5 names in its prompt.
+/// It often returns questions and short inputs unchanged, so callers should warn
+/// when using it.
 pub const FALLBACK_MODEL: &str = "flan-t5-base";
+
+/// The model for a language pair without a dedicated one: MADLAD-400, which
+/// translates between about 400 languages. A 6 GB download.
+pub const MANY_LANGUAGES_MODEL: &str = "madlad400-3b";
 
 /// The language pairs with a dedicated Opus-MT model in the registry: from, to
 /// and the model, languages as [`normalize_language`] names them.
@@ -80,14 +85,14 @@ pub const OPUS_MT_PAIRS: &[(&str, &str, &str)] = &[
 ];
 
 /// The best model for a language pair: its Opus-MT model when
-/// [`OPUS_MT_PAIRS`] has one, otherwise [`FALLBACK_MODEL`]. Languages may be
-/// codes or names.
+/// [`OPUS_MT_PAIRS`] has one, otherwise [`MANY_LANGUAGES_MODEL`]. Languages may
+/// be codes or names.
 pub fn default_model(from: &str, to: &str) -> &'static str {
     let (from, to) = (normalize_language(from), normalize_language(to));
     OPUS_MT_PAIRS
         .iter()
         .find(|(f, t, _)| from == Some(*f) && to == Some(*t))
-        .map_or(FALLBACK_MODEL, |(_, _, model)| model)
+        .map_or(MANY_LANGUAGES_MODEL, |(_, _, model)| model)
 }
 
 /// The pairs [`OPUS_MT_PAIRS`] covers, for a message about a pair it does not:

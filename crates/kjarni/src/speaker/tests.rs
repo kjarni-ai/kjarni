@@ -277,6 +277,164 @@ mod kokoro_82m {
         // Each join overlaps by 10 ms.
         assert_eq!(whole.samples.len(), total - 240 * (pieces.len() - 1));
     }
+
+    #[derive(serde::Deserialize)]
+    struct WordTimes {
+        cases: Vec<WordTimesCase>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct WordTimesCase {
+        voice: String,
+        text: String,
+        tokens: Vec<TimedToken>,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct TimedToken {
+        text: String,
+        start: Option<f64>,
+        end: Option<f64>,
+    }
+
+    /// The parity sentences spoken with times: the same audio as without,
+    /// and each token's time Kokoro's pipeline's for the same durations
+    /// (`tests/parity/kokoro-82m-word-times.json`), to rounding to f32.
+    #[tokio::test]
+    async fn word_times_are_kokoros_pipelines() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("tests/parity/kokoro-82m-word-times.json");
+        let r: WordTimes = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let mut checked = 0;
+        for case in &r.cases {
+            // Without byt5-g2p, a word the dictionaries lack is left out, so
+            // that sentence is read differently; the rest are read as misaki.
+            if case.tokens.iter().any(|t| t.text == "Kjarni") {
+                continue;
+            }
+            let options = SpeakOptions {
+                voice: Some(case.voice.clone()),
+                ..Default::default()
+            };
+            let timed = speaker.speak_timed(&case.text, &options).unwrap();
+            assert_eq!(
+                timed.speech,
+                speaker.speak_with(&case.text, &options).unwrap()
+            );
+            let got: Vec<(&str, f32, f32)> = timed
+                .words
+                .iter()
+                .map(|w| (w.text.as_str(), w.start, w.end))
+                .collect();
+            let want: Vec<(&str, f32, f32)> = case
+                .tokens
+                .iter()
+                .map(|t| {
+                    (
+                        t.text.as_str(),
+                        t.start.unwrap() as f32,
+                        t.end.unwrap() as f32,
+                    )
+                })
+                .collect();
+            assert_eq!(got, want, "{} in {}", case.text, case.voice);
+            assert!(timed.words.last().unwrap().end <= timed.speech.duration());
+            checked += 1;
+        }
+        assert_eq!(checked, 8);
+    }
+
+    /// Where the audio itself starts again after each pause of 120 ms or
+    /// more, a word starts within 100 ms: the times are of the audio made,
+    /// across pieces. (They start a little early by design, halfway into
+    /// the space before the word.)
+    #[tokio::test]
+    async fn words_start_where_the_audio_does() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let text = "Text to speech turns written words into sound. A small model like this one \
+            can read a document aloud, voice the subtitles of a film, or describe a picture for \
+            someone who cannot see it, all on an ordinary laptop. On the third of March, the \
+            temperature fell to minus twelve degrees; nobody seemed surprised! The quick brown \
+            fox jumps over the lazy dog, and then it runs back into the forest before anyone \
+            notices.";
+        let timed = speaker.speak_timed(text, &SpeakOptions::default()).unwrap();
+        let rate = timed.speech.sample_rate as usize;
+        let win = rate / 200;
+        let loud: Vec<bool> = timed
+            .speech
+            .samples
+            .chunks(win)
+            .map(|c| c.iter().fold(0.0f32, |m, s| m.max(s.abs())) >= 0.01)
+            .collect();
+        let mut onsets = Vec::new();
+        let mut quiet = 0;
+        for (i, &l) in loud.iter().enumerate() {
+            if l {
+                if quiet * win >= rate * 12 / 100 {
+                    onsets.push((i * win) as f32 / rate as f32);
+                }
+                quiet = 0;
+            } else {
+                quiet += 1;
+            }
+        }
+        assert!(onsets.len() >= 8, "{onsets:?}");
+        for t in onsets {
+            let nearest = timed
+                .words
+                .iter()
+                .filter(|w| w.is_word())
+                .map(|w| (w.start - t).abs())
+                .fold(f32::MAX, f32::min);
+            assert!(
+                nearest <= 0.1,
+                "speech resumes at {t:.2} s, the nearest word {nearest:.3} s off"
+            );
+        }
+    }
+
+    /// Over several pieces, each piece's times move by where its audio
+    /// starts, so the words run in order to the end of the audio.
+    #[tokio::test]
+    async fn word_times_run_on_across_pieces() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let sentence = "The quick brown fox jumps over the lazy dog.";
+        let text = format!("{sentence} ").repeat(20);
+        let timed = speaker
+            .speak_timed(&text, &SpeakOptions::default())
+            .unwrap();
+        assert_eq!(timed.words.len(), 20 * 10);
+        assert!(timed.words.iter().filter(|w| w.is_word()).count() == 20 * 9);
+        for pair in timed.words.windows(2) {
+            assert!(pair[0].start < pair[0].end, "{:?}", pair[0]);
+            assert!(
+                pair[0].end <= pair[1].start + 1e-6,
+                "{:?} then {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+        let duration = timed.speech.duration();
+        let last = timed.words.last().unwrap();
+        assert!(
+            last.end <= duration && last.end > duration - 0.5,
+            "{} of {duration}",
+            last.end
+        );
+    }
 }
 
 /// On the GPU only the decoder moves; each piece of a longer text gets the
@@ -326,4 +484,32 @@ async fn tiny_speaker_on_the_gpu_speaks_as_on_the_cpu() {
         .speak_phonemes(phonemes, &SpeakOptions::default())
         .unwrap();
     assert_eq!(spoken.samples.len(), first.len());
+}
+
+#[tokio::test]
+async fn speech_is_written_in_the_format_its_file_name_says() {
+    use super::types::AudioFormat;
+    let speech = tiny_speaker()
+        .await
+        .speak_phonemes("həlˈO wˈɜɹld.", &SpeakOptions::default())
+        .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let magic: [(&str, &[u8]); 6] = [
+        ("a.wav", b"RIFF"),
+        ("a.flac", b"fLaC"),
+        ("a.opus", b"OggS"),
+        ("a.OGG", b"OggS"),
+        ("a.mp3", b"\xff"),
+        ("a.audio", b"RIFF"),
+    ];
+    for (name, start) in magic {
+        let path = dir.path().join(name);
+        speech.write(&path).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.starts_with(start), "{name}: {:02x?}", &bytes[..4]);
+    }
+    let pcm = dir.path().join("a.pcm");
+    speech.write(&pcm).unwrap();
+    assert_eq!(std::fs::read(&pcm).unwrap(), speech.to_pcm16());
+    assert_eq!(speech.encode(AudioFormat::Wav).unwrap(), speech.to_wav());
 }

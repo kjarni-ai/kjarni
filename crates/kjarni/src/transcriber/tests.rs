@@ -33,6 +33,39 @@ mod tests {
         path
     }
 
+    /// Parakeet's words become a segment per sentence, each from its first
+    /// word's start to its last word's end, with the words spaced as in the
+    /// text.
+    #[test]
+    fn parakeet_segments_are_sentences_of_timed_words() {
+        use kjarni_models::models::parakeet::TimedWord;
+        let w = |text: &str, start: f32, end: f32| TimedWord {
+            text: text.into(),
+            start,
+            end,
+        };
+        let words = [
+            w("Ask", 0.24, 0.48),
+            w("not.", 0.56, 0.88),
+            w("Ask", 1.6, 1.84),
+            w("what", 1.92, 2.0),
+        ];
+        let segments = super::super::model::parakeet_segments(&words, true);
+        assert_eq!(segments.len(), 2);
+        assert_eq!(segments[0].text, "Ask not.");
+        assert_eq!((segments[0].start, segments[0].end), (0.24, 0.88));
+        assert_eq!(segments[1].text, "Ask what");
+        assert_eq!((segments[1].start, segments[1].end), (1.6, 2.0));
+        let texts: Vec<&str> = segments[0].words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(texts, ["Ask", " not."]);
+        assert!(
+            super::super::model::parakeet_segments(&words, false)[0]
+                .words
+                .is_empty()
+        );
+        assert!(super::super::model::parakeet_segments(&[], true).is_empty());
+    }
+
     #[test]
     fn test_task_display() {
         assert_eq!(Task::Transcribe.to_string(), "transcribe");
@@ -644,6 +677,35 @@ mod tests {
         );
     }
 
+    /// Without timestamps a stream decoded each window as one segment, so it
+    /// neither went back for speech after a window ended early nor dropped
+    /// text Whisper invents in a window's padding: it lost this recording's
+    /// LibriVox notice and title, and ended on "Now we are in". It carries the
+    /// same text as the whole transcript.
+    #[tokio::test]
+    #[ignore = "requires model weights"]
+    async fn a_stream_without_timestamps_carries_the_whole_transcript() {
+        use futures::StreamExt;
+        let transcriber = whisper_small_en().await;
+        let whole = transcriber
+            .transcribe_file(gettysburg_fixture())
+            .expect("Transcription failed");
+        let stream = transcriber
+            .stream_file(gettysburg_fixture())
+            .await
+            .expect("Stream failed");
+        futures::pin_mut!(stream);
+        let mut text = String::new();
+        while let Some(token) = stream.next().await {
+            let token = token.expect("Token error");
+            if !token.is_special {
+                text.push_str(&token.text);
+            }
+        }
+        let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(words(&text), words(&whole.text));
+    }
+
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn test_stream_file() {
@@ -736,7 +798,7 @@ mod tests {
             .unwrap();
         assert_eq!(on_cpu.text, EXPECTED);
 
-        // Streaming decodes with timestamps off, which needs `<|notimestamps|>`.
+        // Streamed, the text is the same; timestamps come as special tokens.
         let mut stream = Transcriber::builder("whisper-large-v3")
             .language("en")
             .cpu()
@@ -749,7 +811,10 @@ mod tests {
             .unwrap();
         let mut streamed = String::new();
         while let Some(token) = futures::StreamExt::next(&mut stream).await {
-            streamed.push_str(&token.unwrap().text);
+            let token = token.unwrap();
+            if !token.is_special {
+                streamed.push_str(&token.text);
+            }
         }
         assert_eq!(streamed, EXPECTED);
 
@@ -1395,6 +1460,23 @@ mod tests {
         assert_eq!(
             joined(&finals),
             "This is a Librevox recording. All Librevox recordings are in the public domain. For more information or to volunteer, please visit librevox.org. The Gettysburg Address. By Abraham Lincoln. November nineteenth. Eighteen sixty three. Four score and seven years ago, our fathers brought forth on this continent a new nation. conceived in liberty, and dedicated to the proposition that all men are created equal. Now we are in."
+        );
+        assert!(tentative_pushes > 10, "{tentative_pushes}");
+    }
+
+    /// Parakeet live, its words timed by the frames they are heard in.
+    #[tokio::test]
+    #[ignore = "downloads nvidia/parakeet-tdt-0.6b-v3"]
+    async fn parakeet_live_transcribes_audio_pushed_in_pieces() {
+        let transcriber = Transcriber::builder("parakeet-tdt-0.6b-v3")
+            .quiet()
+            .build()
+            .await
+            .expect("Failed to build transcriber");
+        let (finals, tentative_pushes) = live_gettysburg(&transcriber);
+        assert_eq!(
+            joined(&finals),
+            "This is a Librivox recording. All Librivox recordings are in the public domain. For more information or to volunteer, please visit Librivox. org dot The Gettysburg By Abraham Lincoln. November nineteenth. eighteen sixty three. Four score and seven years ago our fathers brought forth on this continent a new nation, conceived in liberty, and dedicated to the proposition that all men are created equal. Now we are in"
         );
         assert!(tentative_pushes > 10, "{tentative_pushes}");
     }

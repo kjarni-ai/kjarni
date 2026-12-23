@@ -279,6 +279,8 @@ var (
 	_speakerSampleRateSym    uintptr
 	_audioFreeSym            uintptr
 	_audioToWavSym           uintptr
+	_audioEncodeSym          uintptr
+	_audioWriteSym           uintptr
 )
 
 func initFFI() error {
@@ -615,6 +617,8 @@ func initFFI() error {
 	_speakerSampleRateSym, _ = symbol(handle, "kjarni_speaker_sample_rate")
 	_audioFreeSym, _ = symbol(handle, "kjarni_audio_free")
 	_audioToWavSym, _ = symbol(handle, "kjarni_audio_to_wav")
+	_audioEncodeSym, _ = symbol(handle, "kjarni_audio_encode")
+	_audioWriteSym, _ = symbol(handle, "kjarni_audio_write")
 
 	return nil
 }

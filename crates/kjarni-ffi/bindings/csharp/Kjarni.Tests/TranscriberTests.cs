@@ -520,5 +520,31 @@ namespace Kjarni.Tests
             var timed = new Transcript("ignored", "en", 9f, new[] { new TranscriptSegment(0f, 1f, "One.") });
             Assert.Equal("1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n", timed.ToSrt());
         }
+
+        [Fact]
+        public void KnownVoicesNameTheirSpeakers()
+        {
+            var segs = new[]
+            {
+                new TranscriptSegment(0f, 1f, " Ask not.", Speaker: 0),
+                new TranscriptSegment(1f, 2f, " Four score.", Speaker: 1),
+            };
+            var transcript = new Transcript("", "en", 2f, segs)
+            {
+                Voices = new[]
+                {
+                    new SpeakerVoice(0, new float[SpeakerVoice.EmbeddingDim], 1f, "Host"),
+                    new SpeakerVoice(1, new float[SpeakerVoice.EmbeddingDim], 1f),
+                },
+            };
+            Assert.Equal(
+                "1\n00:00:00,000 --> 00:00:01,000\nHost: Ask not.\n\n" +
+                "2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n",
+                transcript.ToSrt());
+            Assert.Equal(
+                "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Host>Ask not.\n\n" +
+                "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n",
+                transcript.ToVtt());
+        }
     }
 }

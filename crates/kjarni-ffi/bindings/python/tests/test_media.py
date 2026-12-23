@@ -167,6 +167,22 @@ class SubtitleFormattingTest(unittest.TestCase):
             "00:00:01.500 --> 00:00:02.000\nHm.\n\n",
         )
 
+    def test_known_voices_name_their_speakers(self):
+        from kjarni import SpeakerVoice
+        segs = [Segment(0.0, 1.0, " Ask not.", speaker=0), Segment(1.0, 2.0, " Four score.", speaker=1)]
+        voices = [SpeakerVoice(0, [0.0] * 192, 1.0, "Host"), SpeakerVoice(1, [0.0] * 192, 1.0)]
+        t = Transcript("", "en", 2.0, segs, voices)
+        self.assertEqual(
+            t.to_srt(),
+            "1\n00:00:00,000 --> 00:00:01,000\nHost: Ask not.\n\n"
+            "2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n",
+        )
+        self.assertEqual(
+            t.to_vtt(),
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Host>Ask not.\n\n"
+            "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n",
+        )
+
 
 @heavy
 class SpeakerTest(unittest.TestCase):

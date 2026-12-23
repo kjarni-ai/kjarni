@@ -7,6 +7,7 @@ use kjarni_models::models::kokoro::gpu::GpuDecoder;
 use kjarni_models::models::kokoro::{KokoroModel, Noise, Voice};
 use kjarni_models::tts::g2p::byt5::Byt5Fallback;
 use kjarni_models::tts::g2p::overrides::{self, BadPronunciation, Reading};
+use kjarni_models::tts::g2p::spanish::SpanishG2p;
 use kjarni_models::tts::g2p::{EnglishG2p, Fallback, PhonemeToken, lexicon_file};
 use kjarni_models::tts::timing::{TokenIds, token_spans};
 use kjarni_transformers::WgpuContext;
@@ -41,7 +42,8 @@ impl Fallback for LazyByt5 {
     }
 }
 
-/// Speaks text with Kokoro-82M: English text to phonemes, then speech.
+/// Speaks text with Kokoro-82M: English or Spanish text to phonemes, then
+/// speech.
 pub struct Speaker {
     model: KokoroModel,
     /// The decoder's weights on the GPU, when built for one. The text
@@ -53,6 +55,7 @@ pub struct Speaker {
     byt5: Option<PathBuf>,
     american: OnceLock<Arc<EnglishG2p>>,
     british: OnceLock<Arc<EnglishG2p>>,
+    spanish: OnceLock<Arc<SpanishG2p>>,
     /// Words read as the user says, ahead of the dictionaries.
     words: Vec<(String, Reading)>,
     voice: String,
@@ -77,14 +80,37 @@ fn check_speed(speed: f32) -> SpeakerResult<f32> {
     }
 }
 
-/// Whether a voice speaks British English: its name, or the first of
-/// several mixed, starts with `b`. `a` is American; anything else is
-/// another language.
-fn dialect(voice: &str) -> SpeakerResult<bool> {
+/// The language a voice reads text in, by the first letter of its name or
+/// of the first of several mixed: `a` American English, `b` British, `e`
+/// Spanish.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Language {
+    American,
+    British,
+    Spanish,
+}
+
+fn language(voice: &str) -> SpeakerResult<Language> {
     match voice.trim().chars().next() {
-        Some('a') => Ok(false),
-        Some('b') => Ok(true),
+        Some('a') => Ok(Language::American),
+        Some('b') => Ok(Language::British),
+        Some('e') => Ok(Language::Spanish),
         _ => Err(SpeakerError::UnsupportedLanguage(voice.to_string())),
+    }
+}
+
+/// Text to phonemes in one of the languages.
+enum G2p {
+    English(Arc<EnglishG2p>),
+    Spanish(Arc<SpanishG2p>),
+}
+
+impl G2p {
+    fn tokens(&self, text: &str) -> SpeakerResult<Vec<PhonemeToken>> {
+        match self {
+            G2p::English(g) => g.tokens(text).map_err(pronunciation),
+            G2p::Spanish(g) => Ok(g.tokens(text)),
+        }
     }
 }
 
@@ -159,6 +185,7 @@ impl Speaker {
             byt5,
             american: OnceLock::new(),
             british: OnceLock::new(),
+            spanish: OnceLock::new(),
             words: Vec::new(),
             voice: b.voice,
             speed,
@@ -245,7 +272,21 @@ impl Speaker {
         &self.voice
     }
 
-    fn g2p(&self, british: bool) -> SpeakerResult<Arc<EnglishG2p>> {
+    fn g2p(&self, language: Language) -> SpeakerResult<G2p> {
+        if language == Language::Spanish {
+            if let Some(g2p) = self.spanish.get() {
+                return Ok(G2p::Spanish(g2p.clone()));
+            }
+            let mut g2p = SpanishG2p::new();
+            g2p.add_words(&self.words).map_err(pronunciation)?;
+            let g2p = Arc::new(g2p);
+            return Ok(G2p::Spanish(self.spanish.get_or_init(|| g2p).clone()));
+        }
+        self.english(language == Language::British)
+            .map(G2p::English)
+    }
+
+    fn english(&self, british: bool) -> SpeakerResult<Arc<EnglishG2p>> {
         let cell = if british {
             &self.british
         } else {
@@ -323,6 +364,7 @@ impl Speaker {
         // Built again, with the words, when next needed.
         self.american.take();
         self.british.take();
+        self.spanish.take();
         Ok(())
     }
 
@@ -336,8 +378,8 @@ impl Speaker {
         Ok((name, voice, speed))
     }
 
-    /// The phonemes Kokoro reads for `text` in a voice's English: American
-    /// for `a…` voices, British for `b…`.
+    /// The phonemes Kokoro reads for `text` in a voice's language: American
+    /// English for `a…` voices, British for `b…`, Spanish for `e…`.
     pub fn phonemes(&self, text: &str, voice: Option<&str>) -> SpeakerResult<String> {
         Ok(self.spoken(text, voice)?.0)
     }
@@ -349,13 +391,12 @@ impl Speaker {
         text: &str,
         voice: Option<&str>,
     ) -> SpeakerResult<(String, Vec<(PhonemeToken, usize)>)> {
-        let british = dialect(voice.unwrap_or(&self.voice))?;
-        let g2p = self.g2p(british)?;
+        let g2p = self.g2p(language(voice.unwrap_or(&self.voice))?)?;
         let mut out = String::new();
         let mut tokens = Vec::new();
         // Paragraphs one at a time; within one, the G2P sees whole sentences.
         for paragraph in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            let read = g2p.tokens(paragraph).map_err(pronunciation)?;
+            let read = g2p.tokens(paragraph)?;
             let ps: String = read
                 .iter()
                 .map(|t| format!("{}{}", t.phonemes, t.whitespace))

@@ -1235,6 +1235,13 @@ impl WasmSpeaker {
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
+    /// Spanish text as Kokoro's phonemes, for the `e…` voices. Needs no
+    /// lexicon.
+    #[wasm_bindgen]
+    pub fn phonemize_spanish(&self, text: &str) -> String {
+        kjarni_models::tts::g2p::spanish::SpanishG2p::new().phonemize(text)
+    }
+
     /// English text spoken in `voice`: [`Self::phonemize`], then
     /// [`Self::speak_phonemes`].
     #[wasm_bindgen]

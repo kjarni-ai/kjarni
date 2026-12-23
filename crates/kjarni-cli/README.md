@@ -384,6 +384,26 @@ curl http://127.0.0.1:8080/v1/audio/transcriptions -F file=@meeting.mp3 \
   -F response_format=verbose_json -F speakers=true -F "timestamp_granularities[]=word"
 ```
 
+For a long recording, `/v1/audio/jobs` takes the same form and answers at
+once with a job id, so no proxy or client times out waiting. `GET
+/v1/audio/jobs/{id}` gives its `status` (`queued`, with its
+`queue_position`; `running`, with `progress`; then `completed`, `failed` or
+`cancelled`) and, once completed, the transcript under `result` in the
+`response_format` it was sent with, or another given as
+`?response_format=srt`. Jobs transcribe with timestamps, so every format is
+there. `task=translate` translates into English. `webhook_url` is POSTed the
+finished job's status. `DELETE /v1/audio/jobs/{id}` cancels a job, or
+removes a finished one, and `GET /v1/audio/jobs` lists them. Jobs start in
+the order they were sent, `--jobs N` at once (default 1). They are kept in
+memory, so a restart drops them. The audio is deleted when its job ends,
+and a finished job's result after `--job-ttl` minutes (default 60).
+
+```bash
+curl http://127.0.0.1:8080/v1/audio/jobs -F file=@interview.mp3 -F response_format=srt
+# {"id":"job_5f0c…","status":"queued","queue_position":0,…}
+curl http://127.0.0.1:8080/v1/audio/jobs/job_5f0c…
+```
+
 `/v1/audio/diarizations` says who speaks when without a transcript. It takes
 the same upload, with `max_speakers=N` or `num_speakers=N` and `response_format`
 `json` (each turn's `start`, `end` and `speaker`, 0 for the first voice heard,

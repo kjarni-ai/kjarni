@@ -18,6 +18,15 @@
   log-mel front end, the head, the speaker cache and the voice model stay on
   the CPU. A 10-minute recording took 9.0 s instead of 14.9 s here, the
   transformer itself 3.2 s instead of 10.5 s.
+- **Transcription jobs for long recordings in `kjarni serve`** (#293).
+  `POST /v1/audio/jobs` takes the form `/v1/audio/transcriptions` takes and
+  answers at once with a job id; `GET /v1/audio/jobs/{id}` gives the status,
+  the queue position or progress, and once done the transcript in any
+  `response_format`. `DELETE` cancels or removes a job, `webhook_url` is
+  called when it finishes, and `task=translate` translates. Jobs start in the
+  order sent, `--jobs N` at once; the audio is deleted when a job ends and the
+  result after `--job-ttl` minutes. Jobs live in memory, so a restart drops
+  them.
 - **A streamed Whisper transcript is the whole transcript.** Streaming
   without timestamps, as `kjarni transcribe -m whisper-small talk.mp3` does,
   decoded each window as one segment: it neither went back for speech after

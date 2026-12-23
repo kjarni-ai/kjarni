@@ -171,9 +171,11 @@ fn daemon_with(model: Arc<dyn AgentModel>, guard: Guard, loader: Arc<FakeLoader>
         gpu: false,
         schedules: Arc::new(schedules::Store::open(data.path().join("schedules.json")).unwrap()),
     });
-    let serve_state = Arc::new(serve::AppState {
-        models: serve::Models::new(serve::Defaults::default(), false, false),
-    });
+    let serve_state = Arc::new(serve::AppState::new(serve::Models::new(
+        serve::Defaults::default(),
+        false,
+        false,
+    )));
     Daemon {
         app: router(state, serve_state, false),
         workdir,

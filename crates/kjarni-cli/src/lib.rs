@@ -615,6 +615,10 @@ pub enum Commands {
         #[arg(short, long, default_value = "text")]
         format: String,
 
+        /// Run the speaker model on the GPU
+        #[arg(long)]
+        gpu: bool,
+
         /// No download progress
         #[arg(short, long)]
         quiet: bool,
@@ -2579,16 +2583,20 @@ mod tests {
                 num_speakers,
                 known_voices,
                 format,
+                gpu,
                 quiet,
             } => {
                 assert_eq!(file, "meeting.wav");
                 assert_eq!(max_speakers, None);
                 assert_eq!((num_speakers, known_voices), (None, None));
                 assert_eq!(format, "text");
+                assert!(!gpu);
                 assert!(!quiet);
             }
             _ => panic!("Expected Diarize command"),
         }
+        let cli = parse_args(&["diarize", "meeting.wav", "--gpu"]).unwrap();
+        assert!(matches!(cli.command, Commands::Diarize { gpu: true, .. }));
         let cli = parse_args(&[
             "diarize",
             "meeting.wav",

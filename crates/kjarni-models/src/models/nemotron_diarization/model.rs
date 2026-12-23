@@ -1,4 +1,4 @@
-//! Nemotron 3 Diarization on the CPU: who speaks when, for up to eight
+//! Nemotron 3 Diarization: who speaks when, for up to eight
 //! speakers.
 //!
 //! Every eight log-mel frames (80 ms) are stacked and projected to one encoder
@@ -7,10 +7,17 @@
 //! bidirectional transformer, and a small head gives every 10 ms frame a
 //! probability for each speaker. Speakers are numbered in the order they first
 //! speak.
+//!
+//! Loaded with a GPU context, the transformer runs on the GPU (see
+//! [`super::gpu`]); the front end, the head and the speaker cache stay here.
 
 use std::path::{Path, PathBuf};
+#[cfg(not(target_arch = "wasm32"))]
+use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::WgpuContext;
 use kjarni_transformers::{
     activations::gelu_scalar,
     audio::nemo_log_mel,
@@ -68,6 +75,9 @@ pub struct NemotronDiarizer {
     dense: LinearLayer,
     out: LinearLayer,
     silence: Array1<f32>,
+    /// The transformer on the GPU, when loaded with a GPU context.
+    #[cfg(not(target_arch = "wasm32"))]
+    gpu: Option<Box<super::gpu::GpuDiarizationEncoder>>,
 }
 
 fn layer_norm(weights: &ModelWeights, name: &str) -> Result<LayerNorm> {
@@ -102,6 +112,38 @@ impl NemotronDiarizer {
     /// Loads a checkpoint in transformers' format from a folder.
     pub fn from_pretrained(path: &Path) -> Result<Self> {
         let weights = ModelWeights::new(path)?;
+        Self::from_weights(&weights)
+    }
+
+    /// [`Self::from_pretrained`], with the transformer on the GPU of
+    /// `context` when one is given.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_pretrained_on(path: &Path, context: Option<Arc<WgpuContext>>) -> Result<Self> {
+        let weights = ModelWeights::new(path)?;
+        let mut model = Self::from_weights(&weights)?;
+        if let Some(context) = context {
+            model.gpu = Some(Box::new(
+                super::gpu::GpuDiarizationEncoder::load(
+                    &context,
+                    &weights,
+                    &model.config,
+                    LAYER_NORM_EPS,
+                )
+                .context("loading the transformer on the GPU")?,
+            ));
+        }
+        Ok(model)
+    }
+
+    /// Whether the transformer runs on the GPU.
+    pub fn on_gpu(&self) -> bool {
+        #[cfg(not(target_arch = "wasm32"))]
+        return self.gpu.is_some();
+        #[cfg(target_arch = "wasm32")]
+        false
+    }
+
+    fn from_weights(weights: &ModelWeights) -> Result<Self> {
         let config = NemotronDiarizationConfig::from_json(weights.config_json())?;
         let a = &config.audio_config;
         let p = "model.audio_tower.";
@@ -109,14 +151,14 @@ impl NemotronDiarizer {
             .map(|i| {
                 let l = format!("{p}layers.{i}.");
                 Ok(Layer {
-                    norm1: layer_norm(&weights, &format!("{l}layer_norm1"))?,
-                    q: linear(&weights, &format!("{l}self_attn.q_proj"), false)?,
-                    k: linear(&weights, &format!("{l}self_attn.k_proj"), false)?,
-                    v: linear(&weights, &format!("{l}self_attn.v_proj"), false)?,
-                    o: linear(&weights, &format!("{l}self_attn.o_proj"), true)?,
-                    norm2: layer_norm(&weights, &format!("{l}layer_norm2"))?,
-                    fc1: linear(&weights, &format!("{l}mlp.fc1"), true)?,
-                    fc2: linear(&weights, &format!("{l}mlp.fc2"), true)?,
+                    norm1: layer_norm(weights, &format!("{l}layer_norm1"))?,
+                    q: linear(weights, &format!("{l}self_attn.q_proj"), false)?,
+                    k: linear(weights, &format!("{l}self_attn.k_proj"), false)?,
+                    v: linear(weights, &format!("{l}self_attn.v_proj"), false)?,
+                    o: linear(weights, &format!("{l}self_attn.o_proj"), true)?,
+                    norm2: layer_norm(weights, &format!("{l}layer_norm2"))?,
+                    fc1: linear(weights, &format!("{l}mlp.fc1"), true)?,
+                    fc2: linear(weights, &format!("{l}mlp.fc2"), true)?,
                 })
             })
             .collect::<Result<Vec<_>>>()?;
@@ -150,16 +192,18 @@ impl NemotronDiarizer {
         );
 
         Ok(Self {
-            embedder: linear(&weights, &format!("{p}embedder.projection"), false)?,
-            input_norm: layer_norm(&weights, &format!("{p}input_layer_norm"))?,
+            embedder: linear(weights, &format!("{p}embedder.projection"), false)?,
+            input_norm: layer_norm(weights, &format!("{p}input_layer_norm"))?,
             layers,
-            final_norm: layer_norm(&weights, &format!("{p}layer_norm"))?,
-            proj: linear(&weights, "model.proj", true)?,
+            final_norm: layer_norm(weights, &format!("{p}layer_norm"))?,
+            proj: linear(weights, "model.proj", true)?,
             upsampler,
-            dense: linear(&weights, "classifier.dense", true)?,
-            out: linear(&weights, "classifier.out_proj", true)?,
+            dense: linear(weights, "classifier.dense", true)?,
+            out: linear(weights, "classifier.out_proj", true)?,
             silence,
             config,
+            #[cfg(not(target_arch = "wasm32"))]
+            gpu: None,
         })
     }
 
@@ -185,6 +229,32 @@ impl NemotronDiarizer {
         )
         .await?;
         Self::from_pretrained(&model_dir)
+    }
+
+    /// [`Self::from_registry`], with the transformer on the GPU of `context`
+    /// when one is given.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn from_registry_on(
+        model_type: ModelType,
+        cache_dir: Option<PathBuf>,
+        quiet: bool,
+        context: Option<Arc<WgpuContext>>,
+    ) -> Result<Self> {
+        ensure!(
+            model_type.architecture() == ModelArchitecture::NemotronDiarization,
+            "{} is not a speaker diarization model",
+            model_type.cli_name()
+        );
+        let cache_dir = cache_dir.unwrap_or_else(get_default_cache_dir);
+        let model_dir = model_type.cache_dir(&cache_dir);
+        download_model_files(
+            &model_dir,
+            &model_type.info().paths,
+            WeightsFormat::SafeTensors,
+            quiet,
+        )
+        .await?;
+        Self::from_pretrained_on(&model_dir, context)
     }
 
     pub fn config(&self) -> &NemotronDiarizationConfig {
@@ -291,7 +361,7 @@ impl NemotronDiarizer {
         let mut mask = vec![true; cached_len];
         mask.extend_from_slice(valid);
 
-        let logits = self.forward(&input, &mask);
+        let logits = self.forward(&input, &mask)?;
         cache.update(
             &input.view(),
             &logits.view(),
@@ -314,7 +384,20 @@ impl NemotronDiarizer {
     /// The encoder and head over one chunk's input, `[frames, hidden]`; keys
     /// where `mask` is false are not attended to. Returns logits at the
     /// output frame rate, `[frames * subsampling_factor, speakers]`.
-    fn forward(&self, input: &Array2<f32>, mask: &[bool]) -> Array2<f32> {
+    fn forward(&self, input: &Array2<f32>, mask: &[bool]) -> Result<Array2<f32>> {
+        let hidden = self.encode(input, mask)?;
+        Ok(self.head(&hidden))
+    }
+
+    /// The transformer over one chunk's input: the input LayerNorm, the
+    /// layers and the final LayerNorm, `[frames, hidden]`.
+    fn encode(&self, input: &Array2<f32>, mask: &[bool]) -> Result<Array2<f32>> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(gpu) = &self.gpu {
+            // Unconstrained so the readback is not held up by the calling
+            // task's cooperative budget, which `block_on` never gives back.
+            return pollster::block_on(tokio::task::unconstrained(gpu.forward(input, mask)));
+        }
         let a = &self.config.audio_config;
         let mut hidden = norm(&self.input_norm, input);
         let (cos, sin) = rope_tables(
@@ -325,7 +408,12 @@ impl NemotronDiarizer {
         for layer in &self.layers {
             hidden = self.layer_forward(layer, hidden, &cos, &sin, mask);
         }
-        let hidden = norm(&self.final_norm, &hidden);
+        Ok(norm(&self.final_norm, &hidden))
+    }
+
+    /// The head over the transformer's output: logits at the output frame
+    /// rate, `[frames * subsampling_factor, speakers]`.
+    fn head(&self, hidden: &Array2<f32>) -> Array2<f32> {
         let projected = self.proj.matmul(&hidden.view());
 
         let h = &self.config.head_config;

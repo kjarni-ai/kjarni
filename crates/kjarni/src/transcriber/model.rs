@@ -296,7 +296,7 @@ pub struct Transcriber {
     timestamps: bool,
     word_timestamps: bool,
     /// Says who speaks, with `TranscriberBuilder::speakers`.
-    diarizer: Option<super::Diarizer>,
+    pub(crate) diarizer: Option<super::Diarizer>,
     /// Times Qwen3-ASR's words, with word times or speakers.
     aligner: Option<Arc<Qwen3ForcedAligner>>,
     /// The most speakers a transcript names, with `TranscriberBuilder::max_speakers`.

@@ -12,6 +12,7 @@ pub async fn run(
     num_speakers: Option<usize>,
     known_voices: Option<&str>,
     format: &str,
+    gpu: bool,
     quiet: bool,
 ) -> Result<()> {
     check_format(format)?;
@@ -27,6 +28,9 @@ pub async fn run(
     }
     if quiet {
         builder = builder.quiet();
+    }
+    if gpu {
+        builder = builder.gpu();
     }
     let diarizer = builder.build().await?;
     let result = diarizer.diarize_file(file)?;

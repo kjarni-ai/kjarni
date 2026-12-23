@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798022446459,
+  "lastUpdate": 1798031299000,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12156,6 +12156,54 @@ window.BENCHMARK_DATA = {
             "value": 37.57,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.971"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "24c426b33b7ec14c187ed855e4003e71cd7e74b2",
+          "message": "Add NoteOnsets: when notes start on piano or guitar, whole and live (#513)\n\n* Add NoteOnsets: when notes start on piano or guitar, whole and live\n\nThe onset half of Kong et al.'s high-resolution piano transcription\nnetwork, with weights the caller supplies, and WasmOnsetStream for a page.\nChecked against PyTorch on a tiny random checkpoint.\n\n* OnsetStream::finish: the frames still waiting when the sound stops\n\nfinish() ends a stream as if silence followed: it pads half a window,\nlets the convolutions give their last frames and runs the last steps on\nwhat is left, so a recording of n samples gives n / 160 + 1 frames, as\nNoteOnsets::onsets does. The stream then starts again at frame 0.\nWasmOnsetStream gets finish(), and the example's live mode uses it.\n\nThe reference script writes 'finished' beside the other outputs; the\nexisting tensors are kept as they were.",
+          "timestamp": "2026-12-23T12:42:45Z",
+          "tree_id": "db609a3c672b89a7b56dd11877369c7ca7b9191d",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/24c426b33b7ec14c187ed855e4003e71cd7e74b2"
+        },
+        "date": 1798031297780,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 672.12,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.006"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.15,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.990"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 960.52,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.992"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 50.82,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.982"
           }
         ]
       }

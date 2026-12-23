@@ -47,6 +47,17 @@
   `kjarni_live_translate` and `kjarni_live_captions`; in C++, Python, Go and
   C#, `translate` and `captions` on the live transcription. `Translator` is
   now `Clone`, sharing the loaded model.
+- **When notes start on piano or guitar, from your own weights**, in
+  `kjarni-models` for now: the onset half of Kong et al.'s high-resolution
+  piano transcription network. `NoteOnsets::onsets` gives, for a 16 kHz
+  recording, a value for each of 88 keys every 10 ms that peaks where a note
+  starts; `OnsetStream` does it live, by default 204 ms after the sound, or
+  sooner or later with `with_ahead`, and `finish` gives the frames still
+  waiting when the sound stops. All match PyTorch to 1e-4. In the
+  browser it is `WasmOnsetStream`, about 0.4 s of work per second of audio on
+  one thread of a desktop. No weights are in the registry; the
+  `note_onsets` example prints the notes in a recording with weights from a
+  file.
 - **Spanish speech** (#438). Kokoro's Spanish voices (`ef_dora`,
   `em_alex`, `em_santa`) read Spanish text: `kjarni speak --voice ef_dora "Hola,
   ¿cómo estás?"`, `Speaker::speak_with` with an `e…` voice, and the same in

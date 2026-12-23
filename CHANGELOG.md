@@ -11,6 +11,17 @@
   `to_vtt`; the others keep `Speaker 1`. `TranscriptionResult::speaker_label`
   gives the label. `kjarni_transcription_srt` and `kjarni_transcription_vtt`
   read the names from the transcription's `voices`.
+- **A streamed Whisper transcript is the whole transcript.** Streaming
+  without timestamps, as `kjarni transcribe -m whisper-small talk.mp3` does,
+  decoded each window as one segment: it neither went back for speech after
+  a window ended early nor dropped text Whisper invents in a window's
+  padding. On a LibriVox recording of the Gettysburg Address it lost the
+  opening notice and title, and the closing line, and ended on an invented
+  "you". Streams now decode with timestamps, as `transcribe_file` does, and
+  carry the same text; a segment is held back only while it could still be
+  `[BLANK_AUDIO]` or start in the padding. Timestamp tokens come through as
+  special tokens. Streaming is slower for it: whisper-small streamed the
+  three-minute recording in 30 s, where it had taken 4 s for less of it.
 - **MADLAD-400: translation between about 400 languages** (#350).
   `madlad400-3b` (Apache-2.0, 5.9 GB in bfloat16, at kjarni-ai/madlad400-3b-mt)
   translates into any language whose `<2xx>` token its vocabulary has;

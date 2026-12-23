@@ -4,7 +4,7 @@ use anyhow::{Result, anyhow};
 use futures::{StreamExt, pin_mut};
 use std::io::{self, Write};
 
-use kjarni::translator::{FALLBACK_MODEL, Translator, dedicated_pairs, default_model};
+use kjarni::translator::{MANY_LANGUAGES_MODEL, Translator, dedicated_pairs, default_model};
 
 use super::util::resolve_input;
 
@@ -49,10 +49,10 @@ pub async fn run(
         None if model_path.is_some() => "",
         None => {
             let model = default_model(source_lang, target_lang);
-            if model == FALLBACK_MODEL {
+            if model == MANY_LANGUAGES_MODEL && !quiet {
                 eprintln!(
-                    "Warning: dedicated translation models cover {}. \
-                     {FALLBACK_MODEL} is used here, and it often returns the input unchanged.",
+                    "Note: small dedicated models cover {}. For the rest \
+                     {MANY_LANGUAGES_MODEL} is used, a 6 GB download the first time.",
                     dedicated_pairs()
                 );
             }

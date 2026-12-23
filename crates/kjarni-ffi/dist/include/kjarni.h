@@ -1358,7 +1358,8 @@ typedef struct KjarniTranslatorConfig {
   /**
    * Model name. Null picks by the `from` and `to` below: Opus-MT for English and
    * German, French, Spanish or Chinese in either direction, otherwise
-   * "flan-t5-base", which often returns the input unchanged.
+   * "madlad400-3b" (6 GB). With either left null, "flan-t5-base", which often
+   * returns the input unchanged.
    */
   const char *model_name;
   /**

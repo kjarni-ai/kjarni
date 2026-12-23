@@ -263,7 +263,8 @@ pub enum Commands {
 
         /// Model to use. By default the Opus-MT model for the pair (English and
         /// German, French, Spanish or Chinese, in either direction), and
-        /// flan-t5-base, which is much less reliable, for the rest
+        /// madlad400-3b, a 6 GB download that translates between about 400
+        /// languages, for the rest
         #[arg(short, long)]
         model: Option<String>,
 

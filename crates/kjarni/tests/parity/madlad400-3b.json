@@ -1,0 +1,211 @@
+{
+"model": "madlad400-3b",
+"task": "language-token",
+"repo": "kjarni-ai/madlad400-3b-mt",
+"commit": "7bb36f3c506dccf77b24b922504c95b936461ebe",
+"weights_sha256": "5e7e9afec9ba5f600dfce25cb81af749f318f92ad26a2bcb674cf2efd22ff20b",
+"transformers": "4.57.3",
+"torch": "2.16.0+cpu",
+"generation_config": {
+"pad_token_id": 1,
+"eos_token_id": 2,
+"decoder_start_token_id": 0,
+"_from_model_config": true,
+"transformers_version": "4.57.3"
+},
+"settings": {
+"num_beams": 4,
+"max_length": 512
+},
+"texts": [
+{
+"from": "en",
+"to": "is",
+"text": "The weather is beautiful today.",
+"ids": [
+805,
+66,
+1507,
+180376,
+1001,
+59007,
+30771,
+807,
+2
+],
+"default": "Veðrið er fallegt í dag.",
+"greedy": "Veðrið er fallegt í dag."
+},
+{
+"from": "en",
+"to": "de",
+"text": "Where is the train station?",
+"ids": [
+805,
+33,
+170679,
+1001,
+1013,
+36066,
+36566,
+843,
+2
+],
+"default": "Wo ist der Bahnhof?",
+"greedy": "Wo ist der Bahnhof?"
+},
+{
+"from": "de",
+"to": "en",
+"text": "Das Meeting ist am Donnerstag um zehn.",
+"ids": [
+805,
+38,
+13077,
+108166,
+4129,
+1279,
+206645,
+876,
+61639,
+1194,
+139137,
+824,
+807,
+2
+],
+"default": "The meeting is on Thursday at ten o'clock.",
+"greedy": "The meeting is on Thursday at ten."
+},
+{
+"from": "zh",
+"to": "en",
+"text": "今天天气很好。",
+"ids": [
+805,
+38,
+51230,
+3911,
+3911,
+16819,
+7881,
+5123,
+1142,
+2
+],
+"default": "The weather is good today.",
+"greedy": "The weather is good today."
+},
+{
+"from": "is",
+"to": "en",
+"text": "Ég las góða bók í gær.",
+"ids": [
+805,
+38,
+42314,
+1740,
+110959,
+107364,
+1202,
+60451,
+876,
+807,
+2
+],
+"default": "I read a good book yesterday.",
+"greedy": "I read a good book yesterday."
+},
+{
+"from": "en",
+"to": "cs",
+"text": "Kjarni runs language models on your own computer.",
+"ids": [
+805,
+30,
+120655,
+20655,
+8503,
+820,
+40695,
+162989,
+1036,
+4884,
+25787,
+22567,
+807,
+2
+],
+"default": "Kjarni spouští jazykové modely na vašem vlastním počítači.",
+"greedy": "Kjarni spouští jazykové modely na vašem vlastním počítači."
+},
+{
+"from": "ru",
+"to": "en",
+"text": "Привет, как у тебя дела?",
+"ids": [
+805,
+38,
+10241,
+15234,
+806,
+9551,
+1222,
+86127,
+1330,
+61970,
+843,
+2
+],
+"default": "Hey, how are you?",
+"greedy": "Hey, how are you?"
+},
+{
+"from": "en",
+"to": "ja",
+"text": "Where is the train station?",
+"ids": [
+805,
+69,
+170679,
+1001,
+1013,
+36066,
+36566,
+843,
+2
+],
+"default": "駅はどこですか。",
+"greedy": "駅はどこですか。"
+},
+{
+"from": "en",
+"to": "fr",
+"text": "Äpfel and naïve café prices in the montaña rose 10%.",
+"ids": [
+805,
+46,
+12236,
+225771,
+1055,
+817,
+1412,
+1308,
+83183,
+109684,
+846,
+1013,
+55240,
+1835,
+57133,
+805,
+808,
+813,
+16622,
+2
+],
+"default": "Les prix des pommes et du café naïf dans la montaña ont augmenté de 10%.",
+"greedy": "Les prix des pommes et du café naïf dans la montaña ont augmenté de 10%."
+}
+]
+}

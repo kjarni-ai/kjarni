@@ -8,8 +8,9 @@
 //!
 //! Words are split as transformers' `Qwen3ASRProcessor` splits them for the
 //! aligner, and times are repaired as its `decode_forced_alignment` repairs
-//! them. Japanese and Korean, which it splits with dictionary tokenizers, are
-//! not aligned here.
+//! them. Korean is split between spaces only, as the reference's soynlp
+//! `LTokenizer` splits it with no word scores. Japanese, which it splits with
+//! nagisa's word segmenter, is not aligned here.
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -21,14 +22,15 @@ use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 use super::model::Qwen3AsrModel;
 
 /// The languages the aligner was trained on, by the names Qwen3-ASR gives
-/// them, less Japanese and Korean.
-pub const ALIGNER_LANGUAGES: [&str; 9] = [
+/// them, less Japanese.
+pub const ALIGNER_LANGUAGES: [&str; 10] = [
     "Chinese",
     "English",
     "Cantonese",
     "French",
     "German",
     "Italian",
+    "Korean",
     "Portuguese",
     "Russian",
     "Spanish",
@@ -93,6 +95,13 @@ pub struct AlignerWord {
 /// Punctuation joins the word it is written against, the one before it when
 /// there is one.
 pub fn split_words(text: &str) -> Vec<AlignerWord> {
+    split_words_in(text, None)
+}
+
+/// [`split_words`] for a transcript in `language`, a name as Qwen3-ASR gives
+/// it. Korean words run between spaces, ideographs included.
+pub fn split_words_in(text: &str, language: Option<&str>) -> Vec<AlignerWord> {
+    let korean = language.is_some_and(|l| l.eq_ignore_ascii_case("Korean"));
     // The aligner's words, each with the range from its first kept character
     // to just after its last. Punctuation inside a word is skipped, not a
     // break: "U.S." is one word, "US".
@@ -100,7 +109,7 @@ pub fn split_words(text: &str) -> Vec<AlignerWord> {
     let mut current: Option<AlignerWord> = None;
     for (at, c) in text.char_indices() {
         let next = at + c.len_utf8();
-        if is_cjk(c) {
+        if is_cjk(c) && !korean {
             words.extend(current.take());
             words.push(AlignerWord {
                 text: c.to_string(),
@@ -360,7 +369,18 @@ impl Qwen3ForcedAligner {
     /// When each word of `text` is spoken in 16 kHz mono `samples`, in
     /// seconds from their start.
     pub fn align(&self, samples: &[f32], text: &str) -> Result<Vec<AlignedWord>> {
-        let words = split_words(text);
+        self.align_in(samples, text, None)
+    }
+
+    /// [`Self::align`] for a transcript in `language`, a name as Qwen3-ASR
+    /// gives it, with its words split as [`split_words_in`] splits them.
+    pub fn align_in(
+        &self,
+        samples: &[f32],
+        text: &str,
+        language: Option<&str>,
+    ) -> Result<Vec<AlignedWord>> {
+        let words = split_words_in(text, language);
         if words.is_empty() {
             return Ok(Vec::new());
         }
@@ -390,6 +410,34 @@ mod tests {
         assert_eq!(words("don't U.S. 1,000"), ["don't", "US", "1000"]);
         assert_eq!(words("我们 go中文"), ["我", "们", "go", "中", "文"]);
         assert_eq!(words(" — !"), Vec::<String>::new());
+    }
+
+    /// Pinned to soynlp's `LTokenizer().tokenize` then the reference's
+    /// `_clean_tokens`, on the same text.
+    #[test]
+    fn korean_words_run_between_spaces() {
+        let words = |t: &str| -> Vec<String> {
+            split_words_in(t, Some("Korean"))
+                .into_iter()
+                .map(|w| w.text)
+                .collect()
+        };
+        assert_eq!(
+            words("오늘 날씨가 정말 좋네요, 그렇죠?"),
+            ["오늘", "날씨가", "정말", "좋네요", "그렇죠"]
+        );
+        assert_eq!(
+            words("서울에서 2024년에 韓國語를"),
+            ["서울에서", "2024년에", "韓國語를"]
+        );
+        // Other languages split ideographs off.
+        assert_eq!(
+            split_words("韓國語를")
+                .into_iter()
+                .map(|w| w.text)
+                .collect::<Vec<_>>(),
+            ["韓", "國", "語", "를"]
+        );
     }
 
     /// Pinned to transformers' `_fix_timestamps` on the same inputs.

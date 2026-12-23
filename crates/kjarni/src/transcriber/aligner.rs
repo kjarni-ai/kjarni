@@ -40,7 +40,7 @@ pub(super) fn time_words(
         return Ok(None);
     }
     let words = aligner
-        .align(samples, text)
+        .align_in(samples, text, language)
         .map_err(TranscriberError::TranscriptionFailed)?;
     Ok(Some(
         words

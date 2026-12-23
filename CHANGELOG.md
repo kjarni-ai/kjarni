@@ -79,6 +79,12 @@
   espeak-ng gives a few words of its own. No dictionaries are needed, so
   Spanish text works with phonemes-only model folders too, and
   `pronounce`/`--lexicon` words are read in Spanish voices as well.
+- **Qwen3-ASR times its words in Korean** (#506). With word times or
+  speakers, Qwen3-ForcedAligner now times Korean transcripts. Their words run
+  between spaces, as transformers' processor splits Korean, and the times
+  match `Qwen3ASRForTokenClassification`'s on a FLEURS reading.
+  `Qwen3ForcedAligner::align_in` and `split_words_in` take the transcript's
+  language. Japanese is still untimed (#520).
 
 ## 0.9.5
 

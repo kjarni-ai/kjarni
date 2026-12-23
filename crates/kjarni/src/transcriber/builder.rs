@@ -120,8 +120,8 @@ impl TranscriberBuilder {
     /// hears each word's start, and a word ends where the next begins.
     /// Qwen3-ASR's words are timed by Qwen3-ForcedAligner (0.6B parameters,
     /// downloaded on first use, run on the CPU) in Chinese, Cantonese,
-    /// English, French, German, Italian, Portuguese, Russian and Spanish; in
-    /// other languages its segments have no words.
+    /// English, French, German, Italian, Korean, Portuguese, Russian and
+    /// Spanish; in other languages its segments have no words.
     pub fn word_timestamps(mut self, enabled: bool) -> Self {
         self.word_timestamps = enabled;
         self

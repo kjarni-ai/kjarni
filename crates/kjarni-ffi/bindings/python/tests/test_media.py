@@ -14,6 +14,7 @@ from kjarni import (
     Segment,
     Transcriber,
     Transcript,
+    Translator,
     segments_to_srt,
     segments_to_vtt,
     voice_similarity,
@@ -164,6 +165,22 @@ class SubtitleFormattingTest(unittest.TestCase):
             Transcript("", "en", 2.0, segs).to_vtt(),
             "WEBVTT\n\n00:00:00.000 --> 00:00:01.500\n<v Speaker 2>Ask not.\n\n"
             "00:00:01.500 --> 00:00:02.000\nHm.\n\n",
+        )
+
+    def test_known_voices_name_their_speakers(self):
+        from kjarni import SpeakerVoice
+        segs = [Segment(0.0, 1.0, " Ask not.", speaker=0), Segment(1.0, 2.0, " Four score.", speaker=1)]
+        voices = [SpeakerVoice(0, [0.0] * 192, 1.0, "Host"), SpeakerVoice(1, [0.0] * 192, 1.0)]
+        t = Transcript("", "en", 2.0, segs, voices)
+        self.assertEqual(
+            t.to_srt(),
+            "1\n00:00:00,000 --> 00:00:01,000\nHost: Ask not.\n\n"
+            "2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n",
+        )
+        self.assertEqual(
+            t.to_vtt(),
+            "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Host>Ask not.\n\n"
+            "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n",
         )
 
 
@@ -395,6 +412,27 @@ class LiveTranscriptionTest(unittest.TestCase):
         self.assertEqual(" ".join(w.text for w in finals), KENNEDY)
         self.assertEqual({w.speaker for w in finals}, {0})
         self.assertGreater(waiting, 0)
+
+    def test_captions_come_translated(self):
+        samples, rate = _wav_samples(SPEECH_WAV)
+        block = rate // 50
+        captions = []
+        with self.transcriber.live(rate) as live:
+            translator = Translator(model="opus-mt-en-de", quiet=True)
+            with self.assertRaises(KjarniException):
+                live.translate(translator, "en", "xx")
+            live.translate(translator, "en", "de")
+            # The session keeps the model.
+            del translator
+            for i in range(0, len(samples), block):
+                live.push(array.array("f", samples[i:i + block]))
+                captions += live.captions()
+            live.finish()
+            captions += live.captions()
+        self.assertEqual(len(captions), 2)
+        self.assertEqual(" ".join(c.text for c in captions), KENNEDY)
+        self.assertIn("Land", " ".join(c.translation for c in captions))
+        self.assertTrue(all(c.speaker is None and c.start <= c.end for c in captions))
 
     def test_closed_and_bad_input(self):
         with self.assertRaises(ValueError):

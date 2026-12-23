@@ -4,7 +4,7 @@ use std::path::Path;
 
 use kjarni_transformers::models::{ModelArchitecture, ModelType};
 
-use super::languages::normalize_language;
+use super::languages::{language_code, normalize_language};
 
 use super::types::{TranslatorError, TranslatorResult};
 
@@ -80,6 +80,9 @@ pub enum Directions {
     },
     /// A Marian model whose config names no languages: the text goes in as is.
     Unchecked,
+    /// MADLAD-400: from any language into one whose `<2code>` token the
+    /// vocabulary has, as the input's first token. Languages are codes.
+    LanguageToken { codes: Vec<String> },
 }
 
 impl Directions {
@@ -167,9 +170,30 @@ impl Directions {
         }
     }
 
+    /// The directions of a model whose vocabulary names its targets with
+    /// `<2code>` tokens, as MADLAD-400's does, or `None` for one without.
+    pub fn of_language_tokens<'a>(tokens: impl IntoIterator<Item = &'a str>) -> Option<Self> {
+        let mut codes: Vec<String> = tokens
+            .into_iter()
+            .filter_map(|t| t.strip_prefix("<2")?.strip_suffix('>'))
+            .filter(|c| !c.is_empty() && !c.contains(['<', '>', ' ']))
+            .map(str::to_string)
+            .collect();
+        codes.sort();
+        codes.dedup();
+        (!codes.is_empty()).then_some(Self::LanguageToken { codes })
+    }
+
     /// The language `input` names for this model: a normalized name, or, for
     /// a code [`normalize_language`] does not know, the model's own code.
+    /// For [`Self::LanguageToken`], the code of a name or the code itself.
     pub fn language(&self, input: &str) -> Option<String> {
+        if let Self::LanguageToken { codes } = self {
+            let code = normalize_language(input)
+                .and_then(language_code)
+                .unwrap_or(input);
+            return codes.iter().find(|c| c.eq_ignore_ascii_case(code)).cloned();
+        }
         if let Some(name) = normalize_language(input) {
             return Some(name.to_string());
         }
@@ -180,7 +204,7 @@ impl Directions {
                 .find(|l| l.code.eq_ignore_ascii_case(input))
                 .map(|l| l.code.clone()),
             Self::Unchecked => Some(input.to_string()),
-            Self::Prompt => None,
+            Self::Prompt | Self::LanguageToken { .. } => None,
         }
     }
 }
@@ -209,6 +233,7 @@ pub fn translation_input(
     match directions {
         Directions::Prompt => Ok(format!("translate {} to {}: {}", from, to, text)),
         Directions::Unchecked => Ok(text.to_string()),
+        Directions::LanguageToken { .. } => Ok(format!("<2{to}> {text}")),
         Directions::Fixed {
             from: sources,
             to: targets,

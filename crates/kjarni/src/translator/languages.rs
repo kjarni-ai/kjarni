@@ -16,10 +16,6 @@ pub fn normalize_language(input: &str) -> Option<&'static str> {
     LANGUAGE_MAP.get(lower.as_str()).copied()
 }
 
-#[allow(
-    dead_code,
-    reason = "language-table helper, unused until the translator exposes language selection"
-)]
 /// Get the ISO code for a language.
 pub fn language_code(canonical: &str) -> Option<&'static str> {
     LANGUAGE_CODES.get(canonical).copied()

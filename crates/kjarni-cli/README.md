@@ -411,6 +411,14 @@ the last such message. Send `{"type":"finish"}` for the remaining words and
 GPU memory, and a client past that gets HTTP 503. With `--api-key`, send the
 key in the `Authorization` header of the WebSocket request.
 
+Add `translate_from=en&translate_to=de` to the query for live captions in
+another language: after the words of each sentence (or speaker turn) comes
+`{"type":"translation","text":"Ask not.","translation":"Frag nicht.","start":3.1,"end":3.9}`.
+Only final words are translated, so a translation never changes.
+`translate_model` picks the model; by default it is the one `/v1/translate`
+uses for the pair. On the command line, `kjarni listen --language en
+--translate-to de` prints each sentence's translation under it.
+
 Chat output can be held to a JSON schema, or to a call of a tool you name.
 The schema is enforced token by token while the model writes, so the reply
 always parses:

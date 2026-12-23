@@ -76,7 +76,17 @@ impl EncoderDecoderModelFactory for T5Model {
     type Config = T5Config;
 
     fn load_config(weights: &ModelWeights) -> Result<Arc<Self::Config>> {
-        let config: T5Config = serde_json::from_str(weights.config_json())?;
+        let mut config: T5Config = serde_json::from_str(weights.config_json())?;
+        if let Some(name) = [
+            "shared.weight",
+            "decoder.embed_tokens.weight",
+            "encoder.embed_tokens.weight",
+        ]
+        .into_iter()
+        .find(|name| weights.contains(name))
+        {
+            config.token_embedding = name.to_string();
+        }
         Ok(Arc::new(config))
     }
 
@@ -626,5 +636,70 @@ impl EncoderDecoderLanguageModel for T5Model {
     fn get_default_generation_config(&self) -> GenerationConfig {
         self.generation_config
             .to_generation_config(&ModelGenerationDefaults::transformers())
+    }
+}
+
+#[cfg(test)]
+mod embedding_name_tests {
+    use super::*;
+    use kjarni_transformers::traits::ModelConfig;
+    use safetensors::{Dtype, tensor::TensorView};
+
+    /// A config like MADLAD-400's, `tie_word_embeddings` as given.
+    fn config(tied: bool) -> String {
+        format!(
+            r#"{{"d_model": 4, "d_kv": 2, "d_ff": 8, "num_layers": 1, "num_heads": 2,
+                "vocab_size": 3, "model_type": "t5", "eos_token_id": 2,
+                "decoder_start_token_id": 0, "pad_token_id": 1,
+                "feed_forward_proj": "gated-gelu", "tie_word_embeddings": {tied}}}"#
+        )
+    }
+
+    /// The layout's embedding and head for weights holding these tensors.
+    fn names(tensors: &[&str], tied: bool) -> (String, String) {
+        let bytes = vec![0u8; 3 * 4 * 4];
+        let views: Vec<(String, TensorView)> = tensors
+            .iter()
+            .map(|n| {
+                (
+                    n.to_string(),
+                    TensorView::new(Dtype::F32, vec![3, 4], &bytes).unwrap(),
+                )
+            })
+            .collect();
+        let data = safetensors::serialize(views, &None).unwrap();
+        let weights = ModelWeights::from_safetensors_bytes(&data, &config(tied)).unwrap();
+        let layout = T5Model::load_config(&weights).unwrap().layout();
+        (layout.token_embedding, layout.lm_head)
+    }
+
+    #[test]
+    fn the_embedding_is_whichever_copy_the_weights_hold() {
+        // flan-t5 and ByT5 save `shared`; MADLAD-400 only the decoder's copy.
+        assert_eq!(
+            names(
+                &[
+                    "shared.weight",
+                    "decoder.embed_tokens.weight",
+                    "lm_head.weight"
+                ],
+                false
+            ),
+            ("shared.weight".into(), "lm_head.weight".into())
+        );
+        assert_eq!(
+            names(&["decoder.embed_tokens.weight", "lm_head.weight"], false),
+            (
+                "decoder.embed_tokens.weight".into(),
+                "lm_head.weight".into()
+            )
+        );
+        assert_eq!(
+            names(&["encoder.embed_tokens.weight"], true),
+            (
+                "encoder.embed_tokens.weight".into(),
+                "encoder.embed_tokens.weight".into()
+            )
+        );
     }
 }

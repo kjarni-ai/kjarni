@@ -17,10 +17,20 @@ namespace Kjarni
         private IntPtr _handle;
         private bool _disposed;
 
+        /// <summary>The native handle, for a live transcription's translation.</summary>
+        internal IntPtr Handle
+        {
+            get
+            {
+                ThrowIfDisposed();
+                return _handle;
+            }
+        }
+
         /// <summary>
         /// Load a translation model, downloading it on first use.
         /// </summary>
-        /// <param name="model">Model name. Picked from <paramref name="from"/> and <paramref name="to"/> when null: Opus-MT for English and German, French, Spanish or Chinese in either direction, otherwise "flan-t5-base", which often returns the input unchanged.</param>
+        /// <param name="model">Model name. Picked from <paramref name="from"/> and <paramref name="to"/> when null: Opus-MT for English and German, French, Spanish or Chinese in either direction, otherwise "madlad400-3b" (6 GB). Without both languages, "flan-t5-base", which often returns the input unchanged.</param>
         /// <param name="from">Default source language ("en", "english", ...), used when a call passes none.</param>
         /// <param name="to">Default target language, used when a call passes none.</param>
         /// <param name="device">Compute device - "cpu" or "gpu".</param>

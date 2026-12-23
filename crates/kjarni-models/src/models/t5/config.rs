@@ -12,6 +12,10 @@ fn default_layer_norm_eps() -> f32 {
     1e-6
 }
 
+fn default_token_embedding() -> String {
+    "shared.weight".to_string()
+}
+
 fn default_relative_attention_num_buckets() -> usize {
     32
 }
@@ -49,6 +53,12 @@ pub struct T5Config {
 
     #[serde(default)]
     pub tie_word_embeddings: bool,
+
+    /// The token embedding's name in the weights: `shared.weight`, or in a file
+    /// saved without it, as MADLAD-400's is, the decoder's or the encoder's
+    /// copy, which transformers ties to it. Set from the weights when loading.
+    #[serde(skip, default = "default_token_embedding")]
+    pub token_embedding: String,
 
     /// The FFN kind: `"relu"` for T5, `"gated-gelu"` for Flan-T5 and ByT5.
     pub feed_forward_proj: Option<String>,
@@ -156,9 +166,9 @@ impl ModelConfig for T5Config {
         };
 
         ModelLayout {
-            token_embedding: "shared.weight".to_string(),
+            token_embedding: self.token_embedding.clone(),
             lm_head: if self.tie_word_embeddings {
-                "shared.weight".to_string()
+                self.token_embedding.clone()
             } else {
                 "lm_head.weight".to_string()
             },

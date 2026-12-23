@@ -836,6 +836,40 @@ void test_live_transcription() {
     ok(said == text, "with speakers the final words are the same transcript");
     ok(all_first, "every final word is the one speaker's");
     ok(waiting > 0, "words wait as not final for their speaker");
+
+    // Translated captions: one per sentence, after its words, sharing the
+    // translator's model once the translator is gone.
+    auto translated = t->live(rate);
+    if (!translated) { ok(false, "a live session to translate starts"); return; }
+    {
+        auto mt = kjarni::Translator::create({.model = "opus-mt-en-de"});
+        if (!mt) { ok(false, "opus-mt-en-de loads"); return; }
+        ok(!translated->translate(*mt, "en", "xx").has_value(), "an unknown language is refused");
+        ok(translated->translate(*mt, "en", "de").has_value(), "translation starts");
+    }
+    std::vector<kjarni::TranslatedCaption> captions;
+    bool collected = true;
+    auto collect = [&] {
+        auto got = translated->captions();
+        collected = collected && got.has_value();
+        if (got) captions.insert(captions.end(), got->begin(), got->end());
+    };
+    for (std::size_t i = 0; i < samples.size(); i += block) {
+        const auto n = std::min(block, samples.size() - i);
+        (void)translated->push(std::span<const float>(samples).subspan(i, n));
+        collect();
+    }
+    (void)translated->finish();
+    collect();
+    ok(collected, "captions are collected");
+    std::string spoken, german;
+    for (const auto& c : captions) {
+        spoken += (spoken.empty() ? "" : " ") + c.text;
+        german += (german.empty() ? "" : " ") + c.translation;
+    }
+    ok(captions.size() == 2, "a caption for each sentence");
+    ok(spoken == text, "the captions are the transcript");
+    ok(german.find("Land") != std::string::npos, "the captions come in German");
 }
 
 void test_subtitles() {
@@ -961,6 +995,24 @@ void test_subtitles() {
     auto timed_srt = kjarni::to_srt(timed);
     ok(timed_srt && *timed_srt == "1\n00:00:00,000 --> 00:00:01,000\nOne.\n\n",
        "a Transcript with segments uses them, not its text");
+
+    kjarni::Segment host_seg{0.f, 1.f, " Ask not."};
+    host_seg.speaker = 0;
+    kjarni::Segment guest_seg{1.f, 2.f, " Four score."};
+    guest_seg.speaker = 1;
+    kjarni::Transcript named{"", "en", 2.f, {host_seg, guest_seg}};
+    named.voices.push_back(kjarni::SpeakerVoice{0, {}, 1.f, "Host"});
+    named.voices.push_back(kjarni::SpeakerVoice{1, {}, 1.f, std::nullopt});
+    auto named_srt = kjarni::to_srt(named);
+    ok(named_srt && *named_srt ==
+           "1\n00:00:00,000 --> 00:00:01,000\nHost: Ask not.\n\n"
+           "2\n00:00:01,000 --> 00:00:02,000\nSpeaker 2: Four score.\n\n",
+       "a Transcript's SRT names a speaker by their known voice");
+    auto named_vtt = kjarni::to_vtt(named);
+    ok(named_vtt && *named_vtt ==
+           "WEBVTT\n\n00:00:00.000 --> 00:00:01.000\n<v Host>Ask not.\n\n"
+           "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n",
+       "a Transcript's VTT puts a known voice's name in the voice span");
 }
 
 // ─── Summarizer and translator ───────────────────────────────────

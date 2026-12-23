@@ -28,6 +28,22 @@ fn turns(d: &Diarization) -> Vec<(usize, f32, f32)> {
 }
 
 #[tokio::test]
+#[ignore = "requires model weights and a GPU"]
+async fn a_file_is_diarized_on_the_gpu_as_transformers_does() {
+    let diarizer = Diarizer::builder().quiet().gpu().build().await.unwrap();
+    assert!(diarizer.model.on_gpu());
+    let got = diarizer.diarize_file(fixture("two_speakers.flac")).unwrap();
+    assert_eq!(got.speakers, 2);
+    let got = turns(&got);
+    assert_eq!(got.len(), TWO_SPEAKERS.len(), "{got:?}");
+    for ((speaker, start, end), (ws, wstart, wend)) in got.into_iter().zip(TWO_SPEAKERS) {
+        assert_eq!(speaker, ws);
+        assert!((start - wstart).abs() < 0.015, "start {start} vs {wstart}");
+        assert!((end - wend).abs() < 0.015, "end {end} vs {wend}");
+    }
+}
+
+#[tokio::test]
 #[ignore = "requires model weights"]
 async fn a_file_is_diarized_as_transformers_does() {
     let diarizer = Diarizer::builder().quiet().build().await.unwrap();

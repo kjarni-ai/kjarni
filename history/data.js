@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798048646981,
+  "lastUpdate": 1798055767164,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12252,6 +12252,66 @@ window.BENCHMARK_DATA = {
             "value": 26.92,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "43f080fcb3d09f7a33a160063a35f6087079ad1a",
+          "message": "Qwen3-ASR times its words in Korean (#521)\n\nKorean words run between spaces, as transformers' processor splits\nKorean with soynlp's LTokenizer and no word scores. The aligner's times\nmatch Qwen3ASRForTokenClassification's on a FLEURS reading, and Qwen3-ASR\ntranscripts in Korean get words with times.",
+          "timestamp": "2026-12-23T19:16:14Z",
+          "tree_id": "c0644c803da7d874c187745422b4e84e5bedd798",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/43f080fcb3d09f7a33a160063a35f6087079ad1a"
+        },
+        "date": 1798055766159,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 391.61,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 0.989"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.98,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 1.003"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 595.46,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.006"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 41.89,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.062"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 563.92,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.03,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.986"
           }
         ]
       }

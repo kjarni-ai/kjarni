@@ -321,6 +321,7 @@ async fn main() -> Result<()> {
             num_speakers,
             known_voices,
             format,
+            gpu,
             quiet,
         } => {
             commands::diarize::run(
@@ -329,6 +330,7 @@ async fn main() -> Result<()> {
                 num_speakers,
                 known_voices.as_deref(),
                 &format,
+                gpu,
                 quiet,
             )
             .await

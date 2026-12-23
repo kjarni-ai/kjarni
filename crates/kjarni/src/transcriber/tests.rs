@@ -371,14 +371,24 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires model weights"]
     async fn each_turn_is_labelled_with_its_speaker() {
-        let transcriber = Transcriber::builder("whisper-small")
-            .cpu()
+        turns_are_labelled(false).await;
+    }
+
+    #[tokio::test]
+    #[ignore = "requires model weights and a GPU"]
+    async fn each_turn_is_labelled_with_its_speaker_on_the_gpu() {
+        turns_are_labelled(true).await;
+    }
+
+    async fn turns_are_labelled(gpu: bool) {
+        let builder = Transcriber::builder("whisper-small")
             .language("en")
             .speakers(true)
-            .quiet()
-            .build()
-            .await
-            .expect("Failed to build transcriber");
+            .quiet();
+        let builder = if gpu { builder.gpu() } else { builder.cpu() };
+        let transcriber = builder.build().await.expect("Failed to build transcriber");
+        let diarizer = transcriber.diarizer.as_ref().expect("a diarizer");
+        assert_eq!(diarizer.model.on_gpu(), gpu);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("tests/fixtures/two_speakers.flac");
         let result = transcriber

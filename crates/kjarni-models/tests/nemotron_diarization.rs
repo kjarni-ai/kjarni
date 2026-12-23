@@ -4,7 +4,8 @@
 //! Kennedy again. The 35 seconds span two chunks, so the speaker cache is
 //! filled, compressed and read back. Streamed, against the processor's
 //! `set_streaming_mode` and `is_streaming=True` chunks, the cache fills and
-//! is compressed hundreds of times.
+//! is compressed hundreds of times. With the transformer on the GPU, the
+//! same references hold.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -42,9 +43,46 @@ async fn model() -> &'static Arc<NemotronDiarizer> {
         .await
 }
 
+/// The model with its transformer on the GPU, loaded once.
+async fn gpu_model() -> &'static Arc<NemotronDiarizer> {
+    static MODEL: tokio::sync::OnceCell<Arc<NemotronDiarizer>> = tokio::sync::OnceCell::const_new();
+    MODEL
+        .get_or_init(|| async {
+            let context = kjarni_transformers::WgpuContext::new()
+                .await
+                .expect("a GPU");
+            let model = NemotronDiarizer::from_registry_on(
+                ModelType::NemotronDiarization,
+                None,
+                true,
+                Some(context),
+            )
+            .await
+            .expect("Nemotron 3 Diarization loads on the GPU");
+            assert!(model.on_gpu());
+            Arc::new(model)
+        })
+        .await
+}
+
 #[tokio::test]
 async fn speaker_probabilities_match_transformers() {
-    let diarizer = model().await;
+    check_probabilities(model().await);
+}
+
+#[tokio::test]
+async fn speaker_probabilities_match_transformers_on_the_gpu() {
+    let gpu = gpu_model().await;
+    check_probabilities(gpu);
+    // Every frame and speaker, not only the referenced ones.
+    let audio = samples("two_speakers.flac");
+    let cpu = model().await.speaker_probabilities(&audio).unwrap();
+    let on_gpu = gpu.speaker_probabilities(&audio).unwrap();
+    let worst = (&cpu - &on_gpu).mapv(f32::abs).fold(0f32, |a, &b| a.max(b));
+    assert!(worst < 2e-3, "GPU and CPU differ by up to {worst}");
+}
+
+fn check_probabilities(diarizer: &NemotronDiarizer) {
     let probs = diarizer
         .speaker_probabilities(&samples("two_speakers.flac"))
         .unwrap();
@@ -189,5 +227,19 @@ async fn streamed_probabilities_match_transformers_streaming() {
     assert_eq!(
         low,
         streamed(model, StreamSettings::LOW_LATENCY, &audio, 16_000)
+    );
+}
+
+#[tokio::test]
+async fn streamed_probabilities_match_transformers_streaming_on_the_gpu() {
+    let model = gpu_model().await;
+    let audio = samples("two_speakers.flac");
+    check_streamed(
+        &streamed(model, StreamSettings::LOW_LATENCY, &audio, 1237),
+        LOW_LATENCY,
+    );
+    check_streamed(
+        &streamed(model, StreamSettings::ULTRA_LOW_LATENCY, &audio, 4000),
+        ULTRA_LOW_LATENCY,
     );
 }

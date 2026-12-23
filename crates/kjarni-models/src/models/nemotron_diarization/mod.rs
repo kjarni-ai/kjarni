@@ -3,6 +3,8 @@
 
 pub mod cache;
 pub mod config;
+#[cfg(not(target_arch = "wasm32"))]
+mod gpu;
 pub mod model;
 pub mod stream;
 

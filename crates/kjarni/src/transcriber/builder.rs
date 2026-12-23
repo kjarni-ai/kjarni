@@ -309,6 +309,7 @@ impl TranscriberBuilder {
             None
         };
 
+        let diarizer_context = context.clone();
         let quiet_load = ModelLoadConfig {
             quiet: self.quiet,
             ..Default::default()
@@ -378,7 +379,7 @@ impl TranscriberBuilder {
         let model = model.map_err(TranscriberError::ModelLoadFailed)?;
         model.check(self.language.as_deref(), self.task)?;
         let diarizer = if self.speakers {
-            Some(super::speakers::Diarizer::load(self.quiet).await?)
+            Some(super::speakers::Diarizer::load_on(self.quiet, diarizer_context).await?)
         } else {
             None
         };

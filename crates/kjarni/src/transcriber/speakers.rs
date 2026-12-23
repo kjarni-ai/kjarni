@@ -38,9 +38,23 @@ impl Diarizer {
     /// Loads the speaker models, downloading them on first use: Nemotron 3
     /// Diarization and ECAPA-TDNN for voices.
     pub async fn load(quiet: bool) -> TranscriberResult<Self> {
-        let model = NemotronDiarizer::from_registry(ModelType::NemotronDiarization, None, quiet)
-            .await
-            .map_err(TranscriberError::ModelLoadFailed)?;
+        Self::load_on(quiet, None).await
+    }
+
+    /// [`Self::load`], with Nemotron's transformer on the GPU of `context`
+    /// when one is given.
+    pub(crate) async fn load_on(
+        quiet: bool,
+        context: Option<Arc<kjarni_transformers::WgpuContext>>,
+    ) -> TranscriberResult<Self> {
+        let model = NemotronDiarizer::from_registry_on(
+            ModelType::NemotronDiarization,
+            None,
+            quiet,
+            context,
+        )
+        .await
+        .map_err(TranscriberError::ModelLoadFailed)?;
         let encoder = SpeakerEncoder::from_registry(None, quiet)
             .await
             .map_err(TranscriberError::ModelLoadFailed)?;

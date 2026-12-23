@@ -17,9 +17,11 @@ use super::stop::{StopFilter, Trim};
 use super::{AppState, RouterOptions, router};
 
 fn app_with(api_key: Option<&str>) -> Router {
-    let state = Arc::new(AppState {
-        models: Models::new(Defaults::default(), false, false),
-    });
+    let state = Arc::new(AppState::new(Models::new(
+        Defaults::default(),
+        false,
+        false,
+    )));
     router(
         state,
         RouterOptions {
@@ -1847,6 +1849,100 @@ mod with_models {
             let body: Value = serde_json::from_slice(&body).unwrap();
             assert_eq!(body["error"]["param"], field, "{body}");
         }
+    }
+
+    /// A job's form is checked when it is sent, before anything queues.
+    #[tokio::test]
+    async fn bad_job_fields_are_refused() {
+        for (field, value) in [
+            ("task", "summarize"),
+            ("webhook_url", "ftp://example.com/done"),
+            ("webhook_url", "not an address"),
+            ("response_format", "docx"),
+            ("max_speakers", "0"),
+        ] {
+            let request = upload_to("/v1/audio/jobs", "speech.wav", &[(field, value)]);
+            let (status, body) = send(app(), request).await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{field}={value}");
+            let body: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["error"]["param"], field, "{body}");
+        }
+        let (status, _) = send(app(), upload_to("/v1/audio/jobs", "README.md", &[])).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+
+    #[tokio::test]
+    async fn an_unknown_job_is_not_found() {
+        let (status, body) = get(app(), "/v1/audio/jobs/job_none").await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        assert_eq!(body["error"]["code"], "not_found");
+        let request = Request::delete("/v1/audio/jobs/job_none")
+            .body(Body::empty())
+            .unwrap();
+        let (status, _) = send(app(), request).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, body) = get(app(), "/v1/audio/jobs/job_none?response_format=docx").await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"]["param"], "response_format");
+        let (status, body) = get(app(), "/v1/audio/jobs").await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body, json!({ "object": "list", "data": [] }));
+    }
+
+    /// A job gives the transcript `/v1/audio/transcriptions` gives for the
+    /// same upload with timestamps, in the format sent and in another.
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "downloads whisper-small"]
+    async fn a_job_transcribes_as_the_endpoint_does() {
+        let app = app();
+        let fields = [
+            ("model", "whisper-small"),
+            ("response_format", "verbose_json"),
+        ];
+        let request = upload_to("/v1/audio/jobs", "speech.wav", &fields);
+        let (status, body) = send(app.clone(), request).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+        let job: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(job["status"], "queued");
+        let path = format!("/v1/audio/jobs/{}", job["id"].as_str().unwrap());
+
+        let mut done = Value::Null;
+        for _ in 0..1200 {
+            let (status, now) = get(app.clone(), &path).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_ne!(now["status"], "failed", "{now}");
+            if now["status"] == "completed" {
+                done = now;
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        assert_eq!(done["status"], "completed", "the job did not finish");
+
+        let (status, want) = send(
+            app.clone(),
+            upload_to("/v1/audio/transcriptions", "speech.wav", &fields),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let want: Value = serde_json::from_slice(&want).unwrap();
+        assert_eq!(done["result"]["text"], want["text"]);
+        assert_eq!(done["result"]["segments"], want["segments"]);
+
+        let srt_fields = [("model", "whisper-small"), ("response_format", "srt")];
+        let (_, want_srt) = send(
+            app.clone(),
+            upload_to("/v1/audio/transcriptions", "speech.wav", &srt_fields),
+        )
+        .await;
+        let (_, srt) = get(app.clone(), &format!("{path}?response_format=srt")).await;
+        assert_eq!(srt["result"], String::from_utf8(want_srt).unwrap());
+
+        let request = Request::delete(path.as_str()).body(Body::empty()).unwrap();
+        let (status, _) = send(app.clone(), request).await;
+        assert_eq!(status, StatusCode::OK);
+        let (status, _) = get(app, &path).await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
     }
 
     /// Who speaks when, through the server: the turns the library gives, as

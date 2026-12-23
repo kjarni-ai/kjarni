@@ -11,6 +11,7 @@
 mod audio;
 mod error;
 mod generation;
+mod jobs;
 mod live;
 mod models;
 mod stop;
@@ -20,7 +21,7 @@ mod tests;
 
 use std::net::SocketAddr;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use axum::extract::{DefaultBodyLimit, Request, State};
@@ -40,6 +41,26 @@ const MAX_BODY_BYTES: usize = 256 * 1024 * 1024;
 
 pub struct AppState {
     pub models: Models,
+    /// `/v1/audio/jobs`.
+    pub jobs: Arc<jobs::Jobs>,
+}
+
+/// How long a finished job's result is kept unless `--job-ttl` says.
+pub const DEFAULT_JOB_TTL_MINUTES: u64 = 60;
+
+impl AppState {
+    /// With one transcription job at a time, kept for an hour.
+    pub fn new(models: Models) -> Self {
+        Self::with_jobs(models, 1, DEFAULT_JOB_TTL_MINUTES)
+    }
+
+    /// `jobs` transcription jobs at once, each result kept `ttl_minutes`.
+    pub fn with_jobs(models: Models, jobs: usize, ttl_minutes: u64) -> Self {
+        Self {
+            models,
+            jobs: jobs::Jobs::new(jobs, Duration::from_secs(ttl_minutes * 60)),
+        }
+    }
 }
 
 pub struct ServeOptions {
@@ -55,6 +76,10 @@ pub struct ServeOptions {
     pub prefix_cache: bool,
     /// Live transcription streams a GPU model has room for.
     pub live_streams: usize,
+    /// Transcription jobs that run at once.
+    pub jobs: usize,
+    /// Minutes a finished job's result is kept.
+    pub job_ttl_minutes: u64,
     pub quiet: bool,
 }
 
@@ -89,6 +114,8 @@ pub fn router(state: Arc<AppState>, options: RouterOptions) -> Router {
         .route("/audio/diarizations", post(audio::diarizations))
         .route("/audio/speech", post(audio::speech))
         .route("/audio/live", get(live::live))
+        .route("/audio/jobs", post(jobs::create).get(jobs::list))
+        .route("/audio/jobs/{id}", get(jobs::get).delete(jobs::delete))
         .route("/rerank", post(tasks::rerank))
         .route("/classify", post(tasks::classify))
         .route("/translate", post(tasks::translate))
@@ -179,7 +206,11 @@ pub async fn run(options: ServeOptions) -> Result<()> {
         loaded.map_err(|e| anyhow::anyhow!(e.message))?;
     }
 
-    let state = Arc::new(AppState { models });
+    let state = Arc::new(AppState::with_jobs(
+        models,
+        options.jobs,
+        options.job_ttl_minutes,
+    ));
     let app = router(
         state,
         RouterOptions {

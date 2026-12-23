@@ -11,6 +11,15 @@
   `to_vtt`; the others keep `Speaker 1`. `TranscriptionResult::speaker_label`
   gives the label. `kjarni_transcription_srt` and `kjarni_transcription_vtt`
   read the names from the transcription's `voices`.
+- **Transcription jobs for long recordings in `kjarni serve`** (#293).
+  `POST /v1/audio/jobs` takes the form `/v1/audio/transcriptions` takes and
+  answers at once with a job id; `GET /v1/audio/jobs/{id}` gives the status,
+  the queue position or progress, and once done the transcript in any
+  `response_format`. `DELETE` cancels or removes a job, `webhook_url` is
+  called when it finishes, and `task=translate` translates. Jobs start in the
+  order sent, `--jobs N` at once; the audio is deleted when a job ends and the
+  result after `--job-ttl` minutes. Jobs live in memory, so a restart drops
+  them.
 - **A streamed Whisper transcript is the whole transcript.** Streaming
   without timestamps, as `kjarni transcribe -m whisper-small talk.mp3` does,
   decoded each window as one segment: it neither went back for speech after

@@ -565,6 +565,16 @@ pub enum Commands {
         #[arg(long, value_name = "N", default_value_t = 4)]
         live_streams: usize,
 
+        /// How many /v1/audio/jobs transcriptions run at once; the rest wait
+        /// their turn in the order they were sent
+        #[arg(long, value_name = "N", default_value_t = 1)]
+        jobs: usize,
+
+        /// Minutes a finished /v1/audio/jobs result is kept before it is
+        /// deleted
+        #[arg(long, value_name = "MINUTES", default_value_t = 60)]
+        job_ttl: u64,
+
         /// Don't log requests or startup messages
         #[arg(short, long)]
         quiet: bool,

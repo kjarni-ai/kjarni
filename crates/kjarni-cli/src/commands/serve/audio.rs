@@ -10,7 +10,7 @@ use axum::extract::{Multipart, State};
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use kjarni::speaker::{AudioFormat, SpeakOptions};
-use kjarni::transcriber::{Task, TranscriptionResult};
+use kjarni::transcriber::{Task, TranscribeControl, Transcriber, TranscriptionResult};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -151,18 +151,41 @@ fn count(name: &'static str, value: &str) -> Result<usize, ApiError> {
         })
 }
 
+/// The transcript in `format`, as a response.
+pub fn render(result: &TranscriptionResult, format: Format, task: Task, words: bool) -> Response {
+    match rendered(result, format, task, words) {
+        Rendered::Json(body) => Json(body).into_response(),
+        Rendered::Text(body) => {
+            ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
+        }
+    }
+}
+
+/// A transcript in one of the response formats.
+pub enum Rendered {
+    Json(Value),
+    Text(String),
+}
+
+impl Rendered {
+    /// As a JSON value: the object itself, or the text as a string.
+    pub fn into_value(self) -> Value {
+        match self {
+            Self::Json(v) => v,
+            Self::Text(t) => Value::String(t),
+        }
+    }
+}
+
 /// The transcript in `format`. `verbose_json` gives each segment's speaker
 /// when speakers were asked for, and `words` (with each word's speaker and
 /// probability where there is one) when `words` is set.
-pub fn render(result: &TranscriptionResult, format: Format, task: Task, words: bool) -> Response {
-    let text = |body: String| {
-        ([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], body).into_response()
-    };
+pub fn rendered(result: &TranscriptionResult, format: Format, task: Task, words: bool) -> Rendered {
     match format {
-        Format::Json => Json(json!({ "text": result.text.trim() })).into_response(),
-        Format::Text => text(format!("{}\n", result.text.trim())),
-        Format::Srt => text(srt(result)),
-        Format::Vtt => text(vtt(result)),
+        Format::Json => Rendered::Json(json!({ "text": result.text.trim() })),
+        Format::Text => Rendered::Text(format!("{}\n", result.text.trim())),
+        Format::Srt => Rendered::Text(srt(result)),
+        Format::Vtt => Rendered::Text(vtt(result)),
         Format::VerboseJson => {
             let segments: Vec<_> = result
                 .segments
@@ -205,7 +228,7 @@ pub fn render(result: &TranscriptionResult, format: Format, task: Task, words: b
             if !result.voices.is_empty() {
                 body["voices"] = voices(&result.voices);
             }
-            Json(body).into_response()
+            Rendered::Json(body)
         }
     }
 }
@@ -226,15 +249,60 @@ pub async fn translations(
 
 async fn run(
     State(app): State<Arc<AppState>>,
-    mut form: Multipart,
+    form: Multipart,
     task: Task,
 ) -> Result<Response, ApiError> {
+    let upload = read_upload(form).await?;
+    let extension = audio_format(upload.file_name.as_deref(), &upload.bytes)?;
+    let format = upload.format;
+    let prepared = prepare(&app, &upload, task, format.needs_timestamps()).await?;
+    let words = prepared.words;
+    let result = tokio::task::spawn_blocking(move || {
+        let temp = audio_file(&upload.bytes, extension)?;
+        prepared.transcribe(temp.path(), &TranscribeControl::default())
+    })
+    .await
+    .map_err(ApiError::internal)??;
+
+    Ok(render(&result, format, task, words))
+}
+
+/// `bytes` in a temporary file with `extension`, deleted when it is dropped.
+pub fn audio_file(bytes: &[u8], extension: &str) -> Result<tempfile::NamedTempFile, ApiError> {
+    let mut temp = tempfile::Builder::new()
+        .suffix(&format!(".{extension}"))
+        .tempfile()
+        .map_err(ApiError::internal)?;
+    temp.write_all(bytes).map_err(ApiError::internal)?;
+    Ok(temp)
+}
+
+/// A transcription request's form: the audio and its settings.
+pub struct Upload {
+    pub file_name: Option<String>,
+    pub bytes: Vec<u8>,
+    pub model: Option<String>,
+    pub language: Option<String>,
+    pub prompt: Option<String>,
+    pub format: Format,
+    pub speakers: bool,
+    pub max_speakers: Option<usize>,
+    pub num_speakers: Option<usize>,
+    pub words: bool,
+    /// `transcribe` or `translate`, for a job.
+    pub task: Option<Task>,
+    /// Called when a job finishes.
+    pub webhook_url: Option<String>,
+}
+
+/// Reads the multipart form `/v1/audio/transcriptions` takes.
+pub async fn read_upload(mut form: Multipart) -> Result<Upload, ApiError> {
     let bad_form =
         |e: axum::extract::multipart::MultipartError| ApiError::bad_request(e.body_text());
     let mut file: Option<(Option<String>, Vec<u8>)> = None;
     let (mut model, mut language, mut prompt, mut format) = (None, None, None, Format::Json);
     let (mut speakers, mut max_speakers, mut words) = (false, None, false);
-    let mut num_speakers = None;
+    let (mut num_speakers, mut task, mut webhook_url) = (None, None, None);
     while let Some(field) = form.next_field().await.map_err(bad_form)? {
         match field.name().unwrap_or_default() {
             "file" => {
@@ -263,6 +331,25 @@ async fn run(
             "timestamp_granularities[]" | "timestamp_granularities" => {
                 words |= wants_words(&field.text().await.map_err(bad_form)?)?
             }
+            "task" => {
+                task = Some(match field.text().await.map_err(bad_form)?.trim() {
+                    "transcribe" => Task::Transcribe,
+                    "translate" => Task::Translate,
+                    other => {
+                        return Err(ApiError::invalid(
+                            "task",
+                            format!("task must be transcribe or translate, not '{other}'"),
+                        ));
+                    }
+                })
+            }
+            "webhook_url" => {
+                let url = field.text().await.map_err(bad_form)?;
+                let url = url.trim();
+                if !url.is_empty() {
+                    webhook_url = Some(url.to_string());
+                }
+            }
             // temperature: accepted and not used. Whisper here decodes greedily.
             _ => {}
         }
@@ -273,11 +360,52 @@ async fn run(
             "send the audio as a 'file' field",
         ));
     };
-    let extension = audio_format(file_name.as_deref(), &bytes)?;
+    Ok(Upload {
+        file_name,
+        bytes,
+        model,
+        language,
+        prompt,
+        format,
+        speakers,
+        max_speakers,
+        num_speakers,
+        words,
+        task,
+        webhook_url,
+    })
+}
 
+/// A transcription ready to run: the models loaded and the settings checked.
+pub struct Prepared {
+    job: Transcriber,
+    pub words: bool,
+}
+
+impl Prepared {
+    pub fn transcribe(
+        &self,
+        path: &std::path::Path,
+        control: &TranscribeControl,
+    ) -> Result<TranscriptionResult, ApiError> {
+        self.job
+            .transcribe_file_with(path, control)
+            .map_err(|e| ApiError::bad_request(format!("could not transcribe the audio: {e}")))
+    }
+}
+
+/// Loads the models `upload` names and checks its settings.
+pub async fn prepare(
+    app: &AppState,
+    upload: &Upload,
+    task: Task,
+    timestamps: bool,
+) -> Result<Prepared, ApiError> {
+    let words = upload.words;
+    let (max_speakers, num_speakers) = (upload.max_speakers, upload.num_speakers);
     // A speaker count asks for speakers, as `kjarni transcribe --max-speakers` does.
-    let speakers = speakers || max_speakers.is_some() || num_speakers.is_some();
-    let model = resolve(model.as_deref(), &app.models.defaults.transcribe)?;
+    let speakers = upload.speakers || max_speakers.is_some() || num_speakers.is_some();
+    let model = resolve(upload.model.as_deref(), &app.models.defaults.transcribe)?;
     let transcriber = app.models.transcriber(&model).await?;
     let diarizer = match speakers {
         true => Some(app.models.diarizer().await?),
@@ -288,11 +416,15 @@ async fn run(
         false => None,
     };
     // Translation is always into English; a language names the speech.
-    let language = language.as_deref().map(str::trim).filter(|l| !l.is_empty());
+    let language = upload
+        .language
+        .as_deref()
+        .map(str::trim)
+        .filter(|l| !l.is_empty());
     let job = transcriber
-        .with_settings(language, task, format.needs_timestamps())
+        .with_settings(language, task, timestamps)
         .map_err(|e| ApiError::invalid("language", e.to_string()))?
-        .with_prompt(prompt.as_deref())
+        .with_prompt(upload.prompt.as_deref())
         .map_err(|e| ApiError::invalid("prompt", e.to_string()))?
         .with_word_timestamps(words)
         .with_aligner(aligner.as_deref())
@@ -300,20 +432,7 @@ async fn run(
         .map_err(|e| ApiError::invalid("max_speakers", e.to_string()))?
         .with_num_speakers(num_speakers)
         .map_err(|e| ApiError::invalid("num_speakers", e.to_string()))?;
-
-    let result = tokio::task::spawn_blocking(move || {
-        let mut temp = tempfile::Builder::new()
-            .suffix(&format!(".{extension}"))
-            .tempfile()
-            .map_err(ApiError::internal)?;
-        temp.write_all(&bytes).map_err(ApiError::internal)?;
-        job.transcribe_file(temp.path())
-            .map_err(|e| ApiError::bad_request(format!("could not transcribe the audio: {e}")))
-    })
-    .await
-    .map_err(ApiError::internal)??;
-
-    Ok(render(&result, format, task, words))
+    Ok(Prepared { job, words })
 }
 
 /// Who speaks when, from the same upload `/v1/audio/transcriptions` takes:

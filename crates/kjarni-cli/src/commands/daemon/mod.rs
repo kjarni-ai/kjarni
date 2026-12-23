@@ -440,16 +440,14 @@ async fn serve_daemon(options: RunOptions) -> Result<()> {
         }
     };
     let model = chat.model_name().to_string();
-    let serve_state = Arc::new(serve::AppState {
-        models: serve::Models::new(
-            serve::Defaults {
-                chat: model.clone(),
-                ..Default::default()
-            },
-            options.gpu,
-            true,
-        ),
-    });
+    let serve_state = Arc::new(serve::AppState::new(serve::Models::new(
+        serve::Defaults {
+            chat: model.clone(),
+            ..Default::default()
+        },
+        options.gpu,
+        true,
+    )));
     let decoder = serve_state.models.insert_chat(&model, chat);
     let slot = Arc::new(model::Slot::new(Arc::new(SharedChat(decoder))));
     let models = Arc::new(model::Models::new(

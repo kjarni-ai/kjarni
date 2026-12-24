@@ -29,3 +29,59 @@ export async function kjqPath(file) {
   }
   return dest;
 }
+
+/**
+ * A Hugging Face checkpoint as an f32 `.kjq`, the model exactly as trained, in
+ * the layout `quantize_model.py --format f32` writes: `KJQ1`, the config and
+ * tokenizer as length-prefixed strings, then each tensor by name as its name,
+ * shape, a zero "quantised" flag and its f32 values. The files are downloaded
+ * once into the cache the Rust tests use.
+ */
+export async function f32Kjq(repo, revision) {
+  const dir = join(cache, repo.replace("/", "--"), revision);
+  const file = async (name) => {
+    const dest = join(dir, name);
+    if (!existsSync(dest)) {
+      mkdirSync(dir, { recursive: true });
+      const url = `https://huggingface.co/${repo}/resolve/${revision}/${name}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`downloading ${url}: HTTP ${res.status}`);
+      await pipeline(Readable.fromWeb(res.body), createWriteStream(`${dest}.part`));
+      renameSync(`${dest}.part`, dest);
+    }
+    return readFileSync(dest);
+  };
+  const config = await file("config.json");
+  const tokenizer = await file("tokenizer.json");
+  const weights = await file("model.safetensors");
+
+  const headerLen = Number(weights.readBigUInt64LE(0));
+  const header = JSON.parse(weights.subarray(8, 8 + headerLen).toString("utf8"));
+  const data = 8 + headerLen;
+  const names = Object.keys(header).filter((n) => n !== "__metadata__").sort();
+
+  const parts = [];
+  const u32 = (v) => {
+    const b = Buffer.alloc(4);
+    b.writeUInt32LE(v);
+    parts.push(b);
+  };
+  const put = (bytes) => {
+    u32(bytes.length);
+    parts.push(bytes);
+  };
+  parts.push(Buffer.from("KJQ1"));
+  put(config);
+  put(tokenizer);
+  u32(names.length);
+  for (const name of names) {
+    const t = header[name];
+    if (t.dtype !== "F32") throw new Error(`${repo}: ${name} is ${t.dtype}, not F32`);
+    put(Buffer.from(name, "utf8"));
+    u32(t.shape.length);
+    for (const d of t.shape) u32(d);
+    parts.push(Buffer.from([0]));
+    parts.push(weights.subarray(data + t.data_offsets[0], data + t.data_offsets[1]));
+  }
+  return Buffer.concat(parts);
+}

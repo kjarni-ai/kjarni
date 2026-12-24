@@ -14,7 +14,7 @@ use kjarni_transformers::{
         CpuCrossAttentionKVCache, CpuEncoderDecoderOps, EncoderDecoderLanguageModel,
     },
 };
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::{
     WgpuContext,
     cpu::encoder::{GpuEncoderOps, prelude::EncoderLanguageModel},
@@ -25,7 +25,7 @@ use kjarni_transformers::{
 };
 
 use super::WhisperModel;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use super::alignment::gpu_alignment_attention;
 use super::alignment::{
     WhisperWord, alignment_attention, alignment_heads, row_times, split_words, truncate_long_words,
@@ -382,6 +382,26 @@ fn quietest_point(samples: &[f32], lo: usize, hi: usize, sample_rate: u32) -> us
         .map_or(hi, |&(at, _)| at + window / 2)
 }
 
+/// Runs Whisper's async work to the end from synchronous code.
+///
+/// Natively this blocks, unconstrained: each GPU step takes the GPU pool's tokio
+/// lock, and called from inside a tokio task each take spends that task's
+/// cooperative budget, which `block_on` never gives back to tokio to refill;
+/// once it is spent the lock spins as pending.
+///
+/// The browser cannot block. There, work on the CPU finishes without waiting and
+/// work on WebGPU has to be awaited through the `_async` methods.
+fn finish<T>(work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return pollster::block_on(tokio::task::unconstrained(work));
+    #[cfg(target_arch = "wasm32")]
+    futures::FutureExt::now_or_never(Box::pin(work)).unwrap_or_else(|| {
+        Err(anyhow!(
+            "Whisper on WebGPU has to be awaited: call the `_async` methods"
+        ))
+    })
+}
+
 /// A Whisper text decoder stepped a token at a time, on the device the model is on.
 pub(super) enum DecoderSteps<'a> {
     Cpu {
@@ -391,7 +411,7 @@ pub(super) enum DecoderSteps<'a> {
         cross_kv: CpuCrossAttentionKVCache,
         cache: Box<dyn Cache>,
     },
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     Gpu {
         ops: &'a dyn GpuEncoderDecoderOps,
         context: Arc<WgpuContext>,
@@ -434,7 +454,7 @@ impl DecoderSteps<'_> {
     /// the generated tokens, with the alignment heads' attention read on the
     /// way. On the CPU each row is a pass of its own; on the GPU the batch is
     /// one.
-    pub(super) fn token_times(
+    pub(super) async fn token_times(
         &self,
         model: &WhisperModel,
         prompt: &[u32],
@@ -474,7 +494,7 @@ impl DecoderSteps<'_> {
                     Ok(times_from_attention(attention, prompt.len(), chunk))
                 })
                 .collect(),
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             DecoderSteps::Gpu {
                 ops,
                 context,
@@ -489,10 +509,9 @@ impl DecoderSteps<'_> {
                     rows[r].get(j).or(rows[r].last()).copied().unwrap_or(0)
                 });
                 let frames: Vec<usize> = chunks.iter().map(|c| audio_frames(c)).collect();
-                // Unconstrained for the reason `step` gives.
-                let attention = pollster::block_on(tokio::task::unconstrained(
-                    gpu_alignment_attention(*ops, context, cross_kv, &tokens, &heads, &frames),
-                ))?;
+                let attention =
+                    gpu_alignment_attention(*ops, context, cross_kv, &tokens, &heads, &frames)
+                        .await?;
                 Ok(attention
                     .into_iter()
                     .zip(generated.iter().zip(chunks))
@@ -514,7 +533,7 @@ impl DecoderSteps<'_> {
 
     /// Feeds `input_ids`, `[batch, tokens]`, and returns logits whose last
     /// position predicts the next token.
-    pub(super) fn step(&mut self, input_ids: &Array2<u32>) -> Result<Array3<f32>> {
+    pub(super) async fn step(&mut self, input_ids: &Array2<u32>) -> Result<Array3<f32>> {
         match self {
             DecoderSteps::Cpu {
                 ops,
@@ -549,18 +568,14 @@ impl DecoderSteps<'_> {
                 cache.increment_len(input_ids.ncols());
                 ops.project_to_logits(&output.last_hidden_state)
             }
-            // Unconstrained: each token takes the GPU pool's tokio lock. Called
-            // from inside a tokio task, each take spends that task's cooperative
-            // budget, which `block_on` never gives back to tokio to refill, and
-            // once it is spent the lock spins as pending.
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             DecoderSteps::Gpu {
                 ops,
                 context,
                 encoder,
                 cross_kv,
                 cache,
-            } => pollster::block_on(tokio::task::unconstrained(async {
+            } => {
                 // The GPU KV cache appends one token per call, so a prompt goes in
                 // one token at a time and only the last position's logits are read.
                 let mut last = None;
@@ -603,7 +618,7 @@ impl DecoderSteps<'_> {
                 last.ok_or_else(|| anyhow!("no tokens to decode"))?
                     .to_ndarray_3d()
                     .await
-            })),
+            }
         }
     }
 }
@@ -643,6 +658,11 @@ impl WhisperModel {
 
     /// Encode a mel spectrogram into encoder hidden states
     pub fn encode_mel(&self, mel: &Array2<f32>) -> Result<Array3<f32>> {
+        finish(self.encode_mel_async(mel))
+    }
+
+    /// [`Self::encode_mel`], awaited: the form that runs on WebGPU.
+    pub async fn encode_mel_async(&self, mel: &Array2<f32>) -> Result<Array3<f32>> {
         // [n_mels, time] -> [1, n_mels, time]
         let mel_batch = mel
             .clone()
@@ -657,12 +677,9 @@ impl WhisperModel {
         // Transformer encoder
         let seq_len = embedded.dim().1;
         let attention_mask = Array2::<f32>::ones((1, seq_len));
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         if self.encoder_gpu_ops().is_some() {
-            // Unconstrained for the reason `DecoderSteps::step` gives.
-            return pollster::block_on(tokio::task::unconstrained(
-                self.encode_on_gpu(&embedded, &attention_mask),
-            ));
+            return self.encode_on_gpu(&embedded, &attention_mask).await;
         }
         let encoder = CpuEncoderOps::encoder(self);
         let output = encoder.forward(&embedded, &attention_mask)?;
@@ -670,7 +687,7 @@ impl WhisperModel {
         Ok(output.last_hidden_state)
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     async fn encode_on_gpu(
         &self,
         embedded: &Array3<f32>,
@@ -697,7 +714,7 @@ impl WhisperModel {
 
     /// A decoder ready to step over `encoder_hidden_states`, with room for
     /// `max_len` tokens per row.
-    pub(super) fn decoder_steps(
+    pub(super) async fn decoder_steps(
         &self,
         encoder_hidden_states: &Array3<f32>,
         max_len: usize,
@@ -716,15 +733,15 @@ impl WhisperModel {
                 cache,
             });
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        return self.gpu_decoder_steps(encoder_hidden_states, cache);
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+        return self.gpu_decoder_steps(encoder_hidden_states, cache).await;
+        #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
         Err(anyhow!("Whisper loaded without a CPU decoder"))
     }
 
     /// [`Self::decoder_steps`] on the GPU.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn gpu_decoder_steps(
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    async fn gpu_decoder_steps(
         &self,
         encoder_hidden_states: &Array3<f32>,
         cache: Box<dyn Cache>,
@@ -736,8 +753,7 @@ impl WhisperModel {
             .context()
             .ok_or_else(|| anyhow!("Whisper on a GPU has no GPU context"))?;
         let encoder = GpuTensor::from_ndarray(&context, encoder_hidden_states)?;
-        // Unconstrained for the reason `DecoderSteps::step` gives.
-        let cross_kv = pollster::block_on(tokio::task::unconstrained(async {
+        let cross_kv = {
             let pool = context.get_inference_pool();
             let pool_guard = pool.lock().await;
             let mut frame = GpuFrameContext::new(&context, pool_guard);
@@ -747,7 +763,7 @@ impl WhisperModel {
                 .precompute_cross_attention_kv(cmd, pool, &encoder);
             frame.finish();
             kv
-        }))?;
+        }?;
         Ok(DecoderSteps::Gpu {
             ops,
             context,
@@ -759,6 +775,17 @@ impl WhisperModel {
 
     /// Decode encoder hidden states into text segments
     pub fn decode_chunk(
+        &self,
+        encoder_hidden_states: &Array3<f32>,
+        config: &WhisperTranscriberConfig,
+        chunk: &AudioChunk,
+        on_token: Option<&mut dyn FnMut(u32, &str) -> bool>,
+    ) -> Result<WhisperChunkResult> {
+        finish(self.decode_chunk_async(encoder_hidden_states, config, chunk, on_token))
+    }
+
+    /// [`Self::decode_chunk`], awaited: the form that runs on WebGPU.
+    pub async fn decode_chunk_async(
         &self,
         encoder_hidden_states: &Array3<f32>,
         config: &WhisperTranscriberConfig,
@@ -787,11 +814,11 @@ impl WhisperModel {
         let max_new = self.max_new_tokens(config, prompt_tokens.len());
 
         let max_len = prompt_tokens.len() + max_new;
-        let mut steps = self.decoder_steps(encoder_hidden_states, max_len)?;
+        let mut steps = self.decoder_steps(encoder_hidden_states, max_len).await?;
 
         // First predicted token from the last prompt position
         let input_ids = Array2::from_shape_vec((1, prompt_tokens.len()), prompt_tokens.clone())?;
-        let logits = steps.step(&input_ids)?;
+        let logits = steps.step(&input_ids).await?;
         let last_logits = logits.slice(s![0, -1_i32, ..]);
 
         let mut next_token = Self::pick_token(
@@ -813,7 +840,8 @@ impl WhisperModel {
             let text = tokenizer.decode(&[next_token], false).unwrap_or_default();
             if !gate.token(next_token, &text) {
                 let times = self
-                    .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)?
+                    .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)
+                    .await?
                     .pop()
                     .flatten();
                 return self.finalize_chunk(
@@ -832,7 +860,7 @@ impl WhisperModel {
             }
 
             let step_ids = Array2::from_shape_vec((1, 1), vec![next_token])?;
-            let logits = steps.step(&step_ids)?;
+            let logits = steps.step(&step_ids).await?;
             let last_logits = logits.slice(s![0, -1_i32, ..]);
 
             next_token = Self::pick_token(
@@ -866,7 +894,8 @@ impl WhisperModel {
         }
 
         let times = self
-            .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)?
+            .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)
+            .await?
             .pop()
             .flatten();
         self.finalize_chunk(generated_ids, &probs, config, chunk_time_offset, times)
@@ -874,7 +903,7 @@ impl WhisperModel {
 
     /// [`DecoderSteps::token_times`] for each row, when `config` asks for word
     /// times.
-    fn word_times(
+    async fn word_times(
         &self,
         steps: &DecoderSteps<'_>,
         prompt: &[u32],
@@ -886,7 +915,8 @@ impl WhisperModel {
             return Ok(vec![None; generated.len()]);
         }
         Ok(steps
-            .token_times(self, prompt, generated, chunks)?
+            .token_times(self, prompt, generated, chunks)
+            .await?
             .into_iter()
             .map(Some)
             .collect())
@@ -903,6 +933,18 @@ impl WhisperModel {
     /// end, which decodes such audio again; this does the same for a window
     /// already decoded. `samples` is the whole recording at 16 kHz.
     pub fn transcribe_rest(
+        &self,
+        samples: &[f32],
+        config: &WhisperTranscriberConfig,
+        chunk: &AudioChunk,
+        result: &mut WhisperChunkResult,
+        on_token: Option<&mut dyn FnMut(u32, &str) -> bool>,
+    ) -> Result<()> {
+        finish(self.transcribe_rest_async(samples, config, chunk, result, on_token))
+    }
+
+    /// [`Self::transcribe_rest`], awaited: the form that runs on WebGPU.
+    pub async fn transcribe_rest_async(
         &self,
         samples: &[f32],
         config: &WhisperTranscriberConfig,
@@ -932,12 +974,14 @@ impl WhisperModel {
                 break;
             };
             let mel = compute_mel_spectrogram(&tail.samples, &mel_config)?;
-            let encoded = self.encode_mel(&mel)?;
+            let encoded = self.encode_mel_async(&mel).await?;
             let callback: Option<&mut dyn FnMut(u32, &str) -> bool> = match &mut on_token {
                 Some(f) => Some(&mut **f),
                 None => None,
             };
-            let more = self.decode_chunk(&encoded, config, &tail, callback)?;
+            let more = self
+                .decode_chunk_async(&encoded, config, &tail, callback)
+                .await?;
             result
                 .segments
                 .extend(more.segments.into_iter().filter(|s| s.start < end));
@@ -963,13 +1007,23 @@ impl WhisperModel {
         config: &WhisperTranscriberConfig,
         chunks: &[AudioChunk],
     ) -> Result<Vec<WhisperChunkResult>> {
+        finish(self.decode_chunks_async(encoder_hidden_states, config, chunks))
+    }
+
+    /// [`Self::decode_chunks`], awaited: the form that runs on WebGPU.
+    pub async fn decode_chunks_async(
+        &self,
+        encoder_hidden_states: &[Array3<f32>],
+        config: &WhisperTranscriberConfig,
+        chunks: &[AudioChunk],
+    ) -> Result<Vec<WhisperChunkResult>> {
         let n = encoder_hidden_states.len();
         if n <= 1 {
-            return encoder_hidden_states
-                .iter()
-                .zip(chunks)
-                .map(|(e, chunk)| self.decode_chunk(e, config, chunk, None))
-                .collect();
+            let mut results = Vec::with_capacity(n);
+            for (e, chunk) in encoder_hidden_states.iter().zip(chunks) {
+                results.push(self.decode_chunk_async(e, config, chunk, None).await?);
+            }
+            return Ok(results);
         }
         let eos_token_id = self
             .eos_token_id()
@@ -979,7 +1033,7 @@ impl WhisperModel {
         let views: Vec<_> = encoder_hidden_states.iter().map(|e| e.view()).collect();
         let encoder = ndarray::concatenate(Axis(0), &views)?;
         let max_len = prompt_tokens.len() + max_new;
-        let mut steps = self.decoder_steps(&encoder, max_len)?;
+        let mut steps = self.decoder_steps(&encoder, max_len).await?;
 
         let timestamp_begin = self.timestamp_begin();
         let mut input_ids =
@@ -989,7 +1043,7 @@ impl WhisperModel {
         let mut done = vec![false; n];
         for _ in 0..max_new {
             config.check_cancelled()?;
-            let logits = steps.step(&input_ids)?;
+            let logits = steps.step(&input_ids).await?;
             let mut next = vec![eos_token_id; n];
             for b in 0..n {
                 if done[b] {
@@ -1019,13 +1073,15 @@ impl WhisperModel {
             input_ids = Array2::from_shape_vec((n, 1), next)?;
         }
 
-        let times = self.word_times(
-            &steps,
-            &prompt_tokens,
-            &generated.iter().map(Vec::as_slice).collect::<Vec<_>>(),
-            &chunks.iter().collect::<Vec<_>>(),
-            config,
-        )?;
+        let times = self
+            .word_times(
+                &steps,
+                &prompt_tokens,
+                &generated.iter().map(Vec::as_slice).collect::<Vec<_>>(),
+                &chunks.iter().collect::<Vec<_>>(),
+                config,
+            )
+            .await?;
         generated
             .into_iter()
             .zip(probs)
@@ -1041,12 +1097,22 @@ impl WhisperModel {
     /// only start-of-transcript, the language token it rates highest.
     /// An English-only model is English.
     pub fn detect_language(&self, encoder_hidden_states: &Array3<f32>) -> Result<String> {
+        finish(self.detect_language_async(encoder_hidden_states))
+    }
+
+    /// [`Self::detect_language`], awaited: the form that runs on WebGPU.
+    pub async fn detect_language_async(
+        &self,
+        encoder_hidden_states: &Array3<f32>,
+    ) -> Result<String> {
         if !self.is_multilingual() {
             return Ok("en".to_string());
         }
         let encoder = encoder_hidden_states.slice(s![0..1, .., ..]).to_owned();
-        let mut steps = self.decoder_steps(&encoder, 1)?;
-        let logits = steps.step(&Array2::from_elem((1, 1), self.start_of_transcript()))?;
+        let mut steps = self.decoder_steps(&encoder, 1).await?;
+        let logits = steps
+            .step(&Array2::from_elem((1, 1), self.start_of_transcript()))
+            .await?;
         let logits = logits.slice(s![0, -1_i32, ..]);
         LANGUAGES
             .iter()
@@ -1428,6 +1494,16 @@ impl WhisperModel {
         &self,
         samples: &[f32],
         config: &WhisperTranscriberConfig,
+        progress: impl FnMut(WhisperProgress),
+    ) -> Result<WhisperTranscription> {
+        finish(self.transcribe_samples_async(samples, config, progress))
+    }
+
+    /// [`Self::transcribe_samples`], awaited: the form that runs on WebGPU.
+    pub async fn transcribe_samples_async(
+        &self,
+        samples: &[f32],
+        config: &WhisperTranscriberConfig,
         mut progress: impl FnMut(WhisperProgress),
     ) -> Result<WhisperTranscription> {
         let timestamps = config.timestamps;
@@ -1448,10 +1524,10 @@ impl WhisperModel {
                     total,
                 });
                 let mel = compute_mel_spectrogram(&chunk.samples, &mel_config)?;
-                encoded.push(self.encode_mel(&mel)?);
+                encoded.push(self.encode_mel_async(&mel).await?);
             }
             if config.language.is_none() {
-                config.language = Some(self.detect_language(&encoded[0])?);
+                config.language = Some(self.detect_language_async(&encoded[0]).await?);
             }
             progress(WhisperProgress::Decoding {
                 first,
@@ -1461,19 +1537,25 @@ impl WhisperModel {
             // The prompt goes before the first window's first pass only.
             let later = config.for_pass(false);
             let results = if group > 0 {
-                self.decode_chunks(&encoded, &later, batch)?
+                self.decode_chunks_async(&encoded, &later, batch).await?
             } else if later.prompt != config.prompt && batch.len() > 1 {
-                let mut results = self.decode_chunks(&encoded[..1], &config, &batch[..1])?;
-                results.extend(self.decode_chunks(&encoded[1..], &later, &batch[1..])?);
+                let mut results = self
+                    .decode_chunks_async(&encoded[..1], &config, &batch[..1])
+                    .await?;
+                results.extend(
+                    self.decode_chunks_async(&encoded[1..], &later, &batch[1..])
+                        .await?,
+                );
                 results
             } else {
-                self.decode_chunks(&encoded, &config, batch)?
+                self.decode_chunks_async(&encoded, &config, batch).await?
             };
             // A window is padded to 30 seconds of audio. Whisper can carry on
             // into the silence, continuing a phrase it expects; a segment that
             // starts there is invented and dropped, and none runs past the end.
             for (mut result, chunk) in results.into_iter().zip(batch) {
-                self.transcribe_rest(samples, &later, chunk, &mut result, None)?;
+                self.transcribe_rest_async(samples, &later, chunk, &mut result, None)
+                    .await?;
                 let end = chunk.start_secs + chunk.duration_secs;
                 // Whisper writes [BLANK_AUDIO] for a stretch of silence.
                 result

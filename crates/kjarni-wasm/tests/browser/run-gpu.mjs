@@ -18,11 +18,17 @@ import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { kjqPath } from "./models.mjs";
+import { kjqPath, f32Kjq } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
+const audioDir = join(here, "../../../kjarni/tests/fixtures");
+
+// whisper-tiny at the revision the Rust bindings test pins, built once per run.
+let whisperTiny;
+const whisperTinyKjq = () =>
+  (whisperTiny ??= f32Kjq("openai/whisper-tiny", "169d4a4341b33bc18d8881c4b69c2e104e1cc0af"));
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -30,6 +36,8 @@ const MIME = {
   ".wasm": "application/wasm",
   ".kjq": "application/octet-stream",
   ".json": "application/json",
+  ".wav": "audio/wav",
+  ".mp3": "audio/mpeg",
 };
 
 const server = createServer(async (req, res) => {
@@ -46,6 +54,17 @@ const server = createServer(async (req, res) => {
     }
   }
   else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/audio/")) file = join(audioDir, basename(url.pathname));
+  else if (url.pathname === "/whisper/whisper-tiny-f32.kjq") {
+    try {
+      const body = await whisperTinyKjq();
+      res.writeHead(200, { "content-type": MIME[".kjq"] }).end(body);
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+    }
+    return;
+  }
   else file = join(here, "harness-gpu.html");
 
   try {
@@ -107,6 +126,31 @@ try {
     }
   } else if (r.kokoro) {
     console.log("  skip  Kokoro: useGpu found no adapter it can run on");
+  }
+
+  if (r.whisper?.loadError) {
+    check(/invocations per workgroup|no usable WebGPU adapter/.test(r.whisper.loadError),
+      "Whisper refuses an adapter it cannot run on", r.whisper.loadError);
+  } else if (r.whisper) {
+    for (const w of r.whisper.cases) {
+      check(w.gpu.text === w.cpu.text, `whisper-tiny on WebGPU writes the CPU's transcript of ${w.audio}`,
+        `GPU "${w.gpu.text}" vs CPU "${w.cpu.text}"`);
+      check(w.gpu.language === w.cpu.language, `whisper-tiny on WebGPU hears ${w.cpu.language} in ${w.audio}`,
+        `GPU ${w.gpu.language}`);
+      // Segment times are timestamp tokens, 20 ms apart: the same tokens give
+      // the same times, up to float rounding.
+      const same = w.gpu.segments.length === w.cpu.segments.length &&
+        w.gpu.segments.every((s, i) =>
+          Math.abs(s.start - w.cpu.segments[i].start) < 0.005 &&
+          Math.abs(s.end - w.cpu.segments[i].end) < 0.005 &&
+          s.text === w.cpu.segments[i].text);
+      check(same, `whisper-tiny on WebGPU times the segments of ${w.audio} as the CPU does`,
+        `GPU ${JSON.stringify(w.gpu.segments)} vs CPU ${JSON.stringify(w.cpu.segments)}`);
+      console.log(`  info  ${w.audio}: ${w.seconds.toFixed(1)} s of audio, CPU ${w.cpuMs.toFixed(0)} ms, ` +
+        `WebGPU ${w.gpuMs.toFixed(0)} ms`);
+    }
+    check(r.whisper.progress.length > 0 && r.whisper.progress[0][0] === "encoding",
+      "Whisper on WebGPU reports progress", JSON.stringify(r.whisper.progress));
   }
 
   if (r.skipped) {

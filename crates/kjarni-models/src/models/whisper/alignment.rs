@@ -16,7 +16,7 @@ use kjarni_transformers::cpu::encoder_decoder::{
 use kjarni_transformers::encoder_decoder::traits::{
     CpuCrossAttentionKVCache, CpuEncoderDecoderOps,
 };
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::{
     WgpuContext,
     encoder_decoder::traits::{GpuCrossAttentionKVCache, GpuEncoderDecoderOps},
@@ -31,7 +31,7 @@ use tokenizers::Tokenizer;
 /// `[tokens, frames]` over the row's first `frames` encoder frames. One pass
 /// of the decoder's layers up to the last alignment head, over the whole
 /// batch, reading back only those layers' cross-attention.
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 pub(super) async fn gpu_alignment_attention(
     ops: &dyn GpuEncoderDecoderOps,
     context: &std::sync::Arc<WgpuContext>,

@@ -47,6 +47,19 @@
   predictor pass; the audio made at the chosen speed is the predicted length
   to a sample.
 
+- **Whisper on WebGPU in the browser** (#429). A `wasm-gpu` build has
+  `WasmGpuTranscriber` (`fromQuantized(bytes)`, then `transcribe` and
+  `transcribe_with_progress`, which return promises), with the transcript
+  `WasmTranscriber` gives for the same `.kjq`. whisper-small `kjq8` runs at
+  3.3x real time on an RTX A2000, against about 0.5x on the CPU build, and
+  whisper-large-v3-turbo at 3x. `WhisperModel` has `_async` forms of
+  `transcribe_samples`, `encode_mel`, `decode_chunk`, `decode_chunks`,
+  `transcribe_rest` and `detect_language`, and `from_kjq_on` to load a `.kjq`
+  onto a GPU; the browser cannot wait for the GPU without them. The GPU
+  embedding lookup reads Q8_0 tables, which `kjq8` writes for Whisper's tokens.
+  `examples/transcribe.html` has an "On the GPU" option that falls back to the
+  CPU without WebGPU.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

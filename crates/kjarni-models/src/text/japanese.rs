@@ -43,6 +43,8 @@ struct Config {
     window_size: usize,
     max_word_chars: usize,
     forget_bias: f32,
+    /// The vocabulary file beside the config, read when loading a folder.
+    #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
     vocab_name: String,
 }
 
@@ -219,7 +221,7 @@ impl JapaneseSegmenter {
             window: config.window_size,
             max_word_chars: config.max_word_chars,
         };
-        if segmenter.window % 2 == 0 || segmenter.transitions.dim() != (STATES, STATES) {
+        if segmenter.window.is_multiple_of(2) || segmenter.transitions.dim() != (STATES, STATES) {
             return Err(anyhow!("the Japanese segmenter's shapes are not nagisa's"));
         }
         for key in ["oov", "pad"] {
@@ -381,12 +383,12 @@ impl JapaneseSegmenter {
         let oov = self.words["oov"];
         let mut starting = vec![Vec::new(); n];
         let mut ending = vec![Vec::new(); n];
-        for i in 0..n {
+        for (i, here) in starting.iter_mut().enumerate() {
             let mut sub = String::new();
-            for j in i..(i + self.max_word_chars).min(n) {
-                sub.push(chars[j]);
+            for (j, &c) in chars.iter().enumerate().skip(i).take(self.max_word_chars) {
+                sub.push(c);
                 if let Some(&id) = self.words.get(&sub) {
-                    starting[i].push(id);
+                    here.push(id);
                     ending[j].push(id);
                 }
             }
@@ -465,37 +467,36 @@ fn normalize(text: &str) -> Vec<Normalized> {
 /// The best tag for each character: Viterbi over the transitions, in f64,
 /// the first tag kept on a tie.
 fn viterbi(transitions: &Array2<f32>, scores: &Array2<f32>) -> Vec<usize> {
-    let n = scores.nrows();
-    let tr = |to: usize, from: usize| transitions[[to, from]] as f64;
+    // The best state to come from into `to`, and its score, from `best`.
+    let step = |best: &[f64; STATES], to: usize| -> (usize, f64) {
+        let mut arg = (0, f64::NEG_INFINITY);
+        for (from, &b) in best.iter().enumerate() {
+            let v = b + transitions[[to, from]] as f64;
+            if v > arg.1 {
+                arg = (from, v);
+            }
+        }
+        arg
+    };
     let mut best = [-1e10f64; STATES];
     best[START_STATE] = 0.0;
-    let mut back = vec![[0usize; STATES]; n];
-    for t in 0..n {
+    let mut back = Vec::with_capacity(scores.nrows());
+    for row in scores.rows() {
         let mut next = [0f64; STATES];
-        for to in 0..STATES {
-            let (mut arg, mut value) = (0, best[0] + tr(to, 0));
-            for from in 1..STATES {
-                let v = best[from] + tr(to, from);
-                if v > value {
-                    (arg, value) = (from, v);
-                }
-            }
-            next[to] = value + scores[[t, to]] as f64;
-            back[t][to] = arg;
+        let mut from = [0usize; STATES];
+        for (to, (n, f)) in next.iter_mut().zip(from.iter_mut()).enumerate() {
+            let (arg, value) = step(&best, to);
+            *n = value + row[to] as f64;
+            *f = arg;
         }
+        back.push(from);
         best = next;
     }
-    let (mut tag, mut value) = (0, best[0] + tr(END_STATE, 0));
-    for from in 1..STATES {
-        let v = best[from] + tr(END_STATE, from);
-        if v > value {
-            (tag, value) = (from, v);
-        }
-    }
-    let mut tags = vec![0; n];
-    for t in (0..n).rev() {
+    let mut tag = step(&best, END_STATE).0;
+    let mut tags = vec![0; back.len()];
+    for (t, from) in back.iter().enumerate().rev() {
         tags[t] = tag;
-        tag = back[t][tag];
+        tag = from[tag];
     }
     tags
 }

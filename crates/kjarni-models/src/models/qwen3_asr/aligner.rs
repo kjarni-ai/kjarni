@@ -46,6 +46,7 @@ pub fn aligns(language: &str) -> bool {
         .any(|l| l.eq_ignore_ascii_case(language))
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 fn is_japanese(language: &str) -> bool {
     language.eq_ignore_ascii_case("Japanese")
 }

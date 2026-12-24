@@ -16,6 +16,7 @@ use kjarni_transformers::models::{ModelArchitecture, ModelType};
 use crate::common::{KjarniDevice, KjarniError, ensure_model_downloaded};
 
 use super::builder::SpeakerBuilder;
+use super::captions::{CaptionOptions, CaptionTrack, Cue, SpokenCue, assign_voices, spoken_text};
 use super::text::{Piece, crossfade, pieces, pieces_at};
 use super::types::{
     Fit, FitOptions, FittedSpeech, SpeakOptions, SpeakerError, SpeakerResult, Speech, SpokenWord,
@@ -678,6 +679,92 @@ impl Speaker {
             words,
             speed,
             fit: outcome,
+        })
+    }
+
+    /// Captions spoken in place as one track: each at its start, fitted to
+    /// its time with [`Self::speak_to_fit`], a voice for each speaker the
+    /// captions name, silence between. A caption too long for its time may
+    /// run into the gap before the next one; one too long even for that is
+    /// spoken at the fastest speed and overlaps what follows, and its
+    /// [`SpokenCue`] says so. Sounds in brackets are not spoken.
+    pub fn speak_captions(
+        &self,
+        cues: &[Cue],
+        options: &CaptionOptions,
+    ) -> SpeakerResult<CaptionTrack> {
+        options.fit.check()?;
+        for (_, voice) in &options.voices {
+            self.model
+                .voice(voice)
+                .map_err(|_| self.unknown_voice(voice))?;
+        }
+        let voices = assign_voices(cues, &options.voices, &self.voice, &self.voices());
+        let rate = self.sample_rate() as f32;
+        let mut track: Vec<f32> = Vec::new();
+        let mut spoken = Vec::new();
+        for (index, cue) in cues.iter().enumerate() {
+            let text = spoken_text(&cue.text);
+            if text.is_empty() {
+                continue;
+            }
+            let voice = cue
+                .speaker
+                .as_ref()
+                .and_then(|s| voices.iter().find(|(n, _)| n == s))
+                .map_or(self.voice.clone(), |(_, v)| v.clone());
+            let speak = SpeakOptions {
+                voice: Some(voice.clone()),
+                speed: None,
+            };
+            let slot = cue.end - cue.start;
+            let mut fitted = self.speak_to_fit(&text, slot, &speak, &options.fit)?;
+            let mut ran_on = false;
+            let next = cues[index + 1..]
+                .iter()
+                .find(|c| !spoken_text(&c.text).is_empty())
+                .map(|c| c.start);
+            if fitted.fit == Fit::TooLong
+                && let Some(next) = next.filter(|&n| n > cue.end)
+            {
+                // Into the gap, as far as it needs at its own pace and no
+                // further than the next caption.
+                let room = next - cue.start;
+                let natural = self.predict_length(&text, &speak)?;
+                let again = self.speak_to_fit(&text, natural.min(room), &speak, &options.fit)?;
+                if again.fit != Fit::TooLong {
+                    fitted = again;
+                    ran_on = true;
+                }
+            }
+            let at = (cue.start.max(0.0) * rate).round() as usize;
+            let samples = &fitted.speech.samples;
+            if track.len() < at + samples.len() {
+                track.resize(at + samples.len(), 0.0);
+            }
+            for (t, s) in track[at..].iter_mut().zip(samples) {
+                *t += s;
+            }
+            spoken.push(SpokenCue {
+                index,
+                start: at as f32 / rate,
+                end: (at + samples.len()) as f32 / rate,
+                voice,
+                speed: fitted.speed,
+                fit: fitted.fit,
+                ran_on,
+            });
+        }
+        let last = cues.iter().map(|c| c.end).fold(0.0f32, f32::max);
+        let length = ((last * rate).round() as usize).max(track.len());
+        track.resize(length, 0.0);
+        Ok(CaptionTrack {
+            speech: Speech {
+                samples: track,
+                sample_rate: self.sample_rate(),
+            },
+            cues: spoken,
+            voices,
         })
     }
 

@@ -59,6 +59,18 @@
   dB while a caption is spoken. In the library: `parse_captions`,
   `Speaker::speak_captions` and `CaptionTrack::mix_over` / `mix_over_file`.
 
+- **Clustering** (#355). `kjarni::cluster` groups vectors, such as
+  embeddings, into themes and names the member that stands for each, the one
+  closest in direction to the group's mean: scikit-learn's
+  `AgglomerativeClustering(metric="cosine", linkage="average")`, stopped at a
+  distance (`Cut::Distance`) or a number of groups (`Cut::Count`). Its
+  clusters are scikit-learn's at six distances and seven counts. It needs no
+  model, and is in the C ABI (`kjarni_cluster`), Python (`kjarni.cluster`),
+  C# (`Clustering.ByDistance`, `ByCount`), Go (`ClusterByDistance`,
+  `ClusterByCount`), C++ (`kjarni::cluster_by_distance`, `cluster_by_count`)
+  and the browser build (`cluster`). 5,000 vectors of 384 numbers take about
+  2 s and 50 MB for the distance table.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

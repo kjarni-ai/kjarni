@@ -66,6 +66,9 @@ class Error {
 public:
     explicit Error(KjarniErrorCode code)
         : code_(code), message_(capture()) {}
+    /// An error the wrapper finds before calling the library.
+    Error(KjarniErrorCode code, std::string message)
+        : code_(code), message_(std::move(message)) {}
 
     /// The error code.
     [[nodiscard]] KjarniErrorCode code() const noexcept { return code_; }
@@ -303,6 +306,59 @@ struct Hit {
 
 [[nodiscard]] inline float cosine(const Embedding& a, const Embedding& b) noexcept {
     return cosine(a.values(), b.values());
+}
+
+// ─── Clustering ──────────────────────────────────────────────────
+
+/// One group of vectors: their indexes, in order, and the one that stands for the
+/// group, the member closest in direction to the group's mean.
+struct Cluster {
+    std::vector<std::size_t> members;
+    std::size_t representative{};
+};
+
+namespace detail {
+inline Result<std::vector<Cluster>> cluster(std::span<const float> flat, std::size_t dim,
+                                            float distance, std::size_t count) {
+    if (!flat.empty() && (dim == 0 || flat.size() % dim != 0)) {
+        return std::unexpected(Error{KJARNI_ERROR_CODE_INVALID_CONFIG,
+                                     std::to_string(flat.size()) + " values are not whole vectors of " +
+                                         std::to_string(dim)});
+    }
+    const std::size_t n = flat.empty() ? 0 : flat.size() / dim;
+    std::vector<std::uintptr_t> labels(std::max<std::size_t>(n, 1));
+    std::vector<std::uintptr_t> reps(std::max<std::size_t>(n, 1));
+    std::uintptr_t k = 0;
+    const auto code = kjarni_cluster(flat.empty() ? nullptr : flat.data(), n, dim, distance,
+                                     count, labels.data(), reps.data(), &k);
+    return check(code, [&] {
+        std::vector<Cluster> out(k);
+        for (std::size_t c = 0; c < k; ++c) out[c].representative = reps[c];
+        for (std::size_t i = 0; i < n; ++i) out[labels[i]].members.push_back(i);
+        return out;
+    });
+}
+}  // namespace detail
+
+/// Groups vectors of `dim` floats, laid end to end in `flat`, by average-linkage
+/// clustering on cosine distance (scikit-learn's
+/// `AgglomerativeClustering(metric="cosine", linkage="average")`): clusters `distance`
+/// apart or more stay apart. A cosine distance is 0 for the same direction, 1 for
+/// unrelated and 2 for opposite. Clusters come largest first, ties by first member.
+/// No model is involved.
+[[nodiscard]] inline Result<std::vector<Cluster>> cluster_by_distance(
+    std::span<const float> flat, std::size_t dim, float distance) {
+    return detail::cluster(flat, dim, distance, 0);
+}
+
+/// `cluster_by_distance`, merging until `count` clusters are left (at least 1).
+[[nodiscard]] inline Result<std::vector<Cluster>> cluster_by_count(
+    std::span<const float> flat, std::size_t dim, std::size_t count) {
+    if (count == 0) {
+        return std::unexpected(
+            Error{KJARNI_ERROR_CODE_INVALID_CONFIG, "the number of clusters must be at least 1; got 0"});
+    }
+    return detail::cluster(flat, dim, 0.0f, count);
 }
 
 // ─── Embedder ────────────────────────────────────────────────────

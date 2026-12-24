@@ -130,7 +130,7 @@ pub async fn run(args: SpeakArgs<'_>) -> Result<()> {
 }
 
 /// The format the output's extension names, checked before the model loads.
-fn output_format(path: &str) -> Result<AudioFormat> {
+pub(crate) fn output_format(path: &str) -> Result<AudioFormat> {
     AudioFormat::from_path(path).ok_or_else(|| {
         anyhow!(
             "Kjarni writes speech as .wav, .flac, .opus (or .ogg), .mp3 or raw 16-bit .pcm, \
@@ -194,7 +194,7 @@ fn speak_captions(speaker: &Speaker, captions: &str, path: &str, args: &SpeakArg
 }
 
 /// `"Speaker 1=am_michael,Speaker 2=af_heart"` as pairs.
-fn parse_voices(list: &str) -> Result<Vec<(String, String)>> {
+pub(crate) fn parse_voices(list: &str) -> Result<Vec<(String, String)>> {
     list.split(',')
         .filter(|p| !p.trim().is_empty())
         .map(|pair| {

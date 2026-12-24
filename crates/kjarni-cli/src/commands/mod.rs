@@ -4,6 +4,7 @@ pub mod classify;
 pub mod daemon;
 pub mod diarize;
 pub mod display;
+pub mod dub;
 pub mod embed;
 pub mod generate;
 pub mod hub;

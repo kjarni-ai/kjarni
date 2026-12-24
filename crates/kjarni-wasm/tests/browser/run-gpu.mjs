@@ -25,6 +25,7 @@ const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
 const clipFixtures = join(here, "../../../../tests/fixtures/clip");
 const CLIP = ["kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K", "62a0d1dc58d80853cc6d589bde7b5cdd5962ea26"];
+const CLIP_FILES = ["config.json", "preprocessor_config.json", "model.safetensors", "tokenizer.json"];
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -56,7 +57,7 @@ const server = createServer(async (req, res) => {
   else if (url.pathname.startsWith("/clip-fixtures/")) file = join(clipFixtures, basename(url.pathname));
   else if (url.pathname.startsWith("/clip/")) {
     try {
-      file = await hfFile(...CLIP, basename(url.pathname));
+      file = await hfFile(...CLIP, CLIP_FILES, basename(url.pathname));
     } catch (e) {
       console.error(String(e));
       res.writeHead(500).end(String(e));

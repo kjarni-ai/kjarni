@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.7
+
+- **Italian speech** (#440). Kokoro's Italian voices (`if_sara`,
+  `im_nicola`) read Italian text with Kjarni's own Italian rules,
+  `kjarni_models::tts::g2p::italian::ItalianG2p`; no espeak-ng and no
+  dictionary download. `kjarni speak -v if_sara "Ciao, come stai?"`.
+  Italian spelling gives the consonants and most of the stress, but not
+  which stressed e and o are open, which espeak takes from its own
+  dictionary: on the sentences in `testdata/espeak_it.json` the rules read
+  97% of the words as Kokoro's pipeline does, and 83% of the held-out ones.
+  Numbers, times, dates, amounts, decimals, percentages and common
+  abbreviations are read as Italian words, where espeak reads `24/12` with
+  "barra". `WasmSpeaker.phonemize_italian` gives the phonemes in the
+  browser.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

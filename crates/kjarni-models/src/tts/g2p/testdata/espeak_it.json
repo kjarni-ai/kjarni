@@ -1,0 +1,633 @@
+{
+ "versions": {
+  "misaki": "0.9.4",
+  "espeakng_loader": "0.2.4",
+  "phonemizer": "3.3.2"
+ },
+ "sentences": [
+  {
+   "text": "Ciao, come stai?",
+   "phonemes": "ʧˈao, kˌome stˈaj?"
+  },
+  {
+   "text": "Buongiorno a tutti.",
+   "phonemes": "bʊonʤˈɔrno a tˈutːɪ."
+  },
+  {
+   "text": "Mi chiamo Giulia e abito a Roma.",
+   "phonemes": "mɪ kjˈamo ʤˈulia e ˈabito a rˈoma."
+  },
+  {
+   "text": "Il cane corre nel parco.",
+   "phonemes": "il kˈane kˈɔrɾe nel pˈarko."
+  },
+  {
+   "text": "La casa di mia nonna ha un giardino molto bello.",
+   "phonemes": "la kˈaza dɪ mˌia nˈɔnna a ʊn ʤardˈino mˈolto bˈɛllo."
+  },
+  {
+   "text": "Oggi fa molto caldo in città.",
+   "phonemes": "ˈɔʤːɪ fˈa mˈolto kˈaldo in ʧitːˈa."
+  },
+  {
+   "text": "Dov'è la stazione dei treni?",
+   "phonemes": "dovˈɛ la staʦiˈone dˌA trˈɛnɪ?"
+  },
+  {
+   "text": "Vorrei un caffè con il latte, per favore.",
+   "phonemes": "vorɾˈɛi ʊn kaffˈɛ kon il lˈatːe, per favˈore."
+  },
+  {
+   "text": "Domani andiamo al mare con i nostri amici.",
+   "phonemes": "domˈanɪ andjˈamo al mˈare kon i nˌɔstrɪ amˈiʧɪ."
+  },
+  {
+   "text": "Il bambino gioca con la sua palla rossa.",
+   "phonemes": "il bambˈino ʤˈɔka kon la sˌʊa pˈalla rˈoSa."
+  },
+  {
+   "text": "I libri sono sopra il tavolo.",
+   "phonemes": "i lˈibrɪ sˌono sˈopra il tˈavolo."
+  },
+  {
+   "text": "Lei canta molto bene nel coro della chiesa.",
+   "phonemes": "lˌɛi kˈanta mˈolto bˈɛne nel kˈɔro dˌella kjˈɛza."
+  },
+  {
+   "text": "Devo comprare il pane, le uova e il formaggio.",
+   "phonemes": "dˈɛvo komprˈare il pˈane, le wˈɔva e il formˈaʤːo."
+  },
+  {
+   "text": "Che ore sono?",
+   "phonemes": "ke ˈore sˈono?"
+  },
+  {
+   "text": "Non capisco quello che dici.",
+   "phonemes": "non kapˈisko kwˈello ke dˈiʧɪ."
+  },
+  {
+   "text": "Mio fratello lavora in un ospedale.",
+   "phonemes": "mˌio fratˈɛllo lavˈɔra in ʊn ospedˈale."
+  },
+  {
+   "text": "Il treno parte alle otto di mattina.",
+   "phonemes": "il trˈɛno pˈarte ˌalle ˈɔtːo dɪ matːˈina."
+  },
+  {
+   "text": "I fiori del giardino profumano molto.",
+   "phonemes": "i fjˈorɪ del ʤardˈino profʊmˈano mˈolto."
+  },
+  {
+   "text": "Andiamo a cena in un ristorante giapponese.",
+   "phonemes": "andjˈamo a ʧˈena in ʊn ristorˈante ʤapːonˈeze."
+  },
+  {
+   "text": "Che bella giornata!",
+   "phonemes": "ke bˈɛlla ʤornˈata!"
+  },
+  {
+   "text": "Il gatto dorme sul divano.",
+   "phonemes": "il ɡˈatːo dˈɔrme sʊl divˈano."
+  },
+  {
+   "text": "Devo studiare per l'esame.",
+   "phonemes": "dˈɛvo stʊdjˈare per lezˈame."
+  },
+  {
+   "text": "Il film comincia alle nove.",
+   "phonemes": "il fˈilm komˈinʧa ˌalle nˈɔve."
+  },
+  {
+   "text": "Il nostro volo arriva a Milano nel pomeriggio.",
+   "phonemes": "il nˌɔstro vˈolo arɾˈiva a milˈano nel pomerˈiʤːo."
+  },
+  {
+   "text": "Puoi aiutarmi con questa scatola?",
+   "phonemes": "pʊˈɔi ajʊtˈarmɪ kon kwˌesta skˈatola?"
+  },
+  {
+   "text": "L'acqua del fiume è molto fredda.",
+   "phonemes": "lˈakːwa del fjˈume e mˈolto frˈedːa."
+  },
+  {
+   "text": "Faccio sempre colazione prima di andare al lavoro.",
+   "phonemes": "fˈaʧːo sˈɛmpre kolaʦiˈone prˈima dɪ andˈare al lavˈɔro."
+  },
+  {
+   "text": "I miei genitori vivono vicino al mare.",
+   "phonemes": "i mjˌɛi ʤenitˈorɪ vˈivono viʧˈino al mˈare."
+  },
+  {
+   "text": "Fa freddo, mettiti il cappotto.",
+   "phonemes": "fˈa frˈedːo, mˈeːtːitɪ il kapːˈɔtːo."
+  },
+  {
+   "text": "Il medico mi ha detto di riposare.",
+   "phonemes": "il mˈɛdiko mɪ a dˈetːo dɪ ripozˈare."
+  },
+  {
+   "text": "I ragazzi giocano in strada fino a tardi.",
+   "phonemes": "i raɡˈaʦːɪ ʤˈɔkano in strˈada fˈino a tˈardɪ."
+  },
+  {
+   "text": "Mi piace leggere romanzi gialli.",
+   "phonemes": "mɪ pjˈaʧe lˈɛʤːere romˈanʣɪ ʤˈallɪ."
+  },
+  {
+   "text": "La riunione è stata lunga ma utile.",
+   "phonemes": "la riʊnjˈone e stˈata lˈuŋɡa ma ˈutile."
+  },
+  {
+   "text": "Ieri ha piovuto tutta la notte.",
+   "phonemes": "jˈɛrɪ a pjovˈuto tˈutːa la nˈɔtːe."
+  },
+  {
+   "text": "L'autobus è arrivato in ritardo.",
+   "phonemes": "lˈaːʊtobʊs e arɾivˈato in ritˈardo."
+  },
+  {
+   "text": "Quanto costa questo libro?",
+   "phonemes": "kwˈanto kˈɔsta kwˌesto lˈibro?"
+  },
+  {
+   "text": "Vorrei prenotare un tavolo per due persone.",
+   "phonemes": "vorɾˈɛi prenotˈare ʊn tˈavolo per dˈue persˈone."
+  },
+  {
+   "text": "Il museo apre alle dieci.",
+   "phonemes": "il mʊzˈɛo ˈapre ˌalle djˈɛʧɪ."
+  },
+  {
+   "text": "Mio nonno racconta storie della guerra.",
+   "phonemes": "mˌio nˈɔnno rakːˈonta stˈɔrie dˌella ɡwˈɛrɾa."
+  },
+  {
+   "text": "C'è molta gente in piazza.",
+   "phonemes": "ʧe mˈolta ʤˈɛnte in pjˈaʦːa."
+  },
+  {
+   "text": "Cento cinque ciliegie per Cecilia.",
+   "phonemes": "ʧˈɛnto ʧˈinkwe ʧiliˈeʤe per ʧeʧˈilia."
+  },
+  {
+   "text": "Il gelato di Giorgio è già finito.",
+   "phonemes": "il ʤelˈato dɪ ʤˈɔrʤo e ʤˈa finˈito."
+  },
+  {
+   "text": "Le chiavi della chiesa sono nel cassetto.",
+   "phonemes": "le kjˈavɪ dˌella kjˈɛza sˌono nel kaSˈetːo."
+  },
+  {
+   "text": "I funghi crescono vicino ai laghi.",
+   "phonemes": "i fˈuŋɡɪ krˈeskono viʧˈino aj lˈaɡɪ."
+  },
+  {
+   "text": "La famiglia di mio figlio vive a Bologna.",
+   "phonemes": "la famˈiʎa dɪ mˌio fˈiʎo vˈive a bolˈoɲɲa."
+  },
+  {
+   "text": "Il ragno sogna di bagnarsi nello stagno.",
+   "phonemes": "il rˈaɲɲo sˈoɲɲa dɪ baɲˈarsɪ nˈello stˈaɲɲo."
+  },
+  {
+   "text": "Scendiamo dalla scala della scuola.",
+   "phonemes": "ʃendjˈamo dˌalla skˈala dˌella skʊˈɔla."
+  },
+  {
+   "text": "Lo sciopero delle scienze è uno scherzo.",
+   "phonemes": "lo ʃˈɔpero dˌelle ʃˈɛnʦe e ˈuno skˈerʦo."
+  },
+  {
+   "text": "La pizza e lo zucchero sono sul tavolo.",
+   "phonemes": "la pˈiʦːa e lo ʣˈukːeɾo sˌono sʊl tˈavolo."
+  },
+  {
+   "text": "La nonna mette la mozzarella nella pasta.",
+   "phonemes": "la nˈɔnna mˈetːe la moʦːarˈɛlla nˈella pˈasta."
+  },
+  {
+   "text": "Il tetto della torre è rotto.",
+   "phonemes": "il tˈetːo dˌella tˈorɾe e rˈotːo."
+  },
+  {
+   "text": "Sette fratelli abitano nella stessa casa.",
+   "phonemes": "sˈɛtːe fratˈɛllɪ ˈabitano nˈella stˈeSa kˈaza."
+  },
+  {
+   "text": "La rosa è sulla sedia del salotto.",
+   "phonemes": "la rˈɔza e sˌʊlla sˈɛdia del salˈɔtːo."
+  },
+  {
+   "text": "Lo sbaglio della sposa è stato sbadato.",
+   "phonemes": "lo zbˈaʎo dˌella spˈoza e stˈato zbadˈato."
+  },
+  {
+   "text": "Guarda quel quadro antico.",
+   "phonemes": "ɡwˈarda kwel kwˈadro antˈiko."
+  },
+  {
+   "text": "Il cuoco cuoce le uova in acqua.",
+   "phonemes": "il kʊˈɔko kʊˈoʧe le wˈɔva in ˈakːwa."
+  },
+  {
+   "text": "Gli zii di Luigi sono arrivati ieri.",
+   "phonemes": "ʎɪ ʣjˈi dɪ lʊˈiːʤɪ sˌono arɾivˈatɪ jˈɛrɪ."
+  },
+  {
+   "text": "Questo è l'albero più alto del bosco.",
+   "phonemes": "kwˈesto ˌɛ lˈalbero pjʊ ˈalto del bˈɔsko."
+  },
+  {
+   "text": "Hanno ragione, ho torto.",
+   "phonemes": "ˌanno raʤˈoːne, o tˈɔrto."
+  },
+  {
+   "text": "Il re e la regina vivono in un castello.",
+   "phonemes": "il rˈɛ e la reʤˈina vˈivono in ʊn kastˈɛllo."
+  },
+  {
+   "text": "La città è piena di turisti.",
+   "phonemes": "la ʧitːˈa e pjˈɛna dɪ tʊrˈistɪ."
+  },
+  {
+   "text": "Perché non vieni con noi?",
+   "phonemes": "perkˌe non vjˈɛnɪ kon nˈoi?"
+  },
+  {
+   "text": "Lunedì andrò dal dentista.",
+   "phonemes": "lʊnedˈi andrˈɔ dal dentˈista."
+  },
+  {
+   "text": "La università di Padova è antichissima.",
+   "phonemes": "la ʊniversitˈa dɪ pˈadova e antikˈiSima."
+  },
+  {
+   "text": "Il telefono suona sempre di notte.",
+   "phonemes": "il telˈɛfono sʊˈona sˈɛmpre dɪ nˈɔtːe."
+  },
+  {
+   "text": "Prendiamo il tavolino vicino alla finestra.",
+   "phonemes": "prendjˈamo il tavolˈino viʧˈino ˌalla finˈɛstra."
+  },
+  {
+   "text": "Gli uccelli cantano sugli alberi.",
+   "phonemes": "ʎɪ ʊʧːˈɛllɪ kˈantano sˌʊʎɪ ˈalberɪ."
+  },
+  {
+   "text": "Parlano velocemente e chiaramente.",
+   "phonemes": "pˈarlano veloʧemˈente e kjaɾamˈente."
+  },
+  {
+   "text": "La musica classica mi rilassa.",
+   "phonemes": "la mˈuzika klˈaSika mɪ rilˈaSa."
+  },
+  {
+   "text": "Le macchine parcheggiate bloccano la strada.",
+   "phonemes": "le mˈakːine parkeʤːˈate blˈɔkːano la strˈada."
+  },
+  {
+   "text": "Il libro di Marco è sul tavolo della cucina.",
+   "phonemes": "il lˈibro dɪ mˈarko e sʊl tˈavolo dˌella kʊʧˈina."
+  },
+  {
+   "text": "Non lo so, ma te lo dirò domani.",
+   "phonemes": "non lo sˈɔ, ma te lo diɾˈɔ domˈanɪ."
+  },
+  {
+   "text": "Ci vediamo dopo la lezione.",
+   "phonemes": "ʧɪ vedjˈamo dˈopo la leʦiˈone."
+  },
+  {
+   "text": "Vado a casa perché sono stanco.",
+   "phonemes": "vˈado a kˈaza perkˌe sˌono stˈanko."
+  },
+  {
+   "text": "Se piove, restiamo a casa.",
+   "phonemes": "se pjˈɔve, restjˈamo a kˈaza."
+  }
+ ],
+ "held_out": [
+  {
+   "text": "Il governo ha approvato la nuova legge sul lavoro.",
+   "phonemes": "il ɡovˈɛrno a apːrovˈato la nʊˈɔva lˈeʤːe sʊl lavˈɔro."
+  },
+  {
+   "text": "Abbiamo trovato un ristorante peruviano vicino al porto.",
+   "phonemes": "abːjˌamo trovˈato ʊn ristorˈante perʊvjˈano viʧˈino al pˈɔrto."
+  },
+  {
+   "text": "La bambina ha imparato ad andare in bicicletta da sola.",
+   "phonemes": "la bambˈina a impaɾˈato ad andˈare in biʧiklˈetːa da sˈola."
+  },
+  {
+   "text": "Gli scienziati studiano lo scioglimento dei ghiacciai.",
+   "phonemes": "ʎɪ ʃenʦjˈatɪ stˈudjano lo ʃoʎimˈento dˌA ɡjaʧːˈaj."
+  },
+  {
+   "text": "Sono due settimane che non vedo mio cugino.",
+   "phonemes": "sˌono dˈue setːimˈane ke non vˈedo mˌio kʊʤˈino."
+  },
+  {
+   "text": "Il cantante ha sospeso il tour per motivi di salute.",
+   "phonemes": "il kantˈante a sospˈezo il tˈuːr per motˈivɪ dɪ salˈute."
+  },
+  {
+   "text": "Quando cominciano i saldi di gennaio?",
+   "phonemes": "kwˈando komˈinʧano i sˈaldɪ dɪ ʤennˈaio?"
+  },
+  {
+   "text": "La farmacia di turno è aperta ventiquattro ore su ventiquattro.",
+   "phonemes": "la farmaʧˈiːa dɪ tˈurno e apˈɛrta ventikwˈatːro ˈore sʊ ventikwˈatːro."
+  },
+  {
+   "text": "Il ministro della salute ha presentato il nuovo piano.",
+   "phonemes": "il minˈistro dˌella salˈute a prezentˈato il nʊˈɔvo pjˈano."
+  },
+  {
+   "text": "Mi piacerebbe imparare a cucinare piatti tradizionali.",
+   "phonemes": "mɪ pjaʧerˈɛbːe impaɾˈare a kʊʧinˈare pjˈatːɪ tradiʦionˈalɪ."
+  },
+  {
+   "text": "I tifosi hanno festeggiato la vittoria per le strade.",
+   "phonemes": "i tifˈɔzɪ ˌanno festeʤːˈato la vitːˈɔria per le strˈade."
+  },
+  {
+   "text": "La temperatura è scesa a cinque gradi sotto zero.",
+   "phonemes": "la temperatˈura e ʃˈeza a ʧˈinkwe ɡrˈadɪ sˈotːo ʣˈɛro."
+  },
+  {
+   "text": "Il computer si è spento mentre scrivevo la relazione.",
+   "phonemes": "il kompjˈuter sɪ e spˈɛnto mˌentre skrivˈɛvo la relaʦiˈone."
+  },
+  {
+   "text": "Non avevo mai visto un tramonto così bello.",
+   "phonemes": "non avˌevo maj vˈisto ʊn tramˈonto kozˈi bˈɛllo."
+  },
+  {
+   "text": "La benzina è aumentata di nuovo questa settimana.",
+   "phonemes": "la benʣˈɪna e aʊmentˈata dɪ nʊˈɔvo kwˌesta setːimˈana."
+  },
+  {
+   "text": "Il tribunale ha assolto l'imputato per mancanza di prove.",
+   "phonemes": "il tribʊnˈale a aSˈolto limpʊtˈato per mankˈanʦa dɪ prˈɔve."
+  },
+  {
+   "text": "Viviamo al terzo piano senza ascensore.",
+   "phonemes": "vivjˈamo al tˈɛrʦo pjˈano sˌɛnʦa aʃensˈore."
+  },
+  {
+   "text": "Il pianista si è esercitato per ore prima del concerto.",
+   "phonemes": "il pjanˈista sɪ e ezerʧitˈato per ˈore prˈima del konʧˈɛrto."
+  },
+  {
+   "text": "Le balene migrano per migliaia di chilometri ogni anno.",
+   "phonemes": "le balˈene mˈiɡrano per miʎˈaia dɪ kilˈometrɪ ˌoɲɲɪ ˈanno."
+  },
+  {
+   "text": "Voglio cambiare lavoro l'anno prossimo.",
+   "phonemes": "vˈoʎo kambjˈare lavˈɔro lˈanno prˈɔSimo."
+  },
+  {
+   "text": "La polizia ha arrestato due sospetti a Napoli.",
+   "phonemes": "la poliʦˈia a arɾestˈato dˈue sospˈɛtːɪ a nˈapolɪ."
+  },
+  {
+   "text": "Questo maglione di lana punge molto.",
+   "phonemes": "kwˌesto maʎˈone dɪ lˈana pˈunʤe mˈolto."
+  },
+  {
+   "text": "I pensionati ricevono la pensione all'inizio del mese.",
+   "phonemes": "i pensjonˈatɪ riʧˈevono la pensjˈone allinˈiʦio del mˈɛze."
+  },
+  {
+   "text": "Il vulcano è entrato in eruzione la settimana scorsa.",
+   "phonemes": "il vʊlkˈano e entrˈato in erʊʦiˈone la setːimˈana skˈorsa."
+  },
+  {
+   "text": "Buon compleanno, cara nonna!",
+   "phonemes": "bwˌɔn kompleˈanno, kˈaɾa nˈɔnna!"
+  },
+  {
+   "text": "Mia figlia studia ingegneria a Torino.",
+   "phonemes": "mˌia fˈiʎa stˈudia inʤeɲerˈia a torˈino."
+  },
+  {
+   "text": "Il ghiaccio del lago si è rotto sotto i suoi piedi.",
+   "phonemes": "il ɡjˈaʧːo del lˈaɡo sɪ e rˈotːo sˈotːo i sʊˌɔi pjˈedɪ."
+  },
+  {
+   "text": "Aspettiamo l'autobus da tre ore.",
+   "phonemes": "aspetːjˈamo lˈaːʊtobʊs da trˈe ˈore."
+  },
+  {
+   "text": "Il film ha vinto quattro premi al festival.",
+   "phonemes": "il fˈilm a vˈinto kwˈatːro prˈɛmɪ al fˈɛstival."
+  },
+  {
+   "text": "L'orto dà pomodori, peperoni e zucchine.",
+   "phonemes": "lˈɔrto dˈa pomodˈorɪ, peperˈonɪ e ʣʊkːˈine."
+  },
+  {
+   "text": "Non dimenticare di spegnere la luce quando esci.",
+   "phonemes": "non dimentikˈare dɪ spˈeɲere la lˈuʧe kwˈando ˈeʃɪ."
+  },
+  {
+   "text": "Il sub ha scoperto i resti di una nave affondata.",
+   "phonemes": "il sˈub a skopˈɛrto i rˈɛstɪ dɪ ˌʊna nˈave affondˈata."
+  },
+  {
+   "text": "L'esportazione di olio è cresciuta del 15 per cento.",
+   "phonemes": "lesportaʦiˈone dɪ ˈɔlio e kreʃˈuta del kwˈimdiʧɪ per ʧˈɛnto."
+  },
+  {
+   "text": "La finale si giocherà il 28 maggio.",
+   "phonemes": "la finˈale sɪ ʤokeɾˈa il ventˈɔtːo mˈaʤːo."
+  },
+  {
+   "text": "Ho pagato 64 euro per la cena.",
+   "phonemes": "o paɡˈato seSˈantakwˈatːro ˈɛʊro per la ʧˈena."
+  },
+  {
+   "text": "La maratona è lunga 42 chilometri.",
+   "phonemes": "la maɾatˈona e lˈuŋɡa kʊaɾˈaːntadˈue kilˈometrɪ."
+  },
+  {
+   "text": "La cattedrale è stata costruita in 600 anni.",
+   "phonemes": "la katːedrˈale e stˈata kostrʊˈita in sejʧˈɛnto ˈannɪ."
+  },
+  {
+   "text": "È nato nel 1977 in un paese della Sicilia.",
+   "phonemes": "e nˈato nel mˈille noveʧˈɛnto setːˈantasˈɛtːe in ʊn paˈeze dˌella siʧˈilia."
+  },
+  {
+   "text": "Il treno ad alta velocità raggiunge i 300 chilometri orari.",
+   "phonemes": "il trˈɛno ad ˈalta veloʧitˈa raʤːˈunʤe i treʧˈɛnto kilˈometrɪ orˈarɪ."
+  },
+  {
+   "text": "Abbiamo viaggiato in nave da Genova a Palermo.",
+   "phonemes": "abːjˌamo vjaʤːˈato in nˈave da ʤˈɛnova a palˈɛrmo."
+  },
+  {
+   "text": "I giovani di oggi usano molto i social.",
+   "phonemes": "i ʤˈovanɪ dɪ ˈɔʤːɪ ˈuzano mˈolto i sˈoʧal."
+  },
+  {
+   "text": "Lui voleva vincere, ma lei è stata più veloce.",
+   "phonemes": "lˌʊi volˈɛva vˈinʧere, ma lˌɛi e stˈata pjʊ velˈoʧe."
+  },
+  {
+   "text": "Gli ingredienti sono farina, zucchero, uova e burro.",
+   "phonemes": "ʎɪ iŋɡredjˈɛntɪ sˌono farˈina, ʣˈukːeɾo, wˈɔva e bˈurɾo."
+  },
+  {
+   "text": "La guardia ha chiuso la porta principale.",
+   "phonemes": "la ɡwˈardia a kjˈuzo la pˈɔrta prinʧipˈale."
+  },
+  {
+   "text": "La linguistica studia il linguaggio umano.",
+   "phonemes": "la liŋɡwˈistika stˈudia il liŋɡwˈaʤːo ʊmˈano."
+  },
+  {
+   "text": "Aiutami a portare queste valigie, per favore.",
+   "phonemes": "ajˈutamɪ a portˈare kwˌeste valˈiʤe, per favˈore."
+  },
+  {
+   "text": "Il quadro più famoso del museo è di Caravaggio.",
+   "phonemes": "il kwˈadro pjʊ famˈozo del mʊzˈɛo e dɪ kaɾavˈaʤːo."
+  },
+  {
+   "text": "Oggi quasi tutto si paga con il cellulare.",
+   "phonemes": "ˈɔʤːɪ kwˈazɪ tˈutːo sɪ pˈaɡa kon il ʧellʊlˈare."
+  },
+  {
+   "text": "Le piogge torrenziali hanno causato inondazioni.",
+   "phonemes": "le pjˈɔʤːe torɾenʦjˈalɪ ˌanno kaʊzˈato inondaʦiˈonɪ."
+  },
+  {
+   "text": "Gli affreschi della chiesa sono stati restaurati.",
+   "phonemes": "ʎɪ affrˈeskɪ dˌella kjˈɛza sˌono stˈatɪ restaʊrˈatɪ."
+  },
+  {
+   "text": "Magari potessimo restare ancora un po'.",
+   "phonemes": "maɡˈarɪ potˈeSimo restˈare ankˈora ʊn pˈo."
+  },
+  {
+   "text": "Chiudi la finestra, c'è troppo vento.",
+   "phonemes": "kjˈudɪ la finˈɛstra, ʧe trˈɔpːo vˈɛnto."
+  },
+  {
+   "text": "Il professore spiega la lezione con pazienza.",
+   "phonemes": "il profeSˈore spjˈeɡa la leʦiˈone kon paʦjˈɛnʦa."
+  },
+  {
+   "text": "Ho dimenticato l'ombrello sul treno.",
+   "phonemes": "o dimentikˈato lombrˈɛllo sʊl trˈɛno."
+  },
+  {
+   "text": "La squadra ha giocato benissimo ieri sera.",
+   "phonemes": "la skwˈadra a ʤokˈato benˈiSimo jˈɛrɪ sˈera."
+  },
+  {
+   "text": "Mangiamo gli spaghetti con le vongole.",
+   "phonemes": "manʤˈamo ʎɪ spaɡˈetːɪ kon le vˈoŋɡole."
+  },
+  {
+   "text": "Il giornale di stamattina parla delle elezioni.",
+   "phonemes": "il ʤornˈale dɪ stamatːˈina pˈarla dˌelle eleʦiˈonɪ."
+  },
+  {
+   "text": "Questa estate andremo in montagna.",
+   "phonemes": "kwˌesta estˈate andrˈɛmo in montˈaɲɲa."
+  },
+  {
+   "text": "Mio zio coltiva l'uva in campagna.",
+   "phonemes": "mˌio ʣˈio koltˈiva lˈuva in kampˈaɲɲa."
+  },
+  {
+   "text": "Sciogliete il burro a fuoco lento.",
+   "phonemes": "ʃoʎˈete il bˈurɾo a fʊˈɔko lˈɛnto."
+  }
+ ],
+ "numbers": [
+  {
+   "text": "Ho 25 anni.",
+   "phonemes": "o ventiʧˈinkwe ˈannɪ."
+  },
+  {
+   "text": "Abbiamo comprato 3 chili di mele.",
+   "phonemes": "abːjˌamo komprˈato trˈe kˈilɪ dɪ mˈɛle."
+  },
+  {
+   "text": "La strada è lunga 120 chilometri.",
+   "phonemes": "la strˈada e lˈuŋɡa ʧˈɛnto vˈentɪ kilˈometrɪ."
+  },
+  {
+   "text": "Nel 1985 si sono sposati.",
+   "phonemes": "nel mˈille noveʧˈɛnto otːˈantaʧˈinkwe sɪ sˌono spozˈatɪ."
+  },
+  {
+   "text": "La città ha 2500 abitanti.",
+   "phonemes": "la ʧitːˈa a dˈue mˈiːla ʧɪnkʊeʧˈɛnto abitˈantɪ."
+  },
+  {
+   "text": "Ci sono 1000 persone in piazza.",
+   "phonemes": "ʧɪ sˌono mˈille persˈone in pjˈaʦːa."
+  },
+  {
+   "text": "Il treno parte alle 7.",
+   "phonemes": "il trˈɛno pˈarte ˌalle sˈɛtːe."
+  },
+  {
+   "text": "Ci vediamo alle 18:30.",
+   "phonemes": "ʧɪ vedjˈamo ˌalle diʧˈɔtːo:trˈeːnta."
+  },
+  {
+   "text": "Il concerto è il 24/12/2026.",
+   "phonemes": "il konʧˈɛrto e il ventikwˈatːro bˈarɾa dˈodiʧɪ bˈarɾa dˈue mˈiːla ventisˈɛj."
+  },
+  {
+   "text": "Costa 15 euro.",
+   "phonemes": "kˈɔsta kwˈimdiʧɪ ˈɛʊro."
+  },
+  {
+   "text": "Il biglietto costa 3,50 €.",
+   "phonemes": "il biʎˈetːo kˈɔsta trˈe,ʧinkwˈanta ˈɛʊro."
+  },
+  {
+   "text": "Il prezzo è salito del 20%.",
+   "phonemes": "il prˈɛʦːo e salˈito del vˈentɪ perʧˈɛŋto."
+  },
+  {
+   "text": "Il Sig. Rossi è arrivato.",
+   "phonemes": "il sˈiɡ. rˈoSɪ e arɾivˈato."
+  },
+  {
+   "text": "La Dott.ssa Bianchi è in ufficio.",
+   "phonemes": "la dˈɔtː.Sˈa bjˈankɪ e in ʊffˈiʧo."
+  },
+  {
+   "text": "Abbiamo visto cani, gatti, ecc.",
+   "phonemes": "abːjˌamo vˈisto kˈanɪ, ɡˈatːɪ, ˈekː."
+  },
+  {
+   "text": "Sono nato il 3 maggio 1990.",
+   "phonemes": "sˌono nˈato il trˈe mˈaʤːo mˈille noveʧˈɛnto novˈanta."
+  },
+  {
+   "text": "Il 1° gennaio è festa.",
+   "phonemes": "il ˈuno ɡrˈaːdɪ ʤennˈaio e fˈɛsta."
+  },
+  {
+   "text": "Ha vinto 1.000.000 di euro.",
+   "phonemes": "a vˈinto ˈuno.ʣˈɛɾoʣˈɛɾo ʣˈɛɾo.ʣˈɛɾoʣˈɛɾo ʣˈɛɾo dɪ ˈɛʊro."
+  },
+  {
+   "text": "La temperatura è di 37,5 gradi.",
+   "phonemes": "la temperatˈura e dɪ trˈeːntasˈɛtːe,ʧˈinkwe ɡrˈadɪ."
+  },
+  {
+   "text": "Il volo dura 2 ore e 45 minuti.",
+   "phonemes": "il vˈolo dˈura dˈue ˈore e kʊaɾˈaːntaʧˈinkwe minˈutɪ."
+  }
+ ]
+}

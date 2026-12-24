@@ -14,15 +14,19 @@
 // The .kjq models are the pinned ones in tests/golden/kjq.json.
 
 import { createServer } from "node:http";
+import { readFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { kjqPath } from "./models.mjs";
+import { kjqPath, hfFile } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
+const TRANSLATOR = ["kjarni-ai/opus-mt-en-de", "aac4d03a6cccbf649576bcdab2fefe11e74e1760"];
+const T5 = ["google/flan-t5-base", "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2"];
+const seq2seq = JSON.parse(readFileSync(join(here, "../../../../tests/golden/seq2seq.json"), "utf8"));
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -30,6 +34,7 @@ const MIME = {
   ".wasm": "application/wasm",
   ".kjq": "application/octet-stream",
   ".json": "application/json",
+  ".safetensors": "application/octet-stream",
 };
 
 const server = createServer(async (req, res) => {
@@ -46,6 +51,16 @@ const server = createServer(async (req, res) => {
     }
   }
   else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
+  else if (url.pathname.startsWith("/translator/") || url.pathname.startsWith("/t5/")) {
+    try {
+      const repo = url.pathname.startsWith("/t5/") ? T5 : TRANSLATOR;
+      file = await hfFile(...repo, basename(url.pathname));
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+      return;
+    }
+  }
   else file = join(here, "harness-gpu.html");
 
   try {
@@ -107,6 +122,38 @@ try {
     }
   } else if (r.kokoro) {
     console.log("  skip  Kokoro: useGpu found no adapter it can run on");
+  }
+
+  // transformers' translations under each model's generation config and
+  // greedy, as the native tests hold.
+  const goldenCases = (repo) => seq2seq.models.find((m) => m.repo === repo && m.kind === "translate").cases;
+  if (r.t5) {
+    const cases = goldenCases("google/flan-t5-base");
+    const wrong = (got) => cases.flatMap((c, i) => [
+      ...(got[i].default.trim() === c.default.trim() ? [] : [`default ${JSON.stringify(got[i].default)}`]),
+      ...(got[i].greedy.trim() === c.greedy.trim() ? [] : [`greedy ${JSON.stringify(got[i].greedy)}`]),
+    ]);
+    check(wrong(r.t5.cpu.out).length === 0, "flan-t5-base on the CPU translates as transformers does", wrong(r.t5.cpu.out).join("; "));
+    if (!r.t5.gpu.loadError) {
+      check(wrong(r.t5.gpu.out).length === 0, "flan-t5-base on WebGPU translates as transformers does", wrong(r.t5.gpu.out).join("; "));
+      console.log(`  info  flan-t5-base, ${cases.length} sentences twice: CPU ${r.t5.cpu.ms.toFixed(0)} ms, WebGPU ${r.t5.gpu.ms.toFixed(0)} ms`);
+    }
+  }
+  if (r.translator) {
+    const cases = goldenCases("Helsinki-NLP/opus-mt-en-de");
+    const wrong = (got) => cases.flatMap((c, i) => [
+      ...(got[i].default.trim() === c.default.trim() ? [] : [`default ${JSON.stringify(got[i].default)}`]),
+      ...(got[i].greedy.trim() === c.greedy.trim() ? [] : [`greedy ${JSON.stringify(got[i].greedy)}`]),
+    ]);
+    const t = r.translator;
+    check(wrong(t.cpu.out).length === 0, "Opus-MT on the CPU translates as transformers does", wrong(t.cpu.out).join("; "));
+    if (t.gpu.loadError) {
+      check(/invocations per workgroup|no usable WebGPU adapter/.test(t.gpu.loadError),
+        "Opus-MT refuses an adapter it cannot run on", t.gpu.loadError);
+    } else {
+      check(wrong(t.gpu.out).length === 0, "Opus-MT on WebGPU translates as transformers does", wrong(t.gpu.out).join("; "));
+      console.log(`  info  translating ${cases.length} sentences twice: CPU ${t.cpu.ms.toFixed(0)} ms, WebGPU ${t.gpu.ms.toFixed(0)} ms`);
+    }
   }
 
   if (r.skipped) {

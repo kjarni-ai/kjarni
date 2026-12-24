@@ -29,3 +29,17 @@ export async function kjqPath(file) {
   }
   return dest;
 }
+
+/** The local path of `name` from `repo` at `revision`, downloaded once. */
+export async function hfFile(repo, revision, name) {
+  const dest = join(cache, repo.replace("/", "--"), revision, name);
+  if (!existsSync(dest)) {
+    mkdirSync(dirname(dest), { recursive: true });
+    const url = `https://huggingface.co/${repo}/resolve/${revision}/${name}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`downloading ${url}: HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(`${dest}.part`));
+    renameSync(`${dest}.part`, dest);
+  }
+  return dest;
+}

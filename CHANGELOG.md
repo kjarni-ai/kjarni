@@ -59,6 +59,18 @@
   dB while a caption is spoken. In the library: `parse_captions`,
   `Speaker::speak_captions` and `CaptionTrack::mix_over` / `mix_over_file`.
 
+- **Translation in the browser** (#355). `WasmTranslator` runs a Marian
+  (Opus-MT) or T5 model from the bytes of its files, and `WasmGpuTranslator`
+  runs one on WebGPU in a `wasm-gpu` build. Text is split into sentences as
+  the native translator splits it, now from `kjarni_models::text::sentences`.
+  Opus-MT en-de and flan-t5-base give transformers' translations, under the
+  model's own search and greedy, on the CPU and on WebGPU.
+  `marian_tokenizer_json` builds a Helsinki-NLP repo's tokenizer from
+  `source.spm` and `vocab.json`. BART and Marian build for wasm, and the GPU
+  seq2seq backend builds for `wasm-gpu`. `BartModel::from_bytes` and
+  `T5Model::from_bytes` load from memory, and
+  `tokenizer::from_dir::marian_tokenizer_from_bytes` builds the tokenizer.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

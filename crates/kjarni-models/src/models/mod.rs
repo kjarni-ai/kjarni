@@ -1,12 +1,10 @@
 // Decoder models build for wasm; the CPU decoder path and its pipeline are
-// available on every target. Of the encoder-decoder models, Whisper and T5
-// build for wasm, on the CPU (T5 for byt5-g2p in the browser); BART does not
-// yet.
+// available on every target. The encoder-decoder models (Whisper, T5, BART and
+// Marian) build for wasm, on the CPU and, with wasm-gpu, the GPU.
 pub mod llama;
 // GPT-2 keeps GPU types in its struct fields rather than behind the trait, so it
 // needs more than cfg attributes to build for wasm. It is also not a chat model, so
 // it earns nothing in a browser. Left native-only.
-#[cfg(not(target_arch = "wasm32"))]
 pub mod bart;
 pub mod basic_pitch;
 pub mod ecapa;

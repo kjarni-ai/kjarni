@@ -835,6 +835,216 @@ impl WasmTranscriber {
     }
 }
 
+// ─── WasmTranslator ──────────────────────────────────────────────
+
+/// Translation with a Marian (Opus-MT) or T5 model, on the CPU.
+///
+/// Text is split into sentences, as the native translator splits it, and each
+/// is translated on its own with `prefix` in front: `">>fr<< "` for a Marian
+/// model with several targets, `"translate English to German: "` for T5, `""`
+/// for a Marian model with one. The whitespace between sentences is kept.
+#[wasm_bindgen]
+pub struct WasmTranslator {
+    generator: kjarni_transformers::encoder_decoder::EncoderDecoderGenerator,
+}
+
+#[wasm_bindgen]
+impl WasmTranslator {
+    /// Load from the model's `config.json`, `generation_config.json` (an empty
+    /// string for none), `model.safetensors` and `tokenizer.json`. A
+    /// Helsinki-NLP repo has no `tokenizer.json`; [`marian_tokenizer_json`]
+    /// makes one from its `source.spm` and `vocab.json`.
+    #[wasm_bindgen]
+    pub fn load(
+        config_json: &str,
+        generation_config_json: &str,
+        safetensors: &[u8],
+        tokenizer_json: &str,
+    ) -> Result<WasmTranslator, JsValue> {
+        Self::load_core(
+            config_json,
+            generation_config_json,
+            safetensors,
+            tokenizer_json,
+        )
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Translate `text`, each sentence with `prefix` in front. With `greedy`
+    /// the best token is taken at each step; otherwise the model's own search,
+    /// four beams for Opus-MT.
+    #[wasm_bindgen]
+    pub fn translate(&self, text: &str, prefix: &str, greedy: bool) -> Result<String, JsValue> {
+        self.translate_core(text, prefix, greedy)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+}
+
+impl WasmTranslator {
+    /// See [`WasmTranslator::load`].
+    pub fn load_core(
+        config_json: &str,
+        generation_config_json: &str,
+        safetensors: &[u8],
+        tokenizer_json: &str,
+    ) -> anyhow::Result<WasmTranslator> {
+        let t0 = now_ms();
+        let generator = load_translator(
+            config_json,
+            generation_config_json,
+            safetensors,
+            tokenizer_json,
+            None,
+        )?;
+        klog!("WasmTranslator::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmTranslator { generator })
+    }
+
+    /// See [`WasmTranslator::translate`].
+    pub fn translate_core(&self, text: &str, prefix: &str, greedy: bool) -> anyhow::Result<String> {
+        futures::executor::block_on(translate_with(&self.generator, text, prefix, greedy))
+    }
+}
+
+/// The tokenizer of a Marian (Opus-MT) model, as `tokenizer.json` text, from
+/// its `source.spm` and `vocab.json`: what a Helsinki-NLP repo has in place of
+/// a `tokenizer.json`. It splits text as transformers' `MarianTokenizer` does.
+#[wasm_bindgen]
+pub fn marian_tokenizer_json(source_spm: &[u8], vocab_json: &str) -> Result<String, JsValue> {
+    marian_tokenizer_json_core(source_spm, vocab_json)
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// See [`marian_tokenizer_json`].
+pub fn marian_tokenizer_json_core(source_spm: &[u8], vocab_json: &str) -> anyhow::Result<String> {
+    kjarni_transformers::tokenizer::from_dir::marian_tokenizer_from_bytes(source_spm, vocab_json)?
+        .to_string(false)
+        .map_err(|e| anyhow::anyhow!("writing the tokenizer: {e}"))
+}
+
+/// A Marian, BART or T5 model from its files' bytes, by `config.json`'s
+/// `model_type`, on `context` or the CPU.
+fn load_translator(
+    config_json: &str,
+    generation_config_json: &str,
+    safetensors: &[u8],
+    tokenizer_json: &str,
+    context: Option<std::sync::Arc<kjarni_transformers::WgpuContext>>,
+) -> anyhow::Result<kjarni_transformers::encoder_decoder::EncoderDecoderGenerator> {
+    use kjarni_transformers::encoder_decoder::traits::EncoderDecoderLanguageModel;
+    let config: serde_json::Value = serde_json::from_str(config_json)?;
+    let tokenizer = kjarni_models::Tokenizer::from_bytes(tokenizer_json.as_bytes())
+        .map_err(|e| anyhow::anyhow!("reading tokenizer.json: {e}"))?;
+    let model: Box<dyn EncoderDecoderLanguageModel> = match config["model_type"].as_str() {
+        Some("marian" | "bart") => {
+            Box::new(kjarni_models::models::bart::model::BartModel::from_bytes(
+                safetensors,
+                config_json,
+                tokenizer,
+                generation_config_json,
+                context,
+            )?)
+        }
+        Some("t5") => Box::new(kjarni_models::models::t5::T5Model::from_bytes(
+            safetensors,
+            config_json,
+            tokenizer,
+            generation_config_json,
+            context,
+        )?),
+        other => anyhow::bail!(
+            "translation needs a Marian or T5 model; config.json's model_type is {other:?}"
+        ),
+    };
+    kjarni_transformers::encoder_decoder::EncoderDecoderGenerator::new(model)
+}
+
+/// Each sentence of `text` translated with `prefix` in front, the
+/// whitespace between them kept, under the model's translation settings.
+async fn translate_with(
+    generator: &kjarni_transformers::encoder_decoder::EncoderDecoderGenerator,
+    text: &str,
+    prefix: &str,
+    greedy: bool,
+) -> anyhow::Result<String> {
+    use kjarni_models::text::sentences::{MAX_SEGMENT_TOKENS, segments};
+    let model = &generator.model;
+    let tokenizer = model.tokenizer();
+    let count_tokens = |piece: &str| {
+        tokenizer
+            .encode(piece, false)
+            .map_or(piece.len(), |encoding| encoding.len())
+    };
+    let mut out = String::new();
+    for segment in segments(text, MAX_SEGMENT_TOKENS, &count_tokens) {
+        let prompt = format!("{prefix}{}", segment.text);
+        let mut config = model.get_task_generation_config(&prompt);
+        if greedy {
+            config.strategy = kjarni_transformers::common::DecodingStrategy::Greedy;
+        }
+        out.push_str(&generator.generate(&prompt, Some(&config)).await?);
+        out.push_str(segment.gap);
+    }
+    Ok(out)
+}
+
+/// Translation on the browser's WebGPU adapter: [`WasmTranslator`] with its
+/// layers on the GPU, every call a promise.
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+pub struct WasmGpuTranslator {
+    generator: std::rc::Rc<kjarni_transformers::encoder_decoder::EncoderDecoderGenerator>,
+    context: std::sync::Arc<kjarni_transformers::WgpuContext>,
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+impl WasmGpuTranslator {
+    /// See [`WasmTranslator::load`]. Resolves to the translator.
+    pub fn load(
+        config_json: String,
+        generation_config_json: String,
+        safetensors: Vec<u8>,
+        tokenizer_json: String,
+    ) -> js_sys::Promise {
+        wasm_bindgen_futures::future_to_promise(async move {
+            let context = kjarni_transformers::WgpuContext::new()
+                .await
+                .map_err(|e| JsValue::from_str(&format!("no WebGPU adapter: {e}")))?;
+            let generator = load_translator(
+                &config_json,
+                &generation_config_json,
+                &safetensors,
+                &tokenizer_json,
+                Some(context.clone()),
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Ok(WasmGpuTranslator {
+                generator: std::rc::Rc::new(generator),
+                context,
+            }
+            .into())
+        })
+    }
+
+    /// See [`WasmTranslator::translate`]. Resolves to the translation.
+    pub fn translate(&self, text: String, prefix: String, greedy: bool) -> js_sys::Promise {
+        let generator = self.generator.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let out = translate_with(&generator, &text, &prefix, greedy)
+                .await
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Ok(JsValue::from_str(&out))
+        })
+    }
+
+    /// See [`WasmGpuEncoder::adapter_limits`].
+    #[wasm_bindgen(js_name = adapterLimits)]
+    pub fn adapter_limits(&self) -> Result<JsValue, JsValue> {
+        adapter_limits_of(&self.context)
+    }
+}
+
 // ─── WasmPitchStream ─────────────────────────────────────────────
 
 /// Which piano keys are played, live, with Basic Pitch, on the CPU.

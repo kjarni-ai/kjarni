@@ -1,4 +1,5 @@
-//! Splits text into the pieces a translation model handles well.
+//! Splits text into the pieces a translation model handles well, as the
+//! native translator and the browser build do.
 //!
 //! Translation models are trained on single sentences. Given several at once they end
 //! early and leave the rest of the text out, without any error, so each sentence is
@@ -6,7 +7,7 @@
 
 /// The most tokens given to the model at once. Opus-MT dropped sentences from about 170
 /// tokens of input, and a normal sentence is far below this.
-pub(super) const MAX_SEGMENT_TOKENS: usize = 128;
+pub const MAX_SEGMENT_TOKENS: usize = 128;
 
 /// Words whose full stop does not end a sentence.
 const ABBREVIATIONS: &[&str] = &[
@@ -16,7 +17,7 @@ const ABBREVIATIONS: &[&str] = &[
 
 /// Text to translate, and the whitespace that follows it in the result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Segment<'a> {
+pub struct Segment<'a> {
     pub text: &'a str,
     pub gap: &'a str,
 }
@@ -25,7 +26,7 @@ pub(super) struct Segment<'a> {
 ///
 /// A line break always ends a segment, so lists and headings keep their layout. There is
 /// always at least one segment, even for empty text.
-pub(super) fn segments<'a>(
+pub fn segments<'a>(
     text: &'a str,
     max_tokens: usize,
     count_tokens: &dyn Fn(&str) -> usize,
@@ -130,7 +131,7 @@ fn ends_sentence(before: &str, c: char, after: &[(usize, char)]) -> bool {
 /// Whether `text` ends a sentence where it stops, as [`segments`] would split
 /// it when nothing but whitespace follows: for live captions, which cannot
 /// wait for the next word.
-pub(super) fn ends_with_sentence(text: &str) -> bool {
+pub fn ends_with_sentence(text: &str) -> bool {
     let text = text.trim_end();
     let trimmed = text.trim_end_matches(is_closer);
     let Some(c) = trimmed.chars().next_back() else {

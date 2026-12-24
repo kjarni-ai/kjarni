@@ -1242,6 +1242,13 @@ impl WasmSpeaker {
         kjarni_models::tts::g2p::spanish::SpanishG2p::new().phonemize(text)
     }
 
+    /// Brazilian Portuguese text as Kokoro's phonemes, for the `p…` voices.
+    /// Needs no lexicon.
+    #[wasm_bindgen]
+    pub fn phonemize_portuguese(&self, text: &str) -> String {
+        kjarni_models::tts::g2p::portuguese::PortugueseG2p::new().phonemize(text)
+    }
+
     /// English text spoken in `voice`: [`Self::phonemize`], then
     /// [`Self::speak_phonemes`].
     #[wasm_bindgen]

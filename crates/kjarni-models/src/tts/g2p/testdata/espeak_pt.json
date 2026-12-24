@@ -1,0 +1,633 @@
+{
+ "versions": {
+  "misaki": "0.9.4",
+  "espeakng_loader": "0.2.4",
+  "phonemizer": "3.3.2"
+ },
+ "sentences": [
+  {
+   "text": "Olá, tudo bem?",
+   "phonemes": "olˈa, tˈudʊ bˈAŋ?"
+  },
+  {
+   "text": "Bom dia a todos.",
+   "phonemes": "bˈoŋ ʤˈiæ a tˈodʊs."
+  },
+  {
+   "text": "Meu nome é Ana e eu moro em São Paulo.",
+   "phonemes": "meʊ nˈomj ɛ ˈɐ̃næ i eʊ mˈɔɾw ˈAŋ sɐ̃ʊ̃ pˈWlʊ."
+  },
+  {
+   "text": "O cachorro corre no parque.",
+   "phonemes": "ʊ kˌaʃˈoxʊ kˈɔxy nʊ pˈaɾəky."
+  },
+  {
+   "text": "A casa da minha avó tem um jardim muito bonito.",
+   "phonemes": "a kˈazæ da mˌiɲæ avˈɔ tAŋ ũŋ ʒaɾəʤˈiŋ mwˈiŋtʊ bˌonˈitʊ."
+  },
+  {
+   "text": "Hoje está muito quente na cidade.",
+   "phonemes": "ˈoʒj estˌa mwˈiŋtʊ kˈAŋʧy na sˌidˈaʤy."
+  },
+  {
+   "text": "Onde fica a estação de trem?",
+   "phonemes": "ˌoŋʤy fˈikæ a ˌestasˈɐ̃ʊ̃ ʤy trˈAŋ?"
+  },
+  {
+   "text": "Eu queria um café com leite, por favor.",
+   "phonemes": "eʊ kˌeɾˈiæ ũŋ kafˈɛ koŋ lˈAʧy, por favˈor."
+  },
+  {
+   "text": "Amanhã vamos à praia com os nossos amigos.",
+   "phonemes": "ˌæmɐ̃ɲˈɐ̃ vˌɐ̃mʊz ˌaː prˈIæ koŋ ʊz nˌɔsʊz ˌæmˈiɡʊs."
+  },
+  {
+   "text": "O menino brinca com a bola vermelha.",
+   "phonemes": "ʊ mˌenˈinʊ brˈiŋkæ koŋ a bˈɔlæ vˌeɾəmˈeljæ."
+  },
+  {
+   "text": "Os livros estão em cima da mesa.",
+   "phonemes": "ʊz lˈivrʊz estˌɐ̃ʊ̃ ˈAŋ sˈimæ da mˈezæ."
+  },
+  {
+   "text": "Ela canta muito bem no coral da igreja.",
+   "phonemes": "ˌɛlæ kˈɐ̃ŋtæ mwˈiŋtʊ bˈAŋ nʊ koɾˈW da ˌiɡrˈeʒæ."
+  },
+  {
+   "text": "Preciso comprar pão, ovos e queijo.",
+   "phonemes": "prˌesˈizʊ komprˈar pˈɐ̃ʊ̃, ˈɔvʊz i kˈAʒʊ."
+  },
+  {
+   "text": "Que horas são?",
+   "phonemes": "ky ˈɔɾæs sɐ̃ʊ̃?"
+  },
+  {
+   "text": "Não entendo o que você diz.",
+   "phonemes": "nˌɐ̃ʊ̃ ˌAŋtˈAŋdw ʊ ky vosˌe ʤˈis."
+  },
+  {
+   "text": "Meu irmão trabalha num hospital.",
+   "phonemes": "meʊ iɾəmˈɐ̃ʊ̃ trˌabˈaljæ nũŋ ˌospitˈW."
+  },
+  {
+   "text": "O trem sai às oito da manhã.",
+   "phonemes": "ʊ trˈAŋ sˈI aːz ˈoɪtʊ da mɐ̃ɲˈɐ̃."
+  },
+  {
+   "text": "As flores do jardim cheiram muito bem.",
+   "phonemes": "as flˈoɾyz dʊ ʒaɾəʤˈiŋ ʃˈAɾɐ̃ʊ̃ mwˈiŋtʊ bˈAŋ."
+  },
+  {
+   "text": "Vamos jantar num restaurante japonês.",
+   "phonemes": "vˌɐ̃mʊz ʒɐ̃ŋtˈar nũŋ xˌestWɾˈɐ̃ŋʧy ʒˌaponˈes."
+  },
+  {
+   "text": "Que dia lindo!",
+   "phonemes": "ky ʤˈiæ lˈiŋdʊ!"
+  },
+  {
+   "text": "O gato dorme no sofá.",
+   "phonemes": "ʊ ɡˈatʊ dˈɔɾəmy nʊ sofˈa."
+  },
+  {
+   "text": "Tenho que estudar para a prova.",
+   "phonemes": "tˌeɲʊ ky ˌestudˈar pˌaɾæ a prˈɔvæ."
+  },
+  {
+   "text": "O filme começa às nove.",
+   "phonemes": "ʊ fˈiʊmy kˌomˈɛs aːz nˈɔvy."
+  },
+  {
+   "text": "Nosso voo chega ao Rio de Janeiro à tarde.",
+   "phonemes": "nˌɔsʊ vˈoʊ ʃˈeɡæ W xˈiʊ ʤy ʒˌænˈAɾw ˌaː tˈaɾəʤy."
+  },
+  {
+   "text": "Você pode me ajudar com esta caixa?",
+   "phonemes": "vosˌe pˌɔʤy mj ˌaʒudˈar koŋ ˌɛstæ kˈIʃæ?"
+  },
+  {
+   "text": "A água do rio está muito fria.",
+   "phonemes": "a ˈaɡwæ dʊ xˈiʊ estˌa mwˈiŋtʊ frˈiæ."
+  },
+  {
+   "text": "Sempre tomo café antes de ir ao trabalho.",
+   "phonemes": "sˌAmpry tˈomʊ kafˈɛ ˈɐ̃ŋʧyz ʤj ˈiɾ W trˌabˈaljʊ."
+  },
+  {
+   "text": "Meus pais moram perto do mar.",
+   "phonemes": "meʊs pˈIz mˈɔɾɐ̃ʊ̃ pˈɛɾətʊ dʊ mˈar."
+  },
+  {
+   "text": "Está frio, coloque o casaco.",
+   "phonemes": "estˌa frˈiʊ, kˌolˈɔkj ʊ kˌazˈakʊ."
+  },
+  {
+   "text": "O médico me disse para descansar.",
+   "phonemes": "ʊ mˈɛʤikʊ my ʤˈisy pˌaɾæ dˌeskɐ̃ŋsˈar."
+  },
+  {
+   "text": "As crianças brincam na rua até tarde.",
+   "phonemes": "as krˌiˈɐ̃ŋsæz brˈiŋkɐ̃ʊ̃ na xˈuæ atˌɛ tˈaɾəʤy."
+  },
+  {
+   "text": "Eu gosto de ler romances policiais.",
+   "phonemes": "eʊ ɡˈɔstʊ ʤy lˈer xˌomˈɐ̃ŋsys pˌolisiˈIs."
+  },
+  {
+   "text": "A reunião foi longa mas útil.",
+   "phonemes": "a xˌeuniˈɐ̃ʊ̃ foɪ lˈoŋɡæ maz ˈuʧiʊ."
+  },
+  {
+   "text": "Ontem choveu a noite toda.",
+   "phonemes": "ˈoŋtAŋ ʃovˈeʊ a nˈoɪʧy tˈodæ."
+  },
+  {
+   "text": "O ônibus chegou atrasado.",
+   "phonemes": "u ˈonibus ʃeɡˈow ˌatrazˈadʊ."
+  },
+  {
+   "text": "Quanto custa este livro?",
+   "phonemes": "kwˈɐ̃ŋtʊ kˈustæ ˌesʧy lˈivrʊ?"
+  },
+  {
+   "text": "Gostaria de reservar uma mesa para duas pessoas.",
+   "phonemes": "ɡˌostaɾˈiæ ʤy xˌezeɾəvˈaɾ ˌumæ mˈezæ pˌaɾæ dˈuæs pˌesˈoæs."
+  },
+  {
+   "text": "O museu abre às dez.",
+   "phonemes": "ʊ muzˈeʊ ˈabri aːz dˈɛs."
+  },
+  {
+   "text": "Meu avô conta histórias da guerra.",
+   "phonemes": "meʊ avˈo kˈoŋtæ ˌistˈɔɾjæz da ɡˈɛxæ."
+  },
+  {
+   "text": "Tem muita gente na praça.",
+   "phonemes": "tAŋ mwˈiŋtæ ʒˈAŋʧy na prˈasæ."
+  },
+  {
+   "text": "A tia do Daniel tem dente de leite.",
+   "phonemes": "a ʧˈiæ dʊ dˌæniˈɛʊ tAŋ dˈAŋʧy ʤy lˈAʧy."
+  },
+  {
+   "text": "O rato roeu a roupa do rei de Roma.",
+   "phonemes": "ʊ xˈatʊ xoˈeʊ a xˈowpæ dʊ xˈA ʤy xˈomæ."
+  },
+  {
+   "text": "O carro do Ricardo é caro.",
+   "phonemes": "ʊ kˈaxʊ dʊ xˌikˈaɾədw ɛ kˈaɾʊ."
+  },
+  {
+   "text": "A casa da Rosa é azul.",
+   "phonemes": "a kˈazæ da xˈɔzæ ɛ azˈuw."
+  },
+  {
+   "text": "O peixe e a caixa estão no táxi.",
+   "phonemes": "ʊ pˈAʃj i a kˈIʃæ estˌɐ̃ʊ̃ nʊ tˈaksi."
+  },
+  {
+   "text": "A criança come maçã e açúcar.",
+   "phonemes": "a krˌiˈɐ̃ŋsæ kˈomy masˈɐ̃ i ˌasˈukar."
+  },
+  {
+   "text": "O filho da mulher olha a palha.",
+   "phonemes": "ʊ fˈiljʊ da muljˈɛɾ ˈɔljæ a pˈaljæ."
+  },
+  {
+   "text": "A senhora do banho tem um ninho.",
+   "phonemes": "a sˌeɲˈɔɾæ dʊ bˈɐ̃ɲʊ tAŋ ũŋ nˈiɲʊ."
+  },
+  {
+   "text": "O pão, a mão e o cão.",
+   "phonemes": "ʊ pˈɐ̃ʊ̃, a mˈɐ̃ʊ̃ i ʊ kˈɐ̃ʊ̃."
+  },
+  {
+   "text": "Eles põem os limões nos balões.",
+   "phonemes": "ˌelys pˈõjm ʊz limˈõjz nʊz balˈõjs."
+  },
+  {
+   "text": "O homem jovem tem fome.",
+   "phonemes": "ʊ ˈomAŋ ʒˈɔvAŋ tAŋ fˈomy."
+  },
+  {
+   "text": "O sinal do Brasil é legal.",
+   "phonemes": "ʊ sinˈW dʊ brazˈiʊ ɛ leɡˈW."
+  },
+  {
+   "text": "O jogo do Jorge foi gigante.",
+   "phonemes": "ʊ ʒˈoɡʊ dʊ ʒˈɔɾəʒy foɪ ʒˌiɡˈɐ̃ŋʧy."
+  },
+  {
+   "text": "A guerra do Guilherme é longa.",
+   "phonemes": "a ɡˈɛxæ dʊ ɡˌiljˈɛɾəmj ɛ lˈoŋɡæ."
+  },
+  {
+   "text": "O quadro e o queijo estão aqui.",
+   "phonemes": "ʊ kwˈadrw i ʊ kˈAʒw estˌɐ̃ʊ̃ akˈi."
+  },
+  {
+   "text": "Ele está com sede de água gelada.",
+   "phonemes": "ˌely estˌa koŋ sˈeʤy ʤj ˈaɡwæ ʒˌelˈadæ."
+  },
+  {
+   "text": "O hotel do Hugo é horrível.",
+   "phonemes": "ʊ otˈɛʊ dʊ ˈuɡw ɛ ˌoxˈiveʊ."
+  },
+  {
+   "text": "Ninguém viu o pinguim.",
+   "phonemes": "niŋɡˈAŋ vˈiʊ ʊ piŋɡwˈiŋ."
+  },
+  {
+   "text": "O tempo está bom e o vento está forte.",
+   "phonemes": "ʊ tˈAmpw estˌa bˈoŋ i ʊ vˈAŋtw estˌa fˈɔɾəʧy."
+  },
+  {
+   "text": "A porta da sala está aberta.",
+   "phonemes": "a pˈɔɾətæ da sˈalæ estˌa ˌabˈɛɾətæ."
+  },
+  {
+   "text": "O café da cidade é famoso.",
+   "phonemes": "ʊ kafˈɛ da sˌidˈaʤj ɛ fˌæmˈozʊ."
+  },
+  {
+   "text": "Você já foi ao Pará?",
+   "phonemes": "vosˌe ʒˈa foɪ W paɾˈa?"
+  },
+  {
+   "text": "O telefone toca sempre de noite.",
+   "phonemes": "ʊ tˌelefˈony tˈɔkæ sˌAmpry ʤy nˈoɪʧy."
+  },
+  {
+   "text": "A música clássica me acalma.",
+   "phonemes": "a mˈuzikæ klˈasikæ mj ˌakˈWmæ."
+  },
+  {
+   "text": "O pássaro está na árvore.",
+   "phonemes": "ʊ pˈasæɾw estˌa na ˈaɾəvoɾy."
+  },
+  {
+   "text": "O ônibus para na avenida.",
+   "phonemes": "u ˈonibus pˌaɾæ na ˌavenˈidæ."
+  },
+  {
+   "text": "Eles falam rápido e claramente.",
+   "phonemes": "ˌelys fˈalɐ̃ʊ̃ xˈapidw i klˌaɾæmˈAŋʧy."
+  },
+  {
+   "text": "Os carros estacionados bloqueiam a rua.",
+   "phonemes": "ʊs kˈaxʊz ˌestasˌionˈadʊz blˌokˈAɐ̃ʊ̃ a xˈuæ."
+  },
+  {
+   "text": "O lápis e o papel estão na mesa.",
+   "phonemes": "ʊ lˈapiz i ʊ papˈɛʊ estˌɐ̃ʊ̃ na mˈezæ."
+  },
+  {
+   "text": "A lâmpada da cozinha queimou.",
+   "phonemes": "a lˈɐ̃mpædæ da kˌozˈiɲæ kAmˈow."
+  },
+  {
+   "text": "O livro do Marcos está na mesa da cozinha.",
+   "phonemes": "ʊ lˈivrʊ dʊ mˈaɾəkʊz estˌa na mˈezæ da kˌozˈiɲæ."
+  },
+  {
+   "text": "Não sei, mas te digo amanhã.",
+   "phonemes": "nˌɐ̃ʊ̃ sˈA, mas ʧy ʤˈiɡw ˌæmɐ̃ɲˈɐ̃."
+  },
+  {
+   "text": "Nos vemos depois da aula.",
+   "phonemes": "nʊz vˈemʊz depˈoɪz da ˈWlæ."
+  },
+  {
+   "text": "Vou para casa porque estou cansado.",
+   "phonemes": "vow pˌaɾæ kˈazæ pˈoɾəkj estˌow kˌɐ̃ŋsˈadʊ."
+  },
+  {
+   "text": "Se chover, ficamos em casa.",
+   "phonemes": "sy ʃovˈer, fˌikˈɐ̃mʊz ˈAŋ kˈazæ."
+  }
+ ],
+ "held_out": [
+  {
+   "text": "O governo aprovou a nova lei do trabalho.",
+   "phonemes": "ʊ ɡˌovˈeɾənw ˌaprovˈow a nˈɔvæ lˈA dʊ trˌabˈaljʊ."
+  },
+  {
+   "text": "Encontramos um restaurante peruano perto do porto.",
+   "phonemes": "ˌAŋkoŋtrˈɐ̃mʊz ũŋ xˌestWɾˈɐ̃ŋʧy pˌeɾuˈɐ̃nʊ pˈɛɾətʊ dʊ pˈoɾətʊ."
+  },
+  {
+   "text": "A menina aprendeu a andar de bicicleta sozinha.",
+   "phonemes": "a mˌenˈinæ ˌaprAŋdˈeʊ a ɐ̃ŋdˈar ʤy bˌisiklˈɛtæ sˌozˈiɲæ."
+  },
+  {
+   "text": "Os cientistas estudam o derretimento das geleiras.",
+   "phonemes": "ʊs sˌiAŋʧˈistæz ˌestˈudɐ̃ʊ̃ ʊ dˌexeʧimˈAŋtʊ daz ʒˌelˈAɾæs."
+  },
+  {
+   "text": "Faz duas semanas que não vejo meu primo.",
+   "phonemes": "faz dˈuæs sˌemˈɐ̃næs ky nˌɐ̃ʊ̃ vˈeʒʊ meʊ prˈimʊ."
+  },
+  {
+   "text": "O cantor cancelou a turnê por problemas de saúde.",
+   "phonemes": "ʊ kɐ̃ŋtˈor kˌɐ̃ŋselˈow a tuɾənˈe por prˌoblˈemæz ʤy sˌaˈuʤy."
+  },
+  {
+   "text": "Quando começam as liquidações de janeiro?",
+   "phonemes": "kwˈɐ̃ŋdʊ kˌomˈɛsɐ̃ʊ̃ az lˌikwidasˈõjz ʤy ʒˌænˈAɾʊ?"
+  },
+  {
+   "text": "A farmácia de plantão fica aberta vinte e quatro horas.",
+   "phonemes": "a fˌaɾəmˈasjæ ʤy plɐ̃ŋtˈɐ̃ʊ̃ fˈikæ ˌabˈɛɾətæ vˈiŋʧj i kwˈatrw ˈɔɾæs."
+  },
+  {
+   "text": "O ministro da saúde apresentou o novo plano.",
+   "phonemes": "ʊ mˌinˈistrʊ da sˌaˈuʤj ˌaprezAŋtˈow ʊ nˈovʊ plˈɐ̃nʊ."
+  },
+  {
+   "text": "Eu gostaria de aprender a cozinhar pratos tradicionais.",
+   "phonemes": "eʊ ɡˌostaɾˈiæ ʤj ˌaprAŋdˈeɾ a kˌoziɲˈar prˈatʊs trˌaʤisˌionˈIs."
+  },
+  {
+   "text": "Os torcedores comemoraram a vitória nas ruas.",
+   "phonemes": "ʊs tˌoɾəsedˈoɾys kˌomemoɾˈaɾɐ̃ʊ̃ a vˌitˈɔɾjæ naz xˈuæs."
+  },
+  {
+   "text": "A temperatura caiu para cinco graus abaixo de zero.",
+   "phonemes": "a tˌAmpeɾatˈuɾæ kaˈiʊ pˌaɾæ sˈiŋkʊ ɡrˈWz ˌabˈIʃʊ ʤy zˈɛɾʊ."
+  },
+  {
+   "text": "O computador desligou enquanto eu escrevia o relatório.",
+   "phonemes": "ʊ kˌomputadˈor dˌezliɡˈow ˌAŋkwˈɐ̃ŋtw eʊ ˌeskrevˈiæ ʊ xˌelatˈɔɾjʊ."
+  },
+  {
+   "text": "Nunca tinha visto um pôr do sol tão bonito.",
+   "phonemes": "nˌũŋkæ ʧˌiɲæ vˈistw ũŋ pˈor dʊ sˈɔl tˈɐ̃ʊ̃ bˌonˈitʊ."
+  },
+  {
+   "text": "A gasolina subiu de novo esta semana.",
+   "phonemes": "a ɡˌazolˈinæ subˈiʊ ʤy nˈovw ˌɛstæ sˌemˈɐ̃næ."
+  },
+  {
+   "text": "O tribunal absolveu o acusado por falta de provas.",
+   "phonemes": "ʊ trˌibunˈW ˌabsowvˈeʊ u ˌakuzˈadʊ por fˈWtæ ʤy prˈɔvæs."
+  },
+  {
+   "text": "Moramos no terceiro andar sem elevador.",
+   "phonemes": "mˌoɾˈɐ̃mʊz nʊ tˌeɾəsˈAɾw ɐ̃ŋdˈar sˈAŋ ˌelevadˈor."
+  },
+  {
+   "text": "O pianista ensaiou durante horas antes do concerto.",
+   "phonemes": "ʊ pˌiænˈistæ ˌAŋsIˈow dˌuɾˈɐ̃ŋʧy ˈɔɾæz ˈɐ̃ŋʧyz dʊ kˌoŋsˈeɾətʊ."
+  },
+  {
+   "text": "As baleias migram milhares de quilômetros todo ano.",
+   "phonemes": "az bˌalˈAæz mˈiɡrɐ̃ʊ̃ mˌiljˈaɾyz ʤy kˌilˈometrʊs tˈodw ˈɐ̃nʊ."
+  },
+  {
+   "text": "Quero mudar de emprego no ano que vem.",
+   "phonemes": "kˈɛɾʊ mudˈar ʤj ˌAmprˈeɡʊ nʊ ˈɐ̃nʊ ky vˈAŋ."
+  },
+  {
+   "text": "A polícia prendeu dois suspeitos em Salvador.",
+   "phonemes": "a pˌolˈisjæ prAŋdˈeʊ dˈoɪs sˌuspˈAtʊz ˈAŋ sˌWvadˈor."
+  },
+  {
+   "text": "Este casaco de lã pinica muito.",
+   "phonemes": "ˌesʧy kˌazˈakʊ ʤy lˈɐ̃ pˌinˈikæ mwˈiŋtʊ."
+  },
+  {
+   "text": "Os aposentados recebem a pensão no começo do mês.",
+   "phonemes": "ʊz ˌapozAŋtˈadʊz xˌesˈɛbAŋ a pAŋsˈɐ̃ʊ̃ nʊ kˌomˈesʊ dʊ mˈes."
+  },
+  {
+   "text": "O vulcão entrou em erupção na semana passada.",
+   "phonemes": "ʊ vuwkˈɐ̃ʊ̃ Aŋtrˈow ˈAŋ ˌeɾupsˈɐ̃ʊ̃ na sˌemˈɐ̃næ pˌasˈadæ."
+  },
+  {
+   "text": "Feliz aniversário, querida avó!",
+   "phonemes": "felˈiz ˌæniveɾəsˈaɾjʊ, kˌeɾˈidæ avˈɔ!"
+  },
+  {
+   "text": "Minha filha estuda engenharia em Curitiba.",
+   "phonemes": "mˌiɲæ fˈiljæ ˌestˈudæ ˌAŋʒeɲaɾˈiæ ˈAŋ kˌuɾiʧˈibæ."
+  },
+  {
+   "text": "O gelo do lago quebrou sob os seus pés.",
+   "phonemes": "ʊ ʒˈelʊ dʊ lˈaɡʊ kebrˈow sˈob ʊs seʊs pˈɛs."
+  },
+  {
+   "text": "Estamos esperando o ônibus há três horas.",
+   "phonemes": "estˌɐ̃mʊz ˌespeɾˈɐ̃ŋdw u ˈonibus a trˈes ˈɔɾæs."
+  },
+  {
+   "text": "O filme ganhou quatro prêmios no festival.",
+   "phonemes": "ʊ fˈiʊmy ɡɐ̃ɲˈow kwˈatrʊ prˈemjʊz nʊ fˌesʧivˈW."
+  },
+  {
+   "text": "A horta dá tomates, pimentões e abobrinhas.",
+   "phonemes": "a ˈɔɾətæ dˈa tˌomˈaʧys, pˌimAŋtˈõjz i ˌabobrˈiɲæs."
+  },
+  {
+   "text": "Não esqueça de apagar a luz quando sair.",
+   "phonemes": "nˌɐ̃ʊ̃ ˌeskˈesæ ʤj ˌapaɡˈaɾ a lˈus kwˈɐ̃ŋdʊ saˈir."
+  },
+  {
+   "text": "O mergulhador descobriu os restos de um navio afundado.",
+   "phonemes": "ʊ mˌeɾəɡuljadˈor dˌeskobrˈiʊ ʊz xˈɛstʊz ʤj ũŋ navˈiʊ ˌafũŋdˈadʊ."
+  },
+  {
+   "text": "A exportação de soja cresceu quinze por cento.",
+   "phonemes": "a ˌespoɾətasˈɐ̃ʊ̃ ʤy sˈɔʒæ kresˈeʊ kˈiŋzy por sˈAŋtʊ."
+  },
+  {
+   "text": "A final será disputada em maio.",
+   "phonemes": "a finˈW seɾˌa ʤˌisputˈadæ ˈAŋ mˈIʊ."
+  },
+  {
+   "text": "Paguei sessenta reais pelo jantar.",
+   "phonemes": "paɡˈA sˌesˈAŋtæ xeˈIs pˈelʊ ʒɐ̃ŋtˈar."
+  },
+  {
+   "text": "A maratona tem quarenta e dois quilômetros.",
+   "phonemes": "a mˌaɾatˈonæ tAŋ kwˌaɾˈAŋtæ i dˈoɪs kˌilˈometrʊs."
+  },
+  {
+   "text": "A catedral levou séculos para ser construída.",
+   "phonemes": "a kˌatedrˈW levˈow sˈɛkulʊs pˌaɾæ ser kˌoŋstruˈidæ."
+  },
+  {
+   "text": "Ele nasceu numa cidade pequena do Nordeste.",
+   "phonemes": "ˌely nasˈeʊ nˌumæ sˌidˈaʤy pˌekˈenæ dʊ nˌoɾədˈɛsʧy."
+  },
+  {
+   "text": "O trem de alta velocidade é muito rápido.",
+   "phonemes": "ʊ trˈAŋ ʤj ˈWtæ vˌelosidˈaʤj ɛ mwˈiŋtʊ xˈapidʊ."
+  },
+  {
+   "text": "Viajamos de barco de Santos até Salvador.",
+   "phonemes": "vˌiaʒˈɐ̃mʊz ʤy bˈaɾəkʊ ʤy sˈɐ̃ŋtʊz atˌɛ sˌWvadˈor."
+  },
+  {
+   "text": "Os jovens de hoje usam muito as redes sociais.",
+   "phonemes": "ʊz ʒˈɔvAŋz ʤy ˈoʒj ˈuzɐ̃ʊ̃ mwˈiŋtw az xˈeʤys sˌosiˈIs."
+  },
+  {
+   "text": "Ele queria ganhar, mas ela foi mais rápida.",
+   "phonemes": "ˌely kˌeɾˈiæ ɡɐ̃ɲˈar, maz ˌɛlæ foɪ mˈIz xˈapidæ."
+  },
+  {
+   "text": "Os ingredientes são farinha, açúcar, ovos e manteiga.",
+   "phonemes": "ʊz ˌiŋɡreʤiˈAŋʧys sɐ̃ʊ̃ fˌaɾˈiɲæ, ˌasˈukar, ˈɔvʊz i mˌɐ̃ŋtˈAɡæ."
+  },
+  {
+   "text": "O segurança fechou a porta principal.",
+   "phonemes": "ʊ sˌeɡuɾˈɐ̃ŋsæ feʃˈow a pˈɔɾətæ prˌiŋsipˈW."
+  },
+  {
+   "text": "A linguística estuda a linguagem humana.",
+   "phonemes": "a lˌiŋɡwˈisʧikæ ˌestˈudæ a lˌiŋɡwˈaʒAŋ ˌumˈɐ̃næ."
+  },
+  {
+   "text": "Me ajude a levar estas malas, por favor.",
+   "phonemes": "mj ˌaʒˈuʤj a levˈaɾ ˌɛstæz mˈalæs, por favˈor."
+  },
+  {
+   "text": "O quadro mais famoso do museu é de Portinari.",
+   "phonemes": "ʊ kwˈadrʊ mˈIs fˌæmˈozʊ dʊ muzˈeʊ ɛ ʤy pˌoɾəʧinaɾˈi."
+  },
+  {
+   "text": "Hoje em dia quase tudo se paga pelo celular.",
+   "phonemes": "ˈoʒj ˈAŋ ʤˈiæ kwˈazy tˈudʊ sy pˈaɡæ pˈelʊ sˌelulˈar."
+  },
+  {
+   "text": "As chuvas fortes provocaram enchentes.",
+   "phonemes": "as ʃˈuvæs fˈɔɾəʧys prˌovokˈaɾɐ̃ʊ̃ ˌAŋʃˈAŋʧys."
+  },
+  {
+   "text": "Os murais da igreja foram restaurados.",
+   "phonemes": "ʊz muɾˈIz da ˌiɡrˈeʒæ fˌoɾɐ̃ʊ̃ xˌestWɾˈadʊs."
+  },
+  {
+   "text": "Tomara que a gente possa ficar mais um pouco.",
+   "phonemes": "tˌomˈaɾæ ky a ʒˈAŋʧy pˈɔsæ fikˈar mˈIz ũŋ pˈowkʊ."
+  },
+  {
+   "text": "Feche a janela, está ventando muito.",
+   "phonemes": "fˈɛʃj a ʒˌænˈɛlæ, estˌa vˌAŋtˈɐ̃ŋdʊ mwˈiŋtʊ."
+  },
+  {
+   "text": "O professor explica a lição com paciência.",
+   "phonemes": "ʊ prˌofesˈoɾ ˌesplˈikæ a lisˈɐ̃ʊ̃ koŋ pˌasjˈAŋsjæ."
+  },
+  {
+   "text": "Esqueci o guarda-chuva no ônibus.",
+   "phonemes": "ˌeskesˈi ʊ ɡwˈaɾədæʃˈuvæ nʊ ˈonibus."
+  },
+  {
+   "text": "O time jogou muito bem ontem à noite.",
+   "phonemes": "ʊ ʧˈimy ʒoɡˈow mwˈiŋtʊ bˈAŋ ˈoŋtAŋ ˌaː nˈoɪʧy."
+  },
+  {
+   "text": "Comemos peixe com arroz e feijão.",
+   "phonemes": "kˌomˈemʊs pˈAʃy koŋ axˈoz i fAʒˈɐ̃ʊ̃."
+  },
+  {
+   "text": "O jornal de hoje fala das eleições.",
+   "phonemes": "ʊ ʒoɾənˈW ʤy ˈoʒy fˈalæ daz ˌelAsˈõjs."
+  },
+  {
+   "text": "Neste verão vamos para a montanha.",
+   "phonemes": "nˌesʧi veɾˈɐ̃ʊ̃ vˌɐ̃mʊs pˌaɾæ a mˌoŋtˈɐ̃ɲæ."
+  },
+  {
+   "text": "Meu tio planta café no interior.",
+   "phonemes": "meʊ ʧˈiʊ plˈɐ̃ŋtæ kafˈɛ nʊ ˌiŋteɾiˈor."
+  },
+  {
+   "text": "Derreta a manteiga em fogo baixo.",
+   "phonemes": "dˌexˈetæ a mˌɐ̃ŋtˈAɡæ ˈAŋ fˈoɡʊ bˈIʃʊ."
+  }
+ ],
+ "numbers": [
+  {
+   "text": "Tenho 25 anos.",
+   "phonemes": "tˌeɲʊ vˈiŋʧyisˈiŋkw ˈɐ̃nʊs."
+  },
+  {
+   "text": "Compramos 3 quilos de maçã.",
+   "phonemes": "kˌomprˈɐ̃mʊs trˈes kˈilʊz ʤy masˈɐ̃."
+  },
+  {
+   "text": "A estrada tem 120 quilômetros.",
+   "phonemes": "a ˌestrˈadæ tAŋ sˈAŋtui vˈiŋʧy kˌilˈometrʊs."
+  },
+  {
+   "text": "Em 1985 eles se casaram.",
+   "phonemes": "ˈAŋ mˈiʊ nˈɔvysˈAŋtʊzˌi oɪtˈAŋtæisˈiŋkw ˌelys sy kˌazˈaɾɐ̃ʊ̃."
+  },
+  {
+   "text": "A cidade tem 2500 habitantes.",
+   "phonemes": "a sˌidˈaʤy tAŋ dˈoɪz mˈiʊ kiɲˈAŋtʊz ˌabitˈɐ̃ŋʧys."
+  },
+  {
+   "text": "Tem 1000 pessoas na praça.",
+   "phonemes": "tAŋ mˈiʊ pˌesˈoæz na prˈasæ."
+  },
+  {
+   "text": "O trem sai às 7.",
+   "phonemes": "ʊ trˈAŋ sˈI aːs sˈɛʧy."
+  },
+  {
+   "text": "Nos vemos às 18:30.",
+   "phonemes": "nʊz vˈemʊz aːs dˌezˈoɪtʊ:trˈiŋtæ."
+  },
+  {
+   "text": "O show é no dia 24/12/2026.",
+   "phonemes": "ʊ ʃˈow ɛ nʊ ʤˈiæ vˈiŋʧyikwˈatrʊ dˈozy dˈoɪz mˈiʊ i vˈiŋʧyisˈAs."
+  },
+  {
+   "text": "Custa 15 reais.",
+   "phonemes": "kˈustæ kˈiŋzy xeˈIs."
+  },
+  {
+   "text": "O ingresso custa R$ 3,50.",
+   "phonemes": "u ˌiŋɡrˈɛsʊ kˈustæ xeˈW dˈolar trˈes,sˌiŋkwˈAŋtæ."
+  },
+  {
+   "text": "O preço subiu 20%.",
+   "phonemes": "ʊ prˈesʊ subˈiʊ vˈiŋʧy pˌorsˈAŋtʊ."
+  },
+  {
+   "text": "O Sr. Silva chegou.",
+   "phonemes": "ʊ ˌɛsyˈɛxe. sˈiʊvæ ʃeɡˈow."
+  },
+  {
+   "text": "A Dra. Souza está no consultório.",
+   "phonemes": "a dˌowtˈoɾæ. sˈowzæ estˌa nʊ kˌoŋsuwtˈɔɾjʊ."
+  },
+  {
+   "text": "Vimos cães, gatos, etc.",
+   "phonemes": "vˈimʊs kˈɐ̃ys, ɡˈatʊs, ˌeʦˈɛteɾæ."
+  },
+  {
+   "text": "Nasci no dia 3 de maio de 1990.",
+   "phonemes": "nasˈi nʊ ʤˈiæ trˈez ʤy mˈIʊ ʤy mˈiʊ nˈɔvysˈAŋtʊzˌi novˈAŋtæ."
+  },
+  {
+   "text": "O dia 1º de janeiro é feriado.",
+   "phonemes": "ʊ ʤˈiæ prˌimˈAɾʊ ʤy ʒˌænˈAɾw ɛ fˌeɾiˈadʊ."
+  },
+  {
+   "text": "Ele ganhou R$ 1.000.000.",
+   "phonemes": "ˌely ɡɐ̃ɲˈow xeˈW dˈolar ˈũŋ.zˈɛɾʊzˈɛɾʊ zˈɛɾʊ.zˈɛɾʊzˈɛɾʊ zˈɛɾʊ."
+  },
+  {
+   "text": "A temperatura é de 37,5 graus.",
+   "phonemes": "a tˌAmpeɾatˈuɾæ ɛ ʤy trˈiŋtæisˈɛʧy,sˈiŋkʊ ɡrˈWs."
+  },
+  {
+   "text": "O voo dura 2 horas e 45 minutos.",
+   "phonemes": "ʊ vˈoʊ dˈuɾæ dˈoɪz ˈɔɾæz i kwˌaɾˈAŋtæisˈiŋkʊ mˌinˈutʊs."
+  }
+ ]
+}

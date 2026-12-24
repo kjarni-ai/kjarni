@@ -18,11 +18,16 @@ import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { kjqPath } from "./models.mjs";
+import { kjqPath, f32Kjq } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
+
+// The NLI model the `kjarni` zero-shot tests use, built once per run.
+let nli;
+const nliKjq = () =>
+  (nli ??= f32Kjq("kjarni-ai/nli-MiniLM2-L6-H768", "ed76960dbcaf7a44627c23df32511b745d37ed60"));
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -46,6 +51,15 @@ const server = createServer(async (req, res) => {
     }
   }
   else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
+  else if (url.pathname === "/zero-shot/nli-f32.kjq") {
+    try {
+      res.writeHead(200, { "content-type": MIME[".kjq"] }).end(await nliKjq());
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+    }
+    return;
+  }
   else file = join(here, "harness-gpu.html");
 
   try {
@@ -107,6 +121,30 @@ try {
     }
   } else if (r.kokoro) {
     console.log("  skip  Kokoro: useGpu found no adapter it can run on");
+  }
+
+  if (r.zeroShot) {
+    // transformers' `pipeline("zero-shot-classification")`, as the `kjarni`
+    // classifier's zero-shot tests hold to.
+    const want = [
+      [["shipping", 0.496644], ["price", 0.215547], ["quality", 0.178925], ["sizing", 0.108884]],
+      [["customer service", 0.844133], ["quality", 0.693499], ["price", 0.257746],
+        ["sizing", 0.158574], ["shipping", 0.146039]],
+      [["customer service", 0.870215], ["price", 0.171758], ["quality", 0.112427],
+        ["sizing", 0.028049], ["shipping", 0.01264]],
+    ];
+    const close = (got, tol) => got.length === want.length && got.every((ranked, i) =>
+      ranked.length === want[i].length && ranked.every((r, j) =>
+        r.label === want[i][j][0] && Math.abs(r.score - want[i][j][1]) < tol));
+    check(close(r.zeroShot.cpu, 1e-4), "zero-shot on the CPU gives transformers' scores",
+      JSON.stringify(r.zeroShot.cpu));
+    if (r.zeroShot.gpuLoadError) {
+      check(/invocations per workgroup|no usable WebGPU adapter/.test(r.zeroShot.gpuLoadError),
+        "zero-shot refuses an adapter it cannot run on", r.zeroShot.gpuLoadError);
+    } else {
+      check(close(r.zeroShot.gpu, 1e-3), "zero-shot on WebGPU gives transformers' scores",
+        JSON.stringify(r.zeroShot.gpu));
+    }
   }
 
   if (r.skipped) {

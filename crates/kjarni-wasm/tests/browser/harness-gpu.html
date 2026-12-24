@@ -4,6 +4,7 @@
 <script type="module">
 import init, {
   WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmSpeaker,
+  WasmClassifier,
 } from "/pkg/kjarni_wasm.js";
 
 const cosine = (a, b) => {
@@ -53,6 +54,31 @@ const tinyKokoro = async () => {
   return { onGpu, cases };
 };
 
+// Zero-shot classification with an NLI model, on the CPU and on WebGPU.
+const zeroShot = async () => {
+  const model = new Uint8Array(await (await fetch("/zero-shot/nli-f32.kjq")).arrayBuffer());
+  const reviews = ["sizing", "shipping", "price", "quality", "customer service"];
+  const support = "I emailed support three times and nobody answered.";
+  const cases = [
+    ["Arrived two weeks late and the box was crushed.", reviews.slice(0, 4), undefined, false],
+    [support, reviews, undefined, true],
+    [support, reviews, "This review is about {}.", true],
+  ];
+  const ranked = (v) => v.map(plain);
+  const cpu = WasmClassifier.load(model);
+  const onCpu = cases.map(([t, l, tpl, multi]) => ranked(cpu.zero_shot(t, l, tpl, multi)));
+  cpu.free();
+  let gpu;
+  try {
+    gpu = await WasmGpuClassifier.fromQuantized(model);
+  } catch (e) {
+    return { cpu: onCpu, gpuLoadError: String(e) };
+  }
+  const onGpu = [];
+  for (const [t, l, tpl, multi] of cases) onGpu.push(ranked(await gpu.zero_shot(t, l, tpl, multi)));
+  return { cpu: onCpu, gpu: onGpu };
+};
+
 window.__run = async () => {
   await init();
 
@@ -67,6 +93,7 @@ window.__run = async () => {
   if (!adapter) return { skipped: "requestAdapter returned null", missing };
 
   const kokoro = await tinyKokoro();
+  const zeroShotResult = await zeroShot();
 
   const encoderBytes = await bytes("all-MiniLM-L6-v2-q8.kjq");
 
@@ -81,6 +108,7 @@ window.__run = async () => {
     return {
       missing,
       kokoro,
+      zeroShot: zeroShotResult,
       gpuLoadError: String(e),
       limits: {
         maxComputeInvocationsPerWorkgroup: lim.maxComputeInvocationsPerWorkgroup,
@@ -123,6 +151,7 @@ window.__run = async () => {
   return {
     missing,
     kokoro,
+    zeroShot: zeroShotResult,
     limits,
     dim,
     parity,

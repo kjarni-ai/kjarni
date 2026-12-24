@@ -479,14 +479,22 @@ fn chat_prefix_cache_is_off_by_default_and_does_not_change_output() {
 
 // ─── Transcriber ─────────────────────────────────────────────────
 
-/// whisper-tiny as an f32 `.kjq`, the model exactly as trained. Built here from
-/// the pinned safetensors in the layout `quantize_model.py --format f32` writes:
-/// `KJQ1`, the config and tokenizer as length-prefixed strings, then each tensor
-/// by name as its name, shape, a zero "quantised" flag and its f32 values.
+/// whisper-tiny as an f32 `.kjq`, the model exactly as trained.
 fn whisper_tiny_kjq() -> Vec<u8> {
-    let dir = golden::model(
+    f32_kjq(
         "openai/whisper-tiny",
         "169d4a4341b33bc18d8881c4b69c2e104e1cc0af",
+    )
+}
+
+/// A pinned checkpoint as an f32 `.kjq`, in the layout `quantize_model.py
+/// --format f32` writes: `KJQ1`, the config and tokenizer as length-prefixed
+/// strings, then each tensor by name as its name, shape, a zero "quantised"
+/// flag and its f32 values.
+fn f32_kjq(repo: &str, revision: &str) -> Vec<u8> {
+    let dir = golden::model(
+        repo,
+        revision,
         &["config.json", "tokenizer.json", "model.safetensors"],
     );
     let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
@@ -505,14 +513,25 @@ fn whisper_tiny_kjq() -> Vec<u8> {
     out.extend_from_slice(&(names.len() as u32).to_le_bytes());
     for name in names {
         let t = tensors.tensor(name).unwrap();
-        assert_eq!(t.dtype(), safetensors::Dtype::F32, "{name}");
+        // Integer buffers such as `position_ids` go in as f32, as the script
+        // writes them.
+        let values: std::borrow::Cow<[u8]> = match t.dtype() {
+            safetensors::Dtype::F32 => t.data().into(),
+            safetensors::Dtype::I64 => t
+                .data()
+                .chunks_exact(8)
+                .flat_map(|b| (i64::from_le_bytes(b.try_into().unwrap()) as f32).to_le_bytes())
+                .collect::<Vec<u8>>()
+                .into(),
+            other => panic!("{name} is {other:?}"),
+        };
         put(&mut out, name.as_bytes());
         out.extend_from_slice(&(t.shape().len() as u32).to_le_bytes());
         for d in t.shape() {
             out.extend_from_slice(&(*d as u32).to_le_bytes());
         }
         out.push(0);
-        out.extend_from_slice(t.data());
+        out.extend_from_slice(&values);
     }
     out
 }
@@ -770,4 +789,82 @@ fn speaker_loads_a_kjq_and_adds_voices() {
         .unwrap();
     assert!(!a.is_empty() && a.iter().all(|x| x.is_finite()));
     assert_eq!(a, c);
+}
+
+// ─── Zero-shot ───────────────────────────────────────────────────
+
+/// Scores from transformers 4.57 `pipeline("zero-shot-classification")` with
+/// cross-encoder/nli-MiniLM2-L6-H768 in float32 on the CPU, as the `kjarni`
+/// classifier's zero-shot tests hold to.
+#[test]
+#[ignore = "downloads nli-MiniLM2-L6-H768 (328 MB)"]
+fn zero_shot_matches_transformers() {
+    let c = WasmClassifier::load_core(&f32_kjq(
+        "kjarni-ai/nli-MiniLM2-L6-H768",
+        "ed76960dbcaf7a44627c23df32511b745d37ed60",
+    ))
+    .unwrap();
+    let ranked = |text: &str, labels: &[&str], template: Option<&str>, multi: bool| {
+        let labels: Vec<String> = labels.iter().map(|l| l.to_string()).collect();
+        c.zero_shot_core(text, &labels, template, multi)
+            .unwrap()
+            .into_iter()
+            .map(|r| (r.label, r.score, r.index))
+            .collect::<Vec<_>>()
+    };
+    let check = |got: Vec<(String, f32, usize)>, want: &[(&str, f32, usize)]| {
+        assert_eq!(got.len(), want.len(), "{got:?}");
+        for ((gl, gs, gi), (wl, ws, wi)) in got.iter().zip(want) {
+            assert_eq!((gl.as_str(), *gi), (*wl, *wi), "{got:?}");
+            assert!((gs - ws).abs() < 1e-4, "{gl}: {gs} vs {ws}");
+        }
+    };
+    check(
+        ranked(
+            "Arrived two weeks late and the box was crushed.",
+            &["sizing", "shipping", "price", "quality"],
+            None,
+            false,
+        ),
+        &[
+            ("shipping", 0.496644, 1),
+            ("price", 0.215547, 2),
+            ("quality", 0.178925, 3),
+            ("sizing", 0.108884, 0),
+        ],
+    );
+    let reviews = ["sizing", "shipping", "price", "quality", "customer service"];
+    let text = "I emailed support three times and nobody answered.";
+    check(
+        ranked(text, &reviews, None, true),
+        &[
+            ("customer service", 0.844133, 4),
+            ("quality", 0.693499, 3),
+            ("price", 0.257746, 2),
+            ("sizing", 0.158574, 0),
+            ("shipping", 0.146039, 1),
+        ],
+    );
+    check(
+        ranked(text, &reviews, Some("This review is about {}."), true),
+        &[
+            ("customer service", 0.870215, 4),
+            ("price", 0.171758, 2),
+            ("quality", 0.112427, 3),
+            ("sizing", 0.028049, 0),
+            ("shipping", 0.01264, 1),
+        ],
+    );
+}
+
+/// A sentiment model has no entailment label, so zero-shot is refused with a
+/// reason rather than scored with the wrong logit.
+#[test]
+fn zero_shot_needs_an_nli_model() {
+    let c = WasmClassifier::load_core(&model_bytes(CLASSIFY_KJQ)).unwrap();
+    let err = c
+        .zero_shot_core("great", &["good".into(), "bad".into()], None, false)
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("entailment"), "{err}");
 }

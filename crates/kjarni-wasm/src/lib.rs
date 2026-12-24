@@ -574,6 +574,27 @@ impl WasmClassifier {
     pub fn num_labels(&self) -> usize {
         self.inner.num_labels()
     }
+
+    /// Zero-shot classification into `labels` you choose, with a
+    /// natural-language-inference model such as nli-MiniLM2-L6-H768: every
+    /// label with its score, highest first, `index` its place in `labels`.
+    /// Each label goes into `template` where its `{}` is ("This example is
+    /// {}." without one). With `multi_label` each label is judged on its own,
+    /// so several can score high; without, the scores share one probability.
+    /// The scores are transformers' `pipeline("zero-shot-classification")`.
+    #[wasm_bindgen]
+    pub fn zero_shot(
+        &self,
+        text: &str,
+        labels: Vec<String>,
+        template: Option<String>,
+        multi_label: bool,
+    ) -> Result<JsValue, JsValue> {
+        let out = self
+            .zero_shot_core(text, &labels, template.as_deref(), multi_label)
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
 }
 
 /// The classifier's logic, in plain Rust.
@@ -613,6 +634,23 @@ impl WasmClassifier {
                 index: r.index,
             })
             .collect())
+    }
+
+    /// See [`WasmClassifier::zero_shot`].
+    pub fn zero_shot_core(
+        &self,
+        text: &str,
+        labels: &[String],
+        template: Option<&str>,
+        multi_label: bool,
+    ) -> anyhow::Result<Vec<ClassifyResult>> {
+        futures::executor::block_on(zero_shot_on(
+            &self.inner,
+            text,
+            labels,
+            template,
+            multi_label,
+        ))
     }
 
     /// The single best label for each input, in input order.
@@ -2289,6 +2327,38 @@ impl WasmGpuReranker {
     }
 }
 
+/// Zero-shot classification of `text` into `labels` with `model`: every label
+/// with its score, highest first.
+async fn zero_shot_on(
+    model: &SequenceClassifier,
+    text: &str,
+    labels: &[String],
+    template: Option<&str>,
+    multi_label: bool,
+) -> anyhow::Result<Vec<ClassifyResult>> {
+    use kjarni_models::models::sequence_classifier::zero_shot::DEFAULT_HYPOTHESIS_TEMPLATE;
+    let refs: Vec<&str> = labels.iter().map(String::as_str).collect();
+    let template = template
+        .filter(|t| !t.is_empty())
+        .unwrap_or(DEFAULT_HYPOTHESIS_TEMPLATE);
+    let scores = model
+        .zero_shot_scores(&[text], &refs, template, multi_label)
+        .await?
+        .remove(0);
+    let mut out: Vec<ClassifyResult> = labels
+        .iter()
+        .zip(scores)
+        .enumerate()
+        .map(|(index, (label, score))| ClassifyResult {
+            label: label.clone(),
+            score,
+            index,
+        })
+        .collect();
+    out.sort_by(|a, b| b.score.total_cmp(&a.score));
+    Ok(out)
+}
+
 // ─── GPU classifier ──────────────────────────────────────────────
 
 /// A sequence classifier running on the browser's WebGPU adapter.
@@ -2331,6 +2401,23 @@ impl WasmGpuClassifier {
 
     pub fn labels(&self) -> Vec<String> {
         self.model.labels().map(|l| l.to_vec()).unwrap_or_default()
+    }
+
+    /// See [`WasmClassifier::zero_shot`]. Resolves to the same scores.
+    pub fn zero_shot(
+        &self,
+        text: String,
+        labels: Vec<String>,
+        template: Option<String>,
+        multi_label: bool,
+    ) -> js_sys::Promise {
+        let model = self.model.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let out = zero_shot_on(&model, &text, &labels, template.as_deref(), multi_label)
+                .await
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+        })
     }
 
     /// See [`WasmGpuEncoder::adapter_limits`].

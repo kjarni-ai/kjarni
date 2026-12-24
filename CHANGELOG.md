@@ -47,6 +47,13 @@
   predictor pass; the audio made at the chosen speed is the predicted length
   to a sample.
 
+- **Zero-shot classification in the browser** (#355). `WasmClassifier` and
+  `WasmGpuClassifier` have `zero_shot(text, labels, template, multiLabel)`
+  for a natural-language-inference model such as `kjarni-ai/nli-MiniLM2-L6-H768`:
+  every label with its score, highest first. The scoring is the `kjarni`
+  classifier's, now in `kjarni_models`, and the scores are transformers'
+  `pipeline("zero-shot-classification")`'s on the CPU and on WebGPU.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

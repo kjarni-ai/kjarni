@@ -764,6 +764,27 @@ void test_transcription_progress() {
     ok(again && r && again->text == r->text, "it transcribes again afterwards");
 }
 
+void test_qwen3_asr() {
+    section("qwen3-asr");
+    for (auto opts : {kjarni::TranscriberOptions{.model = "qwen3-asr-0.6b", .translate = true},
+                      kjarni::TranscriberOptions{.model = "qwen3-asr-0.6b", .language = "is"}}) {
+        auto bad = kjarni::Transcriber::create(opts);
+        ok(!bad && bad.error().message().find("Qwen3-ASR") != std::string::npos,
+           "a setting Qwen3-ASR cannot honour is refused before it downloads");
+    }
+    if (std::getenv("CI")) {
+        std::fprintf(stderr, "  skipping: heavy test, skipped on CI\n");
+        return;
+    }
+    auto t = kjarni::Transcriber::create({.model = "qwen3-asr-0.6b"});
+    if (!t) { ok(false, "qwen3-asr loads"); return; }
+    auto r = t->transcribe_file((repo_root() / "crates/kjarni/tests/fixtures/speech.wav").string());
+    ok(r && r->text == "And so, my fellow Americans, ask not what your country can do for you; "
+                       "ask what you can do for your country.",
+       "speech.wav is transcribed as the Rust test pins it");
+    ok(r && r->language == "en", "the detected language is reported");
+}
+
 // Kyutai's model is 2.4 GB, more than CI's model cache can hold beside the
 // others, so CI (where GitHub Actions sets CI) leaves it out; the nightly
 // test-everything.sh runs it.
@@ -1580,6 +1601,7 @@ int main() {
     test_transcriber();
     test_transcription_progress();
     test_models();
+    test_qwen3_asr();
     test_live_transcription();
     test_capture();
     test_subtitles();

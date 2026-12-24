@@ -485,3 +485,26 @@ class ImageIndexTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+#: Qwen3-ASR's transcript of speech.wav, as the Rust test pins it.
+QWEN3_ASR_KENNEDY = (
+    "And so, my fellow Americans, ask not what your country can do for you; "
+    "ask what you can do for your country."
+)
+
+
+@heavy
+class Qwen3AsrTest(unittest.TestCase):
+    def test_transcribes_by_name_and_reports_the_language(self):
+        t = Transcriber("qwen3-asr-0.6b", quiet=True).transcribe_file(SPEECH_WAV)
+        self.assertEqual(t.text, QWEN3_ASR_KENNEDY)
+        self.assertEqual(t.language, "en")
+
+
+class Qwen3AsrSettingsTest(unittest.TestCase):
+    def test_translation_and_an_unknown_language_are_refused(self):
+        # Refused before anything downloads.
+        for kwargs in ({"translate": True}, {"language": "is"}):
+            with self.assertRaisesRegex(KjarniException, "Qwen3-ASR"):
+                Transcriber("qwen3-asr-0.6b", quiet=True, **kwargs)

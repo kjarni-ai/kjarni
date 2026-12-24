@@ -465,6 +465,40 @@ func TestTranscriber(t *testing.T) {
 	}
 }
 
+// Qwen3-ASR's transcript of speech.wav, as the Rust test pins it.
+const qwen3AsrKennedy = "And so, my fellow Americans, ask not what your country can do for you; ask what you can do for your country."
+
+func TestTranscriberQwen3Asr(t *testing.T) {
+	skipHeavy(t)
+	wav := repoFixture(t, "crates/kjarni/tests/fixtures/speech.wav")
+	tr, err := NewTranscriber("qwen3-asr-0.6b", WithQuiet(true))
+	if err != nil {
+		t.Fatalf("NewTranscriber: %v", err)
+	}
+	defer tr.Close()
+	got, err := tr.TranscribeFile(wav)
+	if err != nil {
+		t.Fatalf("TranscribeFile: %v", err)
+	}
+	if got.Text != qwen3AsrKennedy || got.Language != "en" {
+		t.Errorf("transcript = %q in %q", got.Text, got.Language)
+	}
+}
+
+// Refused before anything downloads.
+func TestTranscriberQwen3AsrRefusesTranslationAndAnUnknownLanguage(t *testing.T) {
+	for _, opt := range []Option{WithTranslate(true), WithLanguage("is")} {
+		tr, err := NewTranscriber("qwen3-asr-0.6b", WithQuiet(true), opt)
+		if err == nil {
+			tr.Close()
+			t.Fatal("a setting Qwen3-ASR cannot honour was accepted")
+		}
+		if !strings.Contains(err.Error(), "Qwen3-ASR") {
+			t.Errorf("error = %v", err)
+		}
+	}
+}
+
 // readWav reads a 16-bit mono WAV as floats in -1..1, and its rate.
 func readWav(t *testing.T, path string) ([]float32, int) {
 	t.Helper()

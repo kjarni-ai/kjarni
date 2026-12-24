@@ -1165,8 +1165,12 @@ impl WasmSpeaker {
     /// instead of 327), which carries its own config, so `config_json` may be
     /// empty.
     #[wasm_bindgen]
-    pub fn load(config_json: &str, weights: &[u8], voices: &[u8]) -> Result<WasmSpeaker, JsValue> {
-        WasmSpeaker::load_core(config_json, weights, voices)
+    pub fn load(
+        config_json: &str,
+        weights: Vec<u8>,
+        voices: &[u8],
+    ) -> Result<WasmSpeaker, JsValue> {
+        WasmSpeaker::load_owned(config_json, weights, voices)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -1339,9 +1343,15 @@ impl WasmSpeaker {
 /// Kokoro's logic, in plain Rust: see [`WasmClassifier`]'s note on why.
 impl WasmSpeaker {
     pub fn load_core(config_json: &str, weights: &[u8], voices: &[u8]) -> anyhow::Result<Self> {
+        Self::load_owned(config_json, weights.to_vec(), voices)
+    }
+
+    /// [`Self::load_core`], keeping `weights` while Kokoro loads rather than a
+    /// copy of them, so the page's memory holds the file once.
+    pub fn load_owned(config_json: &str, weights: Vec<u8>, voices: &[u8]) -> anyhow::Result<Self> {
         let t0 = now_ms();
         let model =
-            kjarni_models::models::kokoro::KokoroModel::from_bytes(config_json, weights, voices)?;
+            kjarni_models::models::kokoro::KokoroModel::from_vec(config_json, weights, voices)?;
         klog!("WasmSpeaker::load: {:.1}ms", now_ms() - t0);
         Ok(WasmSpeaker {
             model,

@@ -53,7 +53,7 @@ const server = createServer(async (req, res) => {
   else if (url.pathname.startsWith("/audio/")) file = join(audioDir, basename(url.pathname));
   else if (url.pathname.startsWith("/diarizer/")) {
     try {
-      file = await hfFile(...DIARIZER, basename(url.pathname));
+      file = await hfFile(...DIARIZER, ["config.json", "model.safetensors"], basename(url.pathname));
     } catch (e) {
       console.error(String(e));
       res.writeHead(500).end(String(e));

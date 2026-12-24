@@ -257,6 +257,32 @@ impl GpuTensor {
             return GpuTensor::from_raw(ctx, &view, label);
         }
 
+        // Q8_0 asked of float weights: a matrix whose rows are whole blocks is
+        // quantised on the CPU, to the blocks the CPU path's Q8_0 layers hold,
+        // and uploaded packed. Without this the float weights would go up as
+        // F32, twice the memory of the BF16 they were stored as.
+        if target_dt == Some(DType::Q8_0)
+            && let Ok(source) = weights.tensor_dtype(name)
+            && matches!(source, DType::F32 | DType::BF16 | DType::F16)
+            && let Ok(shape) = weights.tensor_shape(name)
+            && let [_, cols] = shape[..]
+            && cols % 32 == 0
+        {
+            let key = format!("gpu-q8_0:{name}:{:p}", Arc::as_ptr(ctx));
+            return weights.shared_conversion(key, || {
+                let blocks = crate::cpu::kernels::quantize::quantize_matrix_q8_0(
+                    &weights.get_array2(name)?,
+                )?;
+                let view = TensorView {
+                    name: name.to_string(),
+                    bytes: Cow::Owned(repack_q8_0(&blocks)),
+                    shape: shape.clone(),
+                    dtype: DType::Q8_0,
+                };
+                GpuTensor::from_raw(ctx, &view, label)
+            });
+        }
+
         let upload_attempt = weights.with_raw_tensor(name, |raw| {
             if raw.dtype.is_quantized() {
                 // Everything else quantised still has to be expanded, because nothing
@@ -298,8 +324,8 @@ impl GpuTensor {
         // A quantised target means "leave already-quantised weights packed", not
         // "quantise everything". A `.kjq` decoder asks for Q8_0 globally, yet 121 of
         // Qwen2.5-0.5B's 290 tensors are stored unquantised -- every layer norm and
-        // attention bias -- and there is no path from f32 to a Q8_0 block here, so
-        // those stay as they are.
+        // attention bias -- and those, like any float tensor the Q8_0 path above
+        // does not take, stay as they are.
         if target.is_quantized() && source_dt != Some(target) {
             target = if source_was_quantised {
                 DType::BF16
@@ -1201,5 +1227,59 @@ mod tests {
         assert!(debug_str.contains("GpuTensor"));
         assert!(debug_str.contains("[2, 3]"));
         assert!(debug_str.contains("F32"));
+    }
+
+    /// BF16 weights asked for as Q8_0 go to the GPU as the Q8_0 blocks the
+    /// CPU's Q8_0 layer holds, repacked, at about half BF16's memory; a
+    /// matrix whose rows are not whole blocks keeps its float upload.
+    #[ignore = "GPU required"]
+    #[tokio::test]
+    async fn bf16_weights_asked_for_as_q8_0_upload_the_cpus_blocks() {
+        use safetensors::tensor::{Dtype, TensorView as StTensorView};
+
+        let (rows, cols) = (96, 128);
+        let values: Vec<half::bf16> = (0..rows * cols)
+            .map(|i| half::bf16::from_f32(((i * 7919) % 2003) as f32 / 1001.0 - 1.0))
+            .collect();
+        let odd: Vec<half::bf16> = values[..rows * 48].to_vec();
+        let dir = tempfile::tempdir().unwrap();
+        let w = bytemuck::cast_slice::<_, u8>(&values);
+        let o = bytemuck::cast_slice::<_, u8>(&odd);
+        let tensors = std::collections::HashMap::from([
+            (
+                "w",
+                StTensorView::new(Dtype::BF16, vec![rows, cols], w).unwrap(),
+            ),
+            (
+                "odd",
+                StTensorView::new(Dtype::BF16, vec![rows, 48], o).unwrap(),
+            ),
+        ]);
+        safetensors::serialize_to_file(&tensors, &None, &dir.path().join("model.safetensors"))
+            .unwrap();
+        std::fs::write(dir.path().join("config.json"), r#"{"model_type": "t5"}"#).unwrap();
+        let weights = ModelWeights::new(dir.path()).unwrap();
+        let ctx = setup_context().await;
+
+        let gpu =
+            GpuTensor::from_model_weights(&ctx, &weights, "w", Some(DType::Q8_0), "w").unwrap();
+        assert_eq!(gpu.dtype(), DType::Q8_0);
+        assert_eq!(gpu.shape(), &[rows, cols]);
+        // The CPU's BF16 to Q8_0 conversion: the values widened to f32, then
+        // `quantize_matrix_q8_0`.
+        let wide =
+            ndarray::Array2::from_shape_fn((rows, cols), |(r, c)| values[r * cols + c].to_f32());
+        let blocks = crate::cpu::kernels::quantize::quantize_matrix_q8_0(&wide).unwrap();
+        let uploaded = gpu.read_raw_data().await.unwrap();
+        assert_eq!(uploaded, repack_q8_0(&blocks));
+        assert!(
+            uploaded.len() * 100 < w.len() * 57,
+            "{} bytes",
+            uploaded.len()
+        );
+
+        let odd =
+            GpuTensor::from_model_weights(&ctx, &weights, "odd", Some(DType::Q8_0), "odd").unwrap();
+        assert!(!odd.dtype().is_quantized());
     }
 }

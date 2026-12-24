@@ -13,6 +13,8 @@ use crate::{
 
 #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use crate::gpu::GpuTensor;
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+use crate::tensor::DType;
 use anyhow::{Result, anyhow};
 use std::sync::Arc;
 
@@ -95,11 +97,17 @@ impl<'a> EncoderDecoderPipelineBuilder<'a> {
                 .context
                 .as_ref()
                 .ok_or_else(|| anyhow!("GPU loading requires context"))?;
+            // The lookup reads float rows, so a quantised target loads the
+            // table as BF16, as `GpuEmbeddingWeights` does.
+            let target = self
+                .load_config
+                .target_dtype
+                .map(|dt| if dt.is_quantized() { DType::BF16 } else { dt });
             Some(GpuTensor::from_model_weights(
                 ctx,
                 self.weights,
                 key,
-                self.load_config.target_dtype,
+                target,
                 "shared_word_embeddings",
             )?)
         } else {

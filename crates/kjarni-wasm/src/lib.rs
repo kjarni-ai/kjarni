@@ -1256,6 +1256,13 @@ impl WasmSpeaker {
         kjarni_models::tts::g2p::italian::ItalianG2p::new().phonemize(text)
     }
 
+    /// French text as Kokoro's phonemes, for the `ff_siwis` voice. Needs no
+    /// lexicon.
+    #[wasm_bindgen]
+    pub fn phonemize_french(&self, text: &str) -> String {
+        kjarni_models::tts::g2p::french::FrenchG2p::new().phonemize(text)
+    }
+
     /// English text spoken in `voice`: [`Self::phonemize`], then
     /// [`Self::speak_phonemes`].
     #[wasm_bindgen]

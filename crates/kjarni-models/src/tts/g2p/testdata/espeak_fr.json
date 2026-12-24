@@ -1,0 +1,641 @@
+{
+ "versions": {
+  "misaki": "0.9.4",
+  "espeakng_loader": "0.2.4",
+  "phonemizer": "3.3.2"
+ },
+ "sentences": [
+  {
+   "text": "Bonjour, comment allez-vous ?",
+   "phonemes": "bɔ̃ʒˈuʁ, kɔmˌɑ̃ alˈevˈu ?"
+  },
+  {
+   "text": "Je m'appelle Marie et j'habite à Paris.",
+   "phonemes": "ʒə mapˈɛl maʁˈi e ʒabˈit a paʁˈi."
+  },
+  {
+   "text": "Le chat dort sur le canapé.",
+   "phonemes": "lə ʃˈa dˈɔʁ syʁ lə kanapˈe."
+  },
+  {
+   "text": "Les enfants jouent dans le jardin.",
+   "phonemes": "lez ɑ̃fˈɑ̃ ʒw dɑ̃ lə ʒaʁdˈɛ̃."
+  },
+  {
+   "text": "Il fait très beau aujourd'hui.",
+   "phonemes": "il fˈɛ tʁɛ bˈo oʒuʁdyˈi."
+  },
+  {
+   "text": "Où est la gare, s'il vous plaît ?",
+   "phonemes": "u ɛ la ɡˈaʁ, sil vu plˈɛ ?"
+  },
+  {
+   "text": "Je voudrais un café avec du lait.",
+   "phonemes": "ʒə vudʁˈɛz œ̃ kafˈe avˌɛk dy lˈɛ."
+  },
+  {
+   "text": "Nous allons à la plage demain.",
+   "phonemes": "nuz alˈɔ̃z a la plˈaʒ dəmˈɛ̃."
+  },
+  {
+   "text": "Le petit garçon mange une pomme rouge.",
+   "phonemes": "lə pətˈi ɡaʁsˈɔ̃ mˈɑ̃ʒ yn pˈɔm ʁˈuʒ."
+  },
+  {
+   "text": "Les livres sont sur la table.",
+   "phonemes": "le lˈivʁ sˈɔ̃ syʁ la tˈabl."
+  },
+  {
+   "text": "Elle chante très bien dans la chorale.",
+   "phonemes": "ɛl ʃˈɑ̃t tʁɛ bjˈɛ̃ dɑ̃ la koʁˈal."
+  },
+  {
+   "text": "Il faut acheter du pain, des œufs et du fromage.",
+   "phonemes": "il fot aʃtˈe dy pˈɛ̃, dez ˈø e dy fʁomˈaʒ."
+  },
+  {
+   "text": "Quelle heure est-il ?",
+   "phonemes": "kɛl ˈœʁ ɛtˈil ?"
+  },
+  {
+   "text": "Je ne comprends pas ce que tu dis.",
+   "phonemes": "ʒə nə kɔ̃pʁˈɑ̃ pa sə kə ty dˈi."
+  },
+  {
+   "text": "Mon frère travaille dans un hôpital.",
+   "phonemes": "mɔ̃ fʁˈɛʁ tʁavˈaj dɑ̃z œ̃n opitˈal."
+  },
+  {
+   "text": "Le train part à huit heures du matin.",
+   "phonemes": "lə tʁˈɛ̃ pˈaʁ a yˈit ˈœʁ dy matˈɛ̃."
+  },
+  {
+   "text": "Les fleurs du jardin sentent bon.",
+   "phonemes": "le flˈœʁ dy ʒaʁdˈɛ̃ sˈɑ̃t bˈɔ̃."
+  },
+  {
+   "text": "Nous dînons dans un restaurant japonais.",
+   "phonemes": "nu dinˈɔ̃ dɑ̃z œ̃ ʁɛstoʁˈɑ̃ ʒaponˈɛ."
+  },
+  {
+   "text": "Quelle belle journée !",
+   "phonemes": "kɛl bˈɛl ʒuʁnˈe !"
+  },
+  {
+   "text": "Le chien court après la balle.",
+   "phonemes": "lə ʃjˈɛ̃ kˈuʁ apʁˌɛ la bˈal."
+  },
+  {
+   "text": "Je dois étudier pour l'examen.",
+   "phonemes": "ʒə dwˈaz etydjˈe puʁ lɛɡzamˈɛ̃."
+  },
+  {
+   "text": "Le film commence à neuf heures.",
+   "phonemes": "lə fˈilm kɔmˈɑ̃s a nˈœv ˈœʁ."
+  },
+  {
+   "text": "Notre avion arrive à Lyon ce soir.",
+   "phonemes": "notʁ avjˈɔ̃ aʁˈiv a ljˈɔ̃ sə swˈaʁ."
+  },
+  {
+   "text": "Peux-tu m'aider avec cette boîte ?",
+   "phonemes": "pˈøty mɛdˈe avˌɛk sɛt bwˈat ?"
+  },
+  {
+   "text": "L'eau de la rivière est très froide.",
+   "phonemes": "lˈo də la ʁivjˈɛʁ ɛ tʁɛ fʁwˈad."
+  },
+  {
+   "text": "Je prends toujours un café avant le travail.",
+   "phonemes": "ʒə pʁˈɑ̃ tuʒˌuʁz œ̃ kafˈe avˌɑ̃ lə tʁavˈaj."
+  },
+  {
+   "text": "Mes parents habitent près de la mer.",
+   "phonemes": "me paʁˈɑ̃z abˈit pʁɛ də la mˈɛʁ."
+  },
+  {
+   "text": "Il fait froid, mets ton manteau.",
+   "phonemes": "il fˈɛ fʁwˈa, mˈɛ tɔ̃ mɑ̃tˈo."
+  },
+  {
+   "text": "Le médecin m'a dit de me reposer.",
+   "phonemes": "lə medəsˈɛ̃ ma dˈi də mə ʁəpozˈe."
+  },
+  {
+   "text": "Les enfants jouent dehors jusqu'au soir.",
+   "phonemes": "lez ɑ̃fˈɑ̃ ʒw dəˈɔʁ ʒysko swˈaʁ."
+  },
+  {
+   "text": "J'aime lire des romans policiers.",
+   "phonemes": "ʒˈɛm lˈiʁ de ʁomˈɑ̃ polisjˈe."
+  },
+  {
+   "text": "La réunion était longue mais utile.",
+   "phonemes": "la ʁeynjˈɔ̃ etˈɛ lˈɔ̃ɡ mɛz ytˈil."
+  },
+  {
+   "text": "Hier il a plu toute la nuit.",
+   "phonemes": "jˈɛʁ il a plˈy tut la nyˈi."
+  },
+  {
+   "text": "Le bus est arrivé en retard.",
+   "phonemes": "lə bˈys ɛt aʁivˈe ɑ̃ ʁətˈaʁ."
+  },
+  {
+   "text": "Combien coûte ce livre ?",
+   "phonemes": "kɔ̃bjˈɛ̃ kˈut sə lˈivʁ ?"
+  },
+  {
+   "text": "Je voudrais réserver une table pour deux personnes.",
+   "phonemes": "ʒə vudʁˈɛ ʁezɛʁvˈe yn tˈabl puʁ dˈø pɛʁsˈɔn."
+  },
+  {
+   "text": "Le musée ouvre à dix heures.",
+   "phonemes": "lə myzˈe ˈuvʁ a dˈiz ˈœʁ."
+  },
+  {
+   "text": "Mon grand-père raconte des histoires de la guerre.",
+   "phonemes": "mɔ̃ ɡʁˈɑ̃pˈɛʁ ʁakˈɔ̃t dez istwˈaʁ də la ɡˈɛʁ."
+  },
+  {
+   "text": "Il y a beaucoup de monde sur la place.",
+   "phonemes": "il i a bokˌu də mˈɔ̃d syʁ la plˈas."
+  },
+  {
+   "text": "Les oiseaux chantent le matin.",
+   "phonemes": "lez wazˈo ʃˈɑ̃t lə matˈɛ̃."
+  },
+  {
+   "text": "Un bon vin blanc.",
+   "phonemes": "œ̃ bˈɔ̃ vˈɛ̃ blˈɑ̃."
+  },
+  {
+   "text": "Le roi et la reine sont au château.",
+   "phonemes": "lə ʁwˈa e la ʁˈɛn sˈɔ̃t o ʃatˈo."
+  },
+  {
+   "text": "Ma fille a une feuille de papier.",
+   "phonemes": "ma fˈij a yn fˈœj də papjˈe."
+  },
+  {
+   "text": "Le soleil brille sur la montagne.",
+   "phonemes": "lə solˈɛj bʁˈij syʁ la mɔ̃tˈaɲ."
+  },
+  {
+   "text": "Les champs de blé sont jaunes.",
+   "phonemes": "le ʃˈɑ̃ də blˈe sˈɔ̃ ʒˈon."
+  },
+  {
+   "text": "Ce garçon est gentil.",
+   "phonemes": "sə ɡaʁsˈɔ̃ ɛ ʒɑ̃tˈi."
+  },
+  {
+   "text": "Un oiseau chante sur la branche.",
+   "phonemes": "œ̃n wazˈo ʃˈɑ̃t syʁ la bʁˈɑ̃ʃ."
+  },
+  {
+   "text": "Il est parti en voiture.",
+   "phonemes": "il ɛ paʁtˈi ɑ̃ vwatˈyʁ."
+  },
+  {
+   "text": "Le professeur explique la leçon.",
+   "phonemes": "lə pʁofɛsˈœʁ ɛksplˈik la ləsˈɔ̃."
+  },
+  {
+   "text": "La maison est grande et belle.",
+   "phonemes": "la mɛzˈɔ̃ ɛ ɡʁˈɑ̃d e bˈɛl."
+  },
+  {
+   "text": "Je suis heureux de vous voir.",
+   "phonemes": "ʒə syˌiz øʁˈø də vu vwˈaʁ."
+  },
+  {
+   "text": "Ils ont acheté une nouvelle voiture.",
+   "phonemes": "ilz ɔ̃t aʃtˈe yn nuvˈɛl vwatˈyʁ."
+  },
+  {
+   "text": "Elles sont allées au cinéma.",
+   "phonemes": "ɛl sɔ̃t alˈez o sinemˈa."
+  },
+  {
+   "text": "Nous avons vu un grand arbre.",
+   "phonemes": "nuz avˈɔ̃ vˈy œ̃ ɡʁˈɑ̃t ˈaʁbʁ."
+  },
+  {
+   "text": "Les hommes et les femmes travaillent ensemble.",
+   "phonemes": "lez ˈɔmz e le fˈam tʁavˈajt ɑ̃sˈɑ̃bl."
+  },
+  {
+   "text": "Il prend souvent le métro.",
+   "phonemes": "il pʁˈɑ̃ suvˈɑ̃ lə metʁˈo."
+  },
+  {
+   "text": "Ils parlent rapidement.",
+   "phonemes": "il pˈaʁl ʁapidmˈɑ̃."
+  },
+  {
+   "text": "Le temps passe vite.",
+   "phonemes": "lə tˈɑ̃ pˈas vˈit."
+  },
+  {
+   "text": "C'est un ami de mon père.",
+   "phonemes": "sɛt œ̃n amˈi də mɔ̃ pˈɛʁ."
+  },
+  {
+   "text": "Ils étaient fatigués après le voyage.",
+   "phonemes": "ilz etˈɛ fatiɡˈez apʁˌɛ lə vwajˈaʒ."
+  },
+  {
+   "text": "Les amis de Pierre sont ici.",
+   "phonemes": "lez amˈi də pjˈɛʁ sˈɔ̃t isˈi."
+  },
+  {
+   "text": "Mais je ne sais pas.",
+   "phonemes": "mɛ ʒə nə sˈɛ pˈa."
+  },
+  {
+   "text": "On se voit après le cours.",
+   "phonemes": "ɔ̃ sə vwˈa apʁˌɛ lə kˈuʁ."
+  },
+  {
+   "text": "Je rentre chez moi parce que je suis fatigué.",
+   "phonemes": "ʒə ʁˈɑ̃tʁ ʃe mwˌa paʁskˌə ʒə syˌi fatiɡˈe."
+  },
+  {
+   "text": "S'il pleut, nous restons à la maison.",
+   "phonemes": "sil plˈø, nu ʁɛstˈɔ̃z a la mɛzˈɔ̃."
+  },
+  {
+   "text": "Dans un an, tout sera différent.",
+   "phonemes": "dɑ̃z œ̃n ˈɑ̃, tu səʁˈa difeʁˈɑ̃."
+  },
+  {
+   "text": "Vous avez raison.",
+   "phonemes": "vuz avˈe ʁɛzˈɔ̃."
+  },
+  {
+   "text": "Ils sont en vacances.",
+   "phonemes": "il sɔ̃t ɑ̃ vakˈɑ̃s."
+  },
+  {
+   "text": "C'est très important.",
+   "phonemes": "sɛ tʁɛz ɛ̃pɔʁtˈɑ̃."
+  },
+  {
+   "text": "Il n'y a plus de pain.",
+   "phonemes": "il ni a ply də pˈɛ̃."
+  },
+  {
+   "text": "Qu'est-ce que tu fais ce soir ?",
+   "phonemes": "kɛskˌə ty fˈɛ sə swˈaʁ ?"
+  },
+  {
+   "text": "Elle a trois enfants.",
+   "phonemes": "ɛl a tʁwˈaz ɑ̃fˈɑ̃."
+  },
+  {
+   "text": "Ce sont mes amis.",
+   "phonemes": "sə sˈɔ̃ mez amˈi."
+  },
+  {
+   "text": "Nous en avons besoin.",
+   "phonemes": "nuz ɑ̃n avˈɔ̃ bəzwˈɛ̃."
+  },
+  {
+   "text": "Tu es prêt ?",
+   "phonemes": "ty ɛ pʁˈɛ ?"
+  }
+ ],
+ "held_out": [
+  {
+   "text": "Le gouvernement a approuvé la nouvelle loi.",
+   "phonemes": "lə ɡuvɛʁnəmˈɑ̃ a apʁuvˈe la nuvˈɛl lwˈa."
+  },
+  {
+   "text": "Nous avons trouvé un restaurant péruvien près du port.",
+   "phonemes": "nuz avˈɔ̃ tʁuvˈe œ̃ ʁɛstoʁˈɑ̃ peʁyvjˈɛ̃ pʁɛ dy pˈɔʁ."
+  },
+  {
+   "text": "La petite fille a appris à faire du vélo toute seule.",
+   "phonemes": "la pətˈit fˈij a apʁˈi a fˈɛʁ dy velˈo tut sˈœl."
+  },
+  {
+   "text": "Les scientifiques étudient la fonte des glaciers.",
+   "phonemes": "le sjɑ̃tifˈikz etydˈi la fˈɔ̃t de ɡlasjˈe."
+  },
+  {
+   "text": "Cela fait deux semaines que je n'ai pas vu mon cousin.",
+   "phonemes": "səlˌa fˈɛ dˈø səmˈɛn kə ʒə ne pa vˈy mɔ̃ kuzˈɛ̃."
+  },
+  {
+   "text": "Le chanteur a annulé sa tournée pour des raisons de santé.",
+   "phonemes": "lə ʃɑ̃tˈœʁ a anylˈe sa tuʁnˈe puʁ de ʁɛzˈɔ̃ də sɑ̃tˈe."
+  },
+  {
+   "text": "Quand commencent les soldes d'hiver ?",
+   "phonemes": "kɑ̃ kɔmˈɑ̃s le sˈɔld divˈɛʁ ?"
+  },
+  {
+   "text": "La pharmacie de garde est ouverte toute la nuit.",
+   "phonemes": "la faʁmasˈi də ɡˈaʁd ɛt uvˈɛʁt tut la nyˈi."
+  },
+  {
+   "text": "Le ministre de la santé a présenté le nouveau plan.",
+   "phonemes": "lə minˈistʁ də la sɑ̃tˈe a pʁezɑ̃tˈe lə nuvˈo plˈɑ̃."
+  },
+  {
+   "text": "J'aimerais apprendre à cuisiner des plats traditionnels.",
+   "phonemes": "ʒɛmʁˈɛz apʁˈɑ̃dʁ a kyizinˈe de plˈa tʁadisjɔnˈɛl."
+  },
+  {
+   "text": "Les supporters ont fêté la victoire dans les rues.",
+   "phonemes": "le sypɔʁtˈez ˈɔ̃ fɛtˈe la viktwˈaʁ dɑ̃ le ʁˈy."
+  },
+  {
+   "text": "La température est descendue à cinq degrés sous zéro.",
+   "phonemes": "la tɑ̃peʁatˈyʁ ɛ dɛsɑ̃dˈy a sˈɛ̃k dəɡʁˈe su zeʁˈo."
+  },
+  {
+   "text": "L'ordinateur s'est éteint pendant que j'écrivais le rapport.",
+   "phonemes": "lɔʁdinatˈœʁ sɛt etˈɛ̃ pɑ̃dˈɑ̃ kə ʒekʁivˈɛ lə ʁapˈɔʁ."
+  },
+  {
+   "text": "Je n'avais jamais vu un coucher de soleil aussi beau.",
+   "phonemes": "ʒə navˈɛ ʒamˌɛ vˈy œ̃ kuʃˈe də solˈɛj osˌi bˈo."
+  },
+  {
+   "text": "Le prix de l'essence a encore augmenté cette semaine.",
+   "phonemes": "lə pʁˈi də lesˈɑ̃s a ɑ̃kˌɔʁ oɡmɑ̃tˈe sɛt səmˈɛn."
+  },
+  {
+   "text": "Le tribunal a acquitté l'accusé faute de preuves.",
+   "phonemes": "lə tʁibynˈal a akitˈe lakyzˈe fˈot də pʁˈøv."
+  },
+  {
+   "text": "Nous habitons au troisième étage sans ascenseur.",
+   "phonemes": "nuz abitˈɔ̃z o tʁwazjˈɛm etˈaʒ sɑ̃z asɑ̃sˈœʁ."
+  },
+  {
+   "text": "Le pianiste a répété pendant des heures avant le concert.",
+   "phonemes": "lə pjanˈist a ʁepetˈe pɑ̃dˈɑ̃ dez ˈœʁz avˌɑ̃ lə kɔ̃sˈɛʁ."
+  },
+  {
+   "text": "Les baleines parcourent des milliers de kilomètres chaque année.",
+   "phonemes": "le balˈɛn paʁkˈuʁ de miljˈe də kilomˈɛtʁ ʃak anˈe."
+  },
+  {
+   "text": "Je veux changer de travail l'année prochaine.",
+   "phonemes": "ʒə vˈø ʃɑ̃ʒˈe də tʁavˈaj lanˈe pʁoʃˈɛn."
+  },
+  {
+   "text": "La police a arrêté deux suspects à Marseille.",
+   "phonemes": "la polˈis a aʁɛtˈe dˈø syspˈɛktz a maʁsˈɛj."
+  },
+  {
+   "text": "Ce pull en laine gratte beaucoup.",
+   "phonemes": "sə pˈʊl ɑ̃ lˈɛn ɡʁˈat bokˈu."
+  },
+  {
+   "text": "Les retraités reçoivent leur pension au début du mois.",
+   "phonemes": "le ʁətʁɛtˈe ʁəswˈav lœʁ pɑ̃sjˈɔ̃ o debˈy dy mwˈa."
+  },
+  {
+   "text": "Le volcan est entré en éruption la semaine dernière.",
+   "phonemes": "lə vɔlkˈɑ̃ ɛt ɑ̃tʁˈe ɑ̃n eʁypsjˈɔ̃ la səmˈɛn dɛʁnjˈɛʁ."
+  },
+  {
+   "text": "Joyeux anniversaire, chère grand-mère !",
+   "phonemes": "ʒwajˈøz anivɛʁsˈɛʁ, ʃˈɛʁ ɡʁˈɑ̃mˈɛʁ !"
+  },
+  {
+   "text": "Ma fille étudie l'ingénierie à Toulouse.",
+   "phonemes": "ma fˈij etydˈi lɛ̃ʒeniʁˈi a tulˈuz."
+  },
+  {
+   "text": "La glace du lac s'est brisée sous ses pieds.",
+   "phonemes": "la ɡlˈas dy lˈak sɛ bʁizˈe su se pjˈe."
+  },
+  {
+   "text": "Nous attendons le bus depuis trois heures.",
+   "phonemes": "nuz atɑ̃dˈɔ̃ lə bˈys dəpyˌi tʁwˈaz ˈœʁ."
+  },
+  {
+   "text": "Le film a gagné quatre prix au festival.",
+   "phonemes": "lə fˈilm a ɡanjˈe kˈatʁ pʁˈi o fɛstivˈal."
+  },
+  {
+   "text": "Le potager donne des tomates, des poivrons et des courgettes.",
+   "phonemes": "lə potaʒˈe dˈɔn de tomˈat, de pwavʁˈɔ̃z e de kuʁʒˈɛt."
+  },
+  {
+   "text": "N'oublie pas d'éteindre la lumière en partant.",
+   "phonemes": "nublˈi pa detˈɛ̃dʁ la lymjˈɛʁ ɑ̃ paʁtˈɑ̃."
+  },
+  {
+   "text": "Le plongeur a découvert l'épave d'un navire.",
+   "phonemes": "lə plɔ̃ʒˈœʁ a dekuvˈɛʁ lepˈav dœ̃ navˈiʁ."
+  },
+  {
+   "text": "Les exportations de blé ont augmenté de quinze pour cent.",
+   "phonemes": "lez ɛkspɔʁtasjˈɔ̃ də blˈe ˈɔ̃t oɡmɑ̃tˈe də kˈɛ̃z puʁ sˈɑ̃."
+  },
+  {
+   "text": "La finale se jouera au mois de mai.",
+   "phonemes": "la finˈal sə ʒwʁˈa o mwˌa də mˈɛ."
+  },
+  {
+   "text": "J'ai payé soixante euros pour le dîner.",
+   "phonemes": "ʒe pɛjˈe swasˈɑ̃t øʁˈo puʁ lə dinˈe."
+  },
+  {
+   "text": "Le marathon fait quarante-deux kilomètres.",
+   "phonemes": "lə maʁatˈɔ̃ fˈɛ kaʁˈɑ̃tdˈø kilomˈɛtʁ."
+  },
+  {
+   "text": "La construction de la cathédrale a duré des siècles.",
+   "phonemes": "la kɔ̃stʁyksjˈɔ̃ də la katedʁˈal a dyʁˈe de sjˈɛkl."
+  },
+  {
+   "text": "Il est né dans un petit village de Bretagne.",
+   "phonemes": "il ɛ nˈe dɑ̃z œ̃ pətˈi vilˈaʒ də bʁətˈaɲ."
+  },
+  {
+   "text": "Le train à grande vitesse est très rapide.",
+   "phonemes": "lə tʁˈɛ̃ a ɡʁˈɑ̃d vitˈɛs ɛ tʁɛ ʁapˈid."
+  },
+  {
+   "text": "Nous avons voyagé en bateau de Nice à Bastia.",
+   "phonemes": "nuz avˈɔ̃ vwajaʒˈe ɑ̃ batˈo də nˈis a bastjˈa."
+  },
+  {
+   "text": "Les jeunes utilisent beaucoup les réseaux sociaux.",
+   "phonemes": "le ʒˈønz ytilˈiz bokˌu le ʁezˈo sosjˈo."
+  },
+  {
+   "text": "Il voulait gagner, mais elle était plus rapide.",
+   "phonemes": "il vulˈɛ ɡanjˈe, mɛz ɛl etˈɛ ply ʁapˈid."
+  },
+  {
+   "text": "Les ingrédients sont la farine, le sucre, les œufs et le beurre.",
+   "phonemes": "lez ɛ̃ɡʁedjˈɑ̃ sˈɔ̃ la faʁˈin, lə sˈykʁ, lez ˈø e lə bˈœʁ."
+  },
+  {
+   "text": "Le gardien a fermé la porte principale.",
+   "phonemes": "lə ɡaʁdjˈɛ̃ a fɛʁmˈe la pˈɔʁt pʁɛ̃sipˈal."
+  },
+  {
+   "text": "La linguistique étudie le langage humain.",
+   "phonemes": "la lɛ̃ɡyistˈik etydˈi lə lɑ̃ɡˈaʒ ymˈɛ̃."
+  },
+  {
+   "text": "Aide-moi à porter ces valises, s'il te plaît.",
+   "phonemes": "ˈɛdmwˌa a pɔʁtˈe se valˈiz, sil tə plˈɛ."
+  },
+  {
+   "text": "Le tableau le plus célèbre du musée est de Monet.",
+   "phonemes": "lə tablˈo lə ply selˈɛbʁ dy myzˈe ɛ də monˈɛ."
+  },
+  {
+   "text": "Aujourd'hui on paie presque tout avec le téléphone.",
+   "phonemes": "oʒuʁdyˈi ɔ̃ pˈɛ pʁˌɛskə tu avˌɛk lə telefˈɔn."
+  },
+  {
+   "text": "Les fortes pluies ont provoqué des inondations.",
+   "phonemes": "le fˈɔʁt plyˈiz ˈɔ̃ pʁovokˈe dez inɔ̃dasjˈɔ̃."
+  },
+  {
+   "text": "Les fresques de l'église ont été restaurées.",
+   "phonemes": "le fʁˈɛsk də leɡlˈiz ˈɔ̃t etˈe ʁɛstoʁˈe."
+  },
+  {
+   "text": "J'espère que nous pourrons rester un peu plus longtemps.",
+   "phonemes": "ʒɛspˈɛʁ kə nu puʁˈɔ̃ ʁɛstˈe œ̃ pø ply lɔ̃tˈɑ̃."
+  },
+  {
+   "text": "Ferme la fenêtre, il y a beaucoup de vent.",
+   "phonemes": "fˈɛʁm la fənˈɛtʁ, il i a bokˌu də vˈɑ̃."
+  },
+  {
+   "text": "Le professeur explique la leçon avec patience.",
+   "phonemes": "lə pʁofɛsˈœʁ ɛksplˈik la ləsˈɔ̃ avˌɛk pasjˈɑ̃s."
+  },
+  {
+   "text": "J'ai oublié mon parapluie dans le bus.",
+   "phonemes": "ʒe ubliˈe mɔ̃ paʁaplyˈi dɑ̃ lə bˈys."
+  },
+  {
+   "text": "L'équipe a très bien joué hier soir.",
+   "phonemes": "lekˈip a tʁɛ bjˈɛ̃ ʒwˈe jˈɛʁ swˈaʁ."
+  },
+  {
+   "text": "Nous avons mangé du poisson avec du riz.",
+   "phonemes": "nuz avˈɔ̃ mɑ̃ʒˈe dy pwasˈɔ̃ avˌɛk dy ʁˈi."
+  },
+  {
+   "text": "Le journal d'aujourd'hui parle des élections.",
+   "phonemes": "lə ʒuʁnˈal dˈɔːʤədhjˌuːi pˈaʁl dez elɛksjˈɔ̃."
+  },
+  {
+   "text": "Cet été nous partons à la montagne.",
+   "phonemes": "sɛt etˈe nu paʁtˈɔ̃z a la mɔ̃tˈaɲ."
+  },
+  {
+   "text": "Mon oncle cultive des vignes en Bourgogne.",
+   "phonemes": "mɔ̃n ˈɔ̃kl kyltˈiv de vˈinjz ɑ̃ buʁɡˈɔɲ."
+  },
+  {
+   "text": "Faites fondre le beurre à feu doux.",
+   "phonemes": "fˈɛt fˈɔ̃dʁ lə bˈœʁ a fˈø dˈu."
+  }
+ ],
+ "numbers": [
+  {
+   "text": "J'ai 25 ans.",
+   "phonemes": "ʒe vɛ̃tsˈɛ̃k ˈɑ̃."
+  },
+  {
+   "text": "Nous avons acheté 3 kilos de pommes.",
+   "phonemes": "nuz avˈɔ̃z aʃtˈe tʁwˈa kilˈo də pˈɔm."
+  },
+  {
+   "text": "La route fait 120 kilomètres.",
+   "phonemes": "la ʁˈut fˈɛ sɑ̃ vˈɛ̃ kilomˈɛtʁ."
+  },
+  {
+   "text": "En 1985, ils se sont mariés.",
+   "phonemes": "ɑ̃ mil nœfsɑ̃ katʁəvɛ̃sˈɛ̃k, il sə sɔ̃ maʁjˈe."
+  },
+  {
+   "text": "La ville compte 2500 habitants.",
+   "phonemes": "la vˈil kˈɔ̃t dø mil sɛ̃ksˈɑ̃ abitˈɑ̃."
+  },
+  {
+   "text": "Il y a 1000 personnes sur la place.",
+   "phonemes": "il i a mˈil pɛʁsˈɔn syʁ la plˈas."
+  },
+  {
+   "text": "Le train part à 7 heures.",
+   "phonemes": "lə tʁˈɛ̃ pˈaʁ a sˈɛt ˈœʁ."
+  },
+  {
+   "text": "On se voit à 18h30.",
+   "phonemes": "ɔ̃ sə vwˈa a dizyˈit ˈaʃ tʁˈɑ̃t."
+  },
+  {
+   "text": "Le concert est le 24/12/2026.",
+   "phonemes": "lə kɔ̃sˈɛʁ ɛ lə vɛ̃tkˈatʁ dˈuz dø mil vɛ̃tsˈis."
+  },
+  {
+   "text": "Ça coûte 15 euros.",
+   "phonemes": "sa kˈut kˈɛ̃z øʁˈo."
+  },
+  {
+   "text": "Le billet coûte 3,50 €.",
+   "phonemes": "lə bijˈɛ kˈut tʁwˈa,sɛ̃kˈɑ̃t əʁˈo."
+  },
+  {
+   "text": "Le prix a augmenté de 20 %.",
+   "phonemes": "lə pʁˈi a oɡmɑ̃tˈe də vˈɛ̃ puʁsˈɑ̃."
+  },
+  {
+   "text": "M. Dupont est arrivé.",
+   "phonemes": "ˈɛm. dypˈɔ̃t ɛt aʁivˈe."
+  },
+  {
+   "text": "Mme Martin est dans son bureau.",
+   "phonemes": "madˈam maʁtˈɛ̃ ɛ dɑ̃ sɔ̃ byʁˈo."
+  },
+  {
+   "text": "Nous avons vu des chiens, des chats, etc.",
+   "phonemes": "nuz avˈɔ̃ vˈy de ʃjˈɛ̃, de ʃˈa, ɛtseteʁˈa."
+  },
+  {
+   "text": "Je suis né le 3 mai 1990.",
+   "phonemes": "ʒə syˌi nˈe lə tʁwˈa mˈɛ mil nœfsɑ̃ katʁəvɛ̃dˈis."
+  },
+  {
+   "text": "Le 1er janvier est férié.",
+   "phonemes": "lə pʁəmjˈe ʒɑ̃vjˈe ɛ feʁjˈe."
+  },
+  {
+   "text": "Il a gagné 1 000 000 euros.",
+   "phonemes": "il a ɡanjˈe œ̃ miljˈɔ̃ øʁˈo."
+  },
+  {
+   "text": "La température est de 37,5 degrés.",
+   "phonemes": "la tɑ̃peʁatˈyʁ ɛ də tʁɑ̃tsˈɛt,sˈɛ̃k dəɡʁˈe."
+  },
+  {
+   "text": "Le vol dure 2 heures et 45 minutes.",
+   "phonemes": "lə vˈɔl dˈyʁ dˈøz ˈœʁz e kaʁɑ̃tsˈɛ̃k minˈyt."
+  },
+  {
+   "text": "Il a 71 ans et elle en a 80.",
+   "phonemes": "il a swasɑ̃teˈɔ̃z ˈɑ̃z e ɛl ɑ̃n a katʁəvˈɛ̃."
+  },
+  {
+   "text": "Le score était de 97 à 91.",
+   "phonemes": "lə skˈɔʁ etˈɛ də katʁəvɛ̃disˈɛt a katʁəvɛ̃ˈɔ̃z."
+  }
+ ]
+}

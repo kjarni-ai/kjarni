@@ -35,18 +35,6 @@
   with no pad between them: `stt-2.6b-en` gives moshi's tokens, and "my
   fellow" is two words.
 
-- **Captions spoken in place: `kjarni speak --srt`** (#449). Reads an SRT
-  or WebVTT file and writes one track for `-o` with each caption spoken at
-  its start, fitted to its time (#448). A speaker named as `Speaker 2: …` in
-  SRT (as `kjarni transcribe --speakers` writes it) or `<v Anna>` in WebVTT
-  gets a voice of their own, the same each run, or the one `--voices
-  "Speaker 1=am_michael"` gives. A caption too long for its time runs into
-  the gap after it, and one too long even for that is reported. Sounds in
-  brackets such as `[music]` are not spoken. `--mix video.mp4` lays the
-  speech over the original audio, lowered by 12 dB while a caption is
-  spoken. In the library: `parse_captions`, `Speaker::speak_captions` and
-  `CaptionTrack::mix_over` / `mix_over_file`.
-
 - **Speech fitted to the time a caption has** (#448).
   `Speaker::speak_to_fit(text, seconds, options, FitOptions)` cuts the
   silence from either end and picks the speed, between 0.8 and 1.3 by
@@ -58,6 +46,18 @@
   `KokoroModel::raw_durations` and `durations_at`), so the search costs one
   predictor pass; the audio made at the chosen speed is the predicted length
   to a sample.
+
+- **Captions spoken in place: `kjarni speak --srt`** (#449). Reads an SRT or
+  WebVTT file and writes one track for `-o`, in the format its extension
+  names, with each caption spoken at its start, fitted to its time (#448). A
+  speaker named as `Speaker 2: …` in SRT (as `kjarni transcribe --speakers`
+  writes it) or `<v Anna>` in WebVTT gets a voice of their own, the same
+  each run, or the one `--voices "Speaker 1=am_michael"` gives. A caption
+  too long for its time runs into the gap after it, and one too long even
+  for that is reported. Sounds in brackets such as `[music]` are not spoken.
+  `--mix video.mp4` lays the speech over the original audio, lowered by 12
+  dB while a caption is spoken. In the library: `parse_captions`,
+  `Speaker::speak_captions` and `CaptionTrack::mix_over` / `mix_over_file`.
 
 ## 0.9.6
 

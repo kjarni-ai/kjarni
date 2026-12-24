@@ -8,12 +8,15 @@ use kjarni_models::models::kokoro::{KokoroModel, Noise, Voice};
 use kjarni_models::tts::g2p::byt5::Byt5Fallback;
 use kjarni_models::tts::g2p::overrides::{self, BadPronunciation, Reading};
 use kjarni_models::tts::g2p::spanish::SpanishG2p;
-use kjarni_models::tts::g2p::{EnglishG2p, Fallback, PhonemeToken, lexicon_file};
+use kjarni_models::tts::g2p::tagger::Tagger;
+use kjarni_models::tts::g2p::{
+    DEFAULT_TAGGER, EnglishG2p, Fallback, PhonemeToken, lexicon_file, tagger_file,
+};
 use kjarni_models::tts::timing::{TokenIds, token_spans};
 use kjarni_transformers::WgpuContext;
 use kjarni_transformers::models::{ModelArchitecture, ModelType};
 
-use crate::common::{KjarniDevice, KjarniError, ensure_model_downloaded};
+use crate::common::{DownloadPolicy, KjarniDevice, KjarniError, ensure_model_downloaded};
 
 use super::builder::SpeakerBuilder;
 use super::text::{Piece, crossfade, pieces, pieces_at};
@@ -52,6 +55,10 @@ pub struct Speaker {
     gpu: Option<GpuDecoder>,
     model_name: String,
     lexicon: Option<PathBuf>,
+    /// spaCy's English tagger beside the weights, which reads heteronyms
+    /// by part of speech as misaki does; without it a few rules stand in.
+    tagger: Option<PathBuf>,
+    tagger_loaded: OnceLock<Arc<Tagger>>,
     byt5: Option<PathBuf>,
     american: OnceLock<Arc<EnglishG2p>>,
     british: OnceLock<Arc<EnglishG2p>>,
@@ -61,6 +68,26 @@ pub struct Speaker {
     voice: String,
     speed: f32,
     seed: u64,
+}
+
+/// Fetches spaCy's English tagger beside the weights when they were
+/// downloaded before it was published with them. Without it a few rules
+/// stand in, so a failed download is only reported.
+pub(super) async fn fetch_tagger(dir: &std::path::Path, model_type: ModelType, quiet: bool) {
+    if tagger_file(dir).exists() {
+        return;
+    }
+    let base = model_type.info().paths.config_url;
+    let url = format!(
+        "{}{DEFAULT_TAGGER}",
+        base.strip_suffix("config.json").unwrap_or(base)
+    );
+    if let Err(e) =
+        kjarni_transformers::models::registry::download_file(dir, DEFAULT_TAGGER, &url, quiet).await
+        && !quiet
+    {
+        eprintln!("Could not download the English tagger ({e}); heteronyms are read by rules.");
+    }
 }
 
 /// A G2P error as [`SpeakerError::Pronunciation`] when a pronunciation
@@ -146,6 +173,9 @@ impl Speaker {
                 }
                 let dir =
                     ensure_model_downloaded(model_type, cache, b.download_policy, b.quiet).await?;
+                if b.download_policy != DownloadPolicy::Never {
+                    fetch_tagger(&dir, model_type, b.quiet).await;
+                }
                 (dir, model_type.cli_name().to_string())
             }
         };
@@ -177,11 +207,14 @@ impl Speaker {
             None
         };
         let lexicon = lexicon_file(&dir).ok().filter(|p| p.exists());
+        let tagger = Some(tagger_file(&dir)).filter(|p| p.exists());
         let speaker = Self {
             model,
             gpu,
             model_name,
             lexicon,
+            tagger,
+            tagger_loaded: OnceLock::new(),
             byt5,
             american: OnceLock::new(),
             british: OnceLock::new(),
@@ -307,6 +340,16 @@ impl Speaker {
             }) as Box<dyn Fallback>
         });
         let mut g2p = EnglishG2p::from_file(lexicon, british, fallback)?;
+        if let Some(path) = &self.tagger {
+            let tagger = match self.tagger_loaded.get() {
+                Some(t) => t.clone(),
+                None => {
+                    let t = Arc::new(Tagger::from_file(path)?);
+                    self.tagger_loaded.get_or_init(|| t).clone()
+                }
+            };
+            g2p.set_tagger(tagger);
+        }
         g2p.add_words(&self.words).map_err(pronunciation)?;
         let g2p = Arc::new(g2p);
         Ok(cell.get_or_init(|| g2p).clone())

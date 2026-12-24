@@ -1943,10 +1943,15 @@ pub async fn download_model_files(
 
 /// Kyutai's `config.json` names its other files, which sit beside it: the
 /// Mimi audio codec and the SentencePiece tokenizer; Kokoro's names its
-/// voices and its English dictionaries.
+/// voices, its English dictionaries and its English part-of-speech tagger.
 #[cfg(not(target_arch = "wasm32"))]
-const FILES_NAMED_BY_CONFIG: [&str; 4] =
-    ["mimi_name", "tokenizer_name", "voices_name", "lexicon_name"];
+const FILES_NAMED_BY_CONFIG: [&str; 5] = [
+    "mimi_name",
+    "tokenizer_name",
+    "voices_name",
+    "lexicon_name",
+    "tagger_name",
+];
 
 /// Fetches the files `config.json` names by [`FILES_NAMED_BY_CONFIG`] from beside
 /// `config_url`. Most configs name none.

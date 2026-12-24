@@ -42,7 +42,7 @@ fn kjq_weights(bytes: &[u8]) -> Result<ModelWeights> {
         unpacked.blocks.is_empty(),
         "this .kjq keeps tensors quantised in memory, which Kokoro cannot use"
     );
-    ModelWeights::from_safetensors_bytes(&unpacked.safetensors, &unpacked.config_json)
+    ModelWeights::from_safetensors_vec(unpacked.safetensors, &unpacked.config_json)
 }
 
 /// Where a voice is: a tensor of this name in a loaded set of weights, the
@@ -266,11 +266,27 @@ impl KokoroModel {
     /// `kokoro-82m.kjq`, which carries its own config (`config_json` is then
     /// ignored); and a voices file, one tensor per voice.
     pub fn from_bytes(config_json: &str, weights: &[u8], voices: &[u8]) -> Result<Self> {
-        let weights = if kjarni_transformers::weights::kjq::is_kjq(weights) {
-            kjq_weights(weights)?
+        if kjarni_transformers::weights::kjq::is_kjq(weights) {
+            Self::from_weights(kjq_weights(weights)?, voices)
         } else {
-            ModelWeights::from_safetensors_bytes(weights, config_json)?
+            Self::from_vec(config_json, weights.to_vec(), voices)
+        }
+    }
+
+    /// [`Self::from_bytes`], keeping `weights` while it loads rather than a
+    /// copy of them. The page then holds the file once at most, not twice.
+    pub fn from_vec(config_json: &str, weights: Vec<u8>, voices: &[u8]) -> Result<Self> {
+        let weights = if kjarni_transformers::weights::kjq::is_kjq(&weights) {
+            let w = kjq_weights(&weights)?;
+            drop(weights);
+            w
+        } else {
+            ModelWeights::from_safetensors_vec(weights, config_json)?
         };
+        Self::from_weights(weights, voices)
+    }
+
+    fn from_weights(weights: ModelWeights, voices: &[u8]) -> Result<Self> {
         let config = KokoroConfig::from_json(weights.config_json())?;
         let mut model = Self::load(&weights, config, BTreeMap::new())?;
         model.add_voices(voices)?;

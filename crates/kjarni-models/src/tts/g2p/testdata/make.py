@@ -1,6 +1,6 @@
 """Writes what misaki, the G2P Kokoro ships with, makes of 230 English
-sentences, and of 60 more held out from tuning the rules, in American and
-British English, for tests.rs.
+sentences, of 60 more held out from tuning the rules, and of 60 with
+heteronyms, in American and British English, for tests.rs.
 
     python make.py   # in this folder, with misaki[en] 0.9.4, spacy 3.8 and en_core_web_sm 3.8
 
@@ -337,9 +337,76 @@ class Recording:
         return self.inner(token)
 
 
+# Heteronyms, each read by its part of speech, in both of their senses:
+# how close the tagger brings the readings to misaki's.
+HETERONYMS = [
+    "I read the paper every morning.",
+    "I read the paper yesterday.",
+    "Please read the instructions.",
+    "She will lead the team.",
+    "The pipe was made of lead.",
+    "They live in a small town.",
+    "We watched the live broadcast.",
+    "Please close the door.",
+    "The station is close to the hotel.",
+    "Keep your friends close.",
+    "He plays bass in a band.",
+    "They caught a bass in the lake.",
+    "The bass line was too loud.",
+    "She tied a bow in her hair.",
+    "The actors bow at the end.",
+    "Farmers sow the seeds in spring.",
+    "The sow fed her piglets.",
+    "A tear rolled down her cheek.",
+    "Don't tear the page.",
+    "The wind was cold.",
+    "Wind the clock before bed.",
+    "The wound healed slowly.",
+    "She wound the rope around the post.",
+    "I object to that remark.",
+    "The object fell off the table.",
+    "He gave her a present.",
+    "They will present the results.",
+    "She broke the world record.",
+    "Please record the meeting.",
+    "Fresh produce is sold here.",
+    "The farms produce wheat.",
+    "You need a permit to park here.",
+    "They do not permit dogs inside.",
+    "The desert is hot and dry.",
+    "Soldiers who desert are punished.",
+    "Wait a minute.",
+    "The changes were minute.",
+    "They sat in the front row.",
+    "We row the boat across the lake.",
+    "What is the use of it?",
+    "We use this room for meetings.",
+    "I used to live there.",
+    "He used a hammer.",
+    "Take the refuse to the bin.",
+    "I refuse to go.",
+    "She is content with her life.",
+    "The content of the book is good.",
+    "They signed the contract.",
+    "Metal will contract in the cold.",
+    "His conduct was poor.",
+    "She will conduct the orchestra.",
+    "The project starts in May.",
+    "Project the image on the wall.",
+    "Keep the colours separate.",
+    "Separate the eggs.",
+    "The estimate was too low.",
+    "Estimate the cost first.",
+    "Polish the silver spoons.",
+    "He speaks Polish fluently.",
+    "Does the shop open early?",
+]
+
+
 def main():
     assert len(SENTENCES) == len(set(SENTENCES)) >= 200, len(SENTENCES)
     assert not set(SENTENCES) & set(HELD_OUT)
+    assert len(HETERONYMS) == len(set(HETERONYMS))
     g2ps = {}
     for dialect, british in (("us", False), ("gb", True)):
         fallback = Recording(british)
@@ -362,6 +429,7 @@ def main():
                      "en_core_web_sm": version("en_core_web_sm")},
         "sentences": out,
         "held_out": run(HELD_OUT),
+        "heteronyms": run(HETERONYMS),
     }
     with open("misaki.json", "w") as f:
         json.dump(doc, f, ensure_ascii=False, indent=1)

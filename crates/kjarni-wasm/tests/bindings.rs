@@ -652,6 +652,28 @@ fn speaker_phonemizes_from_a_lexicon_string() {
     assert_eq!(p, "ˌI nˈɛvəɹ sˈɛd ʃi stˈOl ðə mˈʌni.");
 }
 
+/// With spaCy's tagger loaded, a heteronym is read by its part of speech,
+/// as misaki reads it: "close" here is the adjective, not the verb.
+#[test]
+fn speaker_reads_heteronyms_once_the_tagger_is_loaded() {
+    let Some(mut speaker) = load_speaker() else {
+        return;
+    };
+    let Ok(tagger) = std::fs::read(kokoro_dir().unwrap().join("tagger_en.safetensors")) else {
+        return;
+    };
+    let text = "Keep your friends close.";
+    assert_eq!(
+        speaker.phonemize_core(text).unwrap(),
+        "kˈip jʊɹ fɹˈɛndz klˈOz."
+    );
+    speaker.load_tagger_core(&tagger).unwrap();
+    assert_eq!(
+        speaker.phonemize_core(text).unwrap(),
+        "kˈip jʊɹ fɹˈɛndz klˈOs."
+    );
+}
+
 /// byt5-g2p-tiny's three files from the cache, where `kjarni model
 /// download byt5-g2p-tiny` puts them.
 fn byt5_tiny() -> Option<(Vec<u8>, String, String)> {

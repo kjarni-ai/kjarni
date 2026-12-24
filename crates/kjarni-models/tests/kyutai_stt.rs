@@ -1,8 +1,10 @@
 //! Kyutai STT against references built from Kyutai's `moshi` 0.2.13, f32 on
 //! the CPU, greedy:
 //!
-//! - Kyutai's `stt-1b-en_fr`, which reads Mimi's codes, run through moshi's
-//!   `LMGen` on the Kennedy clip in `crates/kjarni/tests/fixtures`.
+//! - Kyutai's `stt-1b-en_fr` and `stt-2.6b-en`, which read Mimi's codes, run
+//!   through moshi's `LMGen` on the Kennedy clip in
+//!   `crates/kjarni/tests/fixtures`, as the 24 kHz samples Kjarni's loader
+//!   gives for it.
 //! - Miðeind's `kyutai-stt-1b-is-en`, which reads Mimi's continuous latent
 //!   (`_encode_to_unquantized_latent`) through the input Miðeind's server
 //!   defines, on the sample recording in Miðeind's repo. It is not in the
@@ -105,6 +107,98 @@ async fn en_fr_first_step_matches_the_reference() {
             );
         }
     }
+}
+
+// ── Kyutai's stt-2.6b-en ─────────────────────────────────────────────────
+
+async fn en_2_6b(options: KyutaiOptions) -> KyutaiStt {
+    KyutaiStt::from_registry(ModelType::KyutaiStt2_6bEn, None, &options, true)
+        .await
+        .expect("load kyutai-stt-2.6b-en")
+}
+
+/// moshi's words, each starting at its first token's step less the 31 steps
+/// of delay and the second of silence before the audio. "fellow" follows a
+/// lone `▁` token, with no pad between it and "my".
+const KENNEDY_2_6B: [(&str, f64); 22] = [
+    ("and", 0.28),
+    ("so,", 0.52),
+    ("my", 1.16),
+    ("fellow", 1.24),
+    ("americans", 1.64),
+    ("ask", 3.4),
+    ("not", 3.8),
+    ("what", 4.44),
+    ("your", 5.56),
+    ("country", 5.88),
+    ("can", 6.36),
+    ("do", 6.6),
+    ("for", 6.84),
+    ("you", 7.16),
+    ("ask", 8.12),
+    ("what", 8.52),
+    ("you", 8.76),
+    ("can", 9.08),
+    ("do", 9.32),
+    ("for", 9.56),
+    ("your", 9.8),
+    ("country.", 9.96),
+];
+
+fn assert_kennedy_2_6b(words: &[KyutaiWord]) {
+    let got: Vec<&str> = words.iter().map(|w| w.text.as_str()).collect();
+    let want: Vec<&str> = KENNEDY_2_6B.iter().map(|w| w.0).collect();
+    assert_eq!(got, want);
+    for (w, (_, start)) in words.iter().zip(KENNEDY_2_6B) {
+        assert!((w.start - start).abs() < 1e-9, "{words:?}");
+    }
+}
+
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-2.6b-en (5.6 GB)"]
+async fn en_2_6b_transcribes_the_reference_words_and_times() {
+    let mut stt = en_2_6b(KyutaiOptions::default()).await;
+    assert_eq!(stt.languages(), ["en"]);
+    assert!((stt.delay_secs() - 2.48).abs() < 1e-9);
+    assert_kennedy_2_6b(&stt.transcribe(&kennedy()).unwrap());
+}
+
+#[tokio::test]
+#[ignore = "downloads kyutai-stt-2.6b-en (5.6 GB) and needs a GPU"]
+async fn en_2_6b_first_step_and_words_match_the_reference_on_the_gpu() {
+    en_2_6b(KyutaiOptions::default()).await; // downloads
+    let folder = ModelType::KyutaiStt2_6bEn.cache_dir(&get_default_cache_dir());
+    let files = KyutaiFiles::find(&folder).unwrap();
+    let weights = ModelWeights::new(&files.lm).unwrap();
+    let gpu = WgpuContext::new().await.expect("a GPU");
+    for device in [None, Some(&gpu)] {
+        let lm = KyutaiLm::load(&weights, files.model.clone(), None, device, 1).unwrap();
+        let mut stream = lm.stream().unwrap();
+        let logits = lm
+            .step(&mut stream, lm.text_start_token(), AudioFrame::Start)
+            .unwrap();
+        let want = [
+            -2.274_231,
+            -10.547_913,
+            -10.548_489,
+            10.178_083,
+            -10.547_409,
+        ];
+        for (i, w) in want.iter().enumerate() {
+            assert!(
+                (logits[i] - w).abs() < 2e-2,
+                "gpu {}: logit {i} is {} not {w}",
+                device.is_some(),
+                logits[i]
+            );
+        }
+    }
+    drop(weights);
+    let options = KyutaiOptions {
+        gpu: Some(gpu),
+        ..KyutaiOptions::default()
+    };
+    assert_kennedy_2_6b(&en_2_6b(options).await.transcribe(&kennedy()).unwrap());
 }
 
 /// moshi's codes for the clip's second frame, and its semantic codebook for

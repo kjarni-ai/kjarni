@@ -39,6 +39,7 @@ struct Shared {
     lead_in_secs: f64,
     tail_secs: f64,
     frame_lag: usize,
+    time_lag: usize,
     languages: Vec<String>,
 }
 
@@ -50,6 +51,8 @@ pub struct KyutaiStream {
     step: usize,
     text_token: u32,
     previous_latent: Option<Vec<f32>>,
+    /// The codes of the frame before, which the next step reads.
+    previous_codes: Option<Vec<u32>>,
     word: Vec<u32>,
     last_stop: f64,
     /// Seconds of silence fed before the caller's audio.
@@ -129,6 +132,7 @@ impl KyutaiModel {
                 lead_in_secs: files.lead_in_secs,
                 tail_secs: files.tail_secs,
                 frame_lag: files.frame_lag,
+                time_lag: files.time_lag,
                 languages: files.languages,
             }),
         })
@@ -172,6 +176,7 @@ impl KyutaiModel {
             step: 0,
             text_token: s.lm.text_start_token(),
             previous_latent: None,
+            previous_codes: None,
             word: Vec::new(),
             last_stop: 0.0,
             lead_in: 0.0,
@@ -240,9 +245,8 @@ impl KyutaiModel {
         #[allow(clippy::needless_range_loop)]
         for f in 0..frames {
             // The streams with a frame at `f`, and what each step reads: step 0
-            // the start frame; after it, step k reads frame k - frame_lag, the
-            // latent before it for the continuous input, its own frame's codes
-            // for Kyutai's.
+            // the start frame; after it, step k reads frame k - frame_lag, as
+            // codes or as the continuous latent.
             let mut active = Vec::new();
             let mut inputs = Vec::new();
             for (i, (stream, _)) in items.iter_mut().enumerate() {
@@ -252,6 +256,8 @@ impl KyutaiModel {
                 let latent = latents[i].row(f);
                 let input = if stream.step == 0 {
                     FrameInput::Start
+                } else if s.quantizer.is_some() && s.frame_lag == 1 {
+                    FrameInput::Codes(stream.previous_codes.take().unwrap_or_default())
                 } else if s.quantizer.is_some() {
                     FrameInput::Codes(std::mem::take(&mut codes[i][f]))
                 } else if s.frame_lag == 1 {
@@ -260,6 +266,9 @@ impl KyutaiModel {
                     FrameInput::Latent(latent.to_vec())
                 };
                 stream.previous_latent = Some(latent.to_vec());
+                if s.quantizer.is_some() && s.frame_lag == 1 {
+                    stream.previous_codes = Some(std::mem::take(&mut codes[i][f]));
+                }
                 active.push(i);
                 inputs.push(input);
             }
@@ -295,7 +304,7 @@ impl KyutaiModel {
 
     /// Takes one step's token into `stream`, returning the word it ends.
     fn advance(&self, stream: &mut KyutaiStream, token: u32) -> Option<KyutaiWord> {
-        let delay = self.inner.delay;
+        let (delay, lag) = (self.inner.delay, self.inner.time_lag);
         stream.text_token = token;
         stream.step += 1;
         if stream.step < delay {
@@ -303,12 +312,20 @@ impl KyutaiModel {
         }
         let word = if token == PAD || token == WORD_END {
             self.take_word(stream)
+        } else if self.starts_word(token) && !stream.word.is_empty() {
+            // A piece starting with `▁` begins a word even with no pad before
+            // it; the new word starts at this token's frame.
+            let word = self.take_word(stream);
+            stream.last_stop = token_secs(stream.step - 1, delay + lag);
+            stream.word.push(token);
+            word
         } else {
             stream.word.push(token);
             None
         };
         if token == PAD {
-            stream.last_stop = (stream.step - delay) as f64 / FRAME_RATE;
+            // The next word starts no earlier than the next step's token.
+            stream.last_stop = token_secs(stream.step, delay + lag);
         }
         word
     }
@@ -336,10 +353,20 @@ impl KyutaiModel {
             return None;
         }
         let tokens = std::mem::take(&mut stream.word);
-        Some(KyutaiWord {
-            text: self.decode(&tokens),
+        let text = self.decode(&tokens);
+        // A lone `▁` before a pad is no word.
+        (!text.is_empty()).then(|| KyutaiWord {
+            text,
             start: (stream.last_stop - stream.lead_in).max(0.0),
         })
+    }
+
+    /// Whether `token`'s piece begins with SentencePiece's word marker `▁`.
+    fn starts_word(&self, token: u32) -> bool {
+        self.inner
+            .pieces
+            .get(token as usize)
+            .is_some_and(|p| p.starts_with('\u{2581}'))
     }
 
     /// SentencePiece decoding: pieces joined, `▁` as a space, `<0xNN>` as
@@ -364,6 +391,12 @@ impl KyutaiModel {
         }
         String::from_utf8_lossy(&bytes).trim().to_string()
     }
+}
+
+/// The time, in the audio, of the token step `step` gives: `delay` frames
+/// before the step, where `delay` includes the model's time lag.
+fn token_secs(step: usize, delay: usize) -> f64 {
+    step.saturating_sub(delay) as f64 / FRAME_RATE
 }
 
 /// A model with one stream of its own: the simple way to transcribe one

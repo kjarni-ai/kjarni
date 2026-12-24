@@ -746,7 +746,8 @@ pub enum Commands {
     /// Transcribe the microphone, or what the computer plays, live, word by
     /// word, until Ctrl-C
     Listen {
-        /// Speech model. Kyutai's words come final, half a second behind;
+        /// Speech model. Kyutai's words come final, half a second behind
+        /// with the 1B and two and a half with kyutai-stt-2.6b-en;
         /// Whisper's and Qwen3-ASR's come grey first and settle a few
         /// seconds behind.
         #[arg(short, long, default_value = "kyutai-stt-1b-en-fr")]

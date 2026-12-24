@@ -59,6 +59,9 @@ pub struct KyutaiFiles {
     pub tail_secs: f64,
     /// Step `k` reads the audio of frame `k - frame_lag`.
     pub frame_lag: usize,
+    /// A token's time is counted from the frame `time_lag` steps before the
+    /// step that gave it, as the model's reference counts it.
+    pub time_lag: usize,
     /// Codes of the languages the model hears, when the model says.
     pub languages: Vec<String>,
     pub model: KyutaiConfig,
@@ -162,6 +165,7 @@ impl KyutaiFiles {
             lead_in_secs: 1.0,
             tail_secs: asr.asr_delay_in_tokens as f64 / FRAME_RATE,
             frame_lag: usize::from(continuous),
+            time_lag: 0,
             languages: Vec::new(),
             model: asr.model,
         })
@@ -191,7 +195,11 @@ impl KyutaiFiles {
             delay: (delay_secs * FRAME_RATE).round() as usize,
             lead_in_secs: c.stt_config.audio_silence_prefix_seconds,
             tail_secs: delay_secs + HUB_TAIL_EXTRA_SECS,
-            frame_lag: 0,
+            // moshi steps the first frame twice, the first time as the start
+            // frame, so each step reads the frame before it, and times a token
+            // by that frame.
+            frame_lag: 1,
+            time_lag: 1,
             model: KyutaiConfig {
                 text_in_vocab_size: c.text_card + 1,
                 text_out_vocab_size: c.text_card,
@@ -245,7 +253,7 @@ mod tests {
             f.tokenizer,
             Path::new("/m/tokenizer_en_fr_audio_8000.model")
         );
-        assert_eq!((f.delay, f.frame_lag), (6, 0));
+        assert_eq!((f.delay, f.frame_lag, f.time_lag), (6, 1, 1));
         assert_eq!((f.lead_in_secs, f.tail_secs), (0.0, 1.5));
         assert_eq!(f.languages, ["en", "fr"]);
         let m = &f.model;

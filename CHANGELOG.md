@@ -22,6 +22,19 @@
   and downloads with the aligner; `Qwen3ForcedAligner::times` says whether
   an aligner times a language.
 
+- **Kyutai STT 2.6B** (#372). `kyutai-stt-2.6b-en`, Kyutai's `stt-2.6b-en`,
+  is the larger of Kyutai's two models, English only. It
+  writes each word two and a half seconds after it is spoken, with the time
+  it started, in `kjarni transcribe -m kyutai-stt-2.6b-en`,
+  `kjarni listen -m kyutai-stt-2.6b-en`, `/v1/audio/live` in `kjarni serve`,
+  `Transcriber::live` and the bindings, on the CPU or the GPU. The 5.6 GB of
+  files come from `kjarni-ai/stt-2.6b-en`, Kyutai's files unchanged. Its words
+  and their times are moshi's on the Kennedy clip.
+- Kyutai models that read Mimi's codes read each frame one step after it, as
+  moshi does, and a piece that starts a word ends the word before it even
+  with no pad between them: `stt-2.6b-en` gives moshi's tokens, and "my
+  fellow" is two words.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

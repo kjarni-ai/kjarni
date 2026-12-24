@@ -38,6 +38,7 @@
     <label>Language <input id="language" type="text" placeholder="auto"></label>
     <label><input id="translate" type="checkbox"> Translate to English</label>
     <label><input id="timestamps" type="checkbox" checked> Timestamps</label>
+    <label><input id="gpu" type="checkbox"> On the GPU (WebGPU)</label>
   </p>
   <div id="status" class="status">No model loaded.</div>
   <pre id="out"></pre>
@@ -60,14 +61,18 @@ const stamp = (s) => {
 };
 
 worker.onmessage = ({ data }) => {
-  if (data.type === "loaded") say(`Model loaded in ${(data.ms / 1000).toFixed(1)} s. Drop audio.`);
+  if (data.type === "loaded") {
+    const where = data.onGpu ? "on the GPU" : "on the CPU";
+    const why = data.fallback ? ` (no GPU: ${data.fallback})` : "";
+    say(`Model loaded ${where} in ${(data.ms / 1000).toFixed(1)} s${why}. Drop audio.`);
+  }
   if (data.type === "progress") say(`${data.stage} ${data.done + 1} of ${data.total} (30-second windows)…`);
   if (data.type === "error") say(data.message, true);
   if (data.type === "done") {
     const { result, seconds, ms } = data;
     const rtf = seconds / (ms / 1000);
     say(`${seconds.toFixed(1)} s of audio in ${(ms / 1000).toFixed(1)} s ` +
-        `(${rtf.toFixed(1)}x real time), language ${result.language}.`);
+        `(${rtf.toFixed(1)}x real time, ${data.onGpu ? "GPU" : "CPU"}), language ${result.language}.`);
     $("out").textContent = $("timestamps").checked
       ? result.segments.map((s) => `[${stamp(s.start)} → ${stamp(s.end)}] ${s.text}`).join("\n")
       : result.text;
@@ -79,7 +84,7 @@ async function handle(file) {
   const bytes = await file.arrayBuffer();
   if (ext === "kjq") {
     say(`Loading ${file.name}…`);
-    worker.postMessage({ type: "load", bytes }, [bytes]);
+    worker.postMessage({ type: "load", bytes, gpu: $("gpu").checked }, [bytes]);
     return;
   }
   const options = {

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.7
+
+- **Heteronyms read by part of speech** (#451). English text is tagged by
+  spaCy's small English tagger (`en_core_web_sm` 3.8, MIT), the one misaki
+  reads heteronyms by, ported to Rust as
+  `kjarni_models::tts::g2p::tagger::Tagger`: "keep your friends close",
+  "a red bow", "the bass guitar" and the like now come out as misaki says
+  them. It gives spaCy's tag to every one of 2,586 tokens in the test
+  sentences. With it Kjarni's phonemes are misaki's on 98.6% of the tuned
+  sentences in American English and 99% in British (98.1% and 98.6%
+  before), on all 58 held out (94.8% before) and on all 60 of a new set of
+  heteronym sentences (95% before). The tagger is a 6.5 MB file,
+  `tagger_en.safetensors`, beside Kokoro's weights in `kjarni-ai/Kokoro-82M`.
+  It is downloaded with the model, and for a model downloaded before it,
+  the next time a `Speaker` is built; without it the rules that stood in
+  for it are used. `WasmSpeaker.load_tagger` loads it in the browser.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

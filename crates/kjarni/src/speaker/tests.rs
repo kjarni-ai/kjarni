@@ -130,6 +130,36 @@ async fn bad_voices_speeds_and_text_are_errors() {
     assert!(matches!(err, SpeakerError::UnknownVoice { .. }), "{err}");
 }
 
+/// A Kokoro folder downloaded before the tagger was published beside it
+/// gets the tagger the next time a Speaker is built.
+#[tokio::test]
+#[ignore = "downloads the English tagger (6.5 MB)"]
+async fn the_tagger_is_fetched_for_an_older_download() {
+    let dir = tempfile::tempdir().unwrap();
+    super::model::fetch_tagger(
+        dir.path(),
+        kjarni_transformers::models::ModelType::Kokoro82M,
+        true,
+    )
+    .await;
+    let path = kjarni_models::tts::g2p::tagger_file(dir.path());
+    assert!(
+        path.ends_with("tagger_en.safetensors"),
+        "{}",
+        path.display()
+    );
+    let tagger = kjarni_models::tts::g2p::tagger::Tagger::from_file(&path).unwrap();
+    assert_eq!(
+        tagger.tag(&[
+            ("Close", true),
+            ("the", true),
+            ("door", false),
+            (".", false)
+        ]),
+        ["VB", "DT", "NN", "."]
+    );
+}
+
 mod kokoro_82m {
     use super::*;
 
@@ -145,6 +175,35 @@ mod kokoro_82m {
             .build()
             .await
             .unwrap()
+    }
+
+    /// With spaCy's tagger beside the weights, a heteronym is read by its
+    /// part of speech, as misaki reads it: "close" here is the adjective.
+    #[tokio::test]
+    async fn heteronyms_are_read_by_part_of_speech() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let dir = kjarni_transformers::models::ModelType::Kokoro82M
+            .cache_dir(&kjarni_transformers::models::registry::get_default_cache_dir());
+        if !kjarni_models::tts::g2p::tagger_file(&dir).exists() {
+            eprintln!("skipping: the English tagger is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        assert_eq!(
+            speaker
+                .phonemes("Keep your friends close.", Some("af_heart"))
+                .unwrap(),
+            "kˈip jʊɹ fɹˈɛndz klˈOs."
+        );
+        assert_eq!(
+            speaker
+                .phonemes("Please close the door.", Some("bf_emma"))
+                .unwrap(),
+            "plˈiːz klˈQz ðə dˈɔː."
+        );
     }
 
     /// Kokoro is not in misaki's dictionaries; tomato is, as `təmˈATO`.

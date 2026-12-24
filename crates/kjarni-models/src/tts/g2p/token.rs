@@ -1,6 +1,6 @@
-//! Text to tokens with parts of speech, standing in for the spaCy model
-//! misaki reads them from, and misaki's split of a token into the pieces
-//! its dictionaries know.
+//! Text to tokens with parts of speech, from a few rules that stand in for
+//! spaCy's tagger when [`super::tagger::Tagger`] is not loaded, and misaki's
+//! split of a token into the pieces its dictionaries know.
 
 use super::lexicon::{is_alpha, is_upper, lower};
 

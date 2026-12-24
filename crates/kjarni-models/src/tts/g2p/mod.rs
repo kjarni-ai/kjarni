@@ -1,8 +1,9 @@
 //! English text to the phonemes Kokoro reads: misaki's G2P, which Kokoro
 //! was trained with, in Rust.
 //!
-//! Text is split into tokens and tagged (by a few rules, where misaki uses
-//! spaCy's tagger); each word is looked up in misaki's gold dictionary, then
+//! Text is split into tokens and tagged with parts of speech, by spaCy's
+//! tagger as misaki tags them ([`tagger::Tagger`]) or, without it, by a few
+//! rules; each word is looked up in misaki's gold dictionary, then
 //! its silver one, with misaki's rules for capitals, stress, possessives and
 //! the `-s`, `-ed` and `-ing` suffixes; numbers, currency and symbols are
 //! read aloud. A word no dictionary has goes to a [`Fallback`], where misaki
@@ -14,6 +15,7 @@ pub mod normalize;
 pub mod numbers;
 pub mod overrides;
 pub mod spanish;
+pub mod tagger;
 pub mod token;
 
 #[cfg(test)]
@@ -338,6 +340,7 @@ fn resolve(tokens: &mut [Token]) {
 pub struct EnglishG2p {
     lexicon: Lexicon,
     fallback: Option<Box<dyn Fallback>>,
+    tagger: Option<std::sync::Arc<tagger::Tagger>>,
 }
 
 impl EnglishG2p {
@@ -350,6 +353,7 @@ impl EnglishG2p {
         Self {
             lexicon: Lexicon::new(dictionaries, british),
             fallback,
+            tagger: None,
         }
     }
 
@@ -377,6 +381,13 @@ impl EnglishG2p {
             british,
             fallback,
         ))
+    }
+
+    /// Parts of speech from spaCy's tagger, as misaki has them, in place of
+    /// the few rules that stand in for it: heteronyms such as "close",
+    /// "lead" and "bass" are then read as misaki reads them.
+    pub fn set_tagger(&mut self, tagger: std::sync::Arc<tagger::Tagger>) {
+        self.tagger = Some(tagger);
     }
 
     pub fn british(&self) -> bool {
@@ -450,6 +461,9 @@ impl EnglishG2p {
         text.push_str(&normalized(&marked.rest));
         let breaks: Vec<usize> = links.iter().flat_map(|(r, _)| [r.start, r.end]).collect();
         let (mut tokens, spans) = tokenize_at(&text, &known, &breaks);
+        if let Some(tagger) = &self.tagger {
+            tagger.tag_tokens(&mut tokens);
+        }
         for (range, feature) in &links {
             let covered = spans
                 .iter()
@@ -513,7 +527,11 @@ impl EnglishG2p {
             _ => {
                 let plain = marked.as_ref().map_or(text, |m| m.rest.as_str());
                 let text = normalize::normalize(plain, lexicon.british(), &known);
-                tokenize_at(&text, &known, &[]).0
+                let mut tokens = tokenize_at(&text, &known, &[]).0;
+                if let Some(tagger) = &self.tagger {
+                    tagger.tag_tokens(&mut tokens);
+                }
+                tokens
             }
         };
         let mut words = retokenize(tokens);
@@ -635,3 +653,16 @@ pub fn lexicon_file(model_dir: &Path) -> Result<std::path::PathBuf> {
 }
 
 pub const DEFAULT_LEXICON: &str = "lexicon_en.json";
+
+/// Where spaCy's English tagger is beside Kokoro's weights: the file
+/// `tagger_name` in config.json names, or `tagger_en.safetensors`.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn tagger_file(model_dir: &Path) -> std::path::PathBuf {
+    let name = std::fs::read_to_string(model_dir.join("config.json"))
+        .ok()
+        .and_then(|c| serde_json::from_str::<serde_json::Value>(&c).ok())
+        .and_then(|c| c.get("tagger_name")?.as_str().map(str::to_string));
+    model_dir.join(name.as_deref().unwrap_or(DEFAULT_TAGGER))
+}
+
+pub const DEFAULT_TAGGER: &str = "tagger_en.safetensors";

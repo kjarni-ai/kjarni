@@ -1053,6 +1053,8 @@ impl WasmOnsetStream {
 pub struct WasmSpeaker {
     model: kjarni_models::models::kokoro::KokoroModel,
     g2p: Option<kjarni_models::tts::g2p::EnglishG2p>,
+    /// spaCy's English tagger, once [`WasmSpeaker::load_tagger`] has it.
+    tagger: Option<std::sync::Arc<kjarni_models::tts::g2p::tagger::Tagger>>,
     /// byt5-g2p for the words the dictionaries lack, once
     /// [`WasmSpeaker::load_fallback`] has it.
     fallback: Option<kjarni_models::tts::g2p::byt5::Byt5Fallback>,
@@ -1192,6 +1194,16 @@ impl WasmSpeaker {
     #[wasm_bindgen]
     pub fn load_lexicon(&mut self, lexicon_json: &str, british: bool) -> Result<(), JsValue> {
         self.load_lexicon_core(lexicon_json, british)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Loads spaCy's English part-of-speech tagger (`tagger_en.safetensors`,
+    /// beside the dictionaries in `kjarni-ai/Kokoro-82M`), so heteronyms
+    /// such as "close", "lead" and "bass" are read by part of speech as
+    /// misaki reads them. Before or after [`Self::load_lexicon`].
+    #[wasm_bindgen]
+    pub fn load_tagger(&mut self, bytes: &[u8]) -> Result<(), JsValue> {
+        self.load_tagger_core(bytes)
             .map_err(|e| JsValue::from_str(&e.to_string()))
     }
 
@@ -1346,6 +1358,7 @@ impl WasmSpeaker {
         Ok(WasmSpeaker {
             model,
             g2p: None,
+            tagger: None,
             fallback: None,
             #[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
             gpu: Default::default(),
@@ -1356,13 +1369,23 @@ impl WasmSpeaker {
         self.model.add_voices(voices)
     }
 
+    pub fn load_tagger_core(&mut self, bytes: &[u8]) -> anyhow::Result<()> {
+        let tagger =
+            std::sync::Arc::new(kjarni_models::tts::g2p::tagger::Tagger::from_bytes(bytes)?);
+        if let Some(g2p) = &mut self.g2p {
+            g2p.set_tagger(tagger.clone());
+        }
+        self.tagger = Some(tagger);
+        Ok(())
+    }
+
     pub fn load_lexicon_core(&mut self, lexicon_json: &str, british: bool) -> anyhow::Result<()> {
         let t0 = now_ms();
-        self.g2p = Some(kjarni_models::tts::g2p::EnglishG2p::from_json(
-            lexicon_json,
-            british,
-            None,
-        )?);
+        let mut g2p = kjarni_models::tts::g2p::EnglishG2p::from_json(lexicon_json, british, None)?;
+        if let Some(tagger) = &self.tagger {
+            g2p.set_tagger(tagger.clone());
+        }
+        self.g2p = Some(g2p);
         if let Some(fallback) = &mut self.fallback {
             fallback.set_british(british);
         }

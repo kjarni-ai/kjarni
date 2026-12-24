@@ -1,6 +1,6 @@
 //! Against misaki itself on 230 sentences in `testdata/misaki.json`, which
-//! `testdata/make.py` writes, and 60 more the tagging rules were not tuned
-//! on.
+//! `testdata/make.py` writes, 60 more the tagging rules were not tuned on,
+//! and 60 with heteronyms.
 
 use std::path::PathBuf;
 
@@ -10,12 +10,14 @@ use serde::Deserialize;
 
 use super::byt5::Byt5Fallback;
 use super::overrides::Reading;
-use super::{EnglishG2p, Fallback, lexicon_file};
+use super::tagger::Tagger;
+use super::{EnglishG2p, Fallback, lexicon_file, tagger_file};
 
 #[derive(Deserialize)]
 struct Reference {
     sentences: Vec<Sentence>,
     held_out: Vec<Sentence>,
+    heteronyms: Vec<Sentence>,
 }
 
 #[derive(Deserialize)]
@@ -92,11 +94,42 @@ fn sentences_match_misaki_without_a_fallback() {
     let r = reference();
     for british in [false, true] {
         let g2p = EnglishG2p::from_file(&path, british, None).unwrap();
+        compare(&g2p, british, &r.heteronyms, "heteronyms");
         let (_, known) = compare(&g2p, british, &r.sentences, "tuned on");
         assert!(known > 0.95, "{:.1}% of sentences match", known * 100.0);
         let (_, known) = compare(&g2p, british, &r.held_out, "held out");
         assert!(
             known > 0.8,
+            "{:.1}% of held-out sentences match",
+            known * 100.0
+        );
+    }
+}
+
+/// With spaCy's tagger for the parts of speech, as misaki has them.
+#[test]
+fn sentences_match_misaki_with_the_tagger() {
+    let Some(path) = dictionaries() else { return };
+    let dir = ModelType::Kokoro82M.cache_dir(&get_default_cache_dir());
+    let Some(tagger) = Some(tagger_file(&dir)).filter(|p| p.exists()) else {
+        eprintln!("skipping: the English tagger is not in {}", dir.display());
+        return;
+    };
+    let r = reference();
+    for british in [false, true] {
+        let mut g2p = EnglishG2p::from_file(&path, british, None).unwrap();
+        g2p.set_tagger(std::sync::Arc::new(Tagger::from_file(&tagger).unwrap()));
+        let (same, _) = compare(&g2p, british, &r.heteronyms, "heteronyms");
+        assert!(
+            same > 0.98,
+            "{:.1}% of heteronym sentences match",
+            same * 100.0
+        );
+        let (_, known) = compare(&g2p, british, &r.sentences, "tuned on");
+        assert!(known > 0.98, "{:.1}% of sentences match", known * 100.0);
+        let (_, known) = compare(&g2p, british, &r.held_out, "held out");
+        assert!(
+            known > 0.98,
             "{:.1}% of held-out sentences match",
             known * 100.0
         );

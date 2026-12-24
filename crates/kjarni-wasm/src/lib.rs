@@ -835,6 +835,245 @@ impl WasmTranscriber {
     }
 }
 
+// ─── WasmClip ────────────────────────────────────────────────────
+
+/// CLIP: photos and descriptions as vectors in one space, for searching
+/// photos by what is in them. The cosine of an image's vector and a text's is
+/// how well the text describes the image; both come L2-normalized, so it is
+/// their dot product.
+#[wasm_bindgen]
+pub struct WasmClip {
+    clip: ClipTowers,
+}
+
+/// Both CLIP towers and the tokenizer the text tower reads.
+struct ClipTowers {
+    vision: kjarni_models::models::clip::ClipVisionModel,
+    text: kjarni_models::models::clip::ClipTextModel,
+    tokenizer: kjarni_models::models::clip::ClipTokenizer,
+}
+
+impl ClipTowers {
+    fn load(
+        config_json: &str,
+        preprocessor_json: &str,
+        safetensors: &[u8],
+        tokenizer_json: &str,
+        context: Option<std::sync::Arc<kjarni_transformers::WgpuContext>>,
+    ) -> anyhow::Result<Self> {
+        use anyhow::Context;
+        use kjarni_models::models::clip::{
+            ClipConfig, ClipTextModel, ClipTokenizer, ClipVisionModel, PreprocessorConfig,
+        };
+        let config = ClipConfig::from_json(config_json).context("reading config.json")?;
+        let preprocessor = PreprocessorConfig::from_json(preprocessor_json)
+            .context("reading preprocessor_config.json")?;
+        let weights = kjarni_transformers::weights::ModelWeights::from_safetensors_bytes(
+            safetensors,
+            config_json,
+        )?;
+        let text = ClipTextModel::from_weights(&config, &weights)?;
+        let vision = match context {
+            #[cfg(feature = "wasm-gpu")]
+            Some(context) => {
+                ClipVisionModel::from_weights_on_gpu(config, preprocessor, &weights, context)?
+            }
+            _ => ClipVisionModel::from_weights(config, preprocessor, &weights)?,
+        };
+        let tokenizer = ClipTokenizer::from_json_str(tokenizer_json)?;
+        Ok(ClipTowers {
+            vision,
+            text,
+            tokenizer,
+        })
+    }
+
+    /// RGB or RGBA pixels, row by row, alpha dropped as PIL's `convert("RGB")`
+    /// drops it, to the image's vector.
+    async fn embed_image(
+        &self,
+        pixels: &[u8],
+        width: usize,
+        height: usize,
+    ) -> anyhow::Result<Vec<f32>> {
+        let area = width * height;
+        let rgb: std::borrow::Cow<[u8]> = if pixels.len() == area * 4 {
+            pixels
+                .chunks_exact(4)
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect::<Vec<u8>>()
+                .into()
+        } else if pixels.len() == area * 3 {
+            pixels.into()
+        } else {
+            anyhow::bail!(
+                "{} bytes are neither RGB nor RGBA for a {width}x{height} image",
+                pixels.len()
+            )
+        };
+        Ok(self
+            .vision
+            .embed_rgb8_async(&rgb, width, height)
+            .await?
+            .to_vec())
+    }
+
+    /// A description to its vector, pooled at the end-of-text token as CLIP is.
+    fn embed_text(&self, text: &str) -> anyhow::Result<Vec<f32>> {
+        let ids = self.tokenizer.encode(text);
+        Ok(self.text.embed_ids(&ids, ids.len() - 1)?.to_vec())
+    }
+}
+
+#[wasm_bindgen]
+impl WasmClip {
+    /// Load from the model's `config.json`, `preprocessor_config.json`,
+    /// `model.safetensors` and `tokenizer.json`.
+    #[wasm_bindgen]
+    pub fn load(
+        config_json: &str,
+        preprocessor_json: &str,
+        safetensors: &[u8],
+        tokenizer_json: &str,
+    ) -> Result<WasmClip, JsValue> {
+        Self::load_core(config_json, preprocessor_json, safetensors, tokenizer_json)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// An image's vector from its pixels: RGB or RGBA bytes row by row, as a
+    /// canvas's `getImageData(...).data` gives them.
+    #[wasm_bindgen(js_name = embedImage)]
+    pub fn embed_image(
+        &self,
+        pixels: &[u8],
+        width: usize,
+        height: usize,
+    ) -> Result<Vec<f32>, JsValue> {
+        self.embed_image_core(pixels, width, height)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// A description's vector.
+    #[wasm_bindgen(js_name = embedText)]
+    pub fn embed_text(&self, text: &str) -> Result<Vec<f32>, JsValue> {
+        self.embed_text_core(text)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// The length of every vector: 512 for ViT-B/32.
+    pub fn dimension(&self) -> usize {
+        self.clip.vision.config().projection_dim
+    }
+}
+
+impl WasmClip {
+    /// See [`WasmClip::load`].
+    pub fn load_core(
+        config_json: &str,
+        preprocessor_json: &str,
+        safetensors: &[u8],
+        tokenizer_json: &str,
+    ) -> anyhow::Result<WasmClip> {
+        let t0 = now_ms();
+        let clip = ClipTowers::load(
+            config_json,
+            preprocessor_json,
+            safetensors,
+            tokenizer_json,
+            None,
+        )?;
+        klog!("WasmClip::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmClip { clip })
+    }
+
+    /// See [`WasmClip::embed_image`].
+    pub fn embed_image_core(
+        &self,
+        pixels: &[u8],
+        width: usize,
+        height: usize,
+    ) -> anyhow::Result<Vec<f32>> {
+        futures::executor::block_on(self.clip.embed_image(pixels, width, height))
+    }
+
+    /// See [`WasmClip::embed_text`].
+    pub fn embed_text_core(&self, text: &str) -> anyhow::Result<Vec<f32>> {
+        self.clip.embed_text(text)
+    }
+}
+
+/// [`WasmClip`] with the image tower's transformer on the browser's WebGPU
+/// adapter. Descriptions are short and stay on the CPU.
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+pub struct WasmGpuClip {
+    clip: std::rc::Rc<ClipTowers>,
+    context: std::sync::Arc<kjarni_transformers::WgpuContext>,
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+impl WasmGpuClip {
+    /// See [`WasmClip::load`]. Resolves to the model.
+    pub fn load(
+        config_json: String,
+        preprocessor_json: String,
+        safetensors: Vec<u8>,
+        tokenizer_json: String,
+    ) -> js_sys::Promise {
+        wasm_bindgen_futures::future_to_promise(async move {
+            let context = kjarni_transformers::WgpuContext::new()
+                .await
+                .map_err(|e| JsValue::from_str(&format!("no WebGPU adapter: {e}")))?;
+            let clip = ClipTowers::load(
+                &config_json,
+                &preprocessor_json,
+                &safetensors,
+                &tokenizer_json,
+                Some(context.clone()),
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Ok(WasmGpuClip {
+                clip: std::rc::Rc::new(clip),
+                context,
+            }
+            .into())
+        })
+    }
+
+    /// See [`WasmClip::embed_image`]. Resolves to a `Float32Array`.
+    #[wasm_bindgen(js_name = embedImage)]
+    pub fn embed_image(&self, pixels: Vec<u8>, width: usize, height: usize) -> js_sys::Promise {
+        let clip = self.clip.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let v = clip
+                .embed_image(&pixels, width, height)
+                .await
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            Ok(js_sys::Float32Array::from(v.as_slice()).into())
+        })
+    }
+
+    /// See [`WasmClip::embed_text`].
+    #[wasm_bindgen(js_name = embedText)]
+    pub fn embed_text(&self, text: &str) -> Result<Vec<f32>, JsValue> {
+        self.clip
+            .embed_text(text)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// See [`WasmClip::dimension`].
+    pub fn dimension(&self) -> usize {
+        self.clip.vision.config().projection_dim
+    }
+
+    /// See [`WasmGpuEncoder::adapter_limits`].
+    #[wasm_bindgen(js_name = adapterLimits)]
+    pub fn adapter_limits(&self) -> Result<JsValue, JsValue> {
+        adapter_limits_of(&self.context)
+    }
+}
+
 // ─── WasmPitchStream ─────────────────────────────────────────────
 
 /// Which piano keys are played, live, with Basic Pitch, on the CPU.

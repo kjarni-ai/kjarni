@@ -15,7 +15,7 @@
 #[path = "../../../tests/support/golden.rs"]
 mod golden;
 
-use kjarni_wasm::{WasmClassifier, WasmModel, WasmReranker};
+use kjarni_wasm::{WasmClassifier, WasmClip, WasmModel, WasmReranker};
 
 const EMBED_KJQ: &str = "all-MiniLM-L6-v2-q8";
 const RERANK_KJQ: &str = "ms-marco-MiniLM-L-6-v2-q8";
@@ -770,4 +770,80 @@ fn speaker_loads_a_kjq_and_adds_voices() {
         .unwrap();
     assert!(!a.is_empty() && a.iter().all(|x| x.is_finite()));
     assert_eq!(a, c);
+}
+
+// ─── CLIP ────────────────────────────────────────────────────────
+
+/// The CLIP fixtures: transformers' vectors for a fixed image and three
+/// captions, from `bench/clip_reference.py`.
+fn clip_fixture(name: &str) -> Vec<u8> {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/clip")
+        .join(name);
+    std::fs::read(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()))
+}
+
+fn clip_f32(name: &str) -> Vec<f32> {
+    clip_fixture(name)
+        .chunks_exact(4)
+        .map(|c| f32::from_le_bytes([c[0], c[1], c[2], c[3]]))
+        .collect()
+}
+
+fn dot(a: &[f32], b: &[f32]) -> f32 {
+    a.iter().zip(b).map(|(x, y)| x * y).sum()
+}
+
+/// CLIP ViT-B/32 from the bytes of its files, as a page loads it, gives
+/// transformers' vectors: the image from its raw pixels, preprocessing
+/// included, as RGB and as RGBA, and each caption from its text.
+#[test]
+#[ignore = "downloads CLIP-ViT-B-32 (605 MB)"]
+fn clip_matches_transformers() {
+    let dir = golden::model(
+        "kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K",
+        "62a0d1dc58d80853cc6d589bde7b5cdd5962ea26",
+        &[
+            "config.json",
+            "model.safetensors",
+            "preprocessor_config.json",
+            "tokenizer.json",
+        ],
+    );
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    let clip = WasmClip::load_core(
+        &read("config.json"),
+        &read("preprocessor_config.json"),
+        &std::fs::read(dir.join("model.safetensors")).unwrap(),
+        &read("tokenizer.json"),
+    )
+    .unwrap();
+    assert_eq!(clip.dimension(), 512);
+
+    let (w, h) = (320, 240);
+    let rgb = clip_fixture("fixture.rgb8");
+    assert_eq!(rgb.len(), w * h * 3);
+    let image = clip.embed_image_core(&rgb, w, h).unwrap();
+    let want = clip_f32("image_embeds.f32");
+    let cos = dot(&image, &want);
+    assert!(cos > 0.9995, "image: cosine to transformers {cos}");
+    assert!((dot(&image, &image) - 1.0).abs() < 1e-5);
+
+    let rgba: Vec<u8> = rgb
+        .chunks_exact(3)
+        .flat_map(|p| [p[0], p[1], p[2], 7])
+        .collect();
+    assert_eq!(clip.embed_image_core(&rgba, w, h).unwrap(), image);
+
+    let captions: serde_json::Value =
+        serde_json::from_slice(&clip_fixture("text_reference.json")).unwrap();
+    for (i, caption) in captions.as_array().unwrap().iter().enumerate() {
+        let text = caption["text"].as_str().unwrap();
+        let got = clip.embed_text_core(text).unwrap();
+        let cos = dot(&got, &clip_f32(&format!("text_{i}.f32")));
+        assert!(cos > 0.9999, "{text:?}: cosine to transformers {cos}");
+    }
+
+    let err = clip.embed_image_core(&rgb[..100], w, h).unwrap_err();
+    assert!(err.to_string().contains("neither RGB nor RGBA"), "{err}");
 }

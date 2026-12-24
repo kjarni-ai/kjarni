@@ -32,7 +32,6 @@ pub mod t5;
 pub(crate) mod tiny_fixture;
 pub mod whisper;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub mod clip;
 pub mod cross_encoder;
 pub mod sentence_encoder;

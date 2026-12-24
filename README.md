@@ -176,7 +176,7 @@ Every native binding goes through the same C ABI, so the same input gives the sa
 | **Translation** | Marian (opus-mt), T5, MADLAD-400 (about 400 languages) | ✓ | |
 | **Summarization** | BART, DistilBART | ✓ | |
 | **Chat and generation**, streaming, tool calls, JSON schema | Llama 3.x, Qwen 2.5, Qwen 3.5, Mistral, Phi-3.5, DeepSeek-R1 distill, GGUF Q4_K/Q6_K/Q8_0 | ✓ | ✓ |
-| **Image search by description** | CLIP | ✓ | |
+| **Image search by description** | CLIP | ✓ | ✓ |
 
 Models are named (`whisper-small`, `kokoro-82m`, `bge-m3`) and download on first use. Any Hugging Face folder in a supported architecture loads with `--model-path`. The full list, with each original Hugging Face model: `kjarni model list`, or [kjarni.ai/docs/models](https://kjarni.ai/docs/models/).
 

@@ -348,6 +348,51 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Dub a recording or video into English: who says what is transcribed,
+    /// translated, and spoken again in place, a voice per speaker, over the
+    /// original audio
+    ///
+    /// Dubs from English, German, Spanish, French and Chinese. Writes .wav,
+    /// .flac, .opus, .mp3 or raw 16-bit .pcm; put it back into the video
+    /// with ffmpeg.
+    Dub {
+        /// The recording or video
+        input: String,
+
+        /// The audio file to write, in the format its extension names
+        #[arg(short, long, value_name = "FILE")]
+        output: String,
+
+        /// The language spoken; detected when left out
+        #[arg(short, long)]
+        language: Option<String>,
+
+        /// The speech-to-text model
+        #[arg(short, long, default_value = "whisper-large-v3-turbo")]
+        model: String,
+
+        /// The voice for each speaker, as "Speaker 1=am_michael,Speaker 2=af_heart"
+        #[arg(long, value_name = "LIST")]
+        voices: Option<String>,
+
+        /// Also write the English captions as SRT, to edit and speak again
+        /// with `kjarni speak --srt`
+        #[arg(long, value_name = "FILE")]
+        captions: Option<String>,
+
+        /// The speech alone, not mixed over the original audio
+        #[arg(long)]
+        no_mix: bool,
+
+        /// Run the models on the GPU
+        #[arg(long)]
+        gpu: bool,
+
+        /// Print nothing but errors
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Speak text aloud, or into an audio file
     ///
     /// Kokoro-82M in American (a…) or British (b…) English voices, or Spanish

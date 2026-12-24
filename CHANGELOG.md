@@ -59,6 +59,15 @@
   dB while a caption is spoken. In the library: `parse_captions`,
   `Speaker::speak_captions` and `CaptionTrack::mix_over` / `mix_over_file`.
 
+- **`kjarni dub`: a recording or video dubbed into English** (#446). Finds
+  who says what (Whisper and Nemotron diarization), translates each segment
+  with Opus-MT from German, Spanish, French or Chinese (English is spoken
+  again as it is), splits it into captions as `kjarni transcribe -f srt`
+  does, and speaks each in place with a voice per speaker (#449), over the
+  original audio lowered by 12 dB, in the format `-o`'s extension names.
+  `--captions` writes the English captions to edit and speak again with
+  `kjarni speak --srt`; `--no-mix` writes the speech alone.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

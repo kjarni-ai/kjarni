@@ -182,6 +182,31 @@ async fn main() -> Result<()> {
             .await
         }
 
+        Commands::Dub {
+            input,
+            output,
+            language,
+            model,
+            voices,
+            captions,
+            no_mix,
+            gpu,
+            quiet,
+        } => {
+            commands::dub::run(commands::dub::DubArgs {
+                input: &input,
+                output: &output,
+                language: language.as_deref(),
+                model: &model,
+                voices: voices.as_deref(),
+                captions: captions.as_deref(),
+                no_mix,
+                gpu,
+                quiet,
+            })
+            .await
+        }
+
         Commands::Speak {
             input,
             output,

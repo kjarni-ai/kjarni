@@ -68,3 +68,17 @@ converted to 16-bit FLAC. FLEURS is licensed under
 
 Used by `crates/kjarni-models/tests/qwen3_forced_aligner.rs` and the
 Qwen3-ASR Korean word-time test in `crates/kjarni/src/transcriber/tests.rs`.
+
+## japanese_fleurs.flac
+
+12 seconds of Japanese read aloud, with a number written with a comma:
+"日本には約7,000の島々があり、その最大は本州列島で、世界で7番目に大きい島とされています。"
+24-bit FLAC, mono, 16 kHz.
+
+**Provenance:** `10411584430488337925.wav` from the `ja_jp` dev split of
+[FLEURS](https://huggingface.co/datasets/google/fleurs) (Conneau et al., 2022),
+converted from 32-bit float to 24-bit FLAC; transformers' aligner gives the
+same word times on either. FLEURS is licensed under
+[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
+Used by `crates/kjarni-models/tests/qwen3_forced_aligner.rs`.

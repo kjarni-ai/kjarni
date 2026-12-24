@@ -11,6 +11,17 @@
   embeddings shared with an LM head load as BF16, as the lookup reads float
   rows.
 
+- **Qwen3-ASR times its words in Japanese** (#520). Japanese is split into
+  words by nagisa's word segmenter (MIT), ported as
+  `kjarni_models::text::japanese::JapaneseSegmenter`: its words are
+  `nagisa.wakati`'s on every FLEURS ja_jp dev and test transcript, and
+  `word_spans` gives where each is written. transformers' processor gives
+  Qwen3-ForcedAligner nagisa's words for Japanese, and the aligner's times
+  match `Qwen3ASRForTokenClassification`'s on a FLEURS reading. The
+  segmenter is 13 MB, `nagisa-ja` in the registry from `kjarni-ai/nagisa-ja`,
+  and downloads with the aligner; `Qwen3ForcedAligner::times` says whether
+  an aligner times a language.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

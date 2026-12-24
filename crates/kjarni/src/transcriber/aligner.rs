@@ -2,14 +2,14 @@
 
 use std::sync::Arc;
 
-use kjarni_models::models::qwen3_asr::{AlignedWord, Qwen3ForcedAligner, aligns};
+use kjarni_models::models::qwen3_asr::{AlignedWord, Qwen3ForcedAligner};
 
 use super::types::TranscriptionWord;
 use super::{TranscriberError, TranscriberResult};
 
 /// Qwen3-ForcedAligner, which times the words of Qwen3-ASR's transcripts in
-/// Chinese, Cantonese, English, French, German, Italian, Portuguese, Russian
-/// and Spanish. A transcriber built with word times or speakers loads it
+/// Chinese, Cantonese, English, French, German, Italian, Japanese, Korean,
+/// Portuguese, Russian and Spanish. A transcriber built with word times or speakers loads it
 /// itself; one loaded here can be shared by any number of transcribers
 /// through [`Transcriber::with_aligner`](super::Transcriber::with_aligner).
 #[derive(Clone)]
@@ -36,7 +36,7 @@ pub(super) fn time_words(
     language: Option<&str>,
     offset: f32,
 ) -> TranscriberResult<Option<Vec<TranscriptionWord>>> {
-    if !language.is_some_and(aligns) {
+    if !language.is_some_and(|l| aligner.times(l)) {
         return Ok(None);
     }
     let words = aligner

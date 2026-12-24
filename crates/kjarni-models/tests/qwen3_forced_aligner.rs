@@ -141,6 +141,47 @@ const KOREAN: [(&str, f32, f32); 17] = [
     ("차려졌습니다", 12.32, 13.28),
 ];
 
+/// A FLEURS (`ja_jp` dev) reading, split into nagisa's words as the
+/// reference splits Japanese: "7,000" is four words, 7 and three zeros.
+/// The times are transformers 5.24.1's, with nagisa 0.3.2, on this file.
+const JAPANESE: [(&str, f32, f32); 32] = [
+    ("日本", 1.76, 2.08),
+    ("に", 2.08, 2.24),
+    ("は", 2.24, 2.24),
+    ("約", 2.24, 2.56),
+    ("7", 2.56, 2.8),
+    ("0", 2.88, 3.04),
+    ("0", 3.04, 3.04),
+    ("0", 3.04, 3.04),
+    ("の", 3.04, 3.12),
+    ("島々", 3.12, 3.68),
+    ("が", 3.68, 3.76),
+    ("あり", 3.76, 4.0),
+    ("その", 4.32, 4.64),
+    ("最大", 4.64, 5.12),
+    ("は", 5.12, 5.2),
+    ("本州", 5.2, 5.76),
+    ("列島", 5.76, 6.16),
+    ("で", 6.16, 6.32),
+    ("世界", 6.72, 7.12),
+    ("で", 7.12, 7.28),
+    ("7", 7.28, 7.6),
+    ("番", 7.6, 7.84),
+    ("目", 7.84, 7.92),
+    ("に", 7.92, 8.0),
+    ("大きい", 8.0, 8.4),
+    ("島", 8.4, 8.72),
+    ("と", 8.72, 8.8),
+    ("さ", 8.8, 8.96),
+    ("れ", 8.96, 9.04),
+    ("て", 9.04, 9.2),
+    ("い", 9.2, 9.28),
+    ("ます", 9.28, 9.6),
+];
+
+const JAPANESE_TEXT: &str =
+    "日本には約7,000の島々があり、その最大は本州列島で、世界で7番目に大きい島とされています。";
+
 const KOREAN_TEXT: &str = "108 접시의 Chhappan Bhog(힌두교에서는 신에게 바치는 단것, 과일, 견과류, 요리 등 56가지 다른 먹을거리들)가 Baba Shyam에게 차려졌습니다.";
 
 const KENNEDY_TEXT: &str = "And so, my fellow Americans, ask not what your country can do for you, ask what you can do for your country.";
@@ -196,5 +237,12 @@ async fn words_are_timed_as_transformers_times_them() {
         KOREAN_TEXT,
         Some("Korean"),
         &KOREAN,
+    );
+    check(
+        &aligner,
+        "japanese_fleurs.flac",
+        JAPANESE_TEXT,
+        Some("Japanese"),
+        &JAPANESE,
     );
 }

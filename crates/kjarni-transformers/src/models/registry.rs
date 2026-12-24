@@ -496,6 +496,7 @@ impl ModelType {
         "Music Transcription",
         "Speaker Embedding",
         "Forced Alignment",
+        "Word Segmentation",
         "Text to Speech",
         "Embedding",
         "Image Embedding",

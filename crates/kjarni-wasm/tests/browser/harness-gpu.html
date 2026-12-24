@@ -4,6 +4,7 @@
 <script type="module">
 import init, {
   WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmSpeaker,
+  WasmDiarizer, WasmGpuDiarizer, decode_audio_file, label_speakers,
 } from "/pkg/kjarni_wasm.js";
 
 const cosine = (a, b) => {
@@ -53,10 +54,52 @@ const tinyKokoro = async () => {
   return { onGpu, cases };
 };
 
+// Nemotron 3 Diarization on the CPU and on WebGPU, on 35 s of two speakers.
+const diarizer = async () => {
+  const config = await (await fetch("/diarizer/config.json")).text();
+  const weights = new Uint8Array(await (await fetch("/diarizer/model.safetensors")).arrayBuffer());
+  const samples = decode_audio_file(
+    new Uint8Array(await (await fetch("/audio/two_speakers.flac")).arrayBuffer()), "flac");
+  const turnsOf = (v) => v.map(plain);
+
+  const cpu = WasmDiarizer.load(config, weights);
+  const speakers = cpu.max_speakers();
+  let t0 = performance.now();
+  const cpuTurns = turnsOf(cpu.diarize(samples));
+  const cpuMs = performance.now() - t0;
+  const cpuProbs = cpu.speaker_probabilities(samples);
+  cpu.free();
+  const labels = label_speakers(
+    [{ start: 1, end: 2, text: "a" }, { start: 20, end: 25 }, { start: 40, end: 41 }],
+    cpuTurns,
+  ).map((s) => s ?? "");
+
+  let gpu;
+  try {
+    gpu = await WasmGpuDiarizer.fromSafetensors(config, weights);
+  } catch (e) {
+    return { frames: cpuProbs.length / speakers, speakers, labels,
+      cpu: { turns: cpuTurns, ms: cpuMs }, gpu: { loadError: String(e) } };
+  }
+  const progress = [];
+  t0 = performance.now();
+  const gpuTurns = turnsOf(await gpu.diarize_with_progress(samples, (d, t) => progress.push(d, t)));
+  const gpuMs = performance.now() - t0;
+  const gpuProbs = await gpu.speaker_probabilities(samples);
+  gpu.free();
+  return {
+    frames: cpuProbs.length / speakers,
+    speakers,
+    labels,
+    cpu: { turns: cpuTurns, ms: cpuMs },
+    gpu: { turns: gpuTurns, ms: gpuMs, offCpu: maxDiff(cpuProbs, gpuProbs), progress },
+  };
+};
+
 window.__run = async () => {
   await init();
 
-  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier };
+  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmGpuDiarizer };
   const missing = Object.entries(exported)
     .filter(([, v]) => typeof v !== "function")
     .map(([k]) => k);
@@ -67,6 +110,7 @@ window.__run = async () => {
   if (!adapter) return { skipped: "requestAdapter returned null", missing };
 
   const kokoro = await tinyKokoro();
+  const diarizerResult = await diarizer();
 
   const encoderBytes = await bytes("all-MiniLM-L6-v2-q8.kjq");
 
@@ -81,6 +125,7 @@ window.__run = async () => {
     return {
       missing,
       kokoro,
+      diarizer: diarizerResult,
       gpuLoadError: String(e),
       limits: {
         maxComputeInvocationsPerWorkgroup: lim.maxComputeInvocationsPerWorkgroup,
@@ -123,6 +168,7 @@ window.__run = async () => {
   return {
     missing,
     kokoro,
+    diarizer: diarizerResult,
     limits,
     dim,
     parity,

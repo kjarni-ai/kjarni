@@ -135,6 +135,32 @@ whisper.transcribe_with_progress(samples, "en", false, false,
   (stage, done, total) => console.log(stage, done, total));
 ```
 
+## Who speaks when
+
+`WasmDiarizer` runs Nemotron 3 Diarization (kjarni-ai/Nemotron-3-Diarization,
+397 MB) in the page: up to eight speakers, numbered in the order they first speak,
+with the turns transformers gives for the same audio. In a `wasm-gpu` build,
+`WasmGpuDiarizer` runs its transformer on WebGPU, with the CPU's probabilities to
+within 2e-3. `label_speakers` gives each segment of a transcript the speaker whose
+turns overlap it the longest.
+
+```js
+import init, { WasmDiarizer, WasmGpuDiarizer, label_speakers } from "../pkg-gpu/kjarni_wasm.js";
+await init();
+
+const config = await (await fetch("config.json")).text();
+const weights = new Uint8Array(await (await fetch("model.safetensors")).arrayBuffer());
+
+// Rejects without a WebGPU adapter that can run Kjarni's shaders.
+const diarizer = await WasmGpuDiarizer.fromSafetensors(config, weights)
+  .catch(() => WasmDiarizer.load(config, weights));
+const turns = await diarizer.diarize(samples);        // [{ start, end, speaker }]
+const speakers = label_speakers(transcript.segments, turns);   // a speaker or null each
+```
+
+35 seconds of two speakers took 5.8 s on the CPU and 0.8 s on WebGPU, in headless
+Chromium on an Intel Core i7-13700 and an NVIDIA RTX A2000 12GB.
+
 ## Tests
 
 The bindings are covered by `cargo test -p kjarni-wasm`, which runs natively rather

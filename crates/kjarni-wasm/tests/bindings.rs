@@ -771,3 +771,103 @@ fn speaker_loads_a_kjq_and_adds_voices() {
     assert!(!a.is_empty() && a.iter().all(|x| x.is_finite()));
     assert_eq!(a, c);
 }
+
+// ─── Diarizer ────────────────────────────────────────────────────
+
+/// kjarni-ai/Nemotron-3-Diarization, NVIDIA's checkpoint unchanged.
+fn diarizer() -> kjarni_wasm::WasmDiarizer {
+    let dir = golden::model(
+        "kjarni-ai/Nemotron-3-Diarization",
+        "909e3bf5e30bdad58344bfc9e3cfec37ee3cb392",
+        &["config.json", "model.safetensors"],
+    );
+    let config = std::fs::read_to_string(dir.join("config.json")).unwrap();
+    let weights = std::fs::read(dir.join("model.safetensors")).unwrap();
+    kjarni_wasm::WasmDiarizer::load_core(&config, &weights).expect("load the diarizer")
+}
+
+/// The turns transformers' `processor.extract_speaker_dict` gives on
+/// `two_speakers.flac` (Kennedy, a LibriVox reader, Kennedy again), and its
+/// probabilities at three frames: the references the native diarizer test
+/// holds to.
+#[test]
+#[ignore = "downloads Nemotron 3 Diarization (397 MB)"]
+fn diarizer_matches_transformers() {
+    let d = diarizer();
+    assert_eq!(d.max_speakers(), 8);
+    let audio = fixture_audio("two_speakers.flac");
+
+    let mut chunks = Vec::new();
+    let turns = d
+        .diarize_core(&audio, |done, total| chunks.push((done, total)))
+        .unwrap();
+    assert_eq!(chunks, [(0, 2), (1, 2)]);
+    let want = [
+        (0, 0.32, 2.35),
+        (0, 3.28, 4.77),
+        (0, 5.36, 10.64),
+        (1, 11.75, 13.40),
+        (1, 15.34, 29.00),
+        (0, 29.81, 31.84),
+        (0, 32.79, 34.16),
+        (0, 34.88, 35.00),
+    ];
+    let mut got: Vec<_> = turns.iter().map(|t| (t.speaker, t.start, t.end)).collect();
+    got.sort_by(|a, b| a.1.total_cmp(&b.1));
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    for ((speaker, start, end), (ws, wstart, wend)) in got.into_iter().zip(want) {
+        assert_eq!(speaker, ws);
+        assert!((start - wstart).abs() < 0.015, "start {start} vs {wstart}");
+        assert!((end - wend).abs() < 0.015, "end {end} vs {wend}");
+    }
+
+    let probs = d.speaker_probabilities_core(&audio).unwrap();
+    assert_eq!((probs.frames, probs.speakers), (3500, 8));
+    let at = |frame: usize, speaker: usize| probs.values[frame * probs.speakers + speaker];
+    for (frame, want) in [
+        (50, [0.99022, 0.00135, 0.00081]),
+        (1300, [0.00026, 0.99839, 0.00063]),
+        (3499, [0.84791, 0.01852, 0.00849]),
+    ] {
+        for (speaker, w) in want.into_iter().enumerate() {
+            let got = at(frame, speaker);
+            assert!(
+                (got - w).abs() < 2e-3,
+                "frame {frame}, speaker {speaker}: {got}, not {w}"
+            );
+        }
+    }
+}
+
+fn turn(speaker: usize, start: f32, end: f32) -> kjarni_wasm::SpeakerTurn {
+    kjarni_wasm::SpeakerTurn {
+        start,
+        end,
+        speaker,
+    }
+}
+
+#[test]
+fn a_segment_takes_the_speaker_it_overlaps_longest() {
+    let turns = [turn(0, 0.0, 4.0), turn(1, 3.0, 10.0), turn(0, 10.5, 11.0)];
+    // 1 s with speaker 0, 4 s with speaker 1.
+    assert_eq!(kjarni_wasm::speakers_of(&[(3.0, 8.0)], &turns), [Some(1)]);
+    // Both of speaker 0's turns count: 1 s and 0.5 s against speaker 1's 1 s.
+    let turns = [turn(0, 0.0, 1.0), turn(1, 1.0, 2.0), turn(0, 2.0, 2.5)];
+    assert_eq!(kjarni_wasm::speakers_of(&[(0.0, 3.0)], &turns), [Some(0)]);
+}
+
+#[test]
+fn a_segment_no_turn_overlaps_has_no_speaker() {
+    let turns = [turn(0, 0.0, 1.0), turn(2, 5.0, 6.0)];
+    assert_eq!(
+        kjarni_wasm::speakers_of(&[(1.0, 5.0), (5.5, 7.0)], &turns),
+        [None, Some(2)]
+    );
+}
+
+#[test]
+fn a_tie_goes_to_the_lower_numbered_speaker() {
+    let turns = [turn(1, 0.0, 1.0), turn(0, 1.0, 2.0)];
+    assert_eq!(kjarni_wasm::speakers_of(&[(0.0, 2.0)], &turns), [Some(0)]);
+}

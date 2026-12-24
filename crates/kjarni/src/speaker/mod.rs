@@ -6,8 +6,9 @@
 //! American English, the `b…` voices in British. Spanish text, for the `e…`
 //! voices (`ef_dora`, `em_alex`, `em_santa`), Brazilian Portuguese, for the
 //! `p…` voices (`pf_dora`, `pm_alex`, `pm_santa`), Italian, for the `i…`
-//! voices (`if_sara`, `im_nicola`), and French, for the `ff_siwis` voice, are
-//! read by Kjarni's own rules, which need no dictionaries.
+//! voices (`if_sara`, `im_nicola`), French, for the `ff_siwis` voice, and
+//! Hindi, for the `h…` voices (`hf_alpha`, `hf_beta`, `hm_omega`, `hm_psi`),
+//! are read by Kjarni's own rules, which need no dictionaries.
 //!
 //! # Quick Start
 //!

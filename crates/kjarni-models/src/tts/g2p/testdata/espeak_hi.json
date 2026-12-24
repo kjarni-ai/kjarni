@@ -1,0 +1,625 @@
+{
+ "versions": {
+  "misaki": "0.9.4",
+  "espeakng_loader": "0.2.4",
+  "phonemizer": "3.3.2"
+ },
+ "sentences": [
+  {
+   "text": "नमस्ते, आप कैसे हैं?",
+   "phonemes": "nəmˈʌsteː, ˌaːp kˈɛːseː hɛ̃?"
+  },
+  {
+   "text": "मेरा नाम राम है और मैं दिल्ली में रहता हूँ।",
+   "phonemes": "mˌeːɾaː nˈaːm ɾˈaːm hɛː ɔːɾ mɛ̃ dˈɪlli mẽː ɾˈʌhətˌaː hũ"
+  },
+  {
+   "text": "बच्चे बगीचे में खेल रहे हैं।",
+   "phonemes": "bˈʌcːeː bəɡˈiːceː mẽː kʰˈeːl ɾˌəheː hɛ̃"
+  },
+  {
+   "text": "आज मौसम बहुत अच्छा है।",
+   "phonemes": "ˈaːɟ mˈɔːsəm bˈʌhʊt ˈʌcʰcʰaː hɛː"
+  },
+  {
+   "text": "मैं हिंदी बोलता हूँ।",
+   "phonemes": "mɛ̃ hˈĩdi bˈoːltˌaː hũ"
+  },
+  {
+   "text": "उसने किताब पढ़ी।",
+   "phonemes": "ˈʊsnˌeː kɪtˈaːb pˈʌr.hi"
+  },
+  {
+   "text": "स्टेशन कहाँ है?",
+   "phonemes": "sʈˈeːʃən kˈʌhã hɛː?"
+  },
+  {
+   "text": "मुझे एक कप चाय चाहिए।",
+   "phonemes": "mˌʊɟʰeː ˈeːk kˈʌp cˈaːj cˈaːhɪˌeː"
+  },
+  {
+   "text": "हम कल समुद्र तट पर जाएँगे।",
+   "phonemes": "hˌəm kˈʌl səmˈʊdɾə tˈʌʈ pˈʌɾ ɟaːˈẽːɡeː"
+  },
+  {
+   "text": "छोटा लड़का लाल सेब खा रहा है।",
+   "phonemes": "cʰˈoːʈaː lˈʌr.kˌaː lˈaːl sˈeːb kʰˈaː ɾˌəhaː hɛː"
+  },
+  {
+   "text": "किताबें मेज़ पर हैं।",
+   "phonemes": "kɪtˈaːbẽː mˈeːz pˈʌɾ hɛ̃"
+  },
+  {
+   "text": "वह बहुत अच्छा गाती है।",
+   "phonemes": "ʋˌəh bˈʌhʊt ˈʌcʰcʰaː ɡˈaːti hɛː"
+  },
+  {
+   "text": "हमें रोटी, दूध और अंडे खरीदने हैं।",
+   "phonemes": "hˈʌmẽː ɾˈoːʈi, dˈuːdʰ ɔːɾ ˈʌɳɖeː kʰəɾˈiːdnˌeː hɛ̃"
+  },
+  {
+   "text": "क्या समय हुआ है?",
+   "phonemes": "kːjaː sˈʌmˌɛj hˈʊaː hɛː?"
+  },
+  {
+   "text": "मैं समझ नहीं पाया।",
+   "phonemes": "mɛ̃ sˈʌməɟʰ nˈʌhĩ pˈaːjaː"
+  },
+  {
+   "text": "मेरा भाई अस्पताल में काम करता है।",
+   "phonemes": "mˌeːɾaː bʰˈaːi ˌʌspətˈaːl mẽː kˈaːm kˈʌɾtˌaː hɛː"
+  },
+  {
+   "text": "गाड़ी सुबह आठ बजे चलती है।",
+   "phonemes": "ɡˈaːr.i sˈʊbəh ˈaːʈʰ bˈʌɟeː cˈʌltˌi hɛː"
+  },
+  {
+   "text": "बगीचे के फूल बहुत सुंदर हैं।",
+   "phonemes": "bəɡˈiːceː keː pʰˈuːl bˈʌhʊt sˈũdəɾ hɛ̃"
+  },
+  {
+   "text": "हम आज रात बाहर खाना खाएँगे।",
+   "phonemes": "hˌəm ˈaːɟ ɾˈaːt bˈaːhəɾ kʰˈaːnaː kʰaːˈẽːɡeː"
+  },
+  {
+   "text": "कितना सुंदर दिन है!",
+   "phonemes": "kˈɪtnˌaː sˈũdəɾ dˈɪn hɛː!"
+  },
+  {
+   "text": "कुत्ता सोफ़े पर सो रहा है।",
+   "phonemes": "kˈʊtːaː sˈoːfeː pˈʌɾ sˈoː ɾˌəhaː hɛː"
+  },
+  {
+   "text": "मुझे परीक्षा के लिए पढ़ना है।",
+   "phonemes": "mˌʊɟʰeː pəɾˈiːkʃaː keː lˈɪeː pˈʌr.hənˌaː hɛː"
+  },
+  {
+   "text": "फ़िल्म नौ बजे शुरू होगी।",
+   "phonemes": "fˈɪlmə nˈɔː bˈʌɟeː ʃˈʊɾuː hˈoːɡi"
+  },
+  {
+   "text": "हमारी उड़ान शाम को पहुँचेगी।",
+   "phonemes": "həmˌaːɾi ʊr.ˈaːn ʃˈaːm koː pəhˈũnceːɡˌi"
+  },
+  {
+   "text": "क्या तुम मेरी मदद कर सकते हो?",
+   "phonemes": "kːjaː tˌʊm mˌeːɾi mˈʌdəd kˈʌɾ sˈʌktˌeː hoː?"
+  },
+  {
+   "text": "नदी का पानी बहुत ठंडा है।",
+   "phonemes": "nˈʌdi kaː pˈaːni bˈʌhʊt ʈʰˈʌɳɖaː hɛː"
+  },
+  {
+   "text": "मैं हमेशा काम से पहले चाय पीता हूँ।",
+   "phonemes": "mɛ̃ həmˈeːʃaː kˈaːm seː pˈʌhəlˌeː cˈaːj pˈiːtaː hũ"
+  },
+  {
+   "text": "मेरे माता पिता गाँव में रहते हैं।",
+   "phonemes": "mˌeːɾeː mˈaːtaː pˈɪtaː ɡˈãnʋ mẽː ɾˈʌhətˌeː hɛ̃"
+  },
+  {
+   "text": "बाहर ठंड है, अपना कोट पहन लो।",
+   "phonemes": "bˈaːhəɾ ʈʰˈʌɳɖ hɛː, ˈʌpnˌaː kˈoːʈ pˈʌhən lˈoː"
+  },
+  {
+   "text": "डॉक्टर ने मुझे आराम करने को कहा।",
+   "phonemes": "ɖˈɔkʈəɾ nˈeː mˌʊɟʰeː aːɾˈaːm kˈʌɾnˌeː koː kˈʌhaː"
+  },
+  {
+   "text": "बच्चे शाम तक बाहर खेलते हैं।",
+   "phonemes": "bˈʌcːeː ʃˈaːm tˌək bˈaːhəɾ kʰˈeːltˌeː hɛ̃"
+  },
+  {
+   "text": "मुझे कहानियाँ पढ़ना पसंद है।",
+   "phonemes": "mˌʊɟʰeː kəhˈaːnɪjˌã pˈʌr.hənˌaː pəsˈʌnd hɛː"
+  },
+  {
+   "text": "बैठक लंबी थी लेकिन उपयोगी थी।",
+   "phonemes": "bˈɛːʈʰək lˈʌmbi tʰi lˈeːkɪn ˌʊpjˈoːɡi tʰi"
+  },
+  {
+   "text": "कल रात भर बारिश हुई।",
+   "phonemes": "kˈʌl ɾˈaːt bʰˈʌɾ bˈaːɾɪʃ hˈʊi"
+  },
+  {
+   "text": "बस देर से आई।",
+   "phonemes": "bˈʌs dˈeːɾ seː ˈaːi"
+  },
+  {
+   "text": "इस किताब की कीमत क्या है?",
+   "phonemes": "ˈɪs kɪtˈaːb ki kˈiːmət kːjaː hɛː?"
+  },
+  {
+   "text": "मैं दो लोगों के लिए मेज़ बुक करना चाहता हूँ।",
+   "phonemes": "mɛ̃ dˈoː lˈoːɡõ keː lˈɪeː mˈeːz bˈʊk kˈʌɾnˌaː cˈaːhətˌaː hũ"
+  },
+  {
+   "text": "संग्रहालय दस बजे खुलता है।",
+   "phonemes": "sˌəŋɡɾəhˈaːlˌɛj dˈʌs bˈʌɟeː kʰˈʊltˌaː hɛː"
+  },
+  {
+   "text": "मेरे दादा जी युद्ध की कहानियाँ सुनाते हैं।",
+   "phonemes": "mˌeːɾeː dˈaːdaː ɟˈi jˈʊdʰː ki kəhˈaːnɪjˌã sʊnˈaːteː hɛ̃"
+  },
+  {
+   "text": "बाज़ार में बहुत भीड़ है।",
+   "phonemes": "baːzˈaːɾ mẽː bˈʌhʊt bʰˈiːr. hɛː"
+  },
+  {
+   "text": "खाना, गाना, घर, घड़ी।",
+   "phonemes": "kʰˈaːnaː, ɡˈaːnaː, ɡʰˈʌɾ, ɡʰˈʌr.i"
+  },
+  {
+   "text": "छत पर झंडा लहरा रहा है।",
+   "phonemes": "cʰˈʌt pˈʌɾ ɟʰˈʌɳɖaː lˈʌhəɾˌaː ɾˌəhaː hɛː"
+  },
+  {
+   "text": "ठीक है, ढोल बजाओ।",
+   "phonemes": "ʈʰˈiːk hɛː, ɖʰˈoːl bəɟˈaːoː"
+  },
+  {
+   "text": "थाली में धनिया है।",
+   "phonemes": "tʰˈaːli mẽː dʰˈʌnɪjˌaː hɛː"
+  },
+  {
+   "text": "फल और भारी बोझ।",
+   "phonemes": "pʰˈʌl ɔːɾ bʰˈaːɾi bˈoːɟʰ"
+  },
+  {
+   "text": "शेर और षट्कोण।",
+   "phonemes": "ʃˈeːɾ ɔːɾ ʂəʈkˈoːɳ"
+  },
+  {
+   "text": "ज़मीन पर ख़ज़ाना है।",
+   "phonemes": "zəmˈiːn pˈʌɾ xəzˈaːnaː hɛː"
+  },
+  {
+   "text": "सड़क पर पेड़ गिरा।",
+   "phonemes": "sˈʌr.ək pˈʌɾ pˈeːr. ɡˈɪɾaː"
+  },
+  {
+   "text": "ऋषि ने ज्ञान दिया।",
+   "phonemes": "ɾˈɪʂɪ nˈeː ɡjˈaːn dˈɪjaː"
+  },
+  {
+   "text": "क्षमा कीजिए।",
+   "phonemes": "kʃˈʌmaː kˈiːɟɪˌeː"
+  },
+  {
+   "text": "श्री राम का मंदिर।",
+   "phonemes": "ʃɾˈi ɾˈaːm kaː mˈʌndɪɾ"
+  },
+  {
+   "text": "संगीत और चंचल।",
+   "phonemes": "səŋɡˈiːt ɔːɾ cˈʌɲcəl"
+  },
+  {
+   "text": "पंखा और गंगा।",
+   "phonemes": "pˈʌŋkʰaː ɔːɾ ɡˈʌŋɡaː"
+  },
+  {
+   "text": "हँसना और माँ।",
+   "phonemes": "hˈʌnsənˌaː ɔːɾ mˈã"
+  },
+  {
+   "text": "कौन आया? औरत आई।",
+   "phonemes": "kˈɔːn ˈaːjaː? ˈɔːɾət ˈaːi"
+  },
+  {
+   "text": "ऐसा मत करो।",
+   "phonemes": "ˈɛːsaː mˈʌt kˈʌɾoː"
+  },
+  {
+   "text": "उधर ऊपर देखो।",
+   "phonemes": "ˈʊdʰəɾ ˈupəɾ dˈeːkʰoː"
+  },
+  {
+   "text": "एक ओर।",
+   "phonemes": "ˈeːk ˈoːɾ"
+  },
+  {
+   "text": "इधर ईख है।",
+   "phonemes": "ˈɪdʰəɾ ˈiːkʰ hɛː"
+  },
+  {
+   "text": "विद्यालय में विद्यार्थी हैं।",
+   "phonemes": "ʋɪdjˈaːlˌɛj mẽː ʋɪdjˈaːɾtʰi hɛ̃"
+  },
+  {
+   "text": "कमल, कमरा, समझना, लड़की।",
+   "phonemes": "kˈʌməl, kˈʌmɾˌaː, sˈʌməɟʰnaː, lˈʌr.kˌi"
+  },
+  {
+   "text": "अपना, सपना, बचपन।",
+   "phonemes": "ˈʌpnˌaː, sˈʌpnˌaː, bˈʌcəpˌən"
+  },
+  {
+   "text": "रखना, लिखना, पढ़ना।",
+   "phonemes": "ɾˈʌkʰnˌaː, lˈɪkʰnˌaː, pˈʌr.hənˌaː"
+  },
+  {
+   "text": "जानकारी और नमकीन।",
+   "phonemes": "ɟˌaːnkˈaːɾi ɔːɾ nˌəmkˈiːn"
+  },
+  {
+   "text": "दोस्ती और मज़बूत।",
+   "phonemes": "dˈoːsti ɔːɾ mˌəzbˈuːt"
+  },
+  {
+   "text": "सरकार और बरसात।",
+   "phonemes": "sˌəɾkˈaːɾ ɔːɾ bˌəɾsˈaːt"
+  },
+  {
+   "text": "हिंदुस्तान एक देश है।",
+   "phonemes": "hˌĩdʊstˈaːn ˈeːk dˈeːʃ hɛː"
+  },
+  {
+   "text": "भारत की राजधानी नई दिल्ली है।",
+   "phonemes": "bʰˈaːɾət ki ɾˌaːɟdʰˈaːni nˈʌi dˈɪlli hɛː"
+  },
+  {
+   "text": "मुंबई एक बड़ा शहर है।",
+   "phonemes": "mˈũbˌi ˈeːk bˈʌr.aː ʃˈʌhəɾ hɛː"
+  },
+  {
+   "text": "यह मेरा घर है।",
+   "phonemes": "jˌəh mˌeːɾaː ɡʰˈʌɾ hɛː"
+  },
+  {
+   "text": "वे लोग कहाँ जा रहे हैं?",
+   "phonemes": "ʋeː lˈoːɡ kˈʌhã ɟˈaː ɾˌəheː hɛ̃?"
+  },
+  {
+   "text": "आप क्या कर रहे हो?",
+   "phonemes": "ˌaːp kːjaː kˈʌɾ ɾˌəheː hoː?"
+  },
+  {
+   "text": "मुझे नहीं पता।",
+   "phonemes": "mˌʊɟʰeː nˈʌhĩ pˈʌtaː"
+  },
+  {
+   "text": "उसका नाम सीता है।",
+   "phonemes": "ˌʊskˌaː nˈaːm sˈiːtaː hɛː"
+  },
+  {
+   "text": "हम सब दोस्त हैं।",
+   "phonemes": "hˌəm sˈʌb dˈoːst hɛ̃"
+  }
+ ],
+ "held_out": [
+  {
+   "text": "सरकार ने नया कानून पास किया।",
+   "phonemes": "sˌəɾkˈaːɾ nˈeː nˈʌjaː kaːnˈuːn pˈaːs kˈɪjaː"
+  },
+  {
+   "text": "हमें बंदरगाह के पास एक अच्छा रेस्तराँ मिला।",
+   "phonemes": "hˈʌmẽː bˌəndəɾɡˈaːh keː pˈaːs ˈeːk ˈʌcʰcʰaː ɾˈeːstəɾˌã mˈɪlaː"
+  },
+  {
+   "text": "छोटी लड़की ने खुद साइकिल चलाना सीखा।",
+   "phonemes": "cʰˈoːʈi lˈʌr.kˌi nˈeː kʰˈʊd sˈaːɪkˌɪl cəlˈaːnaː sˈiːkʰaː"
+  },
+  {
+   "text": "वैज्ञानिक पिघलते हुए ग्लेशियरों का अध्ययन करते हैं।",
+   "phonemes": "ʋˈɛːɡjaːnˌɪk pˈɪɡʰəlteː hˈʊeː ɡlˈeːʃɪjɾõ kaː ˈʌdʰjəjˌən kˈʌɾtˌeː hɛ̃"
+  },
+  {
+   "text": "मैंने दो हफ़्ते से अपने भाई को नहीं देखा।",
+   "phonemes": "mˈɛ̃neː dˈoː hˈʌfteː seː ˈʌpnˌeː bʰˈaːi koː nˈʌhĩ dˈeːkʰaː"
+  },
+  {
+   "text": "गायक ने अपना दौरा रद्द कर दिया।",
+   "phonemes": "ɡˈaːjək nˈeː ˈʌpnˌaː dˈɔːɾaː ɾˈʌdː kˈʌɾ dˈɪjaː"
+  },
+  {
+   "text": "सर्दियों की सेल कब शुरू होगी?",
+   "phonemes": "sˈʌɾdɪjˌõ ki sˈeːl kˈʌb ʃˈʊɾuː hˈoːɡi?"
+  },
+  {
+   "text": "दवा की दुकान रात भर खुली रहती है।",
+   "phonemes": "dˈʌʋaː ki dʊkˈaːn ɾˈaːt bʰˈʌɾ kʰˈʊli ɾˈʌhətˌi hɛː"
+  },
+  {
+   "text": "स्वास्थ्य मंत्री ने नई योजना पेश की।",
+   "phonemes": "sʋˈaːstʰjə mˈʌntɾi nˈeː nˈʌi jˈoːɟnˌaː pˈeːʃ ki"
+  },
+  {
+   "text": "मैं पारंपरिक खाना बनाना सीखना चाहता हूँ।",
+   "phonemes": "mɛ̃ paːɾˈʌmpəɾˌɪk kʰˈaːnaː bənˈaːnaː sˈiːkʰnˌaː cˈaːhətˌaː hũ"
+  },
+  {
+   "text": "लोगों ने सड़कों पर जीत का जश्न मनाया।",
+   "phonemes": "lˈoːɡõ nˈeː sˈʌr.kˌõ pˈʌɾ ɟˈiːt kaː ɟˈʌʃnə mənˈaːjaː"
+  },
+  {
+   "text": "तापमान शून्य से नीचे गिर गया।",
+   "phonemes": "tˌaːpmˈaːn ʃˈuːnjə seː nˈiːceː ɡˈɪɾ ɡˈʌjaː"
+  },
+  {
+   "text": "रिपोर्ट लिखते समय कंप्यूटर बंद हो गया।",
+   "phonemes": "ɾɪpˈoːɾʈ lˈɪkʰtˌeː sˈʌmˌɛj kəmpːjˈuːʈəɾ bˈʌnd hoː ɡˈʌjaː"
+  },
+  {
+   "text": "मैंने इतना सुंदर सूर्यास्त कभी नहीं देखा।",
+   "phonemes": "mˈɛ̃neː ˈɪtnˌaː sˈũdəɾ suːrjˈaːst kˈʌbʰi nˈʌhĩ dˈeːkʰaː"
+  },
+  {
+   "text": "इस हफ़्ते पेट्रोल फिर महँगा हो गया।",
+   "phonemes": "ˈɪs hˈʌfteː pˈeːʈɾoːl pʰˈɪɾ məhˈʌnɡaː hoː ɡˈʌjaː"
+  },
+  {
+   "text": "अदालत ने सबूतों के अभाव में आरोपी को छोड़ दिया।",
+   "phonemes": "ʌdˈaːlət nˈeː səbˈuːtõ keː ʌbʰˈaːʋ mẽː aːɾˈoːpi koː cʰˈoːr. dˈɪjaː"
+  },
+  {
+   "text": "हम तीसरी मंज़िल पर रहते हैं।",
+   "phonemes": "hˌəm tˈiːsɾˌi mˈʌnzɪl pˈʌɾ ɾˈʌhətˌeː hɛ̃"
+  },
+  {
+   "text": "पियानो वादक ने घंटों अभ्यास किया।",
+   "phonemes": "pɪjˈaːnoː ʋˈaːdək nˈeː ɡʰˈʌɳʈõ ʌbʰjˈaːs kˈɪjaː"
+  },
+  {
+   "text": "व्हेल हर साल हज़ारों किलोमीटर तैरती हैं।",
+   "phonemes": "ʋhˈeːl hˈʌɾ sˈaːl həzˈaːɾõ kˌɪloːmˈiːʈəɾ tˈɛːɾtˌi hɛ̃"
+  },
+  {
+   "text": "मैं अगले साल नौकरी बदलना चाहता हूँ।",
+   "phonemes": "mɛ̃ ˈʌɡlˌeː sˈaːl nˈɔːkɾˌi bˈʌdəlnaː cˈaːhətˌaː hũ"
+  },
+  {
+   "text": "पुलिस ने दो संदिग्धों को गिरफ़्तार किया।",
+   "phonemes": "pˈʊlɪs nˈeː dˈoː səndˈɪɡdʰõ koː ɡˌɪɾftˈaːɾ kˈɪjaː"
+  },
+  {
+   "text": "यह ऊनी स्वेटर बहुत चुभता है।",
+   "phonemes": "jˌəh ˈuni sʋˈeːʈəɾ bˈʌhʊt cˈʊbʰtˌaː hɛː"
+  },
+  {
+   "text": "पेंशन महीने की शुरुआत में मिलती है।",
+   "phonemes": "pˈẽːʃən məhˈiːneː ki ʃˌʊɾʊˈaːt mẽː mˈɪltˌi hɛː"
+  },
+  {
+   "text": "पिछले हफ़्ते ज्वालामुखी फट गया।",
+   "phonemes": "pˈɪcʰlˌeː hˈʌfteː ɟʋaːlˈaːmʊkʰˌi pʰˈʌʈ ɡˈʌjaː"
+  },
+  {
+   "text": "जन्मदिन मुबारक हो, दादी माँ!",
+   "phonemes": "ɟˈʌnmədˌɪn mʊbˈaːɾək hoː, dˈaːdi mˈã!"
+  },
+  {
+   "text": "मेरी बेटी इंजीनियरिंग पढ़ रही है।",
+   "phonemes": "mˌeːɾi bˈeːʈi ˌĩɟinˌɪjɾˈĩɡ pˈʌr.h ɾˌəhi hɛː"
+  },
+  {
+   "text": "झील की बर्फ़ उसके पैरों के नीचे टूट गई।",
+   "phonemes": "ɟʰˈiːl ki bˈʌrf ˌʊskˌeː pˈɛːɾõ keː nˈiːceː ʈˈuːʈ ɡˈʌi"
+  },
+  {
+   "text": "हम तीन घंटे से बस का इंतज़ार कर रहे हैं।",
+   "phonemes": "hˌəm tˈiːn ɡʰˈʌɳʈeː seː bˈʌs kaː ˌĩtzˈaːɾ kˈʌɾ ɾˌəheː hɛ̃"
+  },
+  {
+   "text": "फ़िल्म ने चार पुरस्कार जीते।",
+   "phonemes": "fˈɪlmə nˈeː cˈaːɾ pˌʊɾskˈaːɾ ɟˈiːteː"
+  },
+  {
+   "text": "खेत में टमाटर और मिर्च उगते हैं।",
+   "phonemes": "kʰˈeːt mẽː ʈəmˈaːʈəɾ ɔːɾ mˈɪɾc ˈʊɡtˌeː hɛ̃"
+  },
+  {
+   "text": "जाते समय बत्ती बुझाना मत भूलना।",
+   "phonemes": "ɟˈaːteː sˈʌmˌɛj bˈʌtːi bʊɟʰˈaːnaː mˈʌt bʰˈuːlnˌaː"
+  },
+  {
+   "text": "गोताखोर को एक पुराना जहाज़ मिला।",
+   "phonemes": "ɡˌoːtaːkʰˈoːɾ koː ˈeːk pʊɾˈaːnaː ɟəhˈaːz mˈɪlaː"
+  },
+  {
+   "text": "गेहूँ का निर्यात बढ़ गया है।",
+   "phonemes": "ɡˈeːhũ kaː nɪrjˈaːt bˈʌr.h ɡˈʌjaː hɛː"
+  },
+  {
+   "text": "फ़ाइनल मैच मई में होगा।",
+   "phonemes": "fˈaːɪnˌəl mˈɛːc mˈʌi mẽː hˈoːɡaː"
+  },
+  {
+   "text": "मैंने खाने के लिए साठ रुपये दिए।",
+   "phonemes": "mˈɛ̃neː kʰˈaːneː keː lˈɪeː sˈaːʈʰ ɾˈʊpjˌeː dˈɪeː"
+  },
+  {
+   "text": "मैराथन बयालीस किलोमीटर की होती है।",
+   "phonemes": "mɛːɾˈaːtʰən bˌəjaːlˈiːs kˌɪloːmˈiːʈəɾ ki hˈoːti hɛː"
+  },
+  {
+   "text": "इस मंदिर को बनने में सदियाँ लगीं।",
+   "phonemes": "ˈɪs mˈʌndɪɾ koː bˈʌnnˌeː mẽː sˈʌdɪjˌã lˈʌɡĩ"
+  },
+  {
+   "text": "उसका जन्म एक छोटे गाँव में हुआ था।",
+   "phonemes": "ˌʊskˌaː ɟˈʌnm ˈeːk cʰˈoːʈeː ɡˈãnʋ mẽː hˈʊaː tʰaː"
+  },
+  {
+   "text": "तेज़ रफ़्तार वाली गाड़ी बहुत तेज़ चलती है।",
+   "phonemes": "tˈeːz ɾəftˈaːɾ ʋˈaːli ɡˈaːr.i bˈʌhʊt tˈeːz cˈʌltˌi hɛː"
+  },
+  {
+   "text": "हमने नाव से नदी पार की।",
+   "phonemes": "hˈʌmnˌeː nˈaːʋ seː nˈʌdi pˈaːɾ ki"
+  },
+  {
+   "text": "आजकल युवा सोशल मीडिया का बहुत इस्तेमाल करते हैं।",
+   "phonemes": "ˈaːɟəkˌəl jˈʊʋaː sˈoːʃəl mˈiːɖɪjˌaː kaː bˈʌhʊt ˌɪsteːmˈaːl kˈʌɾtˌeː hɛ̃"
+  },
+  {
+   "text": "वह जीतना चाहता था, लेकिन वह ज़्यादा तेज़ थी।",
+   "phonemes": "ʋˌəh ɟˈiːtnˌaː cˈaːhətˌaː tʰaː, lˈeːkɪn ʋˌəh zjˈaːdaː tˈeːz tʰi"
+  },
+  {
+   "text": "सामग्री में आटा, चीनी, अंडे और मक्खन है।",
+   "phonemes": "saːmˈʌɡɾi mẽː ˈaːʈaː, cˈiːni, ˈʌɳɖeː ɔːɾ mˈʌkkʰən hɛː"
+  },
+  {
+   "text": "चौकीदार ने मुख्य दरवाज़ा बंद कर दिया।",
+   "phonemes": "cˌɔːkidˈaːɾ nˈeː mˈʊkʰjə dˌəɾʋˈaːzaː bˈʌnd kˈʌɾ dˈɪjaː"
+  },
+  {
+   "text": "भाषा विज्ञान मानव भाषा का अध्ययन है।",
+   "phonemes": "bʰˈaːʂaː ʋɪɡjˈaːn mˈaːnəʋ bʰˈaːʂaː kaː ˈʌdʰjəjˌən hɛː"
+  },
+  {
+   "text": "ये बैग उठाने में मेरी मदद करो।",
+   "phonemes": "jeː bˈɛːɡ ʊʈʰˈaːneː mẽː mˌeːɾi mˈʌdəd kˈʌɾoː"
+  },
+  {
+   "text": "संग्रहालय की सबसे प्रसिद्ध पेंटिंग पुरानी है।",
+   "phonemes": "sˌəŋɡɾəhˈaːlˌɛj ki sˈʌbsˌeː pɾəsˈɪdʰː pẽːʈˈĩɡ pʊɾˈaːni hɛː"
+  },
+  {
+   "text": "आजकल लगभग सब कुछ फ़ोन से भुगतान होता है।",
+   "phonemes": "ˈaːɟəkˌəl lˈʌɡəbʰˌəɡ sˈʌb kˈʊcʰ fˈoːn seː bʰˌʊɡtˈaːn hˈoːtaː hɛː"
+  },
+  {
+   "text": "भारी बारिश से बाढ़ आ गई।",
+   "phonemes": "bʰˈaːɾi bˈaːɾɪʃ seː bˈaːr.h ˈaː ɡˈʌi"
+  },
+  {
+   "text": "मंदिर की दीवारों पर सुंदर चित्र हैं।",
+   "phonemes": "mˈʌndɪɾ ki diʋˈaːɾõ pˈʌɾ sˈũdəɾ cˈɪtɾə hɛ̃"
+  },
+  {
+   "text": "मुझे उम्मीद है कि हम थोड़ा और रुक सकेंगे।",
+   "phonemes": "mˌʊɟʰeː ʊmmˈiːd hɛː kˈɪ hˌəm tʰˈoːr.aː ɔːɾ ɾˈʊk səkˈẽːɡeː"
+  },
+  {
+   "text": "खिड़की बंद करो, बहुत हवा चल रही है।",
+   "phonemes": "kʰˈɪr.kˌi bˈʌnd kˈʌɾoː, bˈʌhʊt hˈʌʋaː cˈʌl ɾˌəhi hɛː"
+  },
+  {
+   "text": "शिक्षक धैर्य से पाठ समझाते हैं।",
+   "phonemes": "ʃˈɪkʃək dʰˈɛːrjə seː pˈaːʈʰ sˌəmɟʰˈaːteː hɛ̃"
+  },
+  {
+   "text": "मैं अपना छाता बस में भूल गया।",
+   "phonemes": "mɛ̃ ˈʌpnˌaː cʰˈaːtaː bˈʌs mẽː bʰˈuːl ɡˈʌjaː"
+  },
+  {
+   "text": "कल रात टीम ने बहुत अच्छा खेला।",
+   "phonemes": "kˈʌl ɾˈaːt ʈˈiːm nˈeː bˈʌhʊt ˈʌcʰcʰaː kʰˈeːlaː"
+  },
+  {
+   "text": "हमने चावल के साथ मछली खाई।",
+   "phonemes": "hˈʌmnˌeː cˈaːʋəl keː sˈaːtʰ mˈʌcʰlˌi kʰˈaːi"
+  },
+  {
+   "text": "आज का अख़बार चुनाव के बारे में है।",
+   "phonemes": "ˈaːɟ kaː ˌʌxbˈaːɾ cʊnˈaːʋ keː bˈaːɾeː mẽː hɛː"
+  },
+  {
+   "text": "इस गर्मी हम पहाड़ों पर जाएँगे।",
+   "phonemes": "ˈɪs ɡˈʌrmi hˌəm pəhˈaːr.õ pˈʌɾ ɟaːˈẽːɡeː"
+  },
+  {
+   "text": "मेरे चाचा खेती करते हैं।",
+   "phonemes": "mˌeːɾeː cˈaːcaː kʰˈeːti kˈʌɾtˌeː hɛ̃"
+  },
+  {
+   "text": "धीमी आँच पर घी पिघलाओ।",
+   "phonemes": "dʰˈiːmi ˈaːnc pˈʌɾ ɡʰˈi pˌɪɡʰlˈaːoː"
+  }
+ ],
+ "numbers": [
+  {
+   "text": "मेरी उम्र 25 साल है।",
+   "phonemes": "mˌeːɾi ˈʊmɾə pˈʌcːis sˈaːl hɛː"
+  },
+  {
+   "text": "हमने 3 किलो आम खरीदे।",
+   "phonemes": "hˈʌmnˌeː tˈiːn kˈɪloː ˈaːm kʰəɾˈiːdeː"
+  },
+  {
+   "text": "सड़क 120 किलोमीटर लंबी है।",
+   "phonemes": "sˈʌr.ək ˈeːksˈɔː bˈiːs kˌɪloːmˈiːʈəɾ lˈʌmbi hɛː"
+  },
+  {
+   "text": "1985 में उनकी शादी हुई।",
+   "phonemes": "ˈeːk hˈʌɟaːɾ nˈɔːsˈɔː pəcˈaːsi mẽː ˌʊnkˌi ʃˈaːdi hˈʊi"
+  },
+  {
+   "text": "शहर में 2500 लोग रहते हैं।",
+   "phonemes": "ʃˈʌhəɾ mẽː dˈoː hˈʌɟaːɾ pˈãcsˈɔː lˈoːɡ ɾˈʌhətˌeː hɛ̃"
+  },
+  {
+   "text": "मैदान में 1000 लोग थे।",
+   "phonemes": "mɛːdˈaːn mẽː ˈeːk hˈʌɟaːɾ lˈoːɡ tʰeː"
+  },
+  {
+   "text": "गाड़ी 7 बजे चलती है।",
+   "phonemes": "ɡˈaːr.i sˈaːt bˈʌɟeː cˈʌltˌi hɛː"
+  },
+  {
+   "text": "हम 6:30 बजे मिलेंगे।",
+   "phonemes": "hˌəm cʰˈʌh:tˈiːs bˈʌɟeː mɪlˈẽːɡeː"
+  },
+  {
+   "text": "कार्यक्रम 24/12/2026 को है।",
+   "phonemes": "kˈaːrjəkɾˌəm cˈɔːbis slˈaʃ bˈaːɾəh slˈaʃ dˈoː hˈʌɟaːɾ cʰəbbˈis koː hɛː"
+  },
+  {
+   "text": "इसकी कीमत 15 रुपये है।",
+   "phonemes": "ˈɪskˌi kˈiːmət pˈʌndɾəh ɾˈʊpjˌeː hɛː"
+  },
+  {
+   "text": "टिकट ₹50 का है।",
+   "phonemes": "ʈˈɪkəʈ pəcˈaːs kaː hɛː"
+  },
+  {
+   "text": "कीमत 20% बढ़ गई।",
+   "phonemes": "kˈiːmət bˈiːs pətˈɪʃət bˈʌr.h ɡˈʌi"
+  },
+  {
+   "text": "डॉ. शर्मा आ गए।",
+   "phonemes": "ɖˈɔ. ʃˈʌrmaː ˈaː ɡˈʌeː"
+  },
+  {
+   "text": "मैं 3 मई 1990 को पैदा हुआ।",
+   "phonemes": "mɛ̃ tˈiːn mˈʌi ˈeːk hˈʌɟaːɾ nˈɔːsˈɔː nˈʌbːeː koː pˈɛːdaː hˈʊaː"
+  },
+  {
+   "text": "उसने 1,00,000 रुपये जीते।",
+   "phonemes": "ˈʊsnˌeː ˈeːk,ʃˈuːnjə ʃˈuːnjə,ʃˈuːnjəʃˈuːnjə ʃˈuːnjə ɾˈʊpjˌeː ɟˈiːteː"
+  },
+  {
+   "text": "तापमान 37.5 डिग्री है।",
+   "phonemes": "tˌaːpmˈaːn sˈɛ̃tis.pˈãc ɖˈɪɡɾi hɛː"
+  },
+  {
+   "text": "उड़ान 2 घंटे 45 मिनट की है।",
+   "phonemes": "ʊr.ˈaːn dˈoː ɡʰˈʌɳʈeː pIntˈaːlis mˈɪnəʈ ki hɛː"
+  },
+  {
+   "text": "उसकी उम्र 71 साल है।",
+   "phonemes": "ˌʊskˌi ˈʊmɾə ˈɪkhətːˌəɾ sˈaːl hɛː"
+  }
+ ]
+}

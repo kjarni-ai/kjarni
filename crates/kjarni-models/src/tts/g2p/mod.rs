@@ -10,6 +10,7 @@
 
 pub mod byt5;
 pub mod french;
+pub mod hindi;
 pub mod italian;
 pub mod lexicon;
 pub mod normalize;

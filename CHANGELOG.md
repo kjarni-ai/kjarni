@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.9.7
+
+- **Q8_0 on the GPU from float weights** (#511). A model loaded on the GPU
+  with `DType::Q8_0` from BF16, F16 or F32 weights now has its matrices
+  quantised to the Q8_0 blocks the CPU path uses, and uploaded packed. They
+  used to go up as F32, twice their BF16 size, so MADLAD-400 3B ran out of
+  memory on a 12 GB GPU in Q8_0 but fit in BF16; it now loads in Q8_0 at a
+  peak of 5.7 GB and translates as it does in Q8_0 on the CPU. Word
+  embeddings shared with an LM head load as BF16, as the lookup reads float
+  rows.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798111711215,
+  "lastUpdate": 1798113361738,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12588,6 +12588,66 @@ window.BENCHMARK_DATA = {
             "value": 36.83,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "9b673c8d2fcd5c3cbcb10a78af8f73470d399704",
+          "message": "Speak a line in the time its caption has (#448) (#501)\n\nSpeaker::speak_to_fit chooses the speed within FitOptions' limits at which\nthe speech, cut to where it is spoken, lasts the time given, or reports the\nline too long or short. KokoroModel::raw_durations gives the predictor's\nframes before any audio, and durations_at those at any speed, so lengths\nare known for one predictor pass.",
+          "timestamp": "2026-12-24T11:01:35Z",
+          "tree_id": "6097abb198ee7db25febcc3a8e266ea0d730ee02",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/9b673c8d2fcd5c3cbcb10a78af8f73470d399704"
+        },
+        "date": 1798113360731,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 499.42,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.62,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.993"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 579.72,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.011"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 40.01,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.086"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 543.29,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 36.79,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.007"
           }
         ]
       }

@@ -4,6 +4,7 @@
 <script type="module">
 import init, {
   WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmSpeaker,
+  WasmClip, WasmGpuClip,
 } from "/pkg/kjarni_wasm.js";
 
 const cosine = (a, b) => {
@@ -53,10 +54,106 @@ const tinyKokoro = async () => {
   return { onGpu, cases };
 };
 
+// The four photos of tests/fixtures/clip/photos, decoded by a canvas, and the
+// descriptions the native image search test finds each by.
+const PHOTOS = [
+  ["beach_holiday", "a sandy beach under a blue sky"],
+  ["deep_forest", "a dense green forest with trees"],
+  ["red_car", "a red car"],
+  ["snowy_mountain", "a snowy mountain peak"],
+];
+
+/** RGBA pixels of an image file, as a page reads them from a canvas. */
+const canvasPixels = async (blob) => {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bitmap, 0, 0);
+  return { data: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data, w: bitmap.width, h: bitmap.height };
+};
+
+/** Each description whose closest photo is not its own. */
+const searchMisses = async (embedImage, embedText, get) => {
+  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  const vectors = [];
+  for (const [name] of PHOTOS) {
+    const p = await canvasPixels(await (await get(`/clip-fixtures/photos/${name}.png`)).blob());
+    vectors.push(await embedImage(p.data, p.w, p.h));
+  }
+  return PHOTOS.flatMap(([name, query]) => {
+    const q = embedText(query);
+    const scores = vectors.map((v) => dot(v, q));
+    const top = PHOTOS[scores.indexOf(Math.max(...scores))][0];
+    return top === name ? [] : [`${JSON.stringify(query)} found ${top}`];
+  });
+};
+
+// CLIP ViT-B/32 on the CPU and on WebGPU against transformers' vectors in
+// tests/fixtures/clip: the fixture image from its raw RGB, as RGBA, from a
+// canvas decoding its PNG, and the three captions; then photo search.
+const clip = async () => {
+  const get = async (path) => {
+    const res = await fetch(path);
+    if (!res.ok) throw new Error(`${path}: HTTP ${res.status}`);
+    return res;
+  };
+  const f32 = async (name) => new Float32Array(await (await get(`/clip-fixtures/${name}`)).arrayBuffer());
+  const dot = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+  const config = await (await get("/clip/config.json")).text();
+  const preprocessor = await (await get("/clip/preprocessor_config.json")).text();
+  const weights = new Uint8Array(await (await get("/clip/model.safetensors")).arrayBuffer());
+  const tokenizer = await (await get("/clip/tokenizer.json")).text();
+  const rgb = new Uint8Array(await (await get("/clip-fixtures/fixture.rgb8")).arrayBuffer());
+  const [w, h] = [320, 240];
+  const rgba = new Uint8Array(w * h * 4);
+  for (let i = 0; i < w * h; i++) rgba.set([rgb[3 * i], rgb[3 * i + 1], rgb[3 * i + 2], 255], 4 * i);
+  const png = await canvasPixels(await (await get("/clip-fixtures/fixture.png")).blob());
+
+  const want = await f32("image_embeds.f32");
+  const captions = ["a photo of a dog", "a red sports car on a mountain road", "sunset over the ocean"];
+  const cpuClip = WasmClip.load(config, preprocessor, weights, tokenizer);
+  const t0 = performance.now();
+  const cpuImage = cpuClip.embedImage(rgb, w, h);
+  const cpuMs = performance.now() - t0;
+  const rgbaImage = cpuClip.embedImage(rgba, w, h);
+  const pngImage = cpuClip.embedImage(png.data, png.w, png.h);
+  const textVecs = captions.map((t) => cpuClip.embedText(t));
+  const text = [];
+  for (let i = 0; i < captions.length; i++) text.push(dot(textVecs[i], await f32(`text_${i}.f32`)));
+  const out = {
+    dim: cpuClip.dimension(),
+    cpu: {
+      image: dot(cpuImage, want),
+      rgbaSame: cpuImage.every((x, i) => x === rgbaImage[i]),
+      png: dot(pngImage, want),
+      ms: cpuMs,
+      search: await searchMisses(async (p, pw, ph) => cpuClip.embedImage(p, pw, ph), (t) => cpuClip.embedText(t), get),
+    },
+    text,
+  };
+  cpuClip.free();
+  let gpuClip;
+  try {
+    gpuClip = await WasmGpuClip.load(config, preprocessor, weights, tokenizer);
+  } catch (e) {
+    return { ...out, gpu: { loadError: String(e) } };
+  }
+  await gpuClip.embedImage(rgb, w, h);
+  const t1 = performance.now();
+  const gpuImage = await gpuClip.embedImage(rgb, w, h);
+  out.gpu = {
+    image: dot(gpuImage, want),
+    offCpu: dot(gpuImage, cpuImage),
+    ms: performance.now() - t1,
+    search: await searchMisses((p, pw, ph) => gpuClip.embedImage(p, pw, ph), (t) => gpuClip.embedText(t), get),
+  };
+  return out;
+};
+
 window.__run = async () => {
   await init();
 
-  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier };
+  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmGpuClip };
   const missing = Object.entries(exported)
     .filter(([, v]) => typeof v !== "function")
     .map(([k]) => k);
@@ -67,6 +164,7 @@ window.__run = async () => {
   if (!adapter) return { skipped: "requestAdapter returned null", missing };
 
   const kokoro = await tinyKokoro();
+  const clipResult = await clip();
 
   const encoderBytes = await bytes("all-MiniLM-L6-v2-q8.kjq");
 
@@ -81,6 +179,7 @@ window.__run = async () => {
     return {
       missing,
       kokoro,
+      clip: clipResult,
       gpuLoadError: String(e),
       limits: {
         maxComputeInvocationsPerWorkgroup: lim.maxComputeInvocationsPerWorkgroup,
@@ -123,6 +222,7 @@ window.__run = async () => {
   return {
     missing,
     kokoro,
+    clip: clipResult,
     limits,
     dim,
     parity,

@@ -59,6 +59,14 @@
   dB while a caption is spoken. In the library: `parse_captions`,
   `Speaker::speak_captions` and `CaptionTrack::mix_over` / `mix_over_file`.
 
+- **CLIP in the browser** (#355). `WasmClip` embeds images from a
+  canvas's RGBA or raw RGB pixels and descriptions from their text, and
+  `WasmGpuClip` runs the image tower on WebGPU in a `wasm-gpu` build. Both
+  give transformers' vectors for the CLIP fixtures, and find each test photo
+  by its description. `ClipVisionModel` has `_async` variants of its embed
+  methods, which await the GPU's readback; the sync methods run them to the
+  end, and the CLIP models build for wasm.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

@@ -546,5 +546,31 @@ namespace Kjarni.Tests
                 "00:00:01.000 --> 00:00:02.000\n<v Speaker 2>Four score.\n\n",
                 transcript.ToVtt());
         }
+
+        /// <summary>Qwen3-ASR's transcript of speech.wav, as the Rust test pins it.</summary>
+        private const string Qwen3AsrKennedy =
+            "And so, my fellow Americans, ask not what your country can do for you; ask what you can do for your country.";
+
+        [SkippableFact]
+        public void Qwen3AsrTranscribesByNameAndReportsTheLanguage()
+        {
+            Heavy.SkipIfSet();
+            using var transcriber = new Transcriber("qwen3-asr-0.6b", quiet: true);
+            var result = transcriber.TranscribeFile(Fixtures.SpeechWav);
+            Assert.Equal(Qwen3AsrKennedy, result.Text);
+            Assert.Equal("en", result.Language);
+        }
+
+        [Fact]
+        public void Qwen3AsrRefusesTranslationAndAnUnknownLanguage()
+        {
+            // Refused before anything downloads.
+            var translate = Assert.Throws<KjarniException>(
+                () => new Transcriber("qwen3-asr-0.6b", translate: true, quiet: true));
+            Assert.Contains("Qwen3-ASR", translate.Message);
+            var icelandic = Assert.Throws<KjarniException>(
+                () => new Transcriber("qwen3-asr-0.6b", language: "is", quiet: true));
+            Assert.Contains("Qwen3-ASR", icelandic.Message);
+        }
     }
 }

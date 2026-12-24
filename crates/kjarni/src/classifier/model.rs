@@ -528,7 +528,8 @@ impl Classifier {
         options: &ZeroShotOptions,
     ) -> ClassifierResult<Vec<ClassificationResult>> {
         let hypotheses = zero_shot::hypotheses(&options.hypothesis_template, labels)?;
-        let nli = zero_shot::NliLabels::of(self.inner.labels().ok_or(ClassifierError::NoLabels)?)?;
+        let nli = zero_shot::NliLabels::of(self.inner.labels().ok_or(ClassifierError::NoLabels)?)
+            .map_err(|e| ClassifierError::InvalidConfig(e.to_string()))?;
         if texts.is_empty() {
             return Ok(Vec::new());
         }

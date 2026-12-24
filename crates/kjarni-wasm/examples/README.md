@@ -65,6 +65,11 @@ const classifier = WasmClassifier.load(bytes);
 classifier.classify(text);                               // [{ label, score, index }]
 classifier.labels();
 
+// Zero-shot: labels you choose, with an NLI model such as nli-MiniLM2-L6-H768.
+const nli = WasmClassifier.load(nliBytes);
+nli.zero_shot(text, ["sizing", "shipping", "price"]);    // [{ label, score, index }]
+nli.zero_shot(text, labels, "This review is about {}.", true);  // template, multi-label
+
 const chat = WasmChat.load(bytes, "qwen2.5-0.5b-instruct");
 chat.generate(prompt, maxNewTokens, temperature);        // blocks until complete
 chat.context_size();

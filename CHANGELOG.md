@@ -70,6 +70,12 @@
   WebAssembly memory once grown is never given back, so each copy stayed
   part of the page. New: `ModelWeights::from_safetensors_vec`,
   `SafeTensorsLoader::from_vec` and `KokoroModel::from_vec`.
+- **Zero-shot classification in the browser** (#355). `WasmClassifier` and
+  `WasmGpuClassifier` have `zero_shot(text, labels, template, multiLabel)`
+  for a natural-language-inference model such as `kjarni-ai/nli-MiniLM2-L6-H768`:
+  every label with its score, highest first. The scoring is the `kjarni`
+  classifier's, now in `kjarni_models`, and the scores are transformers'
+  `pipeline("zero-shot-classification")`'s on the CPU and on WebGPU.
 
 ## 0.9.7
 

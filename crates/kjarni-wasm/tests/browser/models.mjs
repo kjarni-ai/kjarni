@@ -34,8 +34,9 @@ export async function kjqPath(file) {
  * A Hugging Face checkpoint as an f32 `.kjq`, the model exactly as trained, in
  * the layout `quantize_model.py --format f32` writes: `KJQ1`, the config and
  * tokenizer as length-prefixed strings, then each tensor by name as its name,
- * shape, a zero "quantised" flag and its f32 values. The files are downloaded
- * once into the cache the Rust tests use.
+ * shape, a zero "quantised" flag and its f32 values. Integer buffers such as
+ * `position_ids` go in as f32, as the script writes them. The files are
+ * downloaded once into the cache the Rust tests use.
  */
 export async function f32Kjq(repo, revision) {
   const dir = join(cache, repo.replace("/", "--"), revision);
@@ -76,12 +77,18 @@ export async function f32Kjq(repo, revision) {
   u32(names.length);
   for (const name of names) {
     const t = header[name];
-    if (t.dtype !== "F32") throw new Error(`${repo}: ${name} is ${t.dtype}, not F32`);
+    let values = weights.subarray(data + t.data_offsets[0], data + t.data_offsets[1]);
+    if (t.dtype === "I64") {
+      const ints = new BigInt64Array(values.buffer.slice(values.byteOffset, values.byteOffset + values.length));
+      values = Buffer.from(Float32Array.from(ints, Number).buffer);
+    } else if (t.dtype !== "F32") {
+      throw new Error(`${repo}: ${name} is ${t.dtype}`);
+    }
     put(Buffer.from(name, "utf8"));
     u32(t.shape.length);
     for (const d of t.shape) u32(d);
     parts.push(Buffer.from([0]));
-    parts.push(weights.subarray(data + t.data_offsets[0], data + t.data_offsets[1]));
+    parts.push(values);
   }
   return Buffer.concat(parts);
 }

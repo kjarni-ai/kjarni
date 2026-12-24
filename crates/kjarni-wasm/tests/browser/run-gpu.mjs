@@ -39,6 +39,11 @@ const translatorFiles = await hfFiles(...TRANSLATOR, SEQ2SEQ_FILES);
 const t5Files = await hfFiles(...T5, SEQ2SEQ_FILES);
 const seq2seq = JSON.parse(readFileSync(join(here, "../../../../tests/golden/seq2seq.json"), "utf8"));
 
+// The NLI model the `kjarni` zero-shot tests use, built once per run.
+let nli;
+const nliKjq = () =>
+  (nli ??= f32Kjq("kjarni-ai/nli-MiniLM2-L6-H768", "ed76960dbcaf7a44627c23df32511b745d37ed60"));
+
 const MIME = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -70,6 +75,15 @@ const server = createServer(async (req, res) => {
     try {
       const body = await whisperTinyKjq();
       res.writeHead(200, { "content-type": MIME[".kjq"] }).end(body);
+    } catch (e) {
+      console.error(String(e));
+      res.writeHead(500).end(String(e));
+    }
+    return;
+  }
+  else if (url.pathname === "/zero-shot/nli-f32.kjq") {
+    try {
+      res.writeHead(200, { "content-type": MIME[".kjq"] }).end(await nliKjq());
     } catch (e) {
       console.error(String(e));
       res.writeHead(500).end(String(e));
@@ -236,6 +250,29 @@ try {
     } else {
       check(wrong(t.gpu.out).length === 0, "Opus-MT on WebGPU translates as transformers does", wrong(t.gpu.out).join("; "));
       console.log(`  info  translating ${cases.length} sentences twice: CPU ${t.cpu.ms.toFixed(0)} ms, WebGPU ${t.gpu.ms.toFixed(0)} ms`);
+    }
+  }
+  if (r.zeroShot) {
+    // transformers' `pipeline("zero-shot-classification")`, as the `kjarni`
+    // classifier's zero-shot tests hold to.
+    const want = [
+      [["shipping", 0.496644], ["price", 0.215547], ["quality", 0.178925], ["sizing", 0.108884]],
+      [["customer service", 0.844133], ["quality", 0.693499], ["price", 0.257746],
+        ["sizing", 0.158574], ["shipping", 0.146039]],
+      [["customer service", 0.870215], ["price", 0.171758], ["quality", 0.112427],
+        ["sizing", 0.028049], ["shipping", 0.01264]],
+    ];
+    const close = (got, tol) => got.length === want.length && got.every((ranked, i) =>
+      ranked.length === want[i].length && ranked.every((r, j) =>
+        r.label === want[i][j][0] && Math.abs(r.score - want[i][j][1]) < tol));
+    check(close(r.zeroShot.cpu, 1e-4), "zero-shot on the CPU gives transformers' scores",
+      JSON.stringify(r.zeroShot.cpu));
+    if (r.zeroShot.gpuLoadError) {
+      check(/invocations per workgroup|no usable WebGPU adapter/.test(r.zeroShot.gpuLoadError),
+        "zero-shot refuses an adapter it cannot run on", r.zeroShot.gpuLoadError);
+    } else {
+      check(close(r.zeroShot.gpu, 1e-3), "zero-shot on WebGPU gives transformers' scores",
+        JSON.stringify(r.zeroShot.gpu));
     }
   }
 

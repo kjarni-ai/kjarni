@@ -43,6 +43,7 @@ use kjarni_transformers::{
 };
 
 pub mod configs;
+pub mod zero_shot;
 
 #[cfg(test)]
 mod tests;

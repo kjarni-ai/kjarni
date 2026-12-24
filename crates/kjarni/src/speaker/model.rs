@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use kjarni_models::models::kokoro::gpu::GpuDecoder;
 use kjarni_models::models::kokoro::{KokoroModel, Noise, Voice};
 use kjarni_models::tts::g2p::byt5::Byt5Fallback;
+use kjarni_models::tts::g2p::italian::ItalianG2p;
 use kjarni_models::tts::g2p::overrides::{self, BadPronunciation, Reading};
 use kjarni_models::tts::g2p::portuguese::PortugueseG2p;
 use kjarni_models::tts::g2p::spanish::SpanishG2p;
@@ -164,7 +165,7 @@ impl Fallback for LazyByt5 {
     }
 }
 
-/// Speaks text with Kokoro-82M: English, Spanish or Brazilian Portuguese text to phonemes, then
+/// Speaks text with Kokoro-82M: English, Spanish, Brazilian Portuguese or Italian text to phonemes, then
 /// speech.
 pub struct Speaker {
     model: KokoroModel,
@@ -179,6 +180,7 @@ pub struct Speaker {
     british: OnceLock<Arc<EnglishG2p>>,
     spanish: OnceLock<Arc<SpanishG2p>>,
     portuguese: OnceLock<Arc<PortugueseG2p>>,
+    italian: OnceLock<Arc<ItalianG2p>>,
     /// Words read as the user says, ahead of the dictionaries.
     words: Vec<(String, Reading)>,
     voice: String,
@@ -205,13 +207,14 @@ fn check_speed(speed: f32) -> SpeakerResult<f32> {
 
 /// The language a voice reads text in, by the first letter of its name or
 /// of the first of several mixed: `a` American English, `b` British, `e`
-/// Spanish, `p` Brazilian Portuguese.
+/// Spanish, `p` Brazilian Portuguese, `i` Italian.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Language {
     American,
     British,
     Spanish,
     Portuguese,
+    Italian,
 }
 
 fn language(voice: &str) -> SpeakerResult<Language> {
@@ -220,6 +223,7 @@ fn language(voice: &str) -> SpeakerResult<Language> {
         Some('b') => Ok(Language::British),
         Some('e') => Ok(Language::Spanish),
         Some('p') => Ok(Language::Portuguese),
+        Some('i') => Ok(Language::Italian),
         _ => Err(SpeakerError::UnsupportedLanguage(voice.to_string())),
     }
 }
@@ -229,6 +233,7 @@ enum G2p {
     English(Arc<EnglishG2p>),
     Spanish(Arc<SpanishG2p>),
     Portuguese(Arc<PortugueseG2p>),
+    Italian(Arc<ItalianG2p>),
 }
 
 impl G2p {
@@ -237,6 +242,7 @@ impl G2p {
             G2p::English(g) => g.tokens(text).map_err(pronunciation),
             G2p::Spanish(g) => Ok(g.tokens(text)),
             G2p::Portuguese(g) => Ok(g.tokens(text)),
+            G2p::Italian(g) => Ok(g.tokens(text)),
         }
     }
 }
@@ -314,6 +320,7 @@ impl Speaker {
             british: OnceLock::new(),
             spanish: OnceLock::new(),
             portuguese: OnceLock::new(),
+            italian: OnceLock::new(),
             words: Vec::new(),
             voice: b.voice,
             speed,
@@ -419,6 +426,15 @@ impl Speaker {
             let g2p = Arc::new(g2p);
             return Ok(G2p::Portuguese(self.portuguese.get_or_init(|| g2p).clone()));
         }
+        if language == Language::Italian {
+            if let Some(g2p) = self.italian.get() {
+                return Ok(G2p::Italian(g2p.clone()));
+            }
+            let mut g2p = ItalianG2p::new();
+            g2p.add_words(&self.words).map_err(pronunciation)?;
+            let g2p = Arc::new(g2p);
+            return Ok(G2p::Italian(self.italian.get_or_init(|| g2p).clone()));
+        }
         self.english(language == Language::British)
             .map(G2p::English)
     }
@@ -503,6 +519,7 @@ impl Speaker {
         self.british.take();
         self.spanish.take();
         self.portuguese.take();
+        self.italian.take();
         Ok(())
     }
 
@@ -518,7 +535,7 @@ impl Speaker {
 
     /// The phonemes Kokoro reads for `text` in a voice's language: American
     /// English for `a…` voices, British for `b…`, Spanish for `e…`,
-    /// Brazilian Portuguese for `p…`.
+    /// Brazilian Portuguese for `p…`, Italian for `i…`.
     pub fn phonemes(&self, text: &str, voice: Option<&str>) -> SpeakerResult<String> {
         Ok(self.spoken(text, voice)?.0)
     }

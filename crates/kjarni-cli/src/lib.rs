@@ -396,8 +396,8 @@ pub enum Commands {
     /// Speak text aloud, or into an audio file
     ///
     /// Kokoro-82M in American (a…) or British (b…) English voices, or Spanish
-    /// (e…) or Brazilian Portuguese (p…) ones such as ef_dora and pf_dora.
-    /// Plays the
+    /// (e…), Brazilian Portuguese (p…) or Italian (i…) ones such as ef_dora,
+    /// pf_dora and if_sara. Plays the
     /// speech as it is made unless -o names a file. Text comes from the
     /// arguments, a file, or stdin.
     Speak {

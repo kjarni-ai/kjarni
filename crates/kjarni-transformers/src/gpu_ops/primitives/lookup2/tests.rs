@@ -1,6 +1,6 @@
 //! The embedding lookup over each table format it reads, against the table
-//! on the CPU: F32 and BF16 rows as they are, Q4_K rows as the CPU dequantises
-//! them, and an id at or past the end of the vocabulary as zeros.
+//! on the CPU: F32 and BF16 rows as they are, Q4_K and Q8_0 rows as the CPU
+//! dequantises them, and an id at or past the end of the vocabulary as zeros.
 
 use std::borrow::Cow;
 
@@ -138,5 +138,49 @@ async fn q4_k_rows_match_the_cpu_dequantise() -> Result<()> {
     let got = look_up(&context, &table_gpu, &ids, hidden).await?;
     let worst = worst(&got, &table, &ids);
     assert!(worst <= 1e-6, "differs from the CPU by {worst:e}");
+    Ok(())
+}
+
+/// Rows of a Q8_0 table in the GPU's 9-word layout, looked up on the GPU,
+/// against the same blocks dequantised on the CPU: every byte position of a
+/// word, negative and positive weights, and an id past the vocabulary.
+#[ignore = "GPU required"]
+#[tokio::test]
+async fn q8_0_rows_match_the_cpu_dequantise() -> Result<()> {
+    use crate::cpu::kernels::dequantize::dequantize_q8_0_block;
+    use crate::cpu::kernels::q_common::BlockQ8_0;
+    use crate::gpu::tensor::repack_q8_0;
+
+    let context = WgpuContext::new().await?;
+    let (vocab, hidden) = (40usize, 96usize);
+    let per_row = hidden / 32;
+    let blocks: Vec<BlockQ8_0> = (0..vocab * per_row)
+        .map(|i| BlockQ8_0 {
+            d: half::f16::from_f32(0.01 + i as f32 * 1e-4),
+            qs: std::array::from_fn(|j| ((i * 37 + j * 11) % 256) as u8 as i8),
+        })
+        .collect();
+    let mut table = Array2::<f32>::zeros((vocab, hidden));
+    for (i, b) in blocks.iter().enumerate() {
+        let (row, col) = (i / per_row, (i % per_row) * 32);
+        let mut out = [0.0f32; 32];
+        dequantize_q8_0_block(b, &mut out);
+        table
+            .slice_mut(ndarray::s![row, col..col + 32])
+            .assign(&ndarray::ArrayView1::from(&out[..]));
+    }
+    assert!(table.iter().any(|&v| v < 0.0) && table.iter().any(|&v| v > 0.0));
+
+    let view = TensorView {
+        name: "q8_0 table".into(),
+        bytes: Cow::Owned(repack_q8_0(&blocks)),
+        shape: vec![vocab, hidden],
+        dtype: DType::Q8_0,
+    };
+    let table_gpu = GpuTensor::from_raw(&context, &view, "q8_0 table")?;
+    let ids: Array2<u32> = arr2(&[[0, 39, 7, 40], [21, 1, 39, 500]]);
+    let got = look_up(&context, &table_gpu, &ids, hidden).await?;
+    let worst = worst(&got, &table, &ids);
+    assert!(worst == 0.0, "differs from the CPU by {worst:e}");
     Ok(())
 }

@@ -120,7 +120,35 @@ memory, and on the clip below differed from full precision by one comma.
 | whisper-small, `kjq8` | 254 MB | 0.5x real time |
 
 Measured in headless Chromium on an Intel Core i7-13700, one thread, on the CPU.
-In a `wasm-gpu` build Whisper still runs on the CPU.
+
+### On the GPU
+
+A `wasm-gpu` build (`--out-dir pkg-gpu`, see above) also has `WasmGpuTranscriber`,
+which runs Whisper on the browser's WebGPU adapter and gives `WasmTranscriber`'s
+transcript for the same `.kjq`. Tick "On the GPU" in `transcribe.html` to use it;
+without WebGPU in workers, or without `pkg-gpu`, the page says so and loads the
+model on the CPU.
+
+| Model | File | WebGPU | CPU | Memory, WebGPU |
+| ----- | ---- | ------ | --- | -------------- |
+| whisper-tiny, `kjq8` | 44 MB | 24x real time | | 0.2 GB page, 0.5 GB GPU |
+| whisper-small, `kjq8` | 266 MB | 3.3x real time | 0.3x to 0.5x | 1.0 GB page, 1.8 GB GPU |
+| whisper-large-v3-turbo, `kjq8` | 880 MB | 3.0x real time | did not load | 2.9 GB page, 3.3 GB GPU |
+
+40 s of English in headless Chromium on an NVIDIA RTX A2000 12GB and the same
+Intel Core i7-13700. "Page" is the WebAssembly heap at its largest; on the CPU,
+whisper-small's is 1.5 GB. Turbo's page is close to the 4 GB a WebAssembly page
+can have, and on the CPU it did not finish loading in 15 minutes.
+
+```js
+import init, { WasmGpuTranscriber, decode_audio_file } from "../pkg-gpu/kjarni_wasm.js";
+await init();
+
+// Rejects without a WebGPU adapter that can run Kjarni's shaders: fall back to
+// WasmTranscriber then.
+const whisper = await WasmGpuTranscriber.fromQuantized(kjqBytes);
+const result = await whisper.transcribe(samples, "en", false, true);
+```
 
 ```js
 import init, { WasmTranscriber, decode_audio_file } from "../pkg/kjarni_wasm.js";

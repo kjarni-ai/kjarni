@@ -4,6 +4,7 @@
 <script type="module">
 import init, {
   WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmSpeaker,
+  WasmTranscriber, WasmGpuTranscriber, decode_audio_file,
 } from "/pkg/kjarni_wasm.js";
 
 const cosine = (a, b) => {
@@ -53,10 +54,51 @@ const tinyKokoro = async () => {
   return { onGpu, cases };
 };
 
+// whisper-tiny on WebGPU against the same model on the CPU, on a short clip and on
+// 40 seconds, two windows, with timed segments.
+const whisper = async () => {
+  const model = new Uint8Array(await (await fetch("/whisper/whisper-tiny-f32.kjq")).arrayBuffer());
+  let gpu;
+  try {
+    gpu = await WasmGpuTranscriber.fromQuantized(model);
+  } catch (e) {
+    return { loadError: String(e) };
+  }
+  const cpu = WasmTranscriber.load(model);
+  const cases = [];
+  const progress = [];
+  for (const [audio, format, language, timestamps] of [
+    ["speech.wav", "wav", undefined, false],
+    ["gettysburg_40s.mp3", "mp3", "en", true],
+  ]) {
+    const samples = decode_audio_file(
+      new Uint8Array(await (await fetch(`/audio/${audio}`)).arrayBuffer()), format);
+    let t0 = performance.now();
+    const onCpu = plain(cpu.transcribe(samples, language, false, timestamps));
+    const cpuMs = performance.now() - t0;
+    t0 = performance.now();
+    const onGpu = plain(await gpu.transcribe_with_progress(samples, language, false, timestamps,
+      (stage, done, total) => progress.push([stage, done, total])));
+    const gpuMs = performance.now() - t0;
+    const segs = (t) => t.segments.map((s) => plain(s));
+    cases.push({
+      audio,
+      seconds: samples.length / 16000,
+      cpuMs,
+      gpuMs,
+      cpu: { text: onCpu.text, language: onCpu.language, segments: segs(onCpu) },
+      gpu: { text: onGpu.text, language: onGpu.language, segments: segs(onGpu) },
+    });
+  }
+  cpu.free();
+  gpu.free();
+  return { cases, progress };
+};
+
 window.__run = async () => {
   await init();
 
-  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier };
+  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmGpuTranscriber };
   const missing = Object.entries(exported)
     .filter(([, v]) => typeof v !== "function")
     .map(([k]) => k);
@@ -67,6 +109,7 @@ window.__run = async () => {
   if (!adapter) return { skipped: "requestAdapter returned null", missing };
 
   const kokoro = await tinyKokoro();
+  const whisperResult = await whisper();
 
   const encoderBytes = await bytes("all-MiniLM-L6-v2-q8.kjq");
 
@@ -81,6 +124,7 @@ window.__run = async () => {
     return {
       missing,
       kokoro,
+      whisper: whisperResult,
       gpuLoadError: String(e),
       limits: {
         maxComputeInvocationsPerWorkgroup: lim.maxComputeInvocationsPerWorkgroup,
@@ -123,6 +167,7 @@ window.__run = async () => {
   return {
     missing,
     kokoro,
+    whisper: whisperResult,
     limits,
     dim,
     parity,

@@ -1,4 +1,4 @@
-//! Token embedding lookup from an F32, BF16 or packed Q4_K table.
+//! Token embedding lookup from an F32, BF16, packed Q4_K or repacked Q8_0 table.
 
 /// Uniform parameters for embedding lookup.
 struct LookupUniforms {
@@ -14,14 +14,14 @@ struct LookupUniforms {
     vocab_size: u32,
     /// Hidden dimension size (needed for BF16 indexing).
     hidden_size: u32,
-    /// Data type: 0 = F32, 1 = BF16, 2 = Q4_K.
+    /// Data type: 0 = F32, 1 = BF16, 2 = Q4_K, 3 = Q8_0.
     dtype: u32,
     /// Padding for 16-byte alignment.
     _padding: u32,
 };
 
 @group(0) @binding(0) var<uniform> uniforms: LookupUniforms;
-@group(0) @binding(1) var<storage, read> embedding_table: array<u32>; // F32, packed BF16 or Q4_K blocks
+@group(0) @binding(1) var<storage, read> embedding_table: array<u32>; // F32, packed BF16, Q4_K or Q8_0 blocks
 @group(0) @binding(2) var<storage, read> input_ids: array<u32>;      // [batch, seq_len]
 @group(0) @binding(3) var<storage, read_write> output: array<f32>;    // [batch, seq_len, hidden_size]
 
@@ -85,6 +85,20 @@ fn q4k_value(row: u32, col: u32) -> f32 {
     return (dd.x * sm.x) * f32(n) - dd.y * sm.y;
 }
 
+// A Q8_0 block covers 32 weights in 9 words, as the GPU upload repacks it: d
+// (f16) in the low half of word 0, then the 32 signed bytes, four a word.
+const Q8_WORDS: u32 = 9u;
+
+/// Weight `col` of row `row` of a Q8_0 table.
+fn q8_value(row: u32, col: u32) -> f32 {
+    let base = (row * (uniforms.hidden_size / 32u) + col / 32u) * Q8_WORDS;
+    let e = col % 32u;
+    let d = unpack2x16float(embedding_table[base]).x;
+    let word = embedding_table[base + 1u + e / 4u];
+    let q = bitcast<i32>(word << ((3u - e % 4u) * 8u)) >> 24u;
+    return d * f32(q);
+}
+
 @compute @workgroup_size(256)
 fn main(
     @builtin(global_invocation_id) global_id: vec3<u32>,
@@ -114,7 +128,9 @@ fn main(
     }
 
     // Calculate source index and read value
-    if (uniforms.dtype == 2u) {
+    if (uniforms.dtype == 3u) {
+        output[output_idx] = q8_value(token_id, hidden_idx);
+    } else if (uniforms.dtype == 2u) {
         output[output_idx] = q4k_value(token_id, hidden_idx);
     } else if (uniforms.dtype == 1u) {
         // BF16 path: 2 values packed per u32

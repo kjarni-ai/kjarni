@@ -123,15 +123,31 @@ impl WhisperModel {
         unpacked: &kjarni_transformers::weights::kjq::KjqUnpacked,
         load_config: ModelLoadConfig,
     ) -> Result<Self> {
+        Self::from_kjq_on(unpacked, load_config, None)
+    }
+
+    /// [`Self::from_kjq`] onto the GPU of `context`, or the CPU without one. On
+    /// WebGPU, transcribe through the `_async` methods: the browser cannot wait
+    /// for the GPU's results without them.
+    pub fn from_kjq_on(
+        unpacked: &kjarni_transformers::weights::kjq::KjqUnpacked,
+        load_config: ModelLoadConfig,
+        context: Option<Arc<WgpuContext>>,
+    ) -> Result<Self> {
         let weights = ModelWeights::from_kjq(unpacked)?;
         let mut tokenizer = Tokenizer::from_bytes(unpacked.tokenizer_json.as_bytes())
             .map_err(|e| anyhow!("Failed to load tokenizer: {e}"))?;
         kjarni_transformers::tokenizer::match_sentencepiece_whitespace(&mut tokenizer);
+        let device = if context.is_some() {
+            Device::Wgpu
+        } else {
+            Device::Cpu
+        };
         Self::from_weights(
             &weights,
             tokenizer,
-            Device::Cpu,
-            None,
+            device,
+            context,
             load_config,
             HFGenerationConfig::default(),
         )
@@ -666,16 +682,16 @@ mod tests {
         let two = ndarray::concatenate(ndarray::Axis(0), &[one.view(), one.view()])?;
         for encoded in [&one, &two] {
             let batch = encoded.dim().0;
-            let mut on_cpu = cpu_model.decoder_steps(encoded, 8)?;
-            let mut on_gpu = gpu_model.decoder_steps(encoded, 8)?;
+            let mut on_cpu = cpu_model.decoder_steps(encoded, 8).await?;
+            let mut on_gpu = gpu_model.decoder_steps(encoded, 8).await?;
             let prompt = Array2::from_shape_fn((batch, 3), |(_, j)| [50258u32, 50259, 50359][j]);
             for ids in [
                 prompt,
                 Array2::from_elem((batch, 1), 400u32),
                 Array2::from_elem((batch, 1), 1078u32),
             ] {
-                let c = on_cpu.step(&ids)?;
-                let g = on_gpu.step(&ids)?;
+                let c = on_cpu.step(&ids).await?;
+                let g = on_gpu.step(&ids).await?;
                 let last = c.dim().1 - 1;
                 let worst = c
                     .slice(ndarray::s![.., last, ..])

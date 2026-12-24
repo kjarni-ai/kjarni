@@ -766,19 +766,7 @@ impl WasmTranscriber {
     /// Load Whisper from a `.kjq` container.
     pub fn load_core(data: &[u8]) -> anyhow::Result<WasmTranscriber> {
         let t0 = now_ms();
-        let unpacked = kjq::unpack(data)?;
-        let arch = serde_json::from_str::<serde_json::Value>(&unpacked.config_json)
-            .ok()
-            .and_then(|v| {
-                v.get("model_type")
-                    .and_then(|m| m.as_str().map(String::from))
-            })
-            .unwrap_or_default();
-        if arch != "whisper" {
-            anyhow::bail!("this is a '{arch}' model, not Whisper");
-        }
-        let model =
-            kjarni_models::models::whisper::WhisperModel::from_kjq(&unpacked, Default::default())?;
+        let model = load_whisper(data, None)?;
         klog!("WasmTranscriber::load: {:.1}ms", now_ms() - t0);
         Ok(WasmTranscriber { model })
     }
@@ -792,45 +780,197 @@ impl WasmTranscriber {
         timestamps: bool,
         mut progress: impl FnMut(&str, usize, usize),
     ) -> anyhow::Result<Transcript> {
-        use kjarni_models::models::whisper::{
-            WhisperProgress, WhisperTask, WhisperTranscriberConfig,
-        };
-        let config = WhisperTranscriberConfig {
-            language: language.filter(|l| !l.is_empty()),
-            task: if translate {
-                WhisperTask::Translate
-            } else {
-                WhisperTask::Transcribe
-            },
-            timestamps,
-            ..Default::default()
-        };
+        let config = whisper_config(language, translate, timestamps);
         let t0 = now_ms();
         let result = self
             .model
-            .transcribe_samples(samples, &config, |p| match p {
-                WhisperProgress::Encoding { chunk, total } => progress("encoding", chunk, total),
-                WhisperProgress::Decoding { first, total, .. } => {
-                    progress("decoding", first, total)
-                }
-            })?;
+            .transcribe_samples(samples, &config, |p| report_progress(p, &mut progress))?;
         klog!(
             "WasmTranscriber::transcribe: {:.1}s of audio in {:.1}ms",
             samples.len() as f32 / 16000.0,
             now_ms() - t0
         );
-        Ok(Transcript {
-            text: result.text.trim().to_string(),
-            language: result.language,
-            segments: result
-                .segments
-                .into_iter()
-                .map(|s| TranscriptSegment {
-                    start: s.start,
-                    end: s.end,
-                    text: s.text.trim().to_string(),
-                })
-                .collect(),
+        Ok(transcript_of(result))
+    }
+}
+
+/// Whisper from a `.kjq` container, on the GPU of `context` or on the CPU.
+fn load_whisper(
+    data: &[u8],
+    context: Option<std::sync::Arc<kjarni_transformers::WgpuContext>>,
+) -> anyhow::Result<kjarni_models::models::whisper::WhisperModel> {
+    let unpacked = kjq::unpack(data)?;
+    let arch = serde_json::from_str::<serde_json::Value>(&unpacked.config_json)
+        .ok()
+        .and_then(|v| {
+            v.get("model_type")
+                .and_then(|m| m.as_str().map(String::from))
+        })
+        .unwrap_or_default();
+    if arch != "whisper" {
+        anyhow::bail!("this is a '{arch}' model, not Whisper");
+    }
+    kjarni_models::models::whisper::WhisperModel::from_kjq_on(
+        &unpacked,
+        Default::default(),
+        context,
+    )
+}
+
+fn whisper_config(
+    language: Option<String>,
+    translate: bool,
+    timestamps: bool,
+) -> kjarni_models::models::whisper::WhisperTranscriberConfig {
+    use kjarni_models::models::whisper::{WhisperTask, WhisperTranscriberConfig};
+    WhisperTranscriberConfig {
+        language: language.filter(|l| !l.is_empty()),
+        task: if translate {
+            WhisperTask::Translate
+        } else {
+            WhisperTask::Transcribe
+        },
+        timestamps,
+        ..Default::default()
+    }
+}
+
+/// Calls `progress(stage, done, total)`, counted in windows.
+fn report_progress(
+    p: kjarni_models::models::whisper::WhisperProgress,
+    progress: &mut impl FnMut(&str, usize, usize),
+) {
+    use kjarni_models::models::whisper::WhisperProgress;
+    match p {
+        WhisperProgress::Encoding { chunk, total } => progress("encoding", chunk, total),
+        WhisperProgress::Decoding { first, total, .. } => progress("decoding", first, total),
+    }
+}
+
+fn transcript_of(result: kjarni_models::models::whisper::WhisperTranscription) -> Transcript {
+    Transcript {
+        text: result.text.trim().to_string(),
+        language: result.language,
+        segments: result
+            .segments
+            .into_iter()
+            .map(|s| TranscriptSegment {
+                start: s.start,
+                end: s.end,
+                text: s.text.trim().to_string(),
+            })
+            .collect(),
+    }
+}
+
+// ─── WasmGpuTranscriber ──────────────────────────────────────────
+
+/// Speech to text with Whisper on the browser's WebGPU adapter.
+///
+/// The transcript is [`WasmTranscriber`]'s for the same `.kjq` and samples, up to
+/// the rounding the GPU does differently. Calls return promises, as the browser
+/// hands back the GPU's results asynchronously; a Web Worker keeps the tab
+/// responsive while the CPU side of each step runs.
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+pub struct WasmGpuTranscriber {
+    /// `Rc`: the promises a call returns hold the model, and wasm is single
+    /// threaded.
+    model: std::rc::Rc<kjarni_models::models::whisper::WhisperModel>,
+    context: std::sync::Arc<kjarni_transformers::WgpuContext>,
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+impl WasmGpuTranscriber {
+    /// Load Whisper from a `.kjq` container onto the GPU.
+    ///
+    /// Rejects when there is no WebGPU adapter, or when the adapter cannot run
+    /// kjarni's shaders, which is the caller's cue to fall back to
+    /// [`WasmTranscriber`].
+    #[wasm_bindgen(js_name = fromQuantized)]
+    pub async fn from_quantized(model_data: Vec<u8>) -> Result<WasmGpuTranscriber, JsValue> {
+        let t0 = now_ms();
+        let context = kjarni_transformers::WgpuContext::new()
+            .await
+            .map_err(|e| JsValue::from_str(&format!("no usable WebGPU adapter: {e}")))?;
+        let model = load_whisper(&model_data, Some(context.clone()))
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        klog!("WasmGpuTranscriber::load: {:.1}ms", now_ms() - t0);
+        Ok(Self {
+            model: std::rc::Rc::new(model),
+            context,
+        })
+    }
+
+    /// See [`WasmTranscriber::transcribe`]. Resolves to the same transcript.
+    pub fn transcribe(
+        &self,
+        samples: Vec<f32>,
+        language: Option<String>,
+        translate: bool,
+        timestamps: bool,
+    ) -> js_sys::Promise {
+        self.run(samples, language, translate, timestamps, None)
+    }
+
+    /// See [`WasmTranscriber::transcribe_with_progress`].
+    pub fn transcribe_with_progress(
+        &self,
+        samples: Vec<f32>,
+        language: Option<String>,
+        translate: bool,
+        timestamps: bool,
+        on_progress: js_sys::Function,
+    ) -> js_sys::Promise {
+        self.run(samples, language, translate, timestamps, Some(on_progress))
+    }
+
+    /// Whether the model knows languages other than English.
+    #[wasm_bindgen]
+    pub fn is_multilingual(&self) -> bool {
+        self.model.is_multilingual()
+    }
+
+    /// See [`WasmGpuEncoder::adapter_limits`].
+    #[wasm_bindgen(js_name = adapterLimits)]
+    pub fn adapter_limits(&self) -> Result<JsValue, JsValue> {
+        adapter_limits_of(&self.context)
+    }
+
+    fn run(
+        &self,
+        samples: Vec<f32>,
+        language: Option<String>,
+        translate: bool,
+        timestamps: bool,
+        on_progress: Option<js_sys::Function>,
+    ) -> js_sys::Promise {
+        let model = self.model.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let config = whisper_config(language, translate, timestamps);
+            let mut progress = |stage: &str, done: usize, total: usize| {
+                if let Some(f) = &on_progress {
+                    let _ = f.call3(
+                        &JsValue::NULL,
+                        &JsValue::from_str(stage),
+                        &JsValue::from(done as u32),
+                        &JsValue::from(total as u32),
+                    );
+                }
+            };
+            let t0 = now_ms();
+            let result = model
+                .transcribe_samples_async(&samples, &config, |p| report_progress(p, &mut progress))
+                .await
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            klog!(
+                "WasmGpuTranscriber::transcribe: {:.1}s of audio in {:.1}ms",
+                samples.len() as f32 / 16000.0,
+                now_ms() - t0
+            );
+            serde_wasm_bindgen::to_value(&transcript_of(result))
+                .map_err(|e| JsValue::from_str(&e.to_string()))
         })
     }
 }

@@ -1,6 +1,7 @@
 //! A GPU kernel for performing embedding lookups.
 //!
-//! Supports F32, BF16 and packed Q4_K embedding tables. Output is always F32.
+//! Supports F32, BF16, packed Q4_K and Q8_0 embedding tables. Output is always
+//! F32.
 
 use std::sync::Arc;
 
@@ -18,13 +19,14 @@ struct LookupUniforms {
     input_seq_len: u32,
     vocab_size: u32,
     hidden_size: u32,
-    dtype: u32, // 0 = F32, 1 = BF16, 2 = Q4_K
+    dtype: u32, // 0 = F32, 1 = BF16, 2 = Q4_K, 3 = Q8_0
     _padding: u32,
 }
 
 /// A GPU kernel for performing embedding lookups.
 ///
-/// Supports F32, BF16 and packed Q4_K embedding tables. Output is always F32.
+/// Supports F32, BF16, packed Q4_K and Q8_0 embedding tables. Output is always
+/// F32.
 pub struct GpuLookup2 {
     pipeline: Arc<wgpu::ComputePipeline>,
     bind_group_layout: Arc<wgpu::BindGroupLayout>,
@@ -44,14 +46,15 @@ impl GpuLookup2 {
 
     /// Encodes the lookup operation.
     ///
-    /// Supports F32, BF16 and packed Q4_K embedding tables (rows a whole number
-    /// of 256-weight blocks). Output is always F32.
+    /// Supports F32, BF16, packed Q4_K (rows a whole number of 256-weight
+    /// blocks) and Q8_0 tables in the GPU's 9-word layout (rows a whole number
+    /// of 32-weight blocks). Output is always F32.
     ///
     /// output[i, j, k] = embedding_table[input_ids[i, j], k]
     pub fn encode(
         &self,
         encoder: &mut crate::gpu::GpuEncoder,
-        embedding_table: &GpuTensor, // [vocab_size, hidden_size], F32, BF16 or Q4_K
+        embedding_table: &GpuTensor, // [vocab_size, hidden_size], F32, BF16, Q4_K or Q8_0
         input_ids: &GpuTensor,       // [batch_size, seq_len], U32
         output: &GpuTensor,          // [batch_size, seq_len, hidden_size], F32
     ) {
@@ -87,8 +90,15 @@ impl GpuLookup2 {
                 );
                 2u32
             }
+            DType::Q8_0 => {
+                assert!(
+                    hidden_size.is_multiple_of(32),
+                    "a Q8_0 embedding row of {hidden_size} is not whole 32-weight blocks"
+                );
+                3u32
+            }
             other => panic!(
-                "Unsupported embedding dtype: {:?}. Expected F32, BF16 or Q4_K.",
+                "Unsupported embedding dtype: {:?}. Expected F32, BF16, Q4_K or Q8_0.",
                 other
             ),
         };

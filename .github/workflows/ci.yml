@@ -668,7 +668,7 @@ jobs:
       - name: Install cargo-zigbuild
         run: |
           pip3 install ziglang
-          cargo install cargo-zigbuild
+          cargo install --locked cargo-zigbuild
 
       - name: Build CLI
         run: cargo zigbuild --release --package kjarni-cli --target x86_64-unknown-linux-gnu.2.17
@@ -706,7 +706,7 @@ jobs:
       - name: Install cargo-zigbuild
         run: |
           pip3 install ziglang
-          cargo install cargo-zigbuild
+          cargo install --locked cargo-zigbuild
 
       - name: Build CLI
         run: cargo zigbuild --release --package kjarni-cli --target aarch64-unknown-linux-gnu.2.17

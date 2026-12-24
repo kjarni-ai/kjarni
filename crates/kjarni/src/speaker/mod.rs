@@ -32,7 +32,8 @@ pub use builder::SpeakerBuilder;
 pub use model::{Speaker, SpeechStream};
 pub use text::MAX_PHONEMES;
 pub use types::{
-    AudioFormat, SpeakOptions, SpeakerError, SpeakerResult, Speech, SpokenWord, TimedSpeech,
+    AudioFormat, Fit, FitOptions, FittedSpeech, SpeakOptions, SpeakerError, SpeakerResult, Speech,
+    SpokenWord, TimedSpeech,
 };
 
 /// The model a Speaker loads when none is named.

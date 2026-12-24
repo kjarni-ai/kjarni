@@ -23,9 +23,13 @@ use serde_json::Value;
 
 /// Speech models whose reference comes from another library, and the test
 /// that checks it.
-const ELSEWHERE: [(&str, &str); 4] = [
+const ELSEWHERE: [(&str, &str); 5] = [
     (
         "kyutai-stt-1b-en-fr",
+        "crates/kjarni-models/tests/kyutai_stt.rs, against Kyutai's moshi, on the CPU and the GPU",
+    ),
+    (
+        "kyutai-stt-2.6b-en",
         "crates/kjarni-models/tests/kyutai_stt.rs, against Kyutai's moshi, on the CPU and the GPU",
     ),
     (

@@ -68,6 +68,17 @@
   `--captions` writes the English captions to edit and speak again with
   `kjarni speak --srt`; `--no-mix` writes the speech alone.
 
+- **Brazilian Portuguese speech** (#441). Kokoro's Brazilian voices
+  (`pf_dora`, `pm_alex`, `pm_santa`) read Portuguese text with Kjarni's own
+  rules, `kjarni_models::tts::g2p::portuguese::PortugueseG2p`; no espeak-ng
+  and no dictionary download. `kjarni speak -v pf_dora "Olá, tudo bem?"`.
+  On the sentences in `testdata/espeak_pt.json` the rules read 99% of the
+  words as Kokoro's pipeline does, and 91% of the held-out ones. Numbers,
+  times, dates, amounts in reais, decimals, percentages and common
+  abbreviations are read as Portuguese words, where espeak reads `R$ 3,50`
+  as dollars and `1.000.000` digit by digit. `WasmSpeaker.phonemize_portuguese`
+  gives the phonemes in the browser.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

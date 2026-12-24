@@ -7,10 +7,12 @@
 //! with labels judged independently, a softmax of entailment against
 //! contradiction for each label.
 
+use kjarni_models::models::sequence_classifier::zero_shot as shared;
+
 use super::types::{ClassificationResult, ClassifierError, ClassifierResult};
 
-/// The hypothesis transformers uses when given none.
-pub const DEFAULT_HYPOTHESIS_TEMPLATE: &str = "This example is {}.";
+pub use shared::DEFAULT_HYPOTHESIS_TEMPLATE;
+pub(crate) use shared::NliLabels;
 
 /// Options for [`Classifier::zero_shot_with`](super::Classifier::zero_shot_with).
 #[derive(Debug, Clone)]
@@ -43,51 +45,9 @@ impl ZeroShotOptions {
     }
 }
 
-/// Where the entailment and contradiction logits sit in the model's output.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct NliLabels {
-    pub entailment: usize,
-    pub contradiction: usize,
-}
-
-impl NliLabels {
-    /// Finds the label that starts with "entail", as transformers does. The
-    /// contradiction logit is the first one, or the last when entailment is
-    /// first: `not_entailment` in two-label models.
-    pub(crate) fn of(labels: &[String]) -> ClassifierResult<Self> {
-        let entailment = labels
-            .iter()
-            .position(|l| l.to_lowercase().starts_with("entail"))
-            .ok_or_else(|| {
-                ClassifierError::InvalidConfig(format!(
-                    "zero-shot classification needs a natural-language-inference model with an \
-                     entailment label; this model's labels are {labels:?}"
-                ))
-            })?;
-        let contradiction = if entailment == 0 { labels.len() - 1 } else { 0 };
-        Ok(Self {
-            entailment,
-            contradiction,
-        })
-    }
-}
-
 /// The hypothesis for each label.
 pub(crate) fn hypotheses(template: &str, labels: &[&str]) -> ClassifierResult<Vec<String>> {
-    if labels.is_empty() {
-        return Err(ClassifierError::InvalidConfig(
-            "zero-shot classification needs at least one candidate label".to_string(),
-        ));
-    }
-    if !template.contains("{}") {
-        return Err(ClassifierError::InvalidConfig(format!(
-            "the hypothesis template {template:?} has no {{}} for the label"
-        )));
-    }
-    Ok(labels
-        .iter()
-        .map(|l| template.replacen("{}", l, 1))
-        .collect())
+    shared::hypotheses(template, labels).map_err(|e| ClassifierError::InvalidConfig(e.to_string()))
 }
 
 /// One text's result from the logits of its (text, hypothesis) pairs, one
@@ -98,22 +58,7 @@ pub(crate) fn result(
     nli: NliLabels,
     multi_label: bool,
 ) -> ClassificationResult {
-    let scores: Vec<f32> = if multi_label || labels.len() == 1 {
-        rows.iter()
-            .map(|r| {
-                let (c, e) = (r[nli.contradiction], r[nli.entailment]);
-                let m = c.max(e);
-                let (c, e) = ((c - m).exp(), (e - m).exp());
-                e / (c + e)
-            })
-            .collect()
-    } else {
-        let entail: Vec<f32> = rows.iter().map(|r| r[nli.entailment]).collect();
-        let m = entail.iter().copied().fold(f32::NEG_INFINITY, f32::max);
-        let exp: Vec<f32> = entail.iter().map(|x| (x - m).exp()).collect();
-        let sum: f32 = exp.iter().sum();
-        exp.into_iter().map(|x| x / sum).collect()
-    };
+    let scores = shared::scores(rows, nli, multi_label);
 
     let (label_index, &score) = scores
         .iter()

@@ -300,6 +300,42 @@ mod kokoro_82m {
     }
 
     #[tokio::test]
+    async fn speaks_hindi_in_hindi_voices() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let hindi = SpeakOptions {
+            voice: Some("hf_alpha".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            speaker
+                .phonemes("नमस्ते, आप कैसे हैं?", Some("hf_alpha"))
+                .unwrap(),
+            "nəmˈʌsteː, ˌaːp kˈɛːseː hɛ\u{303}?"
+        );
+        // The same as the phonemes spoken directly.
+        let text = speaker.speak_with("नमस्ते, आप कैसे हैं?", &hindi).unwrap();
+        let phonemes = speaker
+            .speak_phonemes("nəmˈʌsteː, ˌaːp kˈɛːseː hɛ\u{303}?", &hindi)
+            .unwrap();
+        assert_eq!(text, phonemes);
+        assert!((0.8..4.0).contains(&text.duration()), "{}", text.duration());
+        // Words given a pronunciation are read so in Hindi too.
+        let mut speaker = speaker;
+        speaker.pronounce("Kjarni", "/kjˈaːɾni/").unwrap();
+        assert_eq!(
+            speaker.phonemes("Kjarni", Some("hm_omega")).unwrap(),
+            "kjˈaːɾni"
+        );
+        let timed = speaker.speak_timed("मेरा नाम राम है।", &hindi).unwrap();
+        let words: Vec<&str> = timed.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, ["मेरा", "नाम", "राम", "है"]);
+    }
+
+    #[tokio::test]
     async fn long_text_is_spoken_in_pieces() {
         if !available() {
             eprintln!("skipping: kokoro-82m is not downloaded");
@@ -652,4 +688,69 @@ async fn whisper_hears_spanish_speech() {
     );
     assert!(wer <= reference_wer + 0.02, "{wer} against {reference_wer}");
     assert!(wer < 0.1, "{wer}");
+}
+
+/// Hindi speech from Kjarni's phonemes is heard by Whisper as well as
+/// speech from the phonemes Kokoro's own pipeline gives, on the held-out
+/// sentences.
+#[tokio::test]
+#[ignore = "downloads kokoro-82m and whisper-large-v3-turbo"]
+async fn whisper_hears_hindi_speech() {
+    use crate::transcriber::Transcriber;
+    #[derive(serde::Deserialize)]
+    struct Sentence {
+        text: String,
+        phonemes: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        held_out: Vec<Sentence>,
+    }
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../kjarni-models/src/tts/g2p/testdata/espeak_hi.json");
+    let reference: Reference =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let sentences = &reference.held_out[..30];
+
+    let speaker = Speaker::builder("kokoro-82m")
+        .voice("hf_alpha")
+        .quiet()
+        .build()
+        .await
+        .unwrap();
+    let whisper = Transcriber::builder("whisper-large-v3-turbo")
+        .language("hi")
+        .quiet()
+        .build()
+        .await
+        .unwrap();
+    let options = SpeakOptions::default();
+    let hear = |speech: Speech| {
+        whisper
+            .transcribe_audio(&speech.samples, speech.sample_rate)
+            .unwrap()
+            .text
+    };
+    let said: Vec<String> = sentences.iter().map(|s| s.text.clone()).collect();
+    let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+    for s in sentences {
+        ours.push(hear(speaker.speak_with(&s.text, &options).unwrap()));
+        theirs.push(hear(speaker.speak_phonemes(&s.phonemes, &options).unwrap()));
+    }
+    for ((s, o), t) in said.iter().zip(&ours).zip(&theirs) {
+        println!("{s}\n   kjarni: {o}\n   kokoro: {t}");
+    }
+    let (wer, reference_wer) = (
+        word_error_rate(&said, &ours),
+        word_error_rate(&said, &theirs),
+    );
+    println!(
+        "word error rate: {:.1}% from Kjarni's phonemes, {:.1}% from Kokoro's pipeline's",
+        wer * 100.0,
+        reference_wer * 100.0
+    );
+    assert!(wer <= reference_wer + 0.02, "{wer} against {reference_wer}");
+    // Whisper hears Hindi less well than Spanish, writing many words with
+    // another spelling, so the bar is set by Kokoro's own pipeline (17.7%).
+    assert!(wer < 0.25, "{wer}");
 }

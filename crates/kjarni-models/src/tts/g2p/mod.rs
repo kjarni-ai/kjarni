@@ -9,6 +9,7 @@
 //! asks espeak-ng; [`byt5::Byt5Fallback`] asks byt5-g2p.
 
 pub mod byt5;
+pub mod hindi;
 pub mod lexicon;
 pub mod normalize;
 pub mod numbers;

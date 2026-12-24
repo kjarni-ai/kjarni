@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.9.7
+
+- **Hindi speech** (#442). Kokoro's Hindi voices (`hf_alpha`, `hf_beta`,
+  `hm_omega`, `hm_psi`) read Hindi text with Kjarni's own rules,
+  `kjarni_models::tts::g2p::hindi::HindiG2p`; no espeak-ng and no
+  dictionary download. `kjarni speak -v hf_alpha "नमस्ते, आप कैसे हैं?"`.
+  Devanagari, the dropped inherent vowel, nasals and stress are read by
+  rule: on the sentences in `testdata/espeak_hi.json` the rules read 99% of
+  the words as Kokoro's pipeline does, and 92% of the held-out ones.
+  Numbers are read as Hindi words, in lakhs and crores, with years as
+  hundreds, dates, rupees, decimals and percentages, where espeak reads
+  `1,00,000` as "one, zero zero, ...". `WasmSpeaker.phonemize_hindi` gives
+  the phonemes in the browser.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

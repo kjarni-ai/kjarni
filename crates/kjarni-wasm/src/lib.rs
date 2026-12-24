@@ -835,6 +835,321 @@ impl WasmTranscriber {
     }
 }
 
+// ─── WasmDiarizer ────────────────────────────────────────────────
+
+/// One stretch of speech by one speaker, in seconds. Speakers are numbered
+/// from 0 in the order they first speak.
+#[derive(Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
+pub struct SpeakerTurn {
+    pub start: f32,
+    pub end: f32,
+    pub speaker: usize,
+}
+
+/// Speaker probabilities, one row of `speakers` values per 10 ms.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeakerProbabilities {
+    pub frames: usize,
+    pub speakers: usize,
+    /// Row-major, `frames * speakers` values.
+    pub values: Vec<f32>,
+}
+
+/// Who speaks when, with Nemotron 3 Diarization, on the CPU, in the page: up to
+/// eight speakers, numbered in the order they first speak.
+///
+/// A call blocks until the whole recording is done: run it in a Web Worker, or
+/// the tab freezes. The probabilities are the ones the native library gives for
+/// the same weights and samples.
+#[wasm_bindgen]
+pub struct WasmDiarizer {
+    model: kjarni_models::models::nemotron_diarization::NemotronDiarizer,
+}
+
+#[wasm_bindgen]
+impl WasmDiarizer {
+    /// Load from the model's `config.json` and `model.safetensors`
+    /// (kjarni-ai/Nemotron-3-Diarization).
+    #[wasm_bindgen]
+    pub fn load(config_json: &str, safetensors: &[u8]) -> Result<WasmDiarizer, JsValue> {
+        WasmDiarizer::load_core(config_json, safetensors)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Who speaks when in 16 kHz mono samples: `[{ start, end, speaker }]`,
+    /// sorted by start time.
+    #[wasm_bindgen]
+    pub fn diarize(&self, samples: &[f32]) -> Result<JsValue, JsValue> {
+        let turns = self
+            .diarize_core(samples, |_, _| {})
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_wasm_bindgen::to_value(&turns).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// `diarize`, calling `on_progress(done, total)` before each chunk of
+    /// the recording.
+    ///
+    /// Browser-only: `js_sys::Function` has no native equivalent. The work is in
+    /// `diarize_core`, which builds and is tested natively.
+    #[cfg(target_arch = "wasm32")]
+    #[wasm_bindgen]
+    pub fn diarize_with_progress(
+        &self,
+        samples: &[f32],
+        on_progress: &js_sys::Function,
+    ) -> Result<JsValue, JsValue> {
+        let turns = self
+            .diarize_core(samples, |done, total| {
+                let _ = on_progress.call2(
+                    &JsValue::NULL,
+                    &JsValue::from(done as u32),
+                    &JsValue::from(total as u32),
+                );
+            })
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        serde_wasm_bindgen::to_value(&turns).map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// Each speaker's probability of speaking, every 10 ms: `frames` rows of
+    /// [`Self::max_speakers`] values, row after row.
+    #[wasm_bindgen]
+    pub fn speaker_probabilities(&self, samples: &[f32]) -> Result<Vec<f32>, JsValue> {
+        self.speaker_probabilities_core(samples)
+            .map(|p| p.values)
+            .map_err(|e| JsValue::from_str(&e.to_string()))
+    }
+
+    /// The most speakers the model tells apart in one recording.
+    #[wasm_bindgen]
+    pub fn max_speakers(&self) -> usize {
+        self.model.max_speakers()
+    }
+}
+
+/// The diarizer's logic, in plain Rust, so it can be asserted on the host.
+impl WasmDiarizer {
+    pub fn load_core(config_json: &str, safetensors: &[u8]) -> anyhow::Result<WasmDiarizer> {
+        let t0 = now_ms();
+        let model =
+            kjarni_models::models::nemotron_diarization::NemotronDiarizer::from_safetensors_bytes(
+                config_json,
+                safetensors,
+            )?;
+        klog!("WasmDiarizer::load: {:.1}ms", now_ms() - t0);
+        Ok(WasmDiarizer { model })
+    }
+
+    /// Who speaks when, calling `progress(done, total)` before each chunk.
+    pub fn diarize_core(
+        &self,
+        samples: &[f32],
+        mut progress: impl FnMut(usize, usize),
+    ) -> anyhow::Result<Vec<SpeakerTurn>> {
+        let probs = self
+            .model
+            .speaker_probabilities_with(samples, |done, total| {
+                progress(done, total);
+                Ok(())
+            })?;
+        Ok(turns_of(&probs))
+    }
+
+    pub fn speaker_probabilities_core(
+        &self,
+        samples: &[f32],
+    ) -> anyhow::Result<SpeakerProbabilities> {
+        Ok(probabilities_of(self.model.speaker_probabilities(samples)?))
+    }
+}
+
+/// The turns in speaker probabilities, where a speaker's is above one half.
+fn turns_of(probs: &ndarray::Array2<f32>) -> Vec<SpeakerTurn> {
+    kjarni_models::models::nemotron_diarization::segments(&probs.view(), 0.5)
+        .into_iter()
+        .map(|s| SpeakerTurn {
+            start: s.start,
+            end: s.end,
+            speaker: s.speaker,
+        })
+        .collect()
+}
+
+fn probabilities_of(probs: ndarray::Array2<f32>) -> SpeakerProbabilities {
+    let (frames, speakers) = probs.dim();
+    SpeakerProbabilities {
+        frames,
+        speakers,
+        values: probs.as_standard_layout().iter().copied().collect(),
+    }
+}
+
+/// A stretch of audio: the start and end of a transcript segment, in seconds.
+#[derive(serde::Deserialize, Debug, Clone, Copy)]
+struct Span {
+    start: f32,
+    end: f32,
+}
+
+/// The speaker of each transcript segment: the one whose turns overlap it the
+/// longest, or `null` where no turn overlaps it. `segments` are
+/// `[{ start, end, ... }]`, such as a transcript's `segments`; `turns` are what
+/// `diarize` gives for the same audio.
+#[wasm_bindgen]
+pub fn label_speakers(segments: JsValue, turns: JsValue) -> Result<JsValue, JsValue> {
+    let segments: Vec<Span> =
+        serde_wasm_bindgen::from_value(segments).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let turns: Vec<SpeakerTurn> =
+        serde_wasm_bindgen::from_value(turns).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    let spans: Vec<(f32, f32)> = segments.iter().map(|s| (s.start, s.end)).collect();
+    serde_wasm_bindgen::to_value(&speakers_of(&spans, &turns))
+        .map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// For each `(start, end)`, the speaker whose turns overlap it the longest; the
+/// lower-numbered speaker on a tie, `None` where no turn overlaps it.
+pub fn speakers_of(spans: &[(f32, f32)], turns: &[SpeakerTurn]) -> Vec<Option<usize>> {
+    spans
+        .iter()
+        .map(|&(start, end)| {
+            let mut overlap: Vec<f32> = Vec::new();
+            for t in turns {
+                let o = t.end.min(end) - t.start.max(start);
+                if o > 0.0 {
+                    if overlap.len() <= t.speaker {
+                        overlap.resize(t.speaker + 1, 0.0);
+                    }
+                    overlap[t.speaker] += o;
+                }
+            }
+            overlap
+                .iter()
+                .enumerate()
+                .filter(|(_, o)| **o > 0.0)
+                .fold(None, |best: Option<(usize, f32)>, (s, &o)| match best {
+                    Some((_, b)) if b >= o => best,
+                    _ => Some((s, o)),
+                })
+                .map(|(s, _)| s)
+        })
+        .collect()
+}
+
+// ─── WasmGpuDiarizer ─────────────────────────────────────────────
+
+/// [`WasmDiarizer`] with its transformer on the browser's WebGPU adapter.
+///
+/// The probabilities are [`WasmDiarizer`]'s for the same weights and samples, up
+/// to the rounding the GPU does differently. Calls return promises, as the
+/// browser hands back the GPU's results asynchronously.
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+pub struct WasmGpuDiarizer {
+    /// `Rc`: the promises a call returns hold the model, and wasm is single
+    /// threaded.
+    model: std::rc::Rc<kjarni_models::models::nemotron_diarization::NemotronDiarizer>,
+    context: std::sync::Arc<kjarni_transformers::WgpuContext>,
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "wasm-gpu"))]
+#[wasm_bindgen]
+impl WasmGpuDiarizer {
+    /// Load from `config.json` and `model.safetensors` onto the GPU.
+    ///
+    /// Rejects when there is no WebGPU adapter, or when the adapter cannot run
+    /// kjarni's shaders, which is the caller's cue to fall back to
+    /// [`WasmDiarizer`].
+    #[wasm_bindgen(js_name = fromSafetensors)]
+    pub async fn from_safetensors(
+        config_json: String,
+        safetensors: Vec<u8>,
+    ) -> Result<WasmGpuDiarizer, JsValue> {
+        let t0 = now_ms();
+        let context = kjarni_transformers::WgpuContext::new()
+            .await
+            .map_err(|e| JsValue::from_str(&format!("no usable WebGPU adapter: {e}")))?;
+        let model =
+            kjarni_models::models::nemotron_diarization::NemotronDiarizer::from_safetensors_bytes_on(
+                &config_json,
+                &safetensors,
+                Some(context.clone()),
+            )
+            .map_err(|e| JsValue::from_str(&e.to_string()))?;
+        klog!("WasmGpuDiarizer::load: {:.1}ms", now_ms() - t0);
+        Ok(Self {
+            model: std::rc::Rc::new(model),
+            context,
+        })
+    }
+
+    /// See [`WasmDiarizer::diarize`]. Resolves to the same turns.
+    pub fn diarize(&self, samples: Vec<f32>) -> js_sys::Promise {
+        self.run(samples, None, false)
+    }
+
+    /// See [`WasmDiarizer::diarize_with_progress`].
+    pub fn diarize_with_progress(
+        &self,
+        samples: Vec<f32>,
+        on_progress: js_sys::Function,
+    ) -> js_sys::Promise {
+        self.run(samples, Some(on_progress), false)
+    }
+
+    /// See [`WasmDiarizer::speaker_probabilities`]. Resolves to a
+    /// `Float32Array`.
+    pub fn speaker_probabilities(&self, samples: Vec<f32>) -> js_sys::Promise {
+        self.run(samples, None, true)
+    }
+
+    /// The most speakers the model tells apart in one recording.
+    #[wasm_bindgen]
+    pub fn max_speakers(&self) -> usize {
+        self.model.max_speakers()
+    }
+
+    /// See [`WasmGpuEncoder::adapter_limits`].
+    #[wasm_bindgen(js_name = adapterLimits)]
+    pub fn adapter_limits(&self) -> Result<JsValue, JsValue> {
+        adapter_limits_of(&self.context)
+    }
+
+    fn run(
+        &self,
+        samples: Vec<f32>,
+        on_progress: Option<js_sys::Function>,
+        probabilities: bool,
+    ) -> js_sys::Promise {
+        let model = self.model.clone();
+        wasm_bindgen_futures::future_to_promise(async move {
+            let t0 = now_ms();
+            let probs = model
+                .speaker_probabilities_with_async(&samples, |done, total| {
+                    if let Some(f) = &on_progress {
+                        let _ = f.call2(
+                            &JsValue::NULL,
+                            &JsValue::from(done as u32),
+                            &JsValue::from(total as u32),
+                        );
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(|e| JsValue::from_str(&e.to_string()))?;
+            klog!(
+                "WasmGpuDiarizer: {:.1}s of audio in {:.1}ms",
+                samples.len() as f32 / 16000.0,
+                now_ms() - t0
+            );
+            if probabilities {
+                let values = probabilities_of(probs).values;
+                return Ok(js_sys::Float32Array::from(values.as_slice()).into());
+            }
+            serde_wasm_bindgen::to_value(&turns_of(&probs))
+                .map_err(|e| JsValue::from_str(&e.to_string()))
+        })
+    }
+}
+
 // ─── WasmPitchStream ─────────────────────────────────────────────
 
 /// Which piano keys are played, live, with Basic Pitch, on the CPU.

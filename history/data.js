@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798113361738,
+  "lastUpdate": 1798129801769,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12648,6 +12648,54 @@ window.BENCHMARK_DATA = {
             "value": 36.79,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.007"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "94cfa53685f69efa7e23e96532bf8d2e483a786b",
+          "message": "Speak captions in place, a voice per speaker: kjarni speak --srt (#449) (#502)",
+          "timestamp": "2026-12-24T16:11:35Z",
+          "tree_id": "c48b478ce2fa9bdb9c45e4d71a69f8397ef2aae7",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/94cfa53685f69efa7e23e96532bf8d2e483a786b"
+        },
+        "date": 1798129800825,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 502.57,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.69,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.015"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 941.56,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 50.79,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.016"
           }
         ]
       }

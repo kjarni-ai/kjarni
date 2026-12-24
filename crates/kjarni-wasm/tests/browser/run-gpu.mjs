@@ -26,6 +26,7 @@ const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
 const kokoroDir = join(here, "../../../kjarni-models/src/models/kokoro/testdata");
 const TRANSLATOR = ["kjarni-ai/opus-mt-en-de", "aac4d03a6cccbf649576bcdab2fefe11e74e1760"];
 const T5 = ["google/flan-t5-base", "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2"];
+const SEQ2SEQ_FILES = ["config.json", "generation_config.json", "model.safetensors", "tokenizer.json"];
 const seq2seq = JSON.parse(readFileSync(join(here, "../../../../tests/golden/seq2seq.json"), "utf8"));
 
 const MIME = {
@@ -54,7 +55,7 @@ const server = createServer(async (req, res) => {
   else if (url.pathname.startsWith("/translator/") || url.pathname.startsWith("/t5/")) {
     try {
       const repo = url.pathname.startsWith("/t5/") ? T5 : TRANSLATOR;
-      file = await hfFile(...repo, basename(url.pathname));
+      file = await hfFile(...repo, SEQ2SEQ_FILES, basename(url.pathname));
     } catch (e) {
       console.error(String(e));
       res.writeHead(500).end(String(e));

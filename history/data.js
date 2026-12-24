@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798146595138,
+  "lastUpdate": 1798151665001,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12804,6 +12804,54 @@ window.BENCHMARK_DATA = {
             "value": 38.2,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.984"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "049e1aac70311315968b9ae290c8d30c3d350ea3",
+          "message": "Brazilian Portuguese speech: Kokoro's pt-BR voices read Portuguese text (#441) (#530)",
+          "timestamp": "2026-12-24T22:05:55Z",
+          "tree_id": "7c414873ef80e10796d16b89b8c38fcb57f714b5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/049e1aac70311315968b9ae290c8d30c3d350ea3"
+        },
+        "date": 1798151664123,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 688.12,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 62.03,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 461.74,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.002"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.43,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.991"
           }
         ]
       }

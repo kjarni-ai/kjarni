@@ -299,6 +299,7 @@ pub enum ModelType {
     Qwen3Asr1_7B,
     ParakeetTdt0_6bV3,
     KyutaiStt1bEnFr,
+    KyutaiStt2_6bEn,
     NemotronDiarization,
     SileroVad,
     NagisaJa,
@@ -468,6 +469,7 @@ impl ModelType {
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::ParakeetTdt0_6bV3 => "parakeet-tdt-0.6b-v3",
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
+            Self::KyutaiStt2_6bEn => "kyutai-stt-2.6b-en",
             Self::NemotronDiarization => "nemotron-diarization",
             Self::SileroVad => "silero-vad",
             Self::NagisaJa => "nagisa-ja",
@@ -1428,6 +1430,22 @@ impl ModelType {
                 params_millions: 1000,
             },
 
+            Self::KyutaiStt2_6bEn => ModelInfo {
+                architecture: ModelArchitecture::KyutaiStt,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/stt-2.6b-en/resolve/main/model.safetensors",
+                    // config.json names the tokenizer and Mimi; the download fetches them.
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/stt-2.6b-en/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Kyutai STT 2.6B: English speech to text, the larger Kyutai model, streamed word by word two and a half seconds behind the audio, with word times.",
+                size_mb: 5360,
+                params_millions: 2600,
+            },
+
             Self::NemotronDiarization => ModelInfo {
                 architecture: ModelArchitecture::NemotronDiarization,
                 task: ModelTask::SpeakerDiarization,
@@ -1728,6 +1746,9 @@ impl ModelType {
             | "kyutai-stt-1b-en_fr"
             | "kyutai/stt-1b-en_fr"
             | "stt-1b-en_fr" => Some(Self::KyutaiStt1bEnFr),
+            "kyutai-stt-2.6b-en" | "kyutai/stt-2.6b-en" | "stt-2.6b-en" => {
+                Some(Self::KyutaiStt2_6bEn)
+            }
             "nemotron-diarization" | "nemotron-3-diarization" | "nvidia/nemotron-3-diarization" => {
                 Some(Self::NemotronDiarization)
             }
@@ -2931,6 +2952,7 @@ mod tests {
             ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),
+            ("kyutai-stt-2.6b-en", "kjarni-ai_stt-2.6b-en"),
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
             ("parakeet-tdt-0.6b-v3", "kjarni-ai_parakeet-tdt-0.6b-v3"),
             ("silero-vad", "kjarni-ai_silero-vad"),

@@ -418,7 +418,9 @@ curl http://127.0.0.1:8080/v1/audio/diarizations -F file=@meeting.mp3 -F respons
 ```
 
 `/v1/audio/live` transcribes audio as it arrives, over a WebSocket, with
-`kyutai-stt-1b-en-fr` unless `model` names another. Send binary messages of
+`kyutai-stt-1b-en-fr` unless `model` names another, such as
+`kyutai-stt-2.6b-en`, Kyutai's larger English model, two and a half seconds
+behind. Send binary messages of
 mono samples, 16-bit (`encoding=pcm_s16le`, the default) or 32-bit float
 (`pcm_f32le`), at the query's `sample_rate` (default 16000). Each word comes
 back as `{"type":"word","text":"Ask","start":3.12}`, about half a second

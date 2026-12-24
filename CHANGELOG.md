@@ -32,8 +32,8 @@
   and their times are moshi's on the Kennedy clip.
 - Kyutai models that read Mimi's codes read each frame one step after it, as
   moshi does, and a piece that starts a word ends the word before it even
-  with no pad between them: `stt-1b-en_fr` and `stt-2.6b-en` give moshi's
-  tokens, and "my fellow" is two words.
+  with no pad between them: `stt-2.6b-en` gives moshi's tokens, and "my
+  fellow" is two words.
 
 ## 0.9.6
 

@@ -231,7 +231,12 @@ impl ModelWeights {
 
     /// Load from raw safetensors bytes + config JSON (for WASM)
     pub fn from_safetensors_bytes(data: &[u8], config_json: &str) -> Result<Self> {
-        let loader = SafeTensorsLoader::from_bytes(data)?;
+        Self::from_safetensors_vec(data.to_vec(), config_json)
+    }
+
+    /// [`Self::from_safetensors_bytes`], keeping `data` rather than a copy of it.
+    pub fn from_safetensors_vec(data: Vec<u8>, config_json: &str) -> Result<Self> {
+        let loader = SafeTensorsLoader::from_vec(data)?;
         Ok(Self {
             inner: Arc::new(ModelWeightsInner {
                 loader: Box::new(loader),
@@ -696,6 +701,36 @@ mod tests {
     use super::*;
     use std::collections::HashMap;
     use tempfile::TempDir;
+
+    /// `from_safetensors_vec` keeps the bytes it is given: its tensors are
+    /// read from that allocation, not from a copy of it.
+    #[test]
+    fn from_safetensors_vec_reads_the_bytes_it_was_given() {
+        use safetensors::tensor::{Dtype, TensorView as StTensorView};
+        let values: Vec<u8> = [1.0f32, 2.0, 3.0]
+            .iter()
+            .flat_map(|v| v.to_le_bytes())
+            .collect();
+        let file = safetensors::serialize(
+            [(
+                "w",
+                StTensorView::new(Dtype::F32, vec![3], &values).unwrap(),
+            )],
+            &None,
+        )
+        .unwrap();
+        let span = file.as_ptr_range();
+        let span = span.start as usize..span.end as usize;
+        let weights = ModelWeights::from_safetensors_vec(file, "{}").unwrap();
+        let at = weights
+            .with_raw_tensor("w", |view| Ok(view.bytes.as_ptr() as usize))
+            .unwrap();
+        assert!(span.contains(&at), "the tensor was read from a copy");
+        assert_eq!(
+            weights.get_array1("w").unwrap().to_vec(),
+            vec![1.0, 2.0, 3.0]
+        );
+    }
 
     fn create_test_safetensors(
         dir: &TempDir,

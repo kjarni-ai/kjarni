@@ -82,9 +82,16 @@ impl SafeTensorsLoader {
         })
     }
 
-    /// Load from raw bytes
+    /// Load from raw bytes, copying them.
     pub fn from_bytes(data: &[u8]) -> Result<Self> {
-        let owned: Arc<Vec<u8>> = Arc::new(data.to_vec());
+        Self::from_vec(data.to_vec())
+    }
+
+    /// Load from raw bytes it keeps, without a copy: in the browser, where
+    /// memory once grown is never given back, a copy of the file stays part
+    /// of the page's footprint.
+    pub fn from_vec(data: Vec<u8>) -> Result<Self> {
+        let owned: Arc<Vec<u8>> = Arc::new(data);
         let static_slice: &'static [u8] =
             unsafe { std::mem::transmute::<&[u8], &'static [u8]>(&owned[..]) };
 

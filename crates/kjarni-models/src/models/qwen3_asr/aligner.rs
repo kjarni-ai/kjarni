@@ -9,8 +9,8 @@
 //! Words are split as transformers' `Qwen3ASRProcessor` splits them for the
 //! aligner, and times are repaired as its `decode_forced_alignment` repairs
 //! them. Korean is split between spaces only, as the reference's soynlp
-//! `LTokenizer` splits it with no word scores. Japanese, which it splits with
-//! nagisa's word segmenter, is not aligned here.
+//! `LTokenizer` splits it with no word scores, and Japanese into nagisa's
+//! words, with [`JapaneseSegmenter`].
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
@@ -18,18 +18,21 @@ use std::path::{Path, PathBuf};
 use anyhow::{Result, anyhow};
 use unicode_properties::{GeneralCategoryGroup, UnicodeGeneralCategory};
 
+use crate::text::japanese::JapaneseSegmenter;
+
 #[cfg(not(target_arch = "wasm32"))]
 use super::model::Qwen3AsrModel;
 
 /// The languages the aligner was trained on, by the names Qwen3-ASR gives
-/// them, less Japanese.
-pub const ALIGNER_LANGUAGES: [&str; 10] = [
+/// them. Japanese needs the [`JapaneseSegmenter`].
+pub const ALIGNER_LANGUAGES: [&str; 11] = [
     "Chinese",
     "English",
     "Cantonese",
     "French",
     "German",
     "Italian",
+    "Japanese",
     "Korean",
     "Portuguese",
     "Russian",
@@ -41,6 +44,11 @@ pub fn aligns(language: &str) -> bool {
     ALIGNER_LANGUAGES
         .iter()
         .any(|l| l.eq_ignore_ascii_case(language))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_japanese(language: &str) -> bool {
+    language.eq_ignore_ascii_case("Japanese")
 }
 
 /// A word of the transcript and when it is spoken.
@@ -133,14 +141,38 @@ pub fn split_words_in(text: &str, language: Option<&str>) -> Vec<AlignerWord> {
         }
     }
     words.extend(current);
+    widen(text, &mut words);
+    words
+}
 
-    // Widen the ranges to cover the text: a word takes the punctuation right
-    // after it, up to a space or the next word; what follows a space goes
-    // with the next word; the last word runs to the end.
+/// The words of Japanese `text` the aligner times: nagisa's words, as
+/// transformers' processor splits Japanese, each less what the aligner does
+/// not read, and dropped when nothing is left.
+pub fn split_japanese_words(text: &str, segmenter: &JapaneseSegmenter) -> Vec<AlignerWord> {
+    let mut words = Vec::new();
+    for word in segmenter.word_chars(text) {
+        let kept: Vec<&(char, std::ops::Range<usize>)> =
+            word.iter().filter(|(c, _)| is_kept(*c)).collect();
+        if let (Some(first), Some(last)) = (kept.first(), kept.last()) {
+            words.push(AlignerWord {
+                text: kept.iter().map(|(c, _)| *c).collect(),
+                span: first.1.start..last.1.end,
+            });
+        }
+    }
+    widen(text, &mut words);
+    words
+}
+
+/// Widens each word's range, from its first kept character to its last, to
+/// cover the text: a word takes the punctuation right after it, up to a space
+/// or the next word; what follows a space goes with the next word; the last
+/// word runs to the end.
+fn widen(text: &str, words: &mut [AlignerWord]) {
     let n = words.len();
     let mut start = 0;
     for (i, word) in words.iter_mut().enumerate() {
-        let mut end = word.span.end;
+        let mut end = word.span.end.max(start);
         if i + 1 == n {
             end = text.len();
         } else {
@@ -154,7 +186,6 @@ pub fn split_words_in(text: &str, language: Option<&str>) -> Vec<AlignerWord> {
         word.span = start..end;
         start = end;
     }
-    words
 }
 
 /// Makes the predicted times run forward, as transformers'
@@ -270,6 +301,7 @@ pub struct Qwen3ForcedAligner {
     segment_ms: f32,
     audio_start_id: u32,
     audio_end_id: u32,
+    japanese: Option<JapaneseSegmenter>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -311,10 +343,25 @@ impl Qwen3ForcedAligner {
             segment_ms,
             audio_start_id,
             audio_end_id,
+            japanese: None,
         })
     }
 
-    /// Downloads the aligner into the cache if it is not there yet, then loads it.
+    /// The aligner with `segmenter` to split Japanese into words, so it
+    /// times Japanese too.
+    pub fn with_japanese_segmenter(mut self, segmenter: JapaneseSegmenter) -> Self {
+        self.japanese = Some(segmenter);
+        self
+    }
+
+    /// Whether this aligner times words in `language`, a name as Qwen3-ASR
+    /// gives it: Japanese only with a [`JapaneseSegmenter`].
+    pub fn times(&self, language: &str) -> bool {
+        aligns(language) && (!is_japanese(language) || self.japanese.is_some())
+    }
+
+    /// Downloads the aligner and the Japanese segmenter into the cache if
+    /// they are not there yet, then loads them.
     pub async fn from_registry(cache_dir: Option<PathBuf>, quiet: bool) -> Result<Self> {
         use kjarni_transformers::models::ModelType;
         use kjarni_transformers::models::registry::{
@@ -330,11 +377,12 @@ impl Qwen3ForcedAligner {
             quiet,
         )
         .await?;
+        let japanese = JapaneseSegmenter::from_registry(Some(cache_dir), quiet).await?;
         let load = kjarni_transformers::models::base::ModelLoadConfig {
             quiet,
             ..Default::default()
         };
-        Self::from_pretrained(&model_dir, Some(load))
+        Ok(Self::from_pretrained(&model_dir, Some(load))?.with_japanese_segmenter(japanese))
     }
 
     /// The token ids the aligner reads for `words` after `n_audio` audio
@@ -380,7 +428,16 @@ impl Qwen3ForcedAligner {
         text: &str,
         language: Option<&str>,
     ) -> Result<Vec<AlignedWord>> {
-        let words = split_words_in(text, language);
+        let words = match (language, &self.japanese) {
+            (Some(l), Some(segmenter)) if is_japanese(l) => split_japanese_words(text, segmenter),
+            (Some(l), None) if is_japanese(l) => {
+                return Err(anyhow!(
+                    "timing Japanese words needs the Japanese segmenter: load the aligner \
+                     with from_registry or with_japanese_segmenter"
+                ));
+            }
+            _ => split_words_in(text, language),
+        };
         if words.is_empty() {
             return Ok(Vec::new());
         }

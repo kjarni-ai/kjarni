@@ -64,6 +64,16 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
+        ModelArchitecture::NagisaSegmenter => {
+            return Err(GeneratorError::InvalidModel(
+                cli_name.to_string(),
+                format!(
+                    "{} splits Japanese text into words and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            ));
+        }
+
         ModelArchitecture::NemotronDiarization => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),

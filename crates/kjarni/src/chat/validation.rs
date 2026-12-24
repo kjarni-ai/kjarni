@@ -110,6 +110,16 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
+        ModelArchitecture::NagisaSegmenter => {
+            return Err(ChatError::IncompatibleModel {
+                model: cli_name.to_string(),
+                reason: format!(
+                    "Model architecture '{}' splits Japanese text into words and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            });
+        }
+
         ModelArchitecture::NemotronDiarization => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
@@ -184,6 +194,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
         ModelTask::Embedding
         | ModelTask::SpeakerDiarization
         | ModelTask::VoiceActivityDetection
+        | ModelTask::WordSegmentation
         | ModelTask::MusicTranscription
         | ModelTask::SpeakerEmbedding
         | ModelTask::ForcedAlignment

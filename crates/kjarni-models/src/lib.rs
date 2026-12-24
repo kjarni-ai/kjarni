@@ -1,4 +1,5 @@
 pub mod models;
+pub mod text;
 pub mod tts;
 
 pub use models::cross_encoder::CrossEncoder;

@@ -388,6 +388,7 @@ mod tests {
             ModelArchitecture::KyutaiStt,
             ModelArchitecture::NemotronDiarization,
             ModelArchitecture::SileroVad,
+            ModelArchitecture::NagisaSegmenter,
             ModelArchitecture::BasicPitch,
             ModelArchitecture::EcapaTdnn,
             ModelArchitecture::Qwen3ForcedAligner,
@@ -415,6 +416,7 @@ mod tests {
                 | ModelArchitecture::KyutaiStt
                 | ModelArchitecture::NemotronDiarization
                 | ModelArchitecture::SileroVad
+                | ModelArchitecture::NagisaSegmenter
                 | ModelArchitecture::BasicPitch
                 | ModelArchitecture::EcapaTdnn
                 | ModelArchitecture::Qwen3ForcedAligner

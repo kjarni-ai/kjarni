@@ -77,6 +77,10 @@ pub enum ModelArchitecture {
     /// 16 kHz audio.
     SileroVad,
 
+    /// nagisa's Japanese word segmenter: a BiLSTM over characters and
+    /// dictionary words.
+    NagisaSegmenter,
+
     /// Basic Pitch: which notes, A0 to C8, sound and start, every 11.6 ms of
     /// 22,050 Hz audio, on any instrument.
     BasicPitch,
@@ -124,6 +128,7 @@ impl ModelArchitecture {
             Self::KyutaiStt => "Kyutai STT (streaming)",
             Self::NemotronDiarization => "Nemotron Diarization",
             Self::SileroVad => "Silero VAD",
+            Self::NagisaSegmenter => "nagisa (word segmentation)",
             Self::BasicPitch => "Basic Pitch",
             Self::EcapaTdnn => "ECAPA-TDNN",
             Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
@@ -146,6 +151,7 @@ impl ModelArchitecture {
             | Self::Clip
             | Self::NemotronDiarization
             | Self::SileroVad
+            | Self::NagisaSegmenter
             | Self::BasicPitch
             | Self::EcapaTdnn => "encoder",
 
@@ -210,6 +216,9 @@ pub enum ModelTask {
 
     /// When anyone is speaking in a recording.
     VoiceActivityDetection,
+
+    /// Where the words are in text written without spaces.
+    WordSegmentation,
 
     /// Which notes are played in a recording, and when.
     MusicTranscription,
@@ -292,6 +301,7 @@ pub enum ModelType {
     KyutaiStt1bEnFr,
     NemotronDiarization,
     SileroVad,
+    NagisaJa,
     BasicPitch,
     EcapaVoxceleb,
     Qwen3ForcedAligner0_6B,
@@ -460,6 +470,7 @@ impl ModelType {
             Self::KyutaiStt1bEnFr => "kyutai-stt-1b-en-fr",
             Self::NemotronDiarization => "nemotron-diarization",
             Self::SileroVad => "silero-vad",
+            Self::NagisaJa => "nagisa-ja",
             Self::BasicPitch => "basic-pitch",
             Self::EcapaVoxceleb => "ecapa-voxceleb",
             Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
@@ -485,6 +496,7 @@ impl ModelType {
         "Music Transcription",
         "Speaker Embedding",
         "Forced Alignment",
+        "Word Segmentation",
         "Text to Speech",
         "Embedding",
         "Image Embedding",
@@ -509,6 +521,7 @@ impl ModelType {
             // Audio in, speaker labels out
             ModelTask::SpeakerDiarization => "Speaker Diarization",
             ModelTask::VoiceActivityDetection => "Voice Activity Detection",
+            ModelTask::WordSegmentation => "Word Segmentation",
             ModelTask::MusicTranscription => "Music Transcription",
             ModelTask::SpeakerEmbedding => "Speaker Embedding",
 
@@ -1445,6 +1458,22 @@ impl ModelType {
                 params_millions: 1,
             },
 
+            Self::NagisaJa => ModelInfo {
+                architecture: ModelArchitecture::NagisaSegmenter,
+                task: ModelTask::WordSegmentation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/nagisa-ja/resolve/main/model.safetensors",
+                    // config.json names the vocabulary; the download fetches it.
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/nagisa-ja/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "nagisa's Japanese word segmenter: Japanese text split into words, as nagisa splits it, for word times and word-level captions.",
+                size_mb: 13,
+                params_millions: 3,
+            },
+
             Self::BasicPitch => ModelInfo {
                 architecture: ModelArchitecture::BasicPitch,
                 task: ModelTask::MusicTranscription,
@@ -1703,6 +1732,7 @@ impl ModelType {
                 Some(Self::NemotronDiarization)
             }
             "silero-vad" | "snakers4/silero-vad" | "silero" => Some(Self::SileroVad),
+            "nagisa-ja" | "nagisa" | "kjarni-ai/nagisa-ja" => Some(Self::NagisaJa),
             "basic-pitch" | "spotify/basic-pitch" => Some(Self::BasicPitch),
             "ecapa-voxceleb" | "ecapa" | "speechbrain/spkrec-ecapa-voxceleb" => {
                 Some(Self::EcapaVoxceleb)
@@ -1945,8 +1975,13 @@ pub async fn download_model_files(
 /// Mimi audio codec and the SentencePiece tokenizer; Kokoro's names its
 /// voices and its English dictionaries.
 #[cfg(not(target_arch = "wasm32"))]
-const FILES_NAMED_BY_CONFIG: [&str; 4] =
-    ["mimi_name", "tokenizer_name", "voices_name", "lexicon_name"];
+const FILES_NAMED_BY_CONFIG: [&str; 5] = [
+    "mimi_name",
+    "tokenizer_name",
+    "voices_name",
+    "lexicon_name",
+    "vocab_name",
+];
 
 /// Fetches the files `config.json` names by [`FILES_NAMED_BY_CONFIG`] from beside
 /// `config_url`. Most configs name none.
@@ -2899,6 +2934,7 @@ mod tests {
             ("nemotron-diarization", "nvidia_Nemotron-3-Diarization"),
             ("parakeet-tdt-0.6b-v3", "kjarni-ai_parakeet-tdt-0.6b-v3"),
             ("silero-vad", "kjarni-ai_silero-vad"),
+            ("nagisa-ja", "kjarni-ai_nagisa-ja"),
             ("basic-pitch", "kjarni-ai_basic-pitch"),
             ("ecapa-voxceleb", "kjarni-ai_ecapa-voxceleb"),
             (
@@ -2954,6 +2990,7 @@ mod tests {
                         ModelTask::ImageEmbedding
                             | ModelTask::SpeakerDiarization
                             | ModelTask::VoiceActivityDetection
+                            | ModelTask::WordSegmentation
                             | ModelTask::MusicTranscription
                             | ModelTask::SpeakerEmbedding
                             | ModelTask::TextToSpeech

@@ -653,14 +653,19 @@ fn build_marian(dir: &Path) -> Result<Tokenizer> {
     let source_path = dir.join("source.spm");
     let bytes = std::fs::read(&source_path)
         .with_context(|| format!("reading {}", source_path.display()))?;
-    let source =
-        SpmModel::parse(&bytes).with_context(|| format!("parsing {}", source_path.display()))?;
     let vocab_path = dir.join("vocab.json");
-    let vocab: HashMap<String, u32> = serde_json::from_str(
-        &std::fs::read_to_string(&vocab_path)
-            .with_context(|| format!("reading {}", vocab_path.display()))?,
-    )
-    .with_context(|| format!("parsing {}", vocab_path.display()))?;
+    let vocab_json = std::fs::read_to_string(&vocab_path)
+        .with_context(|| format!("reading {}", vocab_path.display()))?;
+    marian_tokenizer_from_bytes(&bytes, &vocab_json)
+        .with_context(|| format!("building the Marian tokenizer of {}", dir.display()))
+}
+
+/// The Marian tokenizer from the bytes of `source.spm` and `vocab.json`, as a
+/// folder of them gives: how the browser, which has no files, builds one.
+pub fn marian_tokenizer_from_bytes(source_spm: &[u8], vocab_json: &str) -> Result<Tokenizer> {
+    let source = SpmModel::parse(source_spm).context("parsing source.spm")?;
+    let vocab: HashMap<String, u32> =
+        serde_json::from_str(vocab_json).context("parsing vocab.json")?;
 
     let size = vocab.values().max().map_or(0, |&m| m as usize + 1);
     let mut by_id: Vec<Option<&str>> = vec![None; size];
@@ -722,21 +727,17 @@ fn build_marian(dir: &Path) -> Result<Tokenizer> {
 
     let unk = *vocab
         .get("<unk>")
-        .ok_or_else(|| anyhow!("{} has no <unk>", vocab_path.display()))?;
+        .ok_or_else(|| anyhow!("vocab.json has no <unk>"))?;
     let eos = *vocab
         .get("</s>")
-        .ok_or_else(|| anyhow!("{} has no </s>", vocab_path.display()))?;
+        .ok_or_else(|| anyhow!("vocab.json has no </s>"))?;
     let mut tokenizer =
         Tokenizer::new(Unigram::from(scored, Some(unk as usize), false).map_err(|e| anyhow!(e))?);
 
     let mut seq: Vec<NormalizerWrapper> = Vec::new();
     if !source.precompiled_charsmap.is_empty() {
-        let precompiled = Precompiled::from(&source.precompiled_charsmap).map_err(|e| {
-            anyhow!(
-                "reading the normalization table of {}: {e}",
-                source_path.display()
-            )
-        })?;
+        let precompiled = Precompiled::from(&source.precompiled_charsmap)
+            .map_err(|e| anyhow!("reading the normalization table of source.spm: {e}"))?;
         seq.push(precompiled.into());
     }
     seq.push(Strip::new(true, true).into());

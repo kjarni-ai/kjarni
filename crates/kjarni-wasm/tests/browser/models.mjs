@@ -29,3 +29,22 @@ export async function kjqPath(file) {
   }
   return dest;
 }
+
+/**
+ * The local path of `requested` from `repo` at `revision`, downloaded once.
+ * Only a name in `files` is fetched, so a request cannot choose the URL.
+ */
+export async function hfFile(repo, revision, files, requested) {
+  const name = files.find((f) => f === requested);
+  if (!name) throw new Error(`${requested} is not one of ${repo}'s test files`);
+  const dest = join(cache, repo.replace("/", "--"), revision, name);
+  if (!existsSync(dest)) {
+    mkdirSync(dirname(dest), { recursive: true });
+    const url = `https://huggingface.co/${repo}/resolve/${revision}/${name}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`downloading ${url}: HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(`${dest}.part`));
+    renameSync(`${dest}.part`, dest);
+  }
+  return dest;
+}

@@ -4,6 +4,7 @@
 <script type="module">
 import init, {
   WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmSpeaker,
+  WasmTranslator, WasmGpuTranslator,
 } from "/pkg/kjarni_wasm.js";
 
 const cosine = (a, b) => {
@@ -53,10 +54,47 @@ const tinyKokoro = async () => {
   return { onGpu, cases };
 };
 
+// A translation model on the CPU and on WebGPU, each case of the golden file
+// under the model's own search and greedy: Opus-MT en-de, and flan-t5-base
+// with T5's prefix.
+const translator = async (route = "translator", cases = [
+  ["", "Where is the train station?"],
+  ["", "The committee postponed its decision until next spring."],
+  ["", "Müller's café opens at 7:30."],
+]) => {
+  const get = async (name) => {
+    const res = await fetch(`/${route}/${name}`);
+    if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
+    return res;
+  };
+  const config = await (await get("config.json")).text();
+  const generation = await (await get("generation_config.json")).text();
+  const weights = new Uint8Array(await (await get("model.safetensors")).arrayBuffer());
+  const tokenizer = await (await get("tokenizer.json")).text();
+  const run = async (t) => {
+    const t0 = performance.now();
+    const out = [];
+    for (const [prefix, text] of cases) {
+      out.push({ default: await t.translate(text, prefix, false), greedy: await t.translate(text, prefix, true) });
+    }
+    return { out, ms: performance.now() - t0 };
+  };
+  const cpuT = WasmTranslator.load(config, generation, weights, tokenizer);
+  const cpu = await run(cpuT);
+  cpuT.free();
+  let gpuT;
+  try {
+    gpuT = await WasmGpuTranslator.load(config, generation, weights, tokenizer);
+  } catch (e) {
+    return { cpu, gpu: { loadError: String(e) } };
+  }
+  return { cpu, gpu: await run(gpuT) };
+};
+
 window.__run = async () => {
   await init();
 
-  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier };
+  const exported = { WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmGpuTranslator };
   const missing = Object.entries(exported)
     .filter(([, v]) => typeof v !== "function")
     .map(([k]) => k);
@@ -67,6 +105,11 @@ window.__run = async () => {
   if (!adapter) return { skipped: "requestAdapter returned null", missing };
 
   const kokoro = await tinyKokoro();
+  const translatorResult = await translator();
+  const t5Result = await translator("t5", [
+    ["translate English to German: ", "How old are you?"],
+    ["translate English to French: ", "The house is wonderful."],
+  ]);
 
   const encoderBytes = await bytes("all-MiniLM-L6-v2-q8.kjq");
 
@@ -81,6 +124,8 @@ window.__run = async () => {
     return {
       missing,
       kokoro,
+      translator: translatorResult,
+      t5: t5Result,
       gpuLoadError: String(e),
       limits: {
         maxComputeInvocationsPerWorkgroup: lim.maxComputeInvocationsPerWorkgroup,
@@ -123,6 +168,8 @@ window.__run = async () => {
   return {
     missing,
     kokoro,
+    translator: translatorResult,
+    t5: t5Result,
     limits,
     dim,
     parity,

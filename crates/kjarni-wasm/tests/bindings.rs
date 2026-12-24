@@ -15,7 +15,9 @@
 #[path = "../../../tests/support/golden.rs"]
 mod golden;
 
-use kjarni_wasm::{WasmClassifier, WasmModel, WasmReranker};
+use kjarni_wasm::{
+    WasmClassifier, WasmModel, WasmReranker, WasmTranslator, marian_tokenizer_json_core,
+};
 
 const EMBED_KJQ: &str = "all-MiniLM-L6-v2-q8";
 const RERANK_KJQ: &str = "ms-marco-MiniLM-L-6-v2-q8";
@@ -770,4 +772,139 @@ fn speaker_loads_a_kjq_and_adds_voices() {
         .unwrap();
     assert!(!a.is_empty() && a.iter().all(|x| x.is_finite()));
     assert_eq!(a, c);
+}
+
+// ─── Translation ─────────────────────────────────────────────────
+
+/// The `translate` cases of `model` in tests/golden/seq2seq.json: transformers
+/// 4.57 in float32 on the CPU, under the model's generation config and greedy.
+fn seq2seq_cases(repo: &str) -> Vec<serde_json::Value> {
+    let g = golden::load("seq2seq");
+    g["models"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["repo"] == repo && m["kind"] == "translate")
+        .unwrap_or_else(|| panic!("{repo} is not in seq2seq.json"))["cases"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn translator(dir: &std::path::Path, tokenizer_json: &str) -> WasmTranslator {
+    let read = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap();
+    WasmTranslator::load_core(
+        &read("config.json"),
+        &read("generation_config.json"),
+        &std::fs::read(dir.join("model.safetensors")).unwrap(),
+        tokenizer_json,
+    )
+    .unwrap()
+}
+
+/// The model's own search and greedy both give transformers' translation,
+/// for each case's prompt with the prefix taken off.
+fn check_translations(t: &WasmTranslator, cases: &[serde_json::Value], prefix: &str) {
+    let mut failures = Vec::new();
+    for case in cases {
+        let prompt = case["prompt"].as_str().unwrap();
+        let text = prompt.strip_prefix(prefix).unwrap();
+        for (greedy, mode) in [(false, "default"), (true, "greedy")] {
+            let got = t.translate_core(text, prefix, greedy).unwrap();
+            let want = case[mode].as_str().unwrap();
+            if got.trim() != want.trim() {
+                failures.push(format!(
+                    "{mode} {text:?}\n  kjarni: {got:?}\n  hf:     {want:?}"
+                ));
+            }
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+/// Opus-MT en-de, the registry's safetensors copy, against transformers'
+/// translations with Helsinki-NLP's original.
+#[test]
+#[ignore = "downloads opus-mt-en-de (298 MB)"]
+fn marian_translates_as_transformers_does() {
+    let dir = golden::model(
+        "kjarni-ai/opus-mt-en-de",
+        "aac4d03a6cccbf649576bcdab2fefe11e74e1760",
+        &[
+            "config.json",
+            "generation_config.json",
+            "model.safetensors",
+            "tokenizer.json",
+        ],
+    );
+    let t = translator(
+        &dir,
+        &std::fs::read_to_string(dir.join("tokenizer.json")).unwrap(),
+    );
+    check_translations(&t, &seq2seq_cases("Helsinki-NLP/opus-mt-en-de"), "");
+    // Two sentences are translated one at a time, the space between them kept.
+    let two = t
+        .translate_core("Where is the train station? Ich bin hier.\nThe committee postponed its decision until next spring.", "", false)
+        .unwrap();
+    assert!(two.starts_with("Wo ist der Bahnhof? "), "{two:?}");
+    assert!(
+        two.ends_with(
+            "\nDer Ausschuss hat seine Entscheidung auf das nächste Frühjahr verschoben."
+        ),
+        "{two:?}"
+    );
+}
+
+/// flan-t5-base, with T5's "translate English to German: " in front.
+#[test]
+#[ignore = "downloads flan-t5-base (990 MB)"]
+fn t5_translates_as_transformers_does() {
+    let dir = golden::model(
+        "google/flan-t5-base",
+        "7bcac572ce56db69c1ea7c8af255c5d7c9672fc2",
+        &[
+            "config.json",
+            "generation_config.json",
+            "model.safetensors",
+            "tokenizer.json",
+        ],
+    );
+    let t = translator(
+        &dir,
+        &std::fs::read_to_string(dir.join("tokenizer.json")).unwrap(),
+    );
+    for case in seq2seq_cases("google/flan-t5-base") {
+        let prompt = case["prompt"].as_str().unwrap();
+        let (prefix, _) = prompt.split_at(prompt.find(": ").unwrap() + 2);
+        check_translations(&t, std::slice::from_ref(&case), prefix);
+    }
+}
+
+/// A Helsinki-NLP repo's source.spm and vocab.json make the tokenizer
+/// transformers' MarianTokenizer is: the same ids for every golden prompt, in
+/// five language pairs.
+#[test]
+#[ignore = "downloads Opus-MT tokenizer files"]
+fn marian_tokenizer_json_gives_marians_ids() {
+    let g = golden::load("seq2seq");
+    for m in g["models"].as_array().unwrap() {
+        let repo = m["repo"].as_str().unwrap();
+        if !repo.starts_with("Helsinki-NLP/") {
+            continue;
+        }
+        let rev = m["dir"]["folder"][0]["revision"].as_str().unwrap();
+        let dir = golden::model(repo, rev, &["source.spm", "vocab.json"]);
+        let json = marian_tokenizer_json_core(
+            &std::fs::read(dir.join("source.spm")).unwrap(),
+            &std::fs::read_to_string(dir.join("vocab.json")).unwrap(),
+        )
+        .unwrap();
+        let tokenizer = kjarni_models::Tokenizer::from_bytes(json.as_bytes()).unwrap();
+        for case in m["cases"].as_array().unwrap() {
+            let prompt = case["prompt"].as_str().unwrap();
+            let ids = tokenizer.encode(prompt, true).unwrap().get_ids().to_vec();
+            let want: Vec<u32> = serde_json::from_value(case["prompt_ids"].clone()).unwrap();
+            assert_eq!(ids, want, "{repo}: {prompt:?}");
+        }
+    }
 }

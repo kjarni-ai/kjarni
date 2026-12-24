@@ -17,11 +17,11 @@ use crate::seq2seq::{
 };
 
 use super::builder::TranslatorBuilder;
-use super::segment::{MAX_SEGMENT_TOKENS, segments};
 use super::types::{TranslatorError, TranslatorResult};
 use super::validation::{
     Directions, translation_input, validate_folder_for_translation, validate_for_translation,
 };
+use kjarni_models::text::sentences::{MAX_SEGMENT_TOKENS, segments};
 
 /// High-level translation API. A clone shares the loaded model.
 #[derive(Clone)]

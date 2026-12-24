@@ -89,6 +89,26 @@ searcher.search_semantic(query, 5);   // embeddings
 searcher.search(query, 5);            // hybrid, the default
 ```
 
+## Translation
+
+`WasmTranslator` runs a Marian (Opus-MT) or T5 model from its files. Text is split
+into sentences and each is translated on its own, as the native translator does:
+
+```js
+const translator = WasmTranslator.load(configJson, generationConfigJson, safetensors, tokenizerJson);
+translator.translate("Where is the train station?", "", false);    // "Wo ist der Bahnhof?"
+translator.translate(text, ">>fr<< ", false);  // Opus-MT with several targets
+translator.translate(text, "translate English to German: ", true);  // T5, greedy
+```
+
+The second argument goes before each sentence. The third picks greedy decoding
+over the model's own search (four beams for Opus-MT). `kjarni-ai/opus-mt-en-de` and
+the other `kjarni-ai/opus-mt-*` repos have `model.safetensors` and `tokenizer.json`.
+A Helsinki-NLP repo has neither. Its `pytorch_model.bin` needs converting, and
+`marian_tokenizer_json(sourceSpm, vocabJson)` makes the tokenizer. In a `wasm-gpu`
+build, `await WasmGpuTranslator.load(...)` takes the same files and its `translate`
+returns a promise.
+
 ## Speech to text
 
 `transcribe.html` transcribes a dropped audio file with Whisper, in a Web Worker

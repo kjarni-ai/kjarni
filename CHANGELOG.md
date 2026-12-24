@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.9.7
+
+- **French speech** (#439). Kokoro's French voice (`ff_siwis`) reads French
+  text with Kjarni's own rules, `kjarni_models::tts::g2p::french::FrenchG2p`;
+  no espeak-ng and no dictionary download.
+  `kjarni speak -v ff_siwis "Bonjour, comment allez-vous ?"`. Silent
+  endings, nasal vowels, elision, hyphenated words and liaison are read by
+  rule: on the sentences in `testdata/espeak_fr.json` the rules read 99% of
+  the words as Kokoro's pipeline does, and 92% of the held-out ones.
+  Numbers, times, dates, euros, decimals, percentages and common
+  abbreviations are read as French words. `WasmSpeaker.phonemize_french`
+  gives the phonemes in the browser.
+
 ## 0.9.6
 
 - MCP `extract_entities` uses shorter chunks to find names near the end of

@@ -24,7 +24,7 @@ pub enum SpeakerError {
 
     /// A voice in a language Kjarni cannot turn text into phonemes for yet.
     #[error(
-        "Voice '{0}' speaks a language Kjarni cannot read text in yet; American (a…) and British (b…) English and Spanish (e…) voices can. Give it phonemes instead."
+        "Voice '{0}' speaks a language Kjarni cannot read text in yet; American (a…) and British (b…) English, Spanish (e…) and French (f…) voices can. Give it phonemes instead."
     )]
     UnsupportedLanguage(String),
 

@@ -300,6 +300,44 @@ mod kokoro_82m {
     }
 
     #[tokio::test]
+    async fn speaks_italian_in_italian_voices() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        let italian = SpeakOptions {
+            voice: Some("if_sara".into()),
+            ..Default::default()
+        };
+        assert_eq!(
+            speaker
+                .phonemes("Ciao, come stai?", Some("if_sara"))
+                .unwrap(),
+            "ʧˈao, kˌome stˈaj?"
+        );
+        // The same as the phonemes spoken directly.
+        let text = speaker.speak_with("Ciao, come stai?", &italian).unwrap();
+        let phonemes = speaker
+            .speak_phonemes("ʧˈao, kˌome stˈaj?", &italian)
+            .unwrap();
+        assert_eq!(text, phonemes);
+        assert!((0.8..4.0).contains(&text.duration()), "{}", text.duration());
+        // Words given a pronunciation are read so in Italian too.
+        let mut speaker = speaker;
+        speaker.pronounce("Kjarni", "/kjˈarni/").unwrap();
+        assert_eq!(
+            speaker.phonemes("Kjarni", Some("im_nicola")).unwrap(),
+            "kjˈarni"
+        );
+        let timed = speaker
+            .speak_timed("Buongiorno a tutti.", &italian)
+            .unwrap();
+        let words: Vec<&str> = timed.words.iter().map(|w| w.text.as_str()).collect();
+        assert_eq!(words, ["Buongiorno", "a", "tutti", "."]);
+    }
+
+    #[tokio::test]
     async fn long_text_is_spoken_in_pieces() {
         if !available() {
             eprintln!("skipping: kokoro-82m is not downloaded");
@@ -621,6 +659,69 @@ async fn whisper_hears_spanish_speech() {
         .unwrap();
     let whisper = Transcriber::builder("whisper-large-v3-turbo")
         .language("es")
+        .quiet()
+        .build()
+        .await
+        .unwrap();
+    let options = SpeakOptions::default();
+    let hear = |speech: Speech| {
+        whisper
+            .transcribe_audio(&speech.samples, speech.sample_rate)
+            .unwrap()
+            .text
+    };
+    let said: Vec<String> = sentences.iter().map(|s| s.text.clone()).collect();
+    let (mut ours, mut theirs) = (Vec::new(), Vec::new());
+    for s in sentences {
+        ours.push(hear(speaker.speak_with(&s.text, &options).unwrap()));
+        theirs.push(hear(speaker.speak_phonemes(&s.phonemes, &options).unwrap()));
+    }
+    for ((s, o), t) in said.iter().zip(&ours).zip(&theirs) {
+        println!("{s}\n   kjarni: {o}\n   kokoro: {t}");
+    }
+    let (wer, reference_wer) = (
+        word_error_rate(&said, &ours),
+        word_error_rate(&said, &theirs),
+    );
+    println!(
+        "word error rate: {:.1}% from Kjarni's phonemes, {:.1}% from Kokoro's pipeline's",
+        wer * 100.0,
+        reference_wer * 100.0
+    );
+    assert!(wer <= reference_wer + 0.02, "{wer} against {reference_wer}");
+    assert!(wer < 0.1, "{wer}");
+}
+
+/// Italian speech from Kjarni's phonemes is heard by Whisper as well as
+/// speech from the phonemes Kokoro's own pipeline gives, on the held-out
+/// sentences.
+#[tokio::test]
+#[ignore = "downloads kokoro-82m and whisper-large-v3-turbo"]
+async fn whisper_hears_italian_speech() {
+    use crate::transcriber::Transcriber;
+    #[derive(serde::Deserialize)]
+    struct Sentence {
+        text: String,
+        phonemes: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Reference {
+        held_out: Vec<Sentence>,
+    }
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../kjarni-models/src/tts/g2p/testdata/espeak_it.json");
+    let reference: Reference =
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let sentences = &reference.held_out[..30];
+
+    let speaker = Speaker::builder("kokoro-82m")
+        .voice("if_sara")
+        .quiet()
+        .build()
+        .await
+        .unwrap();
+    let whisper = Transcriber::builder("whisper-large-v3-turbo")
+        .language("it")
         .quiet()
         .build()
         .await

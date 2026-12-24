@@ -68,7 +68,7 @@ impl SpeakerBuilder {
     /// Load Kokoro from a folder instead of the registry: hexgrad/Kokoro-82M
     /// as it ships (`.pth` and `voices/*.pt`), or kjarni-ai/Kokoro-82M's
     /// layout. English text needs the English dictionaries
-    /// (`lexicon_en.json`), which only the latter has; Spanish text and
+    /// (`lexicon_en.json`), which only the latter has; Spanish and Italian text and
     /// phonemes do not.
     pub fn model_path(mut self, path: impl Into<PathBuf>) -> Self {
         self.model_path = Some(path.into());
@@ -77,7 +77,8 @@ impl SpeakerBuilder {
 
     /// The voice to speak in unless a call names another: `af_heart` by
     /// default. Voices starting with `a` speak American English, `b`
-    /// British and `e` Spanish; several separated by commas are mixed.
+    /// British, `e` Spanish and `i` Italian; several separated by commas are
+    /// mixed.
     pub fn voice(mut self, voice: impl Into<String>) -> Self {
         self.voice = voice.into();
         self

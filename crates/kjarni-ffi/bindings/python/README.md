@@ -69,6 +69,28 @@ already use for vector math; without numpy it returns a list of lists and everyt
 else works unchanged. Vectors are normalised by default, which makes cosine
 similarity a plain dot product.
 
+### Grouping into themes
+
+`cluster` groups vectors by meaning, with no model of its own, and names the member
+that stands for each group:
+
+```python
+texts = [
+    "The package arrived two weeks late.", "The shirt is too small for me.",
+    "Shipping took forever.", "Sizes run small, order one up.",
+    "Delivery was very slow.", "It was tight even in my usual size.",
+]
+vectors = embedder.encode_batch(texts)
+for c in kjarni.cluster(vectors, distance=0.6):
+    print(len(c.members), texts[c.representative])
+# 3 Shipping took forever.
+# 3 It was tight even in my usual size.
+```
+
+It is scikit-learn's `AgglomerativeClustering(metric="cosine", linkage="average")`:
+groups `distance` apart or more (a cosine distance; 0 is the same direction, 1
+unrelated) stay apart, or pass `count=` for a number of groups. Largest group first.
+
 ## Semantic search
 
 Encode the documents once, encode the query at search time, sort by similarity:

@@ -25,6 +25,8 @@ pub mod translator;
 mod utils;
 pub mod vad;
 
+/// Grouping embeddings into clusters, each with the member that stands for it.
+pub use kjarni_search::cluster;
 pub use kjarni_transformers::PoolingStrategy;
 // Re-export main API
 pub use utils::*;

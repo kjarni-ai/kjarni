@@ -1,0 +1,68 @@
+[
+  {
+    "engine": "kjarni",
+    "task": "embed-minilm",
+    "device": "gpu",
+    "load_ms": 703.7885740865022,
+    "first_call_ms": 15.59009007178247,
+    "single_ms": {
+      "min": 5.087545141577721,
+      "median": 5.503907101228833
+    },
+    "batch_ms": {
+      "min": 47.19636309891939,
+      "median": 50.48952018842101
+    },
+    "batch_size": 64,
+    "threads": 104,
+    "batch_per_s": 1356.0366900699885,
+    "peak_rss_mb": 285.8125,
+    "rss_mb": 278.7265625,
+    "vram_mb": 419.0,
+    "kind": "encoder"
+  },
+  {
+    "engine": "torch",
+    "task": "embed-minilm",
+    "device": "gpu",
+    "load_ms": 3755.4073380306363,
+    "first_call_ms": 158.85910694487393,
+    "single_ms": {
+      "min": 2.8145029209554195,
+      "median": 2.8609249275177717
+    },
+    "batch_ms": {
+      "min": 19.44667287170887,
+      "median": 20.4313350841403
+    },
+    "batch_size": 64,
+    "threads": 52,
+    "batch_per_s": 3291.0514010397924,
+    "peak_rss_mb": 1293.33984375,
+    "rss_mb": 1313.078125,
+    "vram_mb": 538.0,
+    "kind": "encoder"
+  },
+  {
+    "engine": "onnx",
+    "task": "embed-minilm",
+    "device": "gpu",
+    "load_ms": 618.5097522102296,
+    "first_call_ms": 155.27342399582267,
+    "single_ms": {
+      "min": 0.9263728279620409,
+      "median": 1.3208090094849467
+    },
+    "batch_ms": {
+      "min": 13.124484103173018,
+      "median": 14.249003026634455
+    },
+    "batch_size": 64,
+    "threads": 52,
+    "batch_per_s": 4876.382149339276,
+    "peak_rss_mb": 722.0625,
+    "rss_mb": 740.03125,
+    "vram_mb": 548.0,
+    "kind": "encoder"
+  }
+]

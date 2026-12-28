@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798237791377,
+  "lastUpdate": 1798494515156,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12912,6 +12912,66 @@ window.BENCHMARK_DATA = {
             "value": 26.43,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.991"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "xu2409324124@gmail.com",
+            "name": "东云",
+            "username": "2409324124"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e40f47d46a12f011ad770b0450d038a12ee40fdd",
+          "message": "bench: add Xeon Max 9470C and RTX 3090 benchmark results (#542)\n\nCo-authored-by: JIANZHOU <2409324124@users.noreply.github.com>",
+          "timestamp": "2026-12-28T21:11:16Z",
+          "tree_id": "0c427eaabef530b8591b0f9a9437f77c48fa0470",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/e40f47d46a12f011ad770b0450d038a12ee40fdd"
+        },
+        "date": 1798494514635,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 648.92,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 58.32,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 316.03,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.909"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 20.81,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 468.71,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.78,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
           }
         ]
       }

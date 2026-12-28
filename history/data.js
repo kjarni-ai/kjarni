@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798494515156,
+  "lastUpdate": 1798495584489,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -12972,6 +12972,54 @@ window.BENCHMARK_DATA = {
             "value": 26.78,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4d1b01d5473e040a3bbbcb7020bb05ecb6918d53",
+          "message": "Italian speech: Kokoro's Italian voices read Italian text (#440) (#529)\n\nKjarni's own Italian rules, ItalianG2p, turn Italian text into Kokoro's\nphonemes for if_sara and im_nicola, with no espeak-ng and no dictionary:\nconsonants, long consonants, glides, stress by accent and ending, unstressed\nfunction words, elision, and numbers, times, dates, money and abbreviations\nas Italian words. On espeak_it.json they read 97% of the words as Kokoro's\npipeline does and 83% of the held-out ones; the rest is mostly espeak's\ndictionary choice of open and closed e and o. Whisper hears the held-out\nsentences from these phonemes within a point of Kokoro's own.",
+          "timestamp": "2026-12-28T21:12:20Z",
+          "tree_id": "ebda6b85d45e85ad2ffa62ddb82cbfec3565bdbc",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/4d1b01d5473e040a3bbbcb7020bb05ecb6918d53"
+        },
+        "date": 1798495584027,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 503.62,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.19,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 976.23,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 53.29,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.029"
           }
         ]
       }

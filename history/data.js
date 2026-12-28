@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798495584489,
+  "lastUpdate": 1798502126095,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13020,6 +13020,66 @@ window.BENCHMARK_DATA = {
             "value": 53.29,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.029"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7d33a763cc0fe23134a53106516159e7e9c1d25c",
+          "message": "French speech: Kokoro's French voice reads French text (#439) (#531)\n\nKjarni's own French rules, FrenchG2p, turn French text into Kokoro's\nphonemes for ff_siwis, with no espeak-ng and no dictionary: silent endings\n(the verb -ent among them), vowel digraphs, nasal vowels, the open and\nclosed e and o, schwa dropping, elision, hyphenated words, liaison, and\nnumbers, times, dates, euros and abbreviations as French words. On\nespeak_fr.json they read 99% of the words as Kokoro's pipeline does and\n92% of the held-out ones. Whisper hears the held-out sentences from these\nphonemes within 1.1 points of Kokoro's own.",
+          "timestamp": "2026-12-28T23:27:49Z",
+          "tree_id": "6e61c4db95c22e3fbff05a9059a988754dc8fc71",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/7d33a763cc0fe23134a53106516159e7e9c1d25c"
+        },
+        "date": 1798502125347,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 542.98,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.003"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.6,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.998"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 390.8,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.977"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 22.39,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.007"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 466.43,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.988"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.96,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
           }
         ]
       }

@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798502126095,
+  "lastUpdate": 1798505380795,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13080,6 +13080,54 @@ window.BENCHMARK_DATA = {
             "value": 26.96,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f5495e7f742b7cee5473168ad3ce254635cad302",
+          "message": "Hindi speech: Kokoro's Hindi voices read Hindi text (#442) (#532)\n\nKjarni's own Hindi rules, HindiG2p, turn Devanagari into Kokoro's phonemes\nfor hf_alpha, hf_beta, hm_omega and hm_psi, with no espeak-ng and no\ndictionary: the letters, nukta letters and conjuncts, long stops, the\ndropped inherent vowel, anusvara and candrabindu, syllable-weight stress\nwith secondary stress, and numbers in lakhs and crores, years, dates,\nrupees, decimals and percentages as Hindi words. On espeak_hi.json they\nread 99% of the words as Kokoro's pipeline does and 92% of the held-out\nones, and Whisper hears the held-out sentences from these phonemes as well\nas from Kokoro's own.",
+          "timestamp": "2026-12-29T00:28:12Z",
+          "tree_id": "bceb59bbd30904d59992e29bf94da88020f1d260",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/f5495e7f742b7cee5473168ad3ce254635cad302"
+        },
+        "date": 1798505379938,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 497.14,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.71,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.008"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 695.45,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 1.000"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 21.61,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 0.992"
           }
         ]
       }

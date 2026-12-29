@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798505380795,
+  "lastUpdate": 1798509622173,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13128,6 +13128,66 @@ window.BENCHMARK_DATA = {
             "value": 21.61,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 0.992"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1192c93d5433cd305d00ded525177e96ca011a52",
+          "message": "Heteronyms read by part of speech: spaCy's English tagger in Rust (#451) (#533)\n\nmisaki reads heteronyms by the part of speech spaCy's small English model\ngives them. Tagger is that model's tok2vec and tagger: six hashed token\nfeatures, a maxout layer, four windowed maxout layers on a padded\nsentence, and a softmax over 50 tags, with spaCy's string hash, thinc's\nrow hash, norms, shapes and tokenizer exceptions. It gives spaCy's tag to\nall 2,586 tokens of the test sentences. EnglishG2p tags with it when it\nis loaded and keeps the rules otherwise; the Speaker loads it from beside\nKokoro's weights and fetches it for an older download; WasmSpeaker loads\nit with load_tagger. 60 heteronym sentences join misaki.json.",
+          "timestamp": "2026-12-29T01:32:59Z",
+          "tree_id": "f66f51b911871c392c2b7cbc43cea4657c97ec95",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/1192c93d5433cd305d00ded525177e96ca011a52"
+        },
+        "date": 1798509621723,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 506.01,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 36.37,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.991"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 398.93,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.911"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 31.66,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.288"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 965.76,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.007"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 49.99,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.977"
           }
         ]
       }

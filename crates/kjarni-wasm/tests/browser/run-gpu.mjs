@@ -18,7 +18,7 @@ import { readFile } from "node:fs/promises";
 import { join, extname, basename } from "node:path";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
-import { kjqPath, f32Kjq } from "./models.mjs";
+import { kjqPath, f32Kjq, hfFiles } from "./models.mjs";
 
 const here = fileURLToPath(new URL(".", import.meta.url));
 const pkgDir = process.env.KJARNI_PKG_DIR ?? join(here, "../../pkg-gpu");
@@ -29,6 +29,8 @@ const audioDir = join(here, "../../../kjarni/tests/fixtures");
 let whisperTiny;
 const whisperTinyKjq = () =>
   (whisperTiny ??= f32Kjq("openai/whisper-tiny", "169d4a4341b33bc18d8881c4b69c2e104e1cc0af"));
+const DIARIZER = ["kjarni-ai/Nemotron-3-Diarization", "909e3bf5e30bdad58344bfc9e3cfec37ee3cb392"];
+const diarizerFiles = await hfFiles(...DIARIZER, ["config.json", "model.safetensors"]);
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -38,6 +40,8 @@ const MIME = {
   ".json": "application/json",
   ".wav": "audio/wav",
   ".mp3": "audio/mpeg",
+  ".flac": "audio/flac",
+  ".safetensors": "application/octet-stream",
 };
 
 const server = createServer(async (req, res) => {
@@ -64,6 +68,13 @@ const server = createServer(async (req, res) => {
       res.writeHead(500).end(String(e));
     }
     return;
+  }
+  else if (url.pathname.startsWith("/diarizer/")) {
+    file = diarizerFiles[basename(url.pathname)];
+    if (!file) {
+      res.writeHead(404).end();
+      return;
+    }
   }
   else file = join(here, "harness-gpu.html");
 
@@ -151,6 +162,36 @@ try {
     }
     check(r.whisper.progress.length > 0 && r.whisper.progress[0][0] === "encoding",
       "Whisper on WebGPU reports progress", JSON.stringify(r.whisper.progress));
+  }
+  if (r.diarizer) {
+    const d = r.diarizer;
+    // `processor.extract_speaker_dict` in transformers, as the native test holds.
+    const want = [
+      [0, 0.32, 2.35], [0, 3.28, 4.77], [0, 5.36, 10.64], [1, 11.75, 13.4],
+      [1, 15.34, 29.0], [0, 29.81, 31.84], [0, 32.79, 34.16], [0, 34.88, 35.0],
+    ];
+    const matches = (turns) => turns.length === want.length && turns
+      .slice().sort((a, b) => a.start - b.start)
+      .every((t, i) => t.speaker === want[i][0] &&
+        Math.abs(t.start - want[i][1]) < 0.015 && Math.abs(t.end - want[i][2]) < 0.015);
+    check(d.frames === 3500 && d.speakers === 8, "the diarizer gives 3500 frames of 8 speakers",
+      `${d.frames} x ${d.speakers}`);
+    check(matches(d.cpu.turns), "the diarizer on the CPU gives transformers' turns",
+      JSON.stringify(d.cpu.turns));
+    check(d.labels.join() === "0,1,", "label_speakers gives each segment the speaker it overlaps",
+      JSON.stringify(d.labels));
+    if (d.gpu.loadError) {
+      check(/invocations per workgroup|no usable WebGPU adapter/.test(d.gpu.loadError),
+        "the diarizer refuses an adapter it cannot run on", d.gpu.loadError);
+    } else {
+      check(matches(d.gpu.turns), "the diarizer on WebGPU gives transformers' turns",
+        JSON.stringify(d.gpu.turns));
+      check(d.gpu.offCpu < 2e-3, "the diarizer's probabilities on WebGPU are the CPU's",
+        `off by ${d.gpu.offCpu}`);
+      check(d.gpu.progress.join() === "0,2,1,2", "the diarizer on WebGPU reports progress",
+        JSON.stringify(d.gpu.progress));
+      console.log(`  info  diarizing 35 s: CPU ${d.cpu.ms.toFixed(0)} ms, WebGPU ${d.gpu.ms.toFixed(0)} ms`);
+    }
   }
 
   if (r.skipped) {

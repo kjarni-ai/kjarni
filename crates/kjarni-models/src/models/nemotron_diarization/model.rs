@@ -11,22 +11,21 @@
 //! Loaded with a GPU context, the transformer runs on the GPU (see
 //! [`super::gpu`]); the front end, the head and the speaker cache stay here.
 
-use std::path::{Path, PathBuf};
 #[cfg(not(target_arch = "wasm32"))]
+use std::path::{Path, PathBuf};
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::WgpuContext;
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::models::registry::{
+    ModelArchitecture, ModelType, WeightsFormat, download_model_files, get_default_cache_dir,
+};
 use kjarni_transformers::{
-    activations::gelu_scalar,
-    audio::nemo_log_mel,
-    cpu::normalization::LayerNorm,
-    linear_layer::LinearLayer,
-    models::registry::{
-        ModelArchitecture, ModelType, WeightsFormat, download_model_files, get_default_cache_dir,
-    },
-    weights::ModelWeights,
+    activations::gelu_scalar, audio::nemo_log_mel, cpu::normalization::LayerNorm,
+    linear_layer::LinearLayer, weights::ModelWeights,
 };
 use ndarray::{Array1, Array2, ArrayView2, Axis, concatenate, s};
 use rayon::prelude::*;
@@ -76,7 +75,7 @@ pub struct NemotronDiarizer {
     out: LinearLayer,
     silence: Array1<f32>,
     /// The transformer on the GPU, when loaded with a GPU context.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     gpu: Option<Box<super::gpu::GpuDiarizationEncoder>>,
 }
 
@@ -110,22 +109,48 @@ fn norm(layer: &LayerNorm, x: &Array2<f32>) -> Array2<f32> {
 
 impl NemotronDiarizer {
     /// Loads a checkpoint in transformers' format from a folder.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_pretrained(path: &Path) -> Result<Self> {
         let weights = ModelWeights::new(path)?;
-        Self::from_weights(&weights)
+        Self::from_weights(&weights, true)
+    }
+
+    /// Loads `config.json` and `model.safetensors` from memory, as the
+    /// browser has no files.
+    pub fn from_safetensors_bytes(config_json: &str, safetensors: &[u8]) -> Result<Self> {
+        let weights = ModelWeights::from_safetensors_bytes(safetensors, config_json)?;
+        Self::from_weights(&weights, true)
     }
 
     /// [`Self::from_pretrained`], with the transformer on the GPU of
     /// `context` when one is given.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn from_pretrained_on(path: &Path, context: Option<Arc<WgpuContext>>) -> Result<Self> {
-        let weights = ModelWeights::new(path)?;
-        let mut model = Self::from_weights(&weights)?;
+        Self::from_weights_on(&ModelWeights::new(path)?, context)
+    }
+
+    /// [`Self::from_safetensors_bytes`], with the transformer on the GPU of
+    /// `context` when one is given. On WebGPU, diarize through the `_async`
+    /// methods: the browser cannot wait for the GPU's results without them.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    pub fn from_safetensors_bytes_on(
+        config_json: &str,
+        safetensors: &[u8],
+        context: Option<Arc<WgpuContext>>,
+    ) -> Result<Self> {
+        let weights = ModelWeights::from_safetensors_bytes(safetensors, config_json)?;
+        Self::from_weights_on(&weights, context)
+    }
+
+    /// With a context the transformer's layers load onto the GPU only.
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+    fn from_weights_on(weights: &ModelWeights, context: Option<Arc<WgpuContext>>) -> Result<Self> {
+        let mut model = Self::from_weights(weights, context.is_none())?;
         if let Some(context) = context {
             model.gpu = Some(Box::new(
                 super::gpu::GpuDiarizationEncoder::load(
                     &context,
-                    &weights,
+                    weights,
                     &model.config,
                     LAYER_NORM_EPS,
                 )
@@ -137,17 +162,20 @@ impl NemotronDiarizer {
 
     /// Whether the transformer runs on the GPU.
     pub fn on_gpu(&self) -> bool {
-        #[cfg(not(target_arch = "wasm32"))]
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         return self.gpu.is_some();
-        #[cfg(target_arch = "wasm32")]
+        #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
         false
     }
 
-    fn from_weights(weights: &ModelWeights) -> Result<Self> {
+    /// `layers` false leaves the transformer's layers out, for a model whose
+    /// transformer runs on the GPU.
+    fn from_weights(weights: &ModelWeights, layers: bool) -> Result<Self> {
         let config = NemotronDiarizationConfig::from_json(weights.config_json())?;
         let a = &config.audio_config;
         let p = "model.audio_tower.";
-        let layers = (0..a.num_hidden_layers)
+        let on_cpu = if layers { a.num_hidden_layers } else { 0 };
+        let layers = (0..on_cpu)
             .map(|i| {
                 let l = format!("{p}layers.{i}.");
                 Ok(Layer {
@@ -202,13 +230,14 @@ impl NemotronDiarizer {
             out: linear(weights, "classifier.out_proj", true)?,
             silence,
             config,
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             gpu: None,
         })
     }
 
     /// Downloads `model_type` into the cache if it is not there yet, then
     /// loads it.
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn from_registry(
         model_type: ModelType,
         cache_dir: Option<PathBuf>,
@@ -272,10 +301,26 @@ impl NemotronDiarizer {
         self.speaker_probabilities_with(audio, |_, _| Ok(()))
     }
 
+    /// [`Self::speaker_probabilities`], awaited: the form that runs on WebGPU.
+    pub async fn speaker_probabilities_async(&self, audio: &[f32]) -> Result<Array2<f32>> {
+        self.speaker_probabilities_with_async(audio, |_, _| Ok(()))
+            .await
+    }
+
     /// [`Self::speaker_probabilities`], calling `on_chunk(done, total)`
     /// before each chunk of the encoder's frames. An error from it stops the
     /// work and is returned, which is how a caller cancels.
     pub fn speaker_probabilities_with(
+        &self,
+        audio: &[f32],
+        on_chunk: impl FnMut(usize, usize) -> Result<()>,
+    ) -> Result<Array2<f32>> {
+        finish(self.speaker_probabilities_with_async(audio, on_chunk))
+    }
+
+    /// [`Self::speaker_probabilities_with`], awaited: the form that runs on
+    /// WebGPU.
+    pub async fn speaker_probabilities_with_async(
         &self,
         audio: &[f32],
         mut on_chunk: impl FnMut(usize, usize) -> Result<()>,
@@ -300,13 +345,16 @@ impl NemotronDiarizer {
             let end = (start + c.chunk_length).min(groups);
             let context_start = start.saturating_sub(c.chunk_left_context);
             let context_end = (end + c.chunk_right_context).min(groups);
-            logits.push(self.chunk(
-                &mut cache,
-                embeds.slice(s![context_start..context_end, ..]),
-                &embed_valid[context_start..context_end],
-                start - context_start,
-                end - start,
-            )?);
+            logits.push(
+                self.chunk_async(
+                    &mut cache,
+                    embeds.slice(s![context_start..context_end, ..]),
+                    &embed_valid[context_start..context_end],
+                    start - context_start,
+                    end - start,
+                )
+                .await?,
+            );
         }
         let views: Vec<_> = logits.iter().map(|l| l.view()).collect();
         let logits = concatenate(Axis(0), &views)?;
@@ -354,6 +402,17 @@ impl NemotronDiarizer {
         lookback: usize,
         chunk_frames: usize,
     ) -> Result<Array2<f32>> {
+        finish(self.chunk_async(cache, embeds, valid, lookback, chunk_frames))
+    }
+
+    async fn chunk_async(
+        &self,
+        cache: &mut SpeakerCache,
+        embeds: ArrayView2<'_, f32>,
+        valid: &[bool],
+        lookback: usize,
+        chunk_frames: usize,
+    ) -> Result<Array2<f32>> {
         let factor = self.config.audio_config.subsampling_factor;
         let cached = cache.context();
         let cached_len = cached.nrows();
@@ -361,7 +420,7 @@ impl NemotronDiarizer {
         let mut mask = vec![true; cached_len];
         mask.extend_from_slice(valid);
 
-        let logits = self.forward(&input, &mask)?;
+        let logits = self.forward(&input, &mask).await?;
         cache.update(
             &input.view(),
             &logits.view(),
@@ -384,19 +443,17 @@ impl NemotronDiarizer {
     /// The encoder and head over one chunk's input, `[frames, hidden]`; keys
     /// where `mask` is false are not attended to. Returns logits at the
     /// output frame rate, `[frames * subsampling_factor, speakers]`.
-    fn forward(&self, input: &Array2<f32>, mask: &[bool]) -> Result<Array2<f32>> {
-        let hidden = self.encode(input, mask)?;
+    async fn forward(&self, input: &Array2<f32>, mask: &[bool]) -> Result<Array2<f32>> {
+        let hidden = self.encode(input, mask).await?;
         Ok(self.head(&hidden))
     }
 
     /// The transformer over one chunk's input: the input LayerNorm, the
     /// layers and the final LayerNorm, `[frames, hidden]`.
-    fn encode(&self, input: &Array2<f32>, mask: &[bool]) -> Result<Array2<f32>> {
-        #[cfg(not(target_arch = "wasm32"))]
+    async fn encode(&self, input: &Array2<f32>, mask: &[bool]) -> Result<Array2<f32>> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         if let Some(gpu) = &self.gpu {
-            // Unconstrained so the readback is not held up by the calling
-            // task's cooperative budget, which `block_on` never gives back.
-            return pollster::block_on(tokio::task::unconstrained(gpu.forward(input, mask)));
+            return gpu.forward(input, mask).await;
         }
         let a = &self.config.audio_config;
         let mut hidden = norm(&self.input_norm, input);
@@ -496,6 +553,23 @@ impl NemotronDiarizer {
         hidden += &layer.fc2.matmul(&up.view());
         hidden
     }
+}
+
+/// Runs the diarizer's async work to the end from synchronous code.
+///
+/// Natively this blocks, unconstrained so the GPU's readback is not held up by
+/// the calling task's cooperative budget, which `block_on` never gives back.
+/// The browser cannot block. There, work on the CPU finishes without waiting and
+/// work on WebGPU has to be awaited through the `_async` methods.
+fn finish<T>(work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return pollster::block_on(tokio::task::unconstrained(work));
+    #[cfg(target_arch = "wasm32")]
+    futures::FutureExt::now_or_never(Box::pin(work)).unwrap_or_else(|| {
+        Err(anyhow::anyhow!(
+            "the diarizer on WebGPU has to be awaited: call the `_async` methods"
+        ))
+    })
 }
 
 /// `[positions, head_dim]` cosines and sines of the default rotary embedding,

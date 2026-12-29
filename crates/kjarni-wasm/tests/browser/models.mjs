@@ -85,3 +85,25 @@ export async function f32Kjq(repo, revision) {
   }
   return Buffer.concat(parts);
 }
+
+/**
+ * `names` from `repo` at `revision`, downloaded once, as a map from each name
+ * to its local path. The test server fetches before it starts and serves
+ * only from the map, so no request reaches a URL.
+ */
+export async function hfFiles(repo, revision, names) {
+  const paths = {};
+  for (const name of names) {
+    const dest = join(cache, repo.replace("/", "--"), revision, name);
+    if (!existsSync(dest)) {
+      mkdirSync(dirname(dest), { recursive: true });
+      const url = `https://huggingface.co/${repo}/resolve/${revision}/${name}`;
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`downloading ${url}: HTTP ${res.status}`);
+      await pipeline(Readable.fromWeb(res.body), createWriteStream(`${dest}.part`));
+      renameSync(`${dest}.part`, dest);
+    }
+    paths[name] = dest;
+  }
+  return paths;
+}

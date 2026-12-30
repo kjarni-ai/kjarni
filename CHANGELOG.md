@@ -13,6 +13,9 @@
   `speaker_probabilities_async` and `speaker_probabilities_with_async`, and
   loads only the GPU copy of its transformer's layers when it runs on the GPU.
 
+- **`kjarni speak --srt` writes the format `-o` names.** A caption track saved
+  as `.mp3`, `.flac` or `.opus` was written as WAV under that name.
+
 ## 0.9.7
 
 - **Q8_0 on the GPU from float weights** (#511). A model loaded on the GPU

@@ -2,7 +2,7 @@
 
 use anyhow::{Result, anyhow};
 use kjarni::speaker::{
-    AudioFormat, CaptionOptions, Fit, SpeakOptions, Speaker, SpokenWord, parse_captions,
+    AudioFormat, CaptionOptions, Fit, SpeakOptions, Speaker, Speech, SpokenWord, parse_captions,
 };
 
 pub struct SpeakArgs<'a> {
@@ -139,6 +139,11 @@ pub(crate) fn output_format(path: &str) -> Result<AudioFormat> {
     })
 }
 
+/// `speech` as a file in the format `path`'s extension names.
+fn encode_for(speech: &Speech, path: &str) -> Result<Vec<u8>> {
+    Ok(speech.encode(output_format(path)?)?)
+}
+
 /// `--srt`: the captions spoken as one track, mixed over `--mix` if given.
 fn speak_captions(speaker: &Speaker, captions: &str, path: &str, args: &SpeakArgs) -> Result<()> {
     let text =
@@ -160,12 +165,7 @@ fn speak_captions(speaker: &Speaker, captions: &str, path: &str, args: &SpeakArg
         Some(original) => track.mix_over_file(original, 12.0)?,
         None => track.speech.clone(),
     };
-    let bytes = if path.to_ascii_lowercase().ends_with(".pcm") {
-        speech.to_pcm16()
-    } else {
-        speech.to_wav()
-    };
-    std::fs::write(path, bytes)?;
+    std::fs::write(path, encode_for(&speech, path)?)?;
     if !args.quiet {
         for (name, voice) in &track.voices {
             eprintln!("{name}: {voice}");
@@ -253,6 +253,26 @@ mod tests {
             v,
             serde_json::json!([{ "text": "Hello", "phonemes": "həlˈO", "start": 0.25, "end": 0.675 }])
         );
+    }
+
+    #[test]
+    fn caption_tracks_are_written_in_the_format_the_extension_names() {
+        let speech = Speech {
+            samples: (0..24_000).map(|i| (i as f32 * 0.05).sin() * 0.3).collect(),
+            sample_rate: 24_000,
+        };
+        let head = |path: &str| encode_for(&speech, path).unwrap()[..4].to_vec();
+        assert_eq!(head("a.wav"), b"RIFF");
+        assert_eq!(head("a.flac"), b"fLaC");
+        assert_eq!(head("a.opus"), b"OggS");
+        assert_eq!(head("a.ogg"), b"OggS");
+        let mp3 = encode_for(&speech, "a.mp3").unwrap();
+        assert!(
+            mp3.starts_with(b"ID3") || (mp3[0] == 0xFF && mp3[1] & 0xE0 == 0xE0),
+            "not an MP3: {:02x?}",
+            &mp3[..4]
+        );
+        assert_eq!(encode_for(&speech, "a.pcm").unwrap().len(), 48_000);
     }
 
     #[test]

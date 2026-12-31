@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798739768326,
+  "lastUpdate": 1798743172232,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13764,6 +13764,66 @@ window.BENCHMARK_DATA = {
             "value": 51.06,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.977"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "xu2409324124@gmail.com",
+            "name": "东云",
+            "username": "2409324124"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "042c7029e08cf0945c3574f6ae13d72a5f3f4fcf",
+          "message": "perf(cpu): avoid AVX/SSE transition penalties after faer matmul (#550)\n\nClear the calling thread's upper vector state on AVX-capable x86-64 after faer returns. Cover the boundary with a single-worker XGETBV(1) regression test.\n\nRefs #543\n\nCo-authored-by: JIANZHOU <2409324124@users.noreply.github.com>\nCo-authored-by: Ólafur Aron Jóhannsson <olafurjohannss@gmail.com>",
+          "timestamp": "2026-12-31T18:18:01Z",
+          "tree_id": "b28357dfdc4e19714914c78a9baa9224dedcce72",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/042c7029e08cf0945c3574f6ae13d72a5f3f4fcf"
+        },
+        "date": 1798743171433,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 651.46,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.215"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.4,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.993"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 571.64,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.976"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 35.99,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.016"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 441.28,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 29.23,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.012"
           }
         ]
       }

@@ -161,3 +161,42 @@ fn own_words_come_first() {
         .unwrap();
     assert_eq!(g2p.phonemize("Kjarni"), "kjˈaːɾni");
 }
+
+/// The words a number and what follows it are read as, and what is left.
+fn number(text: &str) -> (String, String) {
+    let cs: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let words = super::read_numeric(&cs, &mut i).join(" ");
+    (words, cs[i..].iter().collect())
+}
+
+#[test]
+fn units_after_a_number_are_read_as_words() {
+    assert_eq!(read("2.5 kg चावल"), read("2.5 किलो चावल"));
+    assert_eq!(number("10 km"), ("दस किलोमीटर".into(), "".into()));
+    assert_eq!(number("1 h"), ("एक घंटा".into(), "".into()));
+    assert_eq!(number("2 h"), ("दो घंटे".into(), "".into()));
+}
+
+#[test]
+fn a_word_in_latin_letters_is_read_in_english() {
+    // Kokoro's pipeline for "मेरा laptop नया है।", with laptop read in
+    // British English: espeak-ng through misaki's EspeakG2P("hi").
+    let english = |w: &str| (w == "laptop").then(|| "lˈaptɒp".to_string());
+    let read = |text: &str| -> String {
+        HindiG2p::new()
+            .tokens_with(text, Some(&english))
+            .iter()
+            .map(|t| format!("{}{}", t.phonemes, t.whitespace))
+            .collect()
+    };
+    assert_eq!(read("मेरा laptop नया है।"), "mˌeːɾaː lˈaptɒp nˈʌjaː hɛː");
+    // A word English has no reading for is spelled out.
+    assert_eq!(read("Ok"), "ˈoː kˈeː");
+}
+
+#[test]
+fn a_word_in_latin_letters_is_spelled_without_english() {
+    assert_eq!(read("Ok"), "ˈoː kˈeː");
+    assert_eq!(read("PC"), read("पी सी"));
+}

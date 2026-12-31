@@ -34,6 +34,7 @@
 use std::collections::HashMap;
 
 use super::PhonemeToken;
+use super::units::{Measure, unit_at};
 
 /// Words read with no stress.
 const UNSTRESSED: &[&str] = &[
@@ -786,7 +787,26 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
         }
         return out;
     }
+    let unit = unit_at(cs, *i);
     let mut out = read_number(&whole);
+    if let Some((_, unit)) = unit
+        && decimals.is_none()
+    {
+        if unit_word(unit).2
+            && let Some(last) = out.last_mut()
+        {
+            // `uma hora`, `duas horas`, `vinte e uma horas`.
+            match last.as_str() {
+                "um" => *last = "uma".into(),
+                "dois" => *last = "duas".into(),
+                _ => {}
+            }
+        }
+        if matches!(out.last().map(String::as_str), Some("milhão" | "milhões")) {
+            out.push("de".into());
+        }
+    }
+    let one = whole == "1" && decimals.is_none();
     if let Some(d) = decimals {
         out.push("vírgula".into());
         if d.starts_with('0') {
@@ -801,8 +821,28 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
     if cs.get(*i) == Some(&'%') {
         *i += 1;
         out.extend(words(&["por", "cento"]));
+    } else if let Some((len, unit)) = unit {
+        *i += len;
+        let (singular, plural, _) = unit_word(unit);
+        out.push(if one { singular } else { plural }.into());
     }
     out
+}
+
+/// The unit's word in the singular and plural, and whether it is feminine.
+fn unit_word(unit: Measure) -> (&'static str, &'static str, bool) {
+    match unit {
+        Measure::Kilogram => ("quilo", "quilos", false),
+        Measure::Gram => ("grama", "gramas", false),
+        Measure::Kilometre => ("quilômetro", "quilômetros", false),
+        Measure::Metre => ("metro", "metros", false),
+        Measure::Centimetre => ("centímetro", "centímetros", false),
+        Measure::Millimetre => ("milímetro", "milímetros", false),
+        Measure::Litre => ("litro", "litros", false),
+        Measure::Millilitre => ("mililitro", "mililitros", false),
+        Measure::Hour => ("hora", "horas", true),
+        Measure::Minute => ("minuto", "minutos", false),
+    }
 }
 
 enum Piece {

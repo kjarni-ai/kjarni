@@ -37,6 +37,7 @@
 use std::collections::HashMap;
 
 use super::PhonemeToken;
+use super::units::{Measure, unit_at};
 
 /// Words read as these phonemes, ahead of the rules, with the form before a
 /// vowel when it differs.
@@ -782,21 +783,30 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
     let owned = |ws: Vec<&str>| ws.into_iter().map(String::from).collect::<Vec<_>>();
     let mut digits = take_digits(cs, i);
     let n: u64 = digits.parse().unwrap_or(0);
-    // Times: 18h30, 18:30.
-    if n < 25 && matches!(cs.get(*i), Some('h' | ':')) {
-        let mut j = *i + 1;
+    // Times: 18h30, 18:30 and, with spaces, 18 h 30.
+    let spaced =
+        matches!(cs.get(*i), Some(' ' | '\u{a0}' | '\u{202f}')) && cs.get(*i + 1) == Some(&'h');
+    if n < 25 && (spaced || matches!(cs.get(*i), Some('h' | ':'))) {
+        let at = *i + usize::from(spaced);
+        let mut j = at + 1;
+        if spaced
+            && matches!(cs.get(j), Some(' ' | '\u{a0}' | '\u{202f}'))
+            && cs.get(j + 1).is_some_and(char::is_ascii_digit)
+        {
+            j += 1;
+        }
         let minutes = take_digits(cs, &mut j);
-        let colon = cs[*i] == ':';
+        let colon = cs[at] == ':';
         if !colon || minutes.len() == 2 {
-            if !colon && cs.get(j).is_some_and(|c| c.is_alphabetic()) {
+            if !colon && cs.get(at + 1).is_some_and(|c| c.is_alphabetic()) {
                 // 7h is fine, but not the start of a word.
             } else {
-                let mut out = owned(number_words(n));
+                let mut out = feminine(owned(number_words(n)));
                 out.push(if n == 1 { "heure" } else { "heures" }.into());
                 if let Ok(m) = minutes.parse::<u64>()
                     && m > 0
                 {
-                    out.extend(owned(number_words(m)));
+                    out.extend(feminine(owned(number_words(m))));
                 }
                 *i = j;
                 return out;
@@ -875,8 +885,15 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
         out.extend(["pour".into(), "cent".into()]);
         return out;
     }
+    let unit = unit_at(cs, *i);
     let mut out = owned(number_words(n));
-    if let Some(d) = decimals {
+    if let Some((_, unit)) = unit
+        && decimals.is_none()
+        && unit_word(unit).2
+    {
+        out = feminine(out);
+    }
+    if let Some(d) = &decimals {
         out.push("virgule".into());
         if d.starts_with('0') {
             out.extend(
@@ -887,7 +904,39 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
             out.extend(owned(number_words(d.parse().unwrap_or(0))));
         }
     }
+    if let Some((len, unit)) = unit {
+        *i += len;
+        let (one, many, _) = unit_word(unit);
+        // Plural from two: un virgule cinq kilo, deux kilos.
+        out.push(if n < 2 { one } else { many }.into());
+    }
     out
+}
+
+/// The unit's word in the singular and plural, and whether it is feminine.
+fn unit_word(unit: Measure) -> (&'static str, &'static str, bool) {
+    match unit {
+        Measure::Kilogram => ("kilo", "kilos", false),
+        Measure::Gram => ("gramme", "grammes", false),
+        Measure::Kilometre => ("kilomètre", "kilomètres", false),
+        Measure::Metre => ("mètre", "mètres", false),
+        Measure::Centimetre => ("centimètre", "centimètres", false),
+        Measure::Millimetre => ("millimètre", "millimètres", false),
+        Measure::Litre => ("litre", "litres", false),
+        Measure::Millilitre => ("millilitre", "millilitres", false),
+        Measure::Hour => ("heure", "heures", true),
+        Measure::Minute => ("minute", "minutes", true),
+    }
+}
+
+/// A number read before a feminine noun: une heure, vingt et une minutes.
+fn feminine(mut words: Vec<String>) -> Vec<String> {
+    if let Some(last) = words.last_mut()
+        && last == "un"
+    {
+        *last = "une".into();
+    }
+    words
 }
 
 #[derive(Debug)]

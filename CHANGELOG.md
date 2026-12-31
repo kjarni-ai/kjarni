@@ -47,6 +47,16 @@
   passed on once its characters are complete, and the stream joins to the
   transcript `--no-stream` writes.
 
+- **Hindi reads words in Latin letters; French and the others read units
+  and spaced times** (#553). A Hindi voice skipped an English word such as
+  "laptop" in Hindi text, and "Ok" alone was "nothing to speak"; such a word
+  is now read in British English, as Kokoro's own pipeline reads it, and
+  spelled out letter by letter where no English dictionary is loaded. French
+  `18 h 30` and `18 h` read their "heures". A unit after a number (`kg`, `g`,
+  `km`, `m`, `cm`, `mm`, `l`, `ml`, `h`, `min`) is read as its word in
+  Spanish, Portuguese, Italian, French and Hindi, in the number and gender
+  the number needs: `2,5 kg` is "dos coma cinco kilos", `1 h` "una hora".
+
 ## 0.9.7
 
 - **Q8_0 on the GPU from float weights** (#511). A model loaded on the GPU

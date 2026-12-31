@@ -274,14 +274,20 @@ enum G2p {
 }
 
 impl G2p {
-    fn tokens(&self, text: &str) -> SpeakerResult<Vec<PhonemeToken>> {
+    /// The tokens of `text`; Hindi reads a word in Latin letters with
+    /// `english`.
+    fn tokens(
+        &self,
+        text: &str,
+        english: &dyn Fn(&str) -> Option<String>,
+    ) -> SpeakerResult<Vec<PhonemeToken>> {
         match self {
             G2p::English(g) => g.tokens(text).map_err(pronunciation),
             G2p::Spanish(g) => Ok(g.tokens(text)),
             G2p::Portuguese(g) => Ok(g.tokens(text)),
             G2p::Italian(g) => Ok(g.tokens(text)),
             G2p::French(g) => Ok(g.tokens(text)),
-            G2p::Hindi(g) => Ok(g.tokens(text)),
+            G2p::Hindi(g) => Ok(g.tokens_with(text, Some(english))),
         }
     }
 }
@@ -626,11 +632,18 @@ impl Speaker {
         voice: Option<&str>,
     ) -> SpeakerResult<(String, Vec<(PhonemeToken, usize)>)> {
         let g2p = self.g2p(language(voice.unwrap_or(&self.voice))?)?;
+        // Words in Latin letters in Hindi text, read in British English as
+        // Kokoro's pipeline reads them; loaded only when one comes.
+        let english = |word: &str| {
+            let read = self.english(true).ok()?.phonemize(word).ok()?;
+            let read = read.trim();
+            (!read.is_empty() && !read.contains('❓')).then(|| read.to_string())
+        };
         let mut out = String::new();
         let mut tokens = Vec::new();
         // Paragraphs one at a time; within one, the G2P sees whole sentences.
         for paragraph in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-            let read = g2p.tokens(paragraph)?;
+            let read = g2p.tokens(paragraph, &english)?;
             let ps: String = read
                 .iter()
                 .map(|t| format!("{}{}", t.phonemes, t.whitespace))

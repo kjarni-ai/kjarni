@@ -199,3 +199,31 @@ fn added_words_come_before_the_rules() {
             .is_err()
     );
 }
+
+/// The words a number and what follows it are read as, and what is left.
+fn number(text: &str) -> (String, String) {
+    let cs: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let words = super::read_numeric(&cs, &mut i)
+        .iter()
+        .map(|w| w.concat())
+        .collect::<Vec<_>>()
+        .join(" ");
+    (words, cs[i..].iter().collect())
+}
+
+#[test]
+fn units_after_a_number_are_read_as_words() {
+    assert_eq!(read("2,5 kg de café"), read("2,5 kilos de café"));
+    assert_eq!(number("2,5 kg"), ("dos coma cinco kilos".into(), "".into()));
+    assert_eq!(number("1 kg"), ("un kilo".into(), "".into()));
+    assert_eq!(number("21 kg"), ("veintiún kilos".into(), "".into()));
+    assert_eq!(number("1 h"), ("una hora".into(), "".into()));
+    assert_eq!(number("21 h"), ("veintiuna horas".into(), "".into()));
+    assert_eq!(number("10 km."), ("diez kilómetros".into(), ".".into()));
+    assert_eq!(number("1 min"), ("un minuto".into(), "".into()));
+    assert_eq!(
+        number("1.000.000 km"),
+        ("un millón de kilómetros".into(), "".into())
+    );
+}

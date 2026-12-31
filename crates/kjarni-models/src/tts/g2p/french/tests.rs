@@ -177,3 +177,61 @@ fn own_words_come_first() {
         .unwrap();
     assert_eq!(g2p.phonemize("Kjarni"), "kjˈaʁni");
 }
+
+/// The words a number and what follows it are read as, and what is left.
+fn number(text: &str) -> (String, String) {
+    let cs: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let words = super::read_numeric(&cs, &mut i).join(" ");
+    (words, cs[i..].iter().collect())
+}
+
+#[test]
+fn times_written_with_spaces_read_their_hours() {
+    assert_eq!(read("18 h 30"), "diz yˈit ˈœʁ tʁˈɑ̃t");
+    assert_eq!(
+        read("Le train part à 18 h 30."),
+        read("Le train part à 18h30.")
+    );
+    assert_eq!(number("18 h."), ("dix- huit heures".into(), ".".into()));
+    assert_eq!(number("1 h 05"), ("une heure cinq".into(), "".into()));
+    assert_eq!(
+        number("21 h 01"),
+        ("vingt et une heures une".into(), "".into())
+    );
+    // Not a time: a word after the number.
+    assert_eq!(
+        number("18 habitants"),
+        ("dix- huit".into(), " habitants".into())
+    );
+}
+
+#[test]
+fn units_after_a_number_are_read_as_words() {
+    assert_eq!(read("2,5 kg de café"), read("2,5 kilos de café"));
+    assert_eq!(
+        number("2,5 kg de"),
+        ("deux virgule cinq kilos".into(), " de".into())
+    );
+    assert_eq!(number("1 kg"), ("un kilo".into(), "".into()));
+    // Plural from two: un virgule cinq kilo.
+    assert_eq!(number("1,5 kg"), ("un virgule cinq kilo".into(), "".into()));
+    assert_eq!(number("10 km."), ("dix kilomètres".into(), ".".into()));
+    assert_eq!(
+        number("250 g"),
+        ("deux cent cinquante grammes".into(), "".into())
+    );
+    assert_eq!(
+        number("30\u{a0}cm"),
+        ("trente centimètres".into(), "".into())
+    );
+    assert_eq!(number("1 min"), ("une minute".into(), "".into()));
+    assert_eq!(
+        number("45 min"),
+        ("quarante cinq minutes".into(), "".into())
+    );
+    assert_eq!(number("30 h"), ("trente heures".into(), "".into()));
+    // A letter after a number that is not a unit is left alone.
+    assert_eq!(number("2 l'eau"), ("deux".into(), " l'eau".into()));
+    assert_eq!(number("5 mais"), ("cinq".into(), " mais".into()));
+}

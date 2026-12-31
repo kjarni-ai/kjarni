@@ -507,6 +507,29 @@ mod kokoro_82m {
     }
 
     #[tokio::test]
+    async fn hindi_reads_latin_words_in_british_english() {
+        if !available() {
+            eprintln!("skipping: kokoro-82m is not downloaded");
+            return;
+        }
+        let speaker = load().await;
+        // Kokoro's pipeline, misaki's EspeakG2P("hi"), for the same text.
+        for (text, kokoro) in [
+            ("मेरा laptop नया है।", "mˌeːɾaː lˈaptɒp nˈʌjaː hɛː"),
+            ("मेरा computer और phone", "mˌeːɾaː kəmpjˈuːtə ɔːɾ fˈQn"),
+            ("Google पर देखो", "ɡˈuːɡᵊl pˈʌɾ dˈeːkʰoː"),
+        ] {
+            assert_eq!(speaker.phonemes(text, Some("hf_alpha")).unwrap(), kokoro);
+        }
+        let hindi = SpeakOptions {
+            voice: Some("hf_alpha".into()),
+            ..Default::default()
+        };
+        let ok = speaker.speak_with("Ok", &hindi).unwrap();
+        assert!(ok.duration() > 0.2, "{}", ok.duration());
+    }
+
+    #[tokio::test]
     async fn long_text_is_spoken_in_pieces() {
         if !available() {
             eprintln!("skipping: kokoro-82m is not downloaded");

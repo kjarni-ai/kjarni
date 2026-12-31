@@ -21,6 +21,7 @@ pub mod portuguese;
 pub mod spanish;
 pub mod tagger;
 pub mod token;
+pub mod units;
 
 #[cfg(test)]
 mod tests;

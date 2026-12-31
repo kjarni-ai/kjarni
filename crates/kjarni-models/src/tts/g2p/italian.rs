@@ -35,6 +35,7 @@
 use std::collections::HashMap;
 
 use super::PhonemeToken;
+use super::units::{Measure, unit_at};
 
 /// Words read with no stress.
 const UNSTRESSED: &[&str] = &[
@@ -858,7 +859,20 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
         }
         return out;
     }
+    let unit = unit_at(cs, *i);
     let mut out = read_number(&whole);
+    let one = whole == "1" && decimals.is_none();
+    if let Some((_, unit)) = unit
+        && decimals.is_none()
+    {
+        // `un chilo`, `una ora`.
+        if one {
+            out = words(&[if unit_word(unit).2 { "una" } else { "un" }]);
+        }
+        if matches!(out.last().map(String::as_str), Some("milione" | "milioni")) {
+            out.push("di".into());
+        }
+    }
     if let Some(d) = decimals {
         out.push("virgola".into());
         // `virgola cinque`, `virgola zero cinque`.
@@ -874,8 +888,28 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
     if cs.get(*i) == Some(&'%') {
         *i += 1;
         out.extend(words(&["per", "cento"]));
+    } else if let Some((len, unit)) = unit {
+        *i += len;
+        let (singular, plural, _) = unit_word(unit);
+        out.push(if one { singular } else { plural }.into());
     }
     out
+}
+
+/// The unit's word in the singular and plural, and whether it is feminine.
+fn unit_word(unit: Measure) -> (&'static str, &'static str, bool) {
+    match unit {
+        Measure::Kilogram => ("chilo", "chili", false),
+        Measure::Gram => ("grammo", "grammi", false),
+        Measure::Kilometre => ("chilometro", "chilometri", false),
+        Measure::Metre => ("metro", "metri", false),
+        Measure::Centimetre => ("centimetro", "centimetri", false),
+        Measure::Millimetre => ("millimetro", "millimetri", false),
+        Measure::Litre => ("litro", "litri", false),
+        Measure::Millilitre => ("millilitro", "millilitri", false),
+        Measure::Hour => ("ora", "ore", true),
+        Measure::Minute => ("minuto", "minuti", false),
+    }
 }
 
 enum Piece {

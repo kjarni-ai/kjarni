@@ -205,3 +205,28 @@ fn own_words_come_first() {
             .is_err()
     );
 }
+
+/// The words a number and what follows it are read as, and what is left.
+fn number(text: &str) -> (String, String) {
+    let cs: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let words = super::read_numeric(&cs, &mut i).join(" ");
+    (words, cs[i..].iter().collect())
+}
+
+#[test]
+fn units_after_a_number_are_read_as_words() {
+    assert_eq!(read("2,5 kg di caffè"), read("2,5 chili di caffè"));
+    assert_eq!(
+        number("2,5 kg"),
+        ("due virgola cinque chili".into(), "".into())
+    );
+    assert_eq!(number("1 kg"), ("un chilo".into(), "".into()));
+    assert_eq!(number("1 h"), ("una ora".into(), "".into()));
+    assert_eq!(number("3 h"), ("tre ore".into(), "".into()));
+    assert_eq!(number("10 km."), ("dieci chilometri".into(), ".".into()));
+    assert_eq!(
+        number("45 min"),
+        ("quaranta|cinque minuti".into(), "".into())
+    );
+}

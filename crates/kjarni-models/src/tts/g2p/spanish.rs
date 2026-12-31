@@ -38,6 +38,7 @@
 use std::collections::HashMap;
 
 use super::PhonemeToken;
+use super::units::{Measure, unit_at};
 
 /// Words with no stress of their own.
 const UNSTRESSED: &[&str] = &[
@@ -858,6 +859,31 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<Vec<&'static str>> {
         }
         found
     });
+    if money.is_none()
+        && let Some((len, unit)) = unit_at(cs, *i)
+    {
+        *i += len;
+        let (one, many, feminine) = unit_word(unit);
+        let mut out = read_number(&digits);
+        if !digits.contains(',') {
+            // `un kilo`, `veintiún kilos`, `una hora`, `veintiuna horas`.
+            let alone = out.len() == 1 && out[0].len() == 1;
+            if let Some(last) = out.last_mut().and_then(|w| w.last_mut())
+                && *last == "uno"
+            {
+                *last = match (feminine, alone) {
+                    (true, _) => "una",
+                    (false, true) => "un",
+                    (false, false) => "ún",
+                };
+            }
+            if matches!(out.last().map(|w| w[0]), Some("millón" | "millones")) {
+                out.push(vec!["de"]);
+            }
+        }
+        out.push(vec![if digits == "1" { one } else { many }]);
+        return out;
+    }
     let Some((one, many)) = money else {
         return read_number(&digits);
     };
@@ -886,6 +912,22 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<Vec<&'static str>> {
         out.extend(number_words(c));
     }
     out
+}
+
+/// The unit's word in the singular and plural, and whether it is feminine.
+fn unit_word(unit: Measure) -> (&'static str, &'static str, bool) {
+    match unit {
+        Measure::Kilogram => ("kilo", "kilos", false),
+        Measure::Gram => ("gramo", "gramos", false),
+        Measure::Kilometre => ("kilómetro", "kilómetros", false),
+        Measure::Metre => ("metro", "metros", false),
+        Measure::Centimetre => ("centímetro", "centímetros", false),
+        Measure::Millimetre => ("milímetro", "milímetros", false),
+        Measure::Litre => ("litro", "litros", false),
+        Measure::Millilitre => ("mililitro", "mililitros", false),
+        Measure::Hour => ("hora", "horas", true),
+        Measure::Minute => ("minuto", "minutos", false),
+    }
 }
 
 /// The text's tokens, each with what follows it.

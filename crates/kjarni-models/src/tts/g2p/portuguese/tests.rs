@@ -193,3 +193,32 @@ fn own_words_come_first() {
     assert_eq!(g2p.phonemize("Kjarni"), "kjˈaɾni");
     assert_eq!(g2p.phonemize("o Itaú"), format!("ʊ {}", read("itaú")));
 }
+
+/// The words a number and what follows it are read as, and what is left.
+fn number(text: &str) -> (String, String) {
+    let cs: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    let words = super::read_numeric(&cs, &mut i).join(" ");
+    (words, cs[i..].iter().collect())
+}
+
+#[test]
+fn units_after_a_number_are_read_as_words() {
+    assert_eq!(
+        read("Comprou 2,5 kg de café."),
+        read("Comprou 2,5 quilos de café.")
+    );
+    assert_eq!(
+        number("2,5 kg"),
+        ("dois vírgula cinco quilos".into(), "".into())
+    );
+    assert_eq!(number("1 kg"), ("um quilo".into(), "".into()));
+    assert_eq!(number("1 h"), ("uma hora".into(), "".into()));
+    assert_eq!(number("2 h"), ("duas horas".into(), "".into()));
+    assert_eq!(number("22 h"), ("vinte e duas horas".into(), "".into()));
+    assert_eq!(number("10 km."), ("dez quilômetros".into(), ".".into()));
+    assert_eq!(
+        number("45 min"),
+        ("quarenta e cinco minutos".into(), "".into())
+    );
+}

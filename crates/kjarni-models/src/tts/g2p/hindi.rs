@@ -32,6 +32,7 @@
 use std::collections::HashMap;
 
 use super::PhonemeToken;
+use super::units::{Measure, unit_at};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Kind {
@@ -821,7 +822,7 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
     } else {
         owned(number_words(n))
     };
-    if let Some(d) = decimals {
+    if let Some(d) = &decimals {
         out.push("दशमलव".into());
         out.extend(
             d.chars()
@@ -832,11 +833,32 @@ fn read_numeric(cs: &[char], i: &mut usize) -> Vec<String> {
     if cs.get(after) == Some(&'%') {
         *i = after + 1;
         out.push("प्रतिशत".into());
+    } else if !rupee && let Some((len, unit)) = unit_at(cs, *i) {
+        *i += len;
+        let one = n == 1 && decimals.is_none();
+        out.push(unit_word(unit, one).into());
     }
     if rupee {
         out.push("रुपये".into());
     }
     out
+}
+
+/// The unit's word, after one of it or after more.
+fn unit_word(unit: Measure, one: bool) -> &'static str {
+    match unit {
+        Measure::Kilogram => "किलो",
+        Measure::Gram => "ग्राम",
+        Measure::Kilometre => "किलोमीटर",
+        Measure::Metre => "मीटर",
+        Measure::Centimetre => "सेंटीमीटर",
+        Measure::Millimetre => "मिलीमीटर",
+        Measure::Litre => "लीटर",
+        Measure::Millilitre => "मिलीलीटर",
+        Measure::Hour if one => "घंटा",
+        Measure::Hour => "घंटे",
+        Measure::Minute => "मिनट",
+    }
 }
 
 enum Piece {
@@ -913,6 +935,48 @@ fn tokenize(text: &str) -> Vec<Tok> {
 }
 
 /// Hindi text to Kokoro's phonemes.
+/// The names of the Latin letters, as Hindi writes them.
+const LATIN_LETTERS: [&str; 26] = [
+    "ए",
+    "बी",
+    "सी",
+    "डी",
+    "ई",
+    "एफ़",
+    "जी",
+    "एच",
+    "आई",
+    "जे",
+    "के",
+    "एल",
+    "एम",
+    "एन",
+    "ओ",
+    "पी",
+    "क्यू",
+    "आर",
+    "एस",
+    "टी",
+    "यू",
+    "वी",
+    "डब्ल्यू",
+    "एक्स",
+    "वाई",
+    "ज़ेड",
+];
+
+/// A word in Latin letters, read as the names of its letters.
+fn spell_latin(word: &str) -> String {
+    word.chars()
+        .filter(char::is_ascii_alphabetic)
+        .map(|c| {
+            let name = LATIN_LETTERS[(c.to_ascii_lowercase() as u8 - b'a') as usize];
+            read_word(name, Stress::Primary)
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 #[derive(Default)]
 pub struct HindiG2p {
     /// Words read as given, ahead of the rules, by their spelling.
@@ -975,8 +1039,20 @@ impl HindiG2p {
     }
 
     /// The tokens of `text` with the phonemes each is read as, as
-    /// [`super::EnglishG2p::tokens`] gives them.
+    /// [`super::EnglishG2p::tokens`] gives them. A word in Latin letters is
+    /// spelled out letter by letter.
     pub fn tokens(&self, text: &str) -> Vec<PhonemeToken> {
+        self.tokens_with(text, None)
+    }
+
+    /// [`Self::tokens`], reading a word in Latin letters with `english`, as
+    /// Kokoro's pipeline reads one through British English. A word it has
+    /// no reading for is spelled out.
+    pub fn tokens_with(
+        &self,
+        text: &str,
+        english: Option<&dyn Fn(&str) -> Option<String>>,
+    ) -> Vec<PhonemeToken> {
         tokenize(text)
             .into_iter()
             .map(|tok| {
@@ -986,6 +1062,12 @@ impl HindiG2p {
                         .map(|w| {
                             if let Some(p) = self.words.get(&w.to_lowercase()) {
                                 return p.clone();
+                            }
+                            if w.chars().all(|c| c.is_ascii_alphabetic()) {
+                                return english
+                                    .and_then(|read| read(w))
+                                    .filter(|p| !p.trim().is_empty())
+                                    .unwrap_or_else(|| spell_latin(w));
                             }
                             let stress = if UNSTRESSED.contains(&w.as_str()) {
                                 Stress::None

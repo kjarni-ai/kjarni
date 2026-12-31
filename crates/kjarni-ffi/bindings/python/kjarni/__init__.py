@@ -29,6 +29,7 @@ from .diarizer import Diarizer, Diarization, SpeakerTurn
 from .vad import VoiceDetector, VoiceStream, SpeechDetection, SpeechSegment
 from .image_index import ImageIndex, ImageHit, ScanReport
 from .capture import Capture, AudioSource, AudioDevice, audio_devices
+from .cluster import Cluster, cluster
 from ._ffi import version, KjarniException
 
 __all__ = [
@@ -90,6 +91,9 @@ __all__ = [
     "ImageIndex",
     "ImageHit",
     "ScanReport",
+    # Clustering
+    "Cluster",
+    "cluster",
     # Utilities
     "Progress",
     "CancelToken",

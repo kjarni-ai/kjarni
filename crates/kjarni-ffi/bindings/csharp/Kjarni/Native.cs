@@ -783,6 +783,11 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         [DllImport(LibName)]
         public static extern float kjarni_cosine_similarity(float[] a, float[] b, nuint len);
 
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_cluster(
+            float[] vectors, nuint n, nuint dim, float distance, nuint count,
+            nuint[] labels, nuint[] representatives, out nuint numClusters);
+
 
 
 [StructLayout(LayoutKind.Sequential)]

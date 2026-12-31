@@ -121,6 +121,10 @@ var (
 	// Cosine similarity
 	_cosineSimilarity func(a unsafe.Pointer, b unsafe.Pointer, len uintptr) float32
 
+	// Clustering. Registered with its types, as purego.SyscallN cannot pass
+	// the float argument.
+	_cluster func(vectors unsafe.Pointer, n, dim uintptr, distance float32, count uintptr, labels, reps, numClusters unsafe.Pointer) int32
+
 	// Chat
 	_chatNewSym              uintptr
 	_chatFree                func(handle uintptr)
@@ -392,6 +396,11 @@ func initFFI() error {
 	if err != nil {
 		return err
 	}
+
+	if _, err = symbol(handle, "kjarni_cluster"); err != nil {
+		return err
+	}
+	purego.RegisterLibFunc(&_cluster, handle, "kjarni_cluster")
 
 	searchResultsFreeSym, err := symbol(handle, "kjarni_search_results_free")
 	if err != nil {

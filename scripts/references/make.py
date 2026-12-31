@@ -35,6 +35,7 @@ SCRIPTS = {
     "whisper.py": "whisper.json",
     "seq2seq.py": "seq2seq.json",
     "chat.py": "chat.json",
+    "cluster.py": "cluster.json",
 }
 
 

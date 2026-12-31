@@ -54,6 +54,23 @@ var score = Embedder.CosineSimilarity(query, vectors[0]);        // 0.5981
 Pass whole collections to `EncodeBatch` rather than looping. It runs the batch as a single
 forward pass, which is substantially faster than the same texts one at a time.
 
+`Clustering` groups vectors into themes, with no model of its own, and names the member
+that stands for each group: scikit-learn's average-linkage clustering on cosine distance.
+
+```csharp
+var reviews = new[] {
+    "The package arrived two weeks late.", "The shirt is too small for me.",
+    "Shipping took forever.", "Sizes run small, order one up.",
+    "Delivery was very slow.", "It was tight even in my usual size.",
+};
+foreach (var c in Clustering.ByDistance(embedder.EncodeBatch(reviews), 0.6f))
+    Console.WriteLine($"{c.Members.Count} {reviews[c.Representative]}");
+// 3 Shipping took forever.
+// 3 It was tight even in my usual size.
+```
+
+`Clustering.ByCount(vectors, n)` stops at `n` groups instead.
+
 ### Microsoft.Extensions.AI and Semantic Kernel
 
 The companion package implements `IEmbeddingGenerator<string, Embedding<float>>` and

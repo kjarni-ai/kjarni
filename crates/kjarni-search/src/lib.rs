@@ -1,4 +1,5 @@
 pub mod bm25;
+pub mod cluster;
 pub mod hybrid;
 pub mod types;
 pub mod vector;

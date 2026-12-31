@@ -65,6 +65,40 @@ pub fn cosine_similarity(a: &[f32], b: &[f32]) -> f32 {
 
 // ─── WASM Bindings ───────────────────────────────────────────────
 
+/// Groups vectors of `dim` floats, laid end to end in `vectors` (as
+/// `WasmModel.encode` returns them), by average-linkage clustering on cosine
+/// distance, scikit-learn's `AgglomerativeClustering(metric="cosine",
+/// linkage="average")`. With `count` 0, clusters `distance` apart or more stay
+/// apart (0 is the same direction, 1 unrelated); otherwise merging stops at
+/// `count` clusters. Returns `[{ members, representative }]`, largest first,
+/// `representative` the member closest in direction to the cluster's mean.
+#[wasm_bindgen]
+pub fn cluster(
+    vectors: &[f32],
+    dim: usize,
+    distance: f32,
+    count: usize,
+) -> Result<JsValue, JsValue> {
+    let out = cluster_core(vectors, dim, distance, count).map_err(|e| JsValue::from_str(&e))?;
+    serde_wasm_bindgen::to_value(&out).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// See [`cluster`].
+pub fn cluster_core(
+    vectors: &[f32],
+    dim: usize,
+    distance: f32,
+    count: usize,
+) -> Result<Vec<kjarni_search::cluster::Cluster>, String> {
+    use kjarni_search::cluster::{Cut, cluster_flat};
+    let cut = if count == 0 {
+        Cut::Distance(distance)
+    } else {
+        Cut::Count(count)
+    };
+    cluster_flat(vectors, dim, cut).map_err(|e| e.to_string())
+}
+
 use kjarni_rag::{SearchIndex, SplitterConfig, TextSplitter};
 
 /// Load a `.kjq` container into the engine's sentence encoder.

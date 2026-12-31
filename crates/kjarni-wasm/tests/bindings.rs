@@ -16,7 +16,8 @@
 mod golden;
 
 use kjarni_wasm::{
-    WasmClassifier, WasmModel, WasmReranker, WasmTranslator, marian_tokenizer_json_core,
+    WasmClassifier, WasmModel, WasmReranker, WasmTranslator, cluster_core,
+    marian_tokenizer_json_core,
 };
 
 const EMBED_KJQ: &str = "all-MiniLM-L6-v2-q8";
@@ -1029,4 +1030,62 @@ fn marian_tokenizer_json_gives_marians_ids() {
             assert_eq!(ids, want, "{repo}: {prompt:?}");
         }
     }
+}
+
+// ─── Clustering ──────────────────────────────────────────────────
+
+/// scikit-learn 1.10's clusters in tests/golden/cluster.json, from
+/// scripts/references/cluster.py, through the browser build's entry point.
+#[test]
+fn cluster_matches_scikit_learn() {
+    let g = golden::load("cluster");
+    let rows: Vec<Vec<f32>> = g["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            v.as_array()
+                .unwrap()
+                .iter()
+                .map(|x| x.as_f64().unwrap() as f32)
+                .collect()
+        })
+        .collect();
+    let dim = rows[0].len();
+    let flat = rows.concat();
+    let want = |clusters: &serde_json::Value| -> Vec<(Vec<usize>, usize)> {
+        clusters
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["members"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .map(|m| m.as_u64().unwrap() as usize)
+                        .collect(),
+                    c["representative"].as_u64().unwrap() as usize,
+                )
+            })
+            .collect()
+    };
+    let got = |distance: f32, count: usize| -> Vec<(Vec<usize>, usize)> {
+        cluster_core(&flat, dim, distance, count)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.members, c.representative))
+            .collect()
+    };
+    for case in g["by_threshold"].as_array().unwrap() {
+        let t = case["threshold"].as_f64().unwrap() as f32;
+        assert_eq!(got(t, 0), want(&case["clusters"]), "distance {t}");
+    }
+    for case in g["by_count"].as_array().unwrap() {
+        let k = case["count"].as_u64().unwrap() as usize;
+        assert_eq!(got(0.0, k), want(&case["clusters"]), "count {k}");
+    }
+    let err = cluster_core(&[1.0, 0.0, 0.0], 2, 0.3, 0).unwrap_err();
+    assert!(err.contains("expected 2"), "{err}");
 }

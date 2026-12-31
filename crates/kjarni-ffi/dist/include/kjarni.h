@@ -2055,6 +2055,36 @@ enum KjarniErrorCode kjarni_classifier_labels(const struct KjarniClassifier *cla
 uintptr_t kjarni_classifier_num_labels(const struct KjarniClassifier *classifier);
 
 /**
+ * Group `n` vectors of `dim` floats, laid end to end in `vectors`, by
+ * average-linkage clustering on cosine distance (scikit-learn's
+ * `AgglomerativeClustering(metric="cosine", linkage="average")`).
+ *
+ * With `count` 0, clusters `distance` apart or more stay apart (a cosine
+ * distance above 0, up to 2); otherwise merging stops at `count` clusters
+ * and `distance` is ignored.
+ *
+ * Clusters are numbered largest first, ties by first member. `labels_out[i]`
+ * is vector i's cluster, `representatives_out[c]` the vector that stands for
+ * cluster c (the member closest in direction to the cluster's mean), and
+ * `num_clusters_out` how many there are. `n` 0 gives 0 clusters.
+ *
+ * # Safety
+ *
+ * - `vectors` must be null, or point to `n * dim` readable floats.
+ * - `labels_out` and `representatives_out` must be null, or point to `n`
+ *   writable `size_t` each.
+ * - `num_clusters_out` must be null or writable. It is set to 0 on failure.
+ */
+enum KjarniErrorCode kjarni_cluster(const float *vectors,
+                                    uintptr_t n,
+                                    uintptr_t dim,
+                                    float distance,
+                                    uintptr_t count,
+                                    uintptr_t *labels_out,
+                                    uintptr_t *representatives_out,
+                                    uintptr_t *num_clusters_out);
+
+/**
  * Get default diarizer configuration: no speaker limit.
  */
 struct KjarniDiarizerConfig kjarni_diarizer_config_default(void);

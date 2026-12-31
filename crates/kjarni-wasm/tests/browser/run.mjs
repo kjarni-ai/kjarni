@@ -57,6 +57,7 @@ const server = createServer(async (req, res) => {
     }
   }
   else if (url.pathname.startsWith("/kokoro/")) file = join(kokoroDir, basename(url.pathname));
+  else if (url.pathname === "/golden/cluster.json") file = join(here, "../../../../tests/golden/cluster.json");
   else if (url.pathname === "/lexicon/lexicon_en.json") file = join(lexiconDir, "lexicon_en.json");
   else if (url.pathname.startsWith("/g2p/")) file = join(g2pDir, basename(url.pathname));
   else file = join(here, "harness.html");
@@ -120,6 +121,12 @@ try {
   } else {
     console.log("  skip  byt5-g2p-tiny fallback (no lexicon_en.json or byt5-g2p-tiny in the cache)");
   }
+  check(result.clusterMismatches.length === 0, "cluster gives scikit-learn's clusters",
+    result.clusterMismatches.join(", "));
+  check(JSON.stringify(result.themes) === "[[0,2,4],[1,3,5]]",
+    "six reviews cluster into shipping and sizing", JSON.stringify(result.themes));
+  check(result.clusterError.includes("expected 2"), "cluster refuses values that are not whole vectors",
+    result.clusterError);
   check(result.dim === 384, "MiniLM returns 384 dimensions", `got ${result.dim}`);
   check(result.related > 0.7, "doctor ~ physician", `cosine ${result.related.toFixed(4)}`);
   check(result.unrelated < 0.4, "doctor !~ banana", `cosine ${result.unrelated.toFixed(4)}`);

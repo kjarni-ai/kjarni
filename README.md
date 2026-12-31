@@ -170,6 +170,7 @@ Every native binding goes through the same C ABI, so the same input gives the sa
 | **Pronunciation**: a word to IPA, about 100 languages | CharsiuG2P ByT5 | ✓ | |
 | **Embeddings and similarity** | MiniLM, MPNet, nomic-embed, BGE-M3, multilingual E5 | ✓ | ✓ |
 | **Semantic and hybrid search** (BM25 + vectors), no vector database | any embedder + cross-encoder | ✓ | ✓ |
+| **Grouping into themes** (clustering), with the text that stands for each | any embedder | ✓ (not CLI) | ✓ |
 | **Reranking** | MS MARCO cross-encoder | ✓ | ✓ |
 | **Classification**: sentiment, emotion, toxicity, zero-shot labels | BERT, RoBERTa, DistilBERT families | ✓ | ✓ fixed labels |
 | **Named entities** | DistilBERT-NER | ✓ (not C++) | |

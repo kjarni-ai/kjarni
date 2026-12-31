@@ -51,7 +51,7 @@ this; they are ordinary synchronous calls that work the same inside a worker.
 
 ```js
 import init, { WasmModel, WasmReranker, WasmClassifier, WasmChat,
-                WasmIndexBuilder, WasmSearch } from "../pkg/kjarni_wasm.js";
+                WasmIndexBuilder, WasmSearch, cluster } from "../pkg/kjarni_wasm.js";
 await init();
 
 const model = WasmModel.from_quantized(bytes);
@@ -75,6 +75,14 @@ chat.context_size();
 ```js
 const dim = flat.length / texts.length;
 const vec = (i) => flat.subarray(i * dim, (i + 1) * dim);
+```
+
+`cluster` groups vectors into themes, no model of its own, largest first:
+
+```js
+const flat = model.encode(reviews, true);
+cluster(flat, flat.length / reviews.length, 0.6, 0);  // [{ members, representative }]
+cluster(flat, dim, 0, 5);                              // stop at 5 clusters instead
 ```
 
 Search builds an index in the page, then queries it three ways:

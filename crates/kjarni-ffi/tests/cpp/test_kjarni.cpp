@@ -218,6 +218,42 @@ void test_similarity() {
        "cosine is symmetric");
 }
 
+// ─── Clustering ──────────────────────────────────────────────────
+//
+// The clusters themselves are held to scikit-learn's in the Rust, Python, Go and C#
+// tests; these check the wrapper's handling of the buffers and errors.
+
+void test_cluster() {
+    section("cluster");
+
+    // Two near the x axis and one on y.
+    const std::vector<float> v = {0.0f, 1.0f, 1.0f, 0.1f, 1.0f, 0.0f};
+    auto c = kjarni::cluster_by_distance(v, 2, 0.3f);
+    ok(c.has_value(), "three vectors cluster");
+    if (c) {
+        ok(c->size() == 2, "into two clusters");
+        ok(c->size() == 2 && (*c)[0].members == std::vector<std::size_t>{1, 2},
+           "the larger cluster first, members in order");
+        ok(c->size() == 2 && (*c)[0].representative == 1, "a tie stands for its lower index");
+        ok(c->size() == 2 && (*c)[1].members == std::vector<std::size_t>{0}, "the stray alone");
+    }
+    auto one = kjarni::cluster_by_count(v, 2, 1);
+    ok(one && one->size() == 1 && (*one)[0].members.size() == 3, "a count of 1 is one cluster");
+
+    auto none = kjarni::cluster_by_distance(std::span<const float>{}, 2, 0.3f);
+    ok(none && none->empty(), "no vectors are no clusters");
+
+    auto zero = kjarni::cluster_by_distance(std::vector<float>{1.0f, 0.0f, 0.0f, 0.0f}, 2, 0.3f);
+    ok(!zero && zero.error().message().find("no direction") != std::string::npos,
+       "a zero vector is refused with the library's reason");
+    auto ragged = kjarni::cluster_by_distance(std::vector<float>{1.0f, 0.0f, 1.0f}, 2, 0.3f);
+    ok(!ragged && ragged.error().code() == KJARNI_ERROR_CODE_INVALID_CONFIG,
+       "values that are not whole vectors are refused");
+    auto no_count = kjarni::cluster_by_count(v, 2, 0);
+    ok(!no_count && no_count.error().message().find("at least 1") != std::string::npos,
+       "a count of 0 is refused");
+}
+
 // ─── Classifier ──────────────────────────────────────────────────
 
 void test_classifier() {
@@ -1592,6 +1628,7 @@ int main() {
     test_embedder();
     test_embedder_batch();
     test_similarity();
+    test_cluster();
     test_classifier();
     test_zero_shot_labels();
     test_reranker();

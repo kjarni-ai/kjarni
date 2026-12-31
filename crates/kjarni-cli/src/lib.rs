@@ -515,14 +515,15 @@ pub enum Commands {
         #[arg(long, hide = true, conflicts_with = "no_normalize")]
         normalize: bool,
 
-        /// Pooling strategy: mean, cls, max
+        /// Pooling strategy: mean, cls, max or lastToken
         ///
-        /// Mean matches what sentence-transformers does for these models, and what the
-        /// library bindings and presets already default to. Pooling changes the vector
-        /// itself, so a different choice here does not produce a slightly different
-        /// answer, it produces one that cannot be compared against the others.
-        #[arg(long, default_value = "mean")]
-        pooling: String,
+        /// Left out, each model pools the way it was trained to, as the library,
+        /// the bindings and `kjarni serve` do: mean for most, the CLS token for
+        /// bge-m3. Pooling changes the vector itself, so another choice does not
+        /// give a slightly different answer, it gives one that cannot be compared
+        /// with the model's own.
+        #[arg(long)]
+        pooling: Option<String>,
 
         /// Run on the GPU
         #[arg(long)]
@@ -2636,6 +2637,19 @@ mod tests {
             }
             _ => panic!("Expected Translate command"),
         }
+    }
+
+    #[test]
+    fn embed_leaves_pooling_to_the_model_unless_told() {
+        let pooling = |args: &[&str]| match parse_args(args).unwrap().command {
+            Commands::Embed { pooling, .. } => pooling,
+            _ => panic!("Expected Embed command"),
+        };
+        assert_eq!(pooling(&["embed", "hello"]), None);
+        assert_eq!(
+            pooling(&["embed", "--pooling", "cls", "hello"]).as_deref(),
+            Some("cls")
+        );
     }
 
     #[test]

@@ -109,7 +109,7 @@ async fn main() -> Result<()> {
                 model_path.as_deref(),
                 &format,
                 !no_normalize,
-                &pooling,
+                pooling.as_deref(),
                 gpu,
                 quiet,
             )

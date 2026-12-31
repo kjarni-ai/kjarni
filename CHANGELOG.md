@@ -96,6 +96,10 @@
   enough; small inputs stay on one thread. Outputs are unchanged. The music
   model's CPU tests (1018-token windows) went from 19.1 s to 12.0 s; encoders
   stay within noise of before.
+- **`kjarni embed` pools each model its own way.** `--pooling` defaulted to
+  mean for every model, so bge-m3, which pools its CLS token, gave different
+  vectors from the library, the bindings and `kjarni serve`. Left out, the
+  model's own pooling is used; `--pooling` still overrides it.
 
 ## 0.9.7
 

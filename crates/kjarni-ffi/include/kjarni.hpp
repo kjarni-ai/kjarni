@@ -2367,8 +2367,10 @@ public:
         return Speaker{raw};
     }
 
-    /// English text spoken in a voice's English: American for `a…` voices,
-    /// British for `b…`. Long text is spoken a few sentences at a time and joined.
+    /// Text spoken in a voice's language: American English for `a…` voices,
+    /// British for `b…`, Spanish for `e…`, French for `f…`, Italian for `i…`,
+    /// Brazilian Portuguese for `p…` and Hindi for `h…`. Long text is spoken a
+    /// few sentences at a time and joined.
     [[nodiscard]] Result<Speech> speak(std::string_view text, const SpeakOptions& opts = {}) const {
         const std::string t{text};
         KjarniAudio out{};
@@ -2394,7 +2396,7 @@ public:
         return Speech{out};
     }
 
-    /// English text spoken a few sentences at a time: `on_speech` gets each
+    /// Text spoken a few sentences at a time: `on_speech` gets each
     /// piece's samples as soon as they are made, on the calling thread, so
     /// playing can start before the rest is made. Returning `false` from it
     /// stops, and the call succeeds with what was made so far. Once `stop` is
@@ -2419,7 +2421,7 @@ public:
         return detail::check(code);
     }
 
-    /// The phonemes Kokoro reads for English `text` in a voice's English. Empty
+    /// The phonemes Kokoro reads for `text` in a voice's language. Empty
     /// `voice` for the speaker's.
     [[nodiscard]] Result<std::string> phonemes(std::string_view text, std::string_view voice = {}) const {
         const std::string t{text}, v{voice};

@@ -3241,10 +3241,12 @@ enum KjarniErrorCode kjarni_speaker_new(const struct KjarniSpeakerConfig *config
 void kjarni_speaker_free(struct KjarniSpeaker *speaker);
 
 /**
- * English text spoken in a voice's English: American for `a…` voices, British
- * for `b…`. Long text is spoken a few sentences at a time and joined. A voice
- * in another language, empty text, an unknown voice or a speed that is not a
- * number fail with `KJARNI_ERROR_INVALID_CONFIG`.
+ * Text spoken in a voice's language: American English for `a…` voices,
+ * British for `b…`, Spanish for `e…`, French for `f…`, Italian for `i…`,
+ * Brazilian Portuguese for `p…` and Hindi for `h…`. Long text is spoken a few
+ * sentences at a time and joined. A Japanese or Mandarin voice, empty text,
+ * an unknown voice or a speed that is not a number fail with
+ * `KJARNI_ERROR_INVALID_CONFIG`.
  *
  * # Safety
  *
@@ -3273,7 +3275,7 @@ enum KjarniErrorCode kjarni_speaker_speak_phonemes(const struct KjarniSpeaker *s
                                                    struct KjarniAudio *out);
 
 /**
- * English text spoken a few sentences at a time: `callback` gets each piece
+ * Text spoken a few sentences at a time: `callback` gets each piece
  * as soon as it is made, on the calling thread, so playing can start before
  * the rest is made. Returning false from it stops, and the call returns
  * `KJARNI_OK`. Once `cancel_token` is cancelled, from any thread, the call
@@ -3295,8 +3297,8 @@ enum KjarniErrorCode kjarni_speaker_stream(const struct KjarniSpeaker *speaker,
                                            const struct KjarniCancelToken *cancel_token);
 
 /**
- * The phonemes Kokoro reads for English `text` in a voice's English. `voice`
- * is null for the speaker's.
+ * The phonemes Kokoro reads for `text` in a voice's language. `voice` is null
+ * for the speaker's.
  *
  * # Safety
  *

@@ -109,9 +109,10 @@ namespace Kjarni
     }
 
     /// <summary>
-    /// Speaks English text with Kokoro-82M, at 24 kHz. <c>af_heart</c> and the other
-    /// <c>a…</c> voices speak American English, and the <c>b…</c> voices British; voices in
-    /// other languages speak phonemes.
+    /// Speaks text with Kokoro-82M, at 24 kHz, in the voice's language. <c>af_heart</c> and
+    /// the other <c>a…</c> voices speak American English, <c>b…</c> British, <c>e…</c> Spanish,
+    /// <c>f…</c> French, <c>i…</c> Italian, <c>p…</c> Brazilian Portuguese and <c>h…</c> Hindi;
+    /// Japanese and Mandarin voices speak phonemes.
     /// </summary>
     /// <example>
     /// <code>
@@ -176,8 +177,8 @@ namespace Kjarni
         }
 
         /// <summary>
-        /// English <paramref name="text"/> spoken in a voice's English. Long text is spoken a few
-        /// sentences at a time and joined. A voice in another language, empty text or an unknown
+        /// <paramref name="text"/> spoken in a voice's language. Long text is spoken a few
+        /// sentences at a time and joined. A Japanese or Mandarin voice, empty text or an unknown
         /// voice throws with <see cref="KjarniErrorCode.InvalidConfig"/>.
         /// </summary>
         /// <param name="text">The text.</param>
@@ -227,7 +228,7 @@ namespace Kjarni
         }
 
         /// <summary>
-        /// English <paramref name="text"/> spoken a few sentences at a time, as <see cref="Speak"/>
+        /// <paramref name="text"/> spoken a few sentences at a time, as <see cref="Speak"/>
         /// does: <paramref name="onPiece"/> gets each piece as soon as it is made, so playing can
         /// start before the rest is made. Return false from it to stop. An exception from it stops
         /// the speaking and is rethrown.
@@ -262,8 +263,7 @@ namespace Kjarni
         }
 
         /// <summary>
-        /// The phonemes Kokoro reads for English <paramref name="text"/> in a voice's English:
-        /// American for <c>a…</c> voices, British for <c>b…</c>.
+        /// The phonemes Kokoro reads for <paramref name="text"/> in a voice's language.
         /// </summary>
         public string Phonemes(string text, string? voice = null)
         {

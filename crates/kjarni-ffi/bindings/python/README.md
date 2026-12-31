@@ -199,9 +199,10 @@ speech.save("hello.wav")
 print(speech.duration)
 ```
 
-`a…` voices speak American English and `b…` British; `s.voices` lists them all, and
-`s.phonemes(text)` shows what Kokoro reads. Voices in other languages speak
-`s.speak_phonemes(...)`, not English text. `s.stream(text)` yields each piece as it
+`a…` voices speak American English, `b…` British, `e…` Spanish, `f…` French, `i…`
+Italian, `p…` Brazilian Portuguese and `h…` Hindi; `s.voices` lists them all, and
+`s.phonemes(text)` shows what Kokoro reads. Japanese and Mandarin voices speak
+`s.speak_phonemes(...)`, not text. `s.stream(text)` yields each piece as it
 is made.
 
 ## Indexing and search

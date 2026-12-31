@@ -153,10 +153,11 @@ def _options(voice: Optional[str], speed: Optional[float]):
 
 
 class Speaker:
-    """Speaks English text with Kokoro-82M, at 24 kHz.
+    """Speaks text with Kokoro-82M, at 24 kHz, in the voice's language.
 
-    `af_heart` and the other `a…` voices speak American English, and the `b…`
-    voices British. Voices in other languages speak phonemes.
+    `af_heart` and the other `a…` voices speak American English, `b…` British,
+    `e…` Spanish, `f…` French, `i…` Italian, `p…` Brazilian Portuguese and
+    `h…` Hindi. Japanese and Mandarin voices speak phonemes.
 
     Example:
         >>> speaker = Speaker()
@@ -249,10 +250,10 @@ class Speaker:
             self._handle = None
 
     def speak(self, text: str, voice: Optional[str] = None, speed: Optional[float] = None) -> Speech:
-        """English `text` spoken in a voice's English. Long text is spoken a
-        few sentences at a time and joined.
+        """`text` spoken in a voice's language. Long text is spoken a few
+        sentences at a time and joined.
 
-        A voice in another language, empty text or an unknown voice raises
+        A Japanese or Mandarin voice, empty text or an unknown voice raises
         KjarniException with code INVALID_CONFIG.
         """
         return self._speak(_lib.kjarni_speaker_speak, text, voice, speed)
@@ -275,7 +276,7 @@ class Speaker:
 
     def stream(self, text: str, voice: Optional[str] = None,
                speed: Optional[float] = None) -> Iterator[Speech]:
-        """English `text` spoken a few sentences at a time, each piece made
+        """`text` spoken a few sentences at a time, each piece made
         while the one before it is played, so playing can start before the
         rest is made.
 
@@ -325,8 +326,7 @@ class Speaker:
             worker.join()
 
     def phonemes(self, text: str, voice: Optional[str] = None) -> str:
-        """The phonemes Kokoro reads for English `text` in a voice's English:
-        American for `a…` voices, British for `b…`."""
+        """The phonemes Kokoro reads for `text` in a voice's language."""
         out = c_void_p()
         check_error(_lib.kjarni_speaker_phonemes(
             self._handle, text.encode("utf-8"), encode_or_none(voice), byref(out)))

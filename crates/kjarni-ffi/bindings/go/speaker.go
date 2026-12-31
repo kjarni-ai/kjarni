@@ -134,9 +134,10 @@ func (s *Speech) Save(path string) error {
 	return nil
 }
 
-// Speaker speaks English text with Kokoro-82M, at 24 kHz. af_heart and the
-// other a… voices speak American English, and the b… voices British; voices
-// in other languages speak phonemes.
+// Speaker speaks text with Kokoro-82M, at 24 kHz, in the voice's language.
+// af_heart and the other a… voices speak American English, b… British, e…
+// Spanish, f… French, i… Italian, p… Brazilian Portuguese and h… Hindi;
+// Japanese and Mandarin voices speak phonemes.
 type Speaker struct {
 	handle uintptr
 	mu     sync.Mutex
@@ -185,16 +186,15 @@ func NewSpeaker(model string, opts ...Option) (*Speaker, error) {
 	return &Speaker{handle: handle}, nil
 }
 
-// Speak returns English text spoken in the speaker's voice and speed. Long
+// Speak returns text spoken in the speaker's voice and speed. Long
 // text is spoken a few sentences at a time and joined.
 func (s *Speaker) Speak(text string) (*Speech, error) {
 	return s.SpeakWith(text, "", 0)
 }
 
-// SpeakWith returns English text spoken in voice's English, American for a…
-// voices and British for b…, at speed, above 1 faster. "" and 0 are the
-// speaker's own. A voice in another language, empty text or an unknown voice
-// fail with ErrInvalidConfig.
+// SpeakWith returns text spoken in voice's language, at speed, above 1
+// faster. "" and 0 are the speaker's own. A Japanese or Mandarin voice, empty
+// text or an unknown voice fail with ErrInvalidConfig.
 func (s *Speaker) SpeakWith(text, voice string, speed float32) (*Speech, error) {
 	return s.speak(_speakerSpeakSym, text, voice, speed)
 }
@@ -228,7 +228,7 @@ func (s *Speaker) speak(sym uintptr, input, voice string, speed float32) (*Speec
 	return &Speech{Samples: copyFloats(audio.Samples, audio.Len), SampleRate: int(audio.SampleRate)}, nil
 }
 
-// Stream speaks English text a few sentences at a time, as SpeakWith does,
+// Stream speaks text a few sentences at a time, as SpeakWith does,
 // calling onPiece with each piece as soon as it is made, so playing can start
 // before the rest is made. Return false from onPiece to stop. A panic in
 // onPiece stops the speaking and is raised again here.
@@ -307,8 +307,8 @@ func (s *Speaker) LoadLexicon(path string) error {
 	return nil
 }
 
-// Phonemes returns the phonemes Kokoro reads for English text in voice's
-// English: American for a… voices, British for b…. "" is the speaker's voice.
+// Phonemes returns the phonemes Kokoro reads for text in voice's language. ""
+// is the speaker's voice.
 func (s *Speaker) Phonemes(text, voice string) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()

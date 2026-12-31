@@ -1,7 +1,8 @@
 //! Text to speech (Kokoro-82M) over the C ABI.
 //!
-//! A handle owns a loaded model. English text, or phonemes in any voice,
-//! comes back as mono samples in -1..1 at the model's sample rate, 24 kHz.
+//! A handle owns a loaded model. Text in the voice's language, or phonemes in
+//! any voice, comes back as mono samples in -1..1 at the model's sample rate,
+//! 24 kHz.
 
 use crate::callback::{KjarniCancelToken, is_cancelled};
 use crate::error::set_last_error;
@@ -312,10 +313,12 @@ unsafe fn speak_into(
     })
 }
 
-/// English text spoken in a voice's English: American for `a…` voices, British
-/// for `b…`. Long text is spoken a few sentences at a time and joined. A voice
-/// in another language, empty text, an unknown voice or a speed that is not a
-/// number fail with `KJARNI_ERROR_INVALID_CONFIG`.
+/// Text spoken in a voice's language: American English for `a…` voices,
+/// British for `b…`, Spanish for `e…`, French for `f…`, Italian for `i…`,
+/// Brazilian Portuguese for `p…` and Hindi for `h…`. Long text is spoken a few
+/// sentences at a time and joined. A Japanese or Mandarin voice, empty text,
+/// an unknown voice or a speed that is not a number fail with
+/// `KJARNI_ERROR_INVALID_CONFIG`.
 ///
 /// # Safety
 ///
@@ -368,7 +371,7 @@ pub unsafe extern "C" fn kjarni_speaker_speak_phonemes(
     }
 }
 
-/// English text spoken a few sentences at a time: `callback` gets each piece
+/// Text spoken a few sentences at a time: `callback` gets each piece
 /// as soon as it is made, on the calling thread, so playing can start before
 /// the rest is made. Returning false from it stops, and the call returns
 /// `KJARNI_OK`. Once `cancel_token` is cancelled, from any thread, the call
@@ -438,8 +441,8 @@ pub unsafe extern "C" fn kjarni_speaker_stream(
     )
 }
 
-/// The phonemes Kokoro reads for English `text` in a voice's English. `voice`
-/// is null for the speaker's.
+/// The phonemes Kokoro reads for `text` in a voice's language. `voice` is null
+/// for the speaker's.
 ///
 /// # Safety
 ///

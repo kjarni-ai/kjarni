@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798736988507,
+  "lastUpdate": 1798739768326,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13704,6 +13704,66 @@ window.BENCHMARK_DATA = {
             "value": 26.93,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "4e94da26d06a60489b3cd45de16cfc15621b85ec",
+          "message": "Hindi reads Latin-letter words; units and spaced French times read as words (#553) (#558)\n\nA word in Latin letters in Hindi text is read in British English, as\nKokoro's pipeline reads one through espeak-ng, and spelled out by its\nletters' names where no English dictionary is loaded. French times written\n18 h 30 and 18 h read their hours. A unit symbol after a number is read as\nits word in Spanish, Portuguese, Italian, French and Hindi, in the number\nand gender the number needs.",
+          "timestamp": "2026-12-31T17:33:17Z",
+          "tree_id": "fa70895e65b5c665a5b3339e6042c2fa00fb57b5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/4e94da26d06a60489b3cd45de16cfc15621b85ec"
+        },
+        "date": 1798739767709,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 439.76,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 45.21,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.005"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 362.84,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.907"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 21.96,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.958"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 954.88,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.991"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 51.06,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.977"
           }
         ]
       }

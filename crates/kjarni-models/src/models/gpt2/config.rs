@@ -25,6 +25,11 @@ pub struct Gpt2Config {
     #[serde(default = "default_model_type")]
     pub model_type: String,
 
+    /// Each layer also divides its attention scores by its number counted
+    /// from one, as transformers does when this is set.
+    #[serde(default)]
+    pub scale_attn_by_inverse_layer_idx: bool,
+
     /// The weights name their tensors `transformer.wte.weight` and so on, as
     /// `GPT2LMHeadModel.save_pretrained` writes them, rather than `wte.weight`.
     #[serde(skip)]
@@ -48,6 +53,16 @@ impl Gpt2Config {
     pub fn max_positions(&self) -> usize {
         // 1024 is transformers' default when the config names neither.
         self.n_positions.or(self.n_ctx).unwrap_or(1024)
+    }
+
+    /// What layer `layer` multiplies its queries by. Scaling the queries scales
+    /// every attention score they make by the same factor.
+    pub fn query_scale(&self, layer: usize) -> f32 {
+        if self.scale_attn_by_inverse_layer_idx {
+            1.0 / (layer + 1) as f32
+        } else {
+            1.0
+        }
     }
 
     pub fn set_model_type(&mut self, model_type: String) {

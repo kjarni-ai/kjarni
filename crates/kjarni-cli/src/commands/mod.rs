@@ -15,6 +15,7 @@ pub mod inspect;
 pub mod listen;
 pub mod mcp;
 pub mod model;
+pub mod music;
 pub mod ner;
 mod play;
 pub mod pronounce;

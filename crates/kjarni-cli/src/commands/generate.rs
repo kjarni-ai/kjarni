@@ -393,6 +393,7 @@ mod tests {
             ModelArchitecture::EcapaTdnn,
             ModelArchitecture::Qwen3ForcedAligner,
             ModelArchitecture::Kokoro,
+            ModelArchitecture::MusicTransformer,
             ModelArchitecture::Clip,
         ];
 
@@ -421,6 +422,7 @@ mod tests {
                 | ModelArchitecture::EcapaTdnn
                 | ModelArchitecture::Qwen3ForcedAligner
                 | ModelArchitecture::Kokoro
+                | ModelArchitecture::MusicTransformer
                 | ModelArchitecture::Clip => false,
             };
 

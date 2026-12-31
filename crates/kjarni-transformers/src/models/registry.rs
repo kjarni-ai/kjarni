@@ -96,6 +96,10 @@ pub enum ModelArchitecture {
     /// phonemes and a voice.
     Kokoro,
 
+    /// The Anticipatory Music Transformer: GPT-2 over notes, writing new ones
+    /// into a stretch of a song around the notes already there.
+    MusicTransformer,
+
     /// CLIP family: a ViT image tower and a text tower projected into one space.
     ///
     /// The image tower is an ordinary transformer encoder over patches, so it runs
@@ -133,6 +137,7 @@ impl ModelArchitecture {
             Self::EcapaTdnn => "ECAPA-TDNN",
             Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
             Self::Kokoro => "Kokoro (TTS)",
+            Self::MusicTransformer => "Anticipatory Music Transformer",
         }
     }
 
@@ -143,6 +148,9 @@ impl ModelArchitecture {
             Self::Llama | Self::Qwen2 | Self::Qwen3_5 | Self::Mistral | Self::Phi3 | Self::GPT => {
                 "decoder"
             }
+
+            // GPT-2 underneath, but over notes: no text in or out.
+            Self::MusicTransformer => "music",
 
             // Encoders (Embeddings/Classifiers)
             Self::Bert
@@ -222,6 +230,8 @@ pub enum ModelTask {
 
     /// Which notes are played in a recording, and when.
     MusicTranscription,
+    /// New notes written into a song.
+    MusicGeneration,
     /// A vector per voice, to recognise a speaker again.
     SpeakerEmbedding,
 
@@ -307,6 +317,7 @@ pub enum ModelType {
     EcapaVoxceleb,
     Qwen3ForcedAligner0_6B,
     Kokoro82M,
+    MusicSmall800k,
     DistilGpt2,
     Gpt2,
 
@@ -477,6 +488,7 @@ impl ModelType {
             Self::EcapaVoxceleb => "ecapa-voxceleb",
             Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
             Self::Kokoro82M => "kokoro-82m",
+            Self::MusicSmall800k => "music-small-800k",
 
             // Legacy
             Self::DistilGpt2 => "distilgpt2",
@@ -496,6 +508,7 @@ impl ModelType {
         "Speaker Diarization",
         "Voice Activity Detection",
         "Music Transcription",
+        "Music Generation",
         "Speaker Embedding",
         "Forced Alignment",
         "Word Segmentation",
@@ -525,6 +538,7 @@ impl ModelType {
             ModelTask::VoiceActivityDetection => "Voice Activity Detection",
             ModelTask::WordSegmentation => "Word Segmentation",
             ModelTask::MusicTranscription => "Music Transcription",
+            ModelTask::MusicGeneration => "Music Generation",
             ModelTask::SpeakerEmbedding => "Speaker Embedding",
 
             ModelTask::ForcedAlignment => "Forced Alignment",
@@ -1556,6 +1570,21 @@ impl ModelType {
                 params_millions: 82,
             },
 
+            Self::MusicSmall800k => ModelInfo {
+                architecture: ModelArchitecture::MusicTransformer,
+                task: ModelTask::MusicGeneration,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/music-small-800k/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/music-small-800k/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Stanford's Anticipatory Music Transformer (small): writes new notes into a stretch of a song, around the notes before, during and after it.",
+                size_mb: 489,
+                params_millions: 128,
+            },
+
             Self::DistilGpt2 => ModelInfo {
                 architecture: ModelArchitecture::GPT,
                 task: ModelTask::Generation,
@@ -1762,6 +1791,7 @@ impl ModelType {
             | "qwen/qwen3-forcedaligner-0.6b"
             | "qwen/qwen3-forcedaligner-0.6b-hf" => Some(Self::Qwen3ForcedAligner0_6B),
             "kokoro-82m" | "kokoro" | "hexgrad/kokoro-82m" => Some(Self::Kokoro82M),
+            "music-small-800k" | "stanford-crfm/music-small-800k" => Some(Self::MusicSmall800k),
             "distilgpt2" | "distilgpt2/resolve/main/model.safetensors" => Some(Self::DistilGpt2),
             "gpt2" | "gpt2/resolve/main/model.safetensors" => Some(Self::Gpt2),
 
@@ -2966,6 +2996,7 @@ mod tests {
                 "Qwen_Qwen3-ForcedAligner-0.6B-hf",
             ),
             ("kokoro-82m", "kjarni-ai_Kokoro-82M"),
+            ("music-small-800k", "kjarni-ai_music-small-800k"),
             ("madlad400-3b", "kjarni-ai_madlad400-3b-mt"),
             ("distilgpt2", "distilgpt2_resolve"),
             ("gpt2", "gpt2_resolve"),
@@ -3016,6 +3047,7 @@ mod tests {
                             | ModelTask::VoiceActivityDetection
                             | ModelTask::WordSegmentation
                             | ModelTask::MusicTranscription
+                            | ModelTask::MusicGeneration
                             | ModelTask::SpeakerEmbedding
                             | ModelTask::TextToSpeech
                     ),

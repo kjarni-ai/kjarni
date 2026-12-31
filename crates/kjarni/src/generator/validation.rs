@@ -34,6 +34,16 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
+        ModelArchitecture::MusicTransformer => {
+            return Err(GeneratorError::InvalidModel(
+                cli_name.to_string(),
+                format!(
+                    "{} writes notes, not text.",
+                    info.architecture.display_name()
+                ),
+            ));
+        }
+
         ModelArchitecture::BasicPitch => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),

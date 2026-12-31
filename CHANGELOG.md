@@ -76,6 +76,21 @@
   every label with its score, highest first. The scoring is the `kjarni`
   classifier's, now in `kjarni_models`, and the scores are transformers'
   `pipeline("zero-shot-classification")`'s on the CPU and on WebGPU.
+- **New notes for a stretch of a song** (`kjarni music`). Stanford's
+  Anticipatory Music Transformer (small, 128M parameters, Apache 2.0, hosted
+  as `kjarni-ai/music-small-800k`) writes notes between a start and an end,
+  around the notes before, during and after them, which it never changes:
+  only the new ones come back. A request names which General MIDI programs
+  (and whether drums) it may write, which pitches, the temperature, top_p, a
+  seed and how many suggestions. `kjarni music request.json` reads the request
+  as JSON and writes the suggestions as JSON; in Rust it is
+  `kjarni::music::MusicWriter`. The tokens, the logits (also at every 64th of
+  1018 positions) and greedy fills, on the CPU and the GPU, are the original
+  code's, run with transformers' eager attention: its default SDPA attention
+  leaves out the `scale_attn_by_inverse_layer_idx` this model's config sets.
+  GPT-2 configs that set it are now read with it. Eight bars at 120 bpm take
+  about 4 s on an RTX A2000 and about 2.5 minutes on the CPU, where GPT-2's
+  attention is still slow.
 
 ## 0.9.7
 

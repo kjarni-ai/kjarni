@@ -76,7 +76,7 @@ impl Gpt2CpuDecoder {
         let mut layers = Vec::with_capacity(meta.num_layers);
 
         for i in 0..meta.num_layers {
-            let layer = Self::build_layer(weights, &meta, &layout, i)?;
+            let layer = Self::build_layer(weights, &meta, &layout, i, config.query_scale(i))?;
             layers.push(layer);
         }
 
@@ -97,6 +97,7 @@ impl Gpt2CpuDecoder {
         meta: &ModelMetadata,
         layout: &ModelLayout,
         layer_idx: usize,
+        query_scale: f32,
     ) -> Result<GptPreNormDecoderLayer> {
         let decoder_layout = layout
             .decoder
@@ -122,7 +123,7 @@ impl Gpt2CpuDecoder {
         let qkv_weight_name = name(&self_attn_layout.q_weight);
         let qkv_bias_name = opt_name(&self_attn_layout.q_bias);
 
-        let (q_weight, k_weight, v_weight, o_weight, q_bias, k_bias, v_bias, o_bias) =
+        let (mut q_weight, k_weight, v_weight, o_weight, mut q_bias, k_bias, v_bias, o_bias) =
             if !qkv_weight_name.is_empty() {
                 // GPT-2 style: Combined QKV
                 let qkv_weight = weights.get_array2(&qkv_weight_name)?;
@@ -173,6 +174,11 @@ impl Gpt2CpuDecoder {
                     q_weight, k_weight, v_weight, o_weight, q_bias, k_bias, v_bias, o_bias,
                 )
             };
+
+        if query_scale != 1.0 {
+            q_weight *= query_scale;
+            q_bias *= query_scale;
+        }
 
         let attention = MultiHeadAttention::new(
             hidden_size,

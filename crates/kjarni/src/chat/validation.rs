@@ -80,6 +80,16 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
             });
         }
 
+        ModelArchitecture::MusicTransformer => {
+            return Err(ChatError::IncompatibleModel {
+                model: cli_name.to_string(),
+                reason: format!(
+                    "Model architecture '{}' writes notes, not text.",
+                    info.architecture.display_name()
+                ),
+            });
+        }
+
         ModelArchitecture::BasicPitch => {
             return Err(ChatError::IncompatibleModel {
                 model: cli_name.to_string(),
@@ -196,6 +206,7 @@ pub fn validate_for_chat(model_type: ModelType) -> ChatResult<ValidationResult> 
         | ModelTask::VoiceActivityDetection
         | ModelTask::WordSegmentation
         | ModelTask::MusicTranscription
+        | ModelTask::MusicGeneration
         | ModelTask::SpeakerEmbedding
         | ModelTask::ForcedAlignment
         | ModelTask::TextToSpeech

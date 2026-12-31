@@ -12,6 +12,7 @@ pub mod embedder;
 pub mod folder_search;
 pub mod generation;
 pub mod indexer;
+pub mod music;
 pub mod ner;
 pub mod pronouncer;
 pub mod reranker;

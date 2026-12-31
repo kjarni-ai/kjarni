@@ -687,6 +687,32 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Write new notes into a stretch of a song
+    ///
+    /// Reads a JSON request (a file, or `-` for standard input) and writes the
+    /// suggestions as JSON. The notes given are kept as they are: only new
+    /// notes come back. The model is the Anticipatory Music Transformer (a
+    /// 489 MB download on first use).
+    ///
+    /// The request: {"notes": [{"start": 0.0, "duration": 0.5, "pitch": 60,
+    /// "program": 0}], "start": 4.0, "end": 12.0, "programs": [33],
+    /// "drums": false, "pitches": [..], "temperature": 1.0, "top_p": 0.95,
+    /// "seed": 0, "count": 3}. Times are seconds, programs are General MIDI;
+    /// a drum note has "drums": true. Only "start" and "end" are required.
+    Music {
+        /// The request: a JSON file, or `-` for standard input
+        #[arg(default_value = "-")]
+        input: String,
+
+        /// Run the model on the GPU
+        #[arg(long)]
+        gpu: bool,
+
+        /// No download progress
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// When anyone speaks in a recording
     ///
     /// Each stretch of speech as `00:00:01.20 - 00:00:04.85`, by Silero VAD

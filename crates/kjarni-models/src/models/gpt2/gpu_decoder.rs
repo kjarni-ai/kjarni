@@ -114,8 +114,15 @@ impl Gpt2GpuDecoder {
         let mut layers = Vec::with_capacity(meta.num_layers);
         for i in 0..meta.num_layers {
             log::info!("Building GPT-2 layer {}/{}", i + 1, meta.num_layers);
-            let decoder_layer =
-                Self::build_layer(context.clone(), weights, &meta, &layout, i, load_config)?;
+            let decoder_layer = Self::build_layer(
+                context.clone(),
+                weights,
+                &meta,
+                &layout,
+                i,
+                config.query_scale(i),
+                load_config,
+            )?;
             layers.push(decoder_layer);
         }
 
@@ -143,6 +150,7 @@ impl Gpt2GpuDecoder {
         meta: &ModelMetadata,
         layout: &ModelLayout,
         layer_idx: usize,
+        query_scale: f32,
         _load_config: ModelLoadConfig,
     ) -> Result<GpuPreNormDecoderLayer> {
         let decoder_layout = layout
@@ -172,7 +180,7 @@ impl Gpt2GpuDecoder {
         );
 
         // Logic Preserved: Split AND transpose
-        let q_weight = qkv_weight
+        let mut q_weight = qkv_weight
             .slice(s![.., 0..hidden_size])
             .t()
             .as_standard_layout()
@@ -188,11 +196,15 @@ impl Gpt2GpuDecoder {
             .as_standard_layout()
             .to_owned();
 
-        let q_bias = qkv_bias.slice(s![0..hidden_size]).to_owned();
+        let mut q_bias = qkv_bias.slice(s![0..hidden_size]).to_owned();
         let k_bias = qkv_bias.slice(s![hidden_size..2 * hidden_size]).to_owned();
         let v_bias = qkv_bias
             .slice(s![2 * hidden_size..3 * hidden_size])
             .to_owned();
+        if query_scale != 1.0 {
+            q_weight *= query_scale;
+            q_bias *= query_scale;
+        }
 
         // Output projection logic preserved
         let o_weight_raw = weights.get_array2(&name(&self_attn_layout.o_weight))?;

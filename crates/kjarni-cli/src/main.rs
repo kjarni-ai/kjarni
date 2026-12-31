@@ -370,6 +370,14 @@ async fn main() -> Result<()> {
             )
             .await
         }
+        Commands::Music { input, gpu, quiet } => {
+            commands::music::run(commands::music::MusicArgs {
+                input: &input,
+                gpu,
+                quiet,
+            })
+            .await
+        }
         Commands::Vad {
             file,
             threshold,

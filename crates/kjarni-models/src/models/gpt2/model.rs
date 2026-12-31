@@ -106,8 +106,46 @@ impl Gpt2Model {
         context: Option<Arc<WgpuContext>>,
         decoder_config: Option<ModelLoadConfig>,
     ) -> Result<Self> {
-        let weights = ModelWeights::new(model_path)?;
         let tokenizer = kjarni_transformers::tokenizer::load_tokenizer(model_path)?;
+        Self::from_pretrained_with(
+            model_path,
+            model_type,
+            device,
+            context,
+            decoder_config,
+            tokenizer,
+        )
+    }
+
+    /// Loads a GPT-2 network whose ids are not text, such as the music
+    /// transformer's notes, from a folder with no tokenizer in it. Its
+    /// [`tokenizer`](LanguageModel::tokenizer) knows no words.
+    pub fn from_pretrained_without_tokenizer(
+        model_path: &Path,
+        device: Device,
+        context: Option<Arc<WgpuContext>>,
+        decoder_config: Option<ModelLoadConfig>,
+    ) -> Result<Self> {
+        let tokenizer = Tokenizer::new(tokenizers::models::wordlevel::WordLevel::default());
+        Self::from_pretrained_with(
+            model_path,
+            ModelType::Gpt2,
+            device,
+            context,
+            decoder_config,
+            tokenizer,
+        )
+    }
+
+    fn from_pretrained_with(
+        model_path: &Path,
+        model_type: ModelType,
+        device: Device,
+        context: Option<Arc<WgpuContext>>,
+        decoder_config: Option<ModelLoadConfig>,
+        tokenizer: Tokenizer,
+    ) -> Result<Self> {
+        let weights = ModelWeights::new(model_path)?;
 
         let config: Arc<Gpt2Config> = {
             let mut cfg = serde_json::from_str::<Gpt2Config>(weights.config_json())?;

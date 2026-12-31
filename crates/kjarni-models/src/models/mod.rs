@@ -15,6 +15,9 @@ pub mod kokoro;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod kyutai_stt;
 pub mod mistral;
+// GPT-2 underneath, which is native-only.
+#[cfg(not(target_arch = "wasm32"))]
+pub mod music_transformer;
 pub mod nemotron_diarization;
 pub mod note_onsets;
 #[cfg(not(target_arch = "wasm32"))]

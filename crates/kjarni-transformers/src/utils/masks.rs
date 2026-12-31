@@ -101,14 +101,18 @@ pub fn apply_attention_mask(mut scores: Array4<f32>, mask: &Array2<f32>) -> Arra
 
 /// Apply causal mask to attention scores
 pub fn apply_causal_mask(scores: &mut Array4<f32>, cache_len: usize) {
-    let (_, _, seq_q, _) = scores.dim();
-    for i in 0..seq_q {
-        let query_pos = cache_len + i;
-        for j in 0..scores.shape()[3] {
-            if j > query_pos {
-                scores.slice_mut(s![.., .., i, j]).fill(MASK_VALUE);
-            }
-        }
+    let keys = scores.dim().3;
+    // Query `i` sees keys up to its own position, `cache_len + i`.
+    let parallel = scores.len() >= 1 << 13;
+    let rows = Zip::indexed(scores.lanes_mut(Axis(3)));
+    let one_row = |(_, _, i): (usize, usize, usize), mut row: ndarray::ArrayViewMut1<f32>| {
+        let from = (cache_len + i + 1).min(keys);
+        row.slice_mut(s![from..]).fill(MASK_VALUE);
+    };
+    if parallel {
+        rows.par_for_each(one_row);
+    } else {
+        rows.for_each(one_row);
     }
 }
 
@@ -179,6 +183,30 @@ pub fn expand_mask_for_attention(mask: &Array2<f32>, num_heads: usize) -> Array3
 mod masking_tests {
     use super::*;
     use ndarray::{Array4, arr2};
+
+    #[test]
+    fn the_causal_mask_hides_every_later_key() {
+        for (queries, keys, cache_len) in
+            [(5, 5, 0), (1, 9, 8), (3, 7, 4), (4, 4, 2), (64, 100, 36)]
+        {
+            let mut scores = Array4::from_shape_fn((2, 3, queries, keys), |(b, h, i, j)| {
+                (b * 1000 + h * 100 + i * 10 + j) as f32
+            });
+            let before = scores.clone();
+            apply_causal_mask(&mut scores, cache_len);
+            for ((b, h, i, j), &v) in scores.indexed_iter() {
+                let want = if j > cache_len + i {
+                    MASK_VALUE
+                } else {
+                    before[[b, h, i, j]]
+                };
+                assert_eq!(
+                    v, want,
+                    "{queries}x{keys}, cache {cache_len}, at {b},{h},{i},{j}"
+                );
+            }
+        }
+    }
 
     #[test]
     fn test_apply_padding_mask_basic() {

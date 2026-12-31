@@ -317,29 +317,31 @@ pub fn softmax_4d_view_inplace(scores: &mut ndarray::ArrayViewMut4<f32>) {
     }
 }
 
-/// Applies softmax along the last axis of a 4D array.
+/// Applies softmax along the last axis of a 4D array, the rows in parallel.
 pub fn softmax_4d_inplace(scores: &mut Array4<f32>) {
-    let (batch_size, num_heads, q_len, _) = scores.dim();
-
-    for b in 0..batch_size {
-        for h in 0..num_heads {
-            for q in 0..q_len {
-                let mut row_view = scores.slice_mut(s![b, h, q, ..]);
-
-                if let Some(slice) = row_view.as_slice_mut() {
-                    softmax_inplace(slice);
-                } else {
-                    let max = row_view.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
-                    row_view.mapv_inplace(|x| (x - max).exp());
-                    let sum = row_view.sum();
-                    if sum > 0.0 {
-                        row_view /= sum;
-                    }
-                }
+    let parallel = scores.len() >= PARALLEL_MIN_SCORES;
+    let rows = ndarray::Zip::from(scores.lanes_mut(ndarray::Axis(3)));
+    let one_row = |mut row_view: ndarray::ArrayViewMut1<f32>| {
+        if let Some(slice) = row_view.as_slice_mut() {
+            softmax_inplace(slice);
+        } else {
+            let max = row_view.iter().fold(f32::NEG_INFINITY, |a, &b| a.max(b));
+            row_view.mapv_inplace(|x| (x - max).exp());
+            let sum = row_view.sum();
+            if sum > 0.0 {
+                row_view /= sum;
             }
         }
+    };
+    if parallel {
+        rows.par_for_each(one_row);
+    } else {
+        rows.for_each(one_row);
     }
 }
+
+/// Scores below which `softmax_4d_inplace` stays on one thread.
+const PARALLEL_MIN_SCORES: usize = 1 << 13;
 
 #[cfg(test)]
 mod tests {

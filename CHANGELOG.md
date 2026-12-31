@@ -91,6 +91,11 @@
   GPT-2 configs that set it are now read with it. Eight bars at 120 bpm take
   about 4 s on an RTX A2000 and about 2.5 minutes on the CPU, where GPT-2's
   attention is still slow.
+- **GPT-2 attention on the CPU uses every core.** A sequence's heads, its
+  softmax rows and the causal mask run in parallel once the work is big
+  enough; small inputs stay on one thread. Outputs are unchanged. The music
+  model's CPU tests (1018-token windows) went from 19.1 s to 12.0 s; encoders
+  stay within noise of before.
 
 ## 0.9.7
 

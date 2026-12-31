@@ -707,33 +707,48 @@ pub fn matmul_4d(a: &Array4<f32>, b: &Array4<f32>) -> Array4<f32> {
 
     let mut output = Array4::<f32>::zeros((batch, heads, seq1, seq2));
 
+    // Batches run in parallel. The heads of one batch do too when each
+    // product is big enough to pay for the hand-off, so a single long
+    // sequence still uses every thread.
+    let heads_in_parallel = seq1 * seq2 * dim >= PARALLEL_HEADS_MIN_WORK;
     Zip::from(output.outer_iter_mut())
         .and(a.outer_iter())
         .and(b.outer_iter())
         .par_for_each(|mut out_b, a_b, b_b| {
-            Zip::from(out_b.outer_iter_mut())
+            let heads = Zip::from(out_b.outer_iter_mut())
                 .and(a_b.outer_iter())
-                .and(b_b.outer_iter())
-                .for_each(|mut out_h, a_h, b_h| {
-                    let a_s = a_h.as_standard_layout();
-                    let b_s = b_h.as_standard_layout();
-                    let o_s = out_h
-                        .as_slice_mut()
-                        .expect("Output buffer must be contiguous");
+                .and(b_b.outer_iter());
+            let one_head = |mut out_h: ndarray::ArrayViewMut2<f32>,
+                            a_h: ndarray::ArrayView2<f32>,
+                            b_h: ndarray::ArrayView2<f32>| {
+                let a_s = a_h.as_standard_layout();
+                let b_s = b_h.as_standard_layout();
+                let o_s = out_h
+                    .as_slice_mut()
+                    .expect("Output buffer must be contiguous");
 
-                    crate::utils::faer_matmul(
-                        faer::MatMut::from_row_major_slice_mut(o_s, seq1, seq2),
-                        faer::Accum::Replace,
-                        faer::MatRef::from_row_major_slice(a_s.as_slice().unwrap(), seq1, dim),
-                        faer::MatRef::from_row_major_slice(b_s.as_slice().unwrap(), dim, seq2),
-                        1.0,
-                        faer::Par::Seq, // No internal threads; we are already parallel
-                    );
-                });
+                crate::utils::faer_matmul(
+                    faer::MatMut::from_row_major_slice_mut(o_s, seq1, seq2),
+                    faer::Accum::Replace,
+                    faer::MatRef::from_row_major_slice(a_s.as_slice().unwrap(), seq1, dim),
+                    faer::MatRef::from_row_major_slice(b_s.as_slice().unwrap(), dim, seq2),
+                    1.0,
+                    faer::Par::Seq, // No internal threads; we are already parallel
+                );
+            };
+            if heads_in_parallel {
+                heads.par_for_each(one_head);
+            } else {
+                heads.for_each(one_head);
+            }
         });
 
     output
 }
+
+/// Multiply-adds per head below which `matmul_4d` keeps a batch's heads on
+/// one thread.
+const PARALLEL_HEADS_MIN_WORK: usize = 1 << 14;
 
 #[inline]
 pub fn matmul_4d_noalloc(a: &Array4<f32>, b: &Array4<f32>, out: &mut Array4<f32>) {

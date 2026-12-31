@@ -10,7 +10,7 @@ pub async fn run(
     model_path: Option<&str>,
     format: &str,
     normalize: bool,
-    pooling: &str,
+    pooling: Option<&str>,
     gpu: bool,
     quiet: bool,
 ) -> Result<()> {
@@ -26,23 +26,7 @@ pub async fn run(
     let lines: Vec<&str> = text.lines().filter(|l| !l.is_empty()).collect();
     let is_batch = lines.len() > 1;
 
-    let pooling_strategy: PoolingStrategy = pooling
-        .parse()
-        .map_err(|e: String| anyhow!("Invalid pooling strategy: {}", e))?;
-
-    let mut builder = if let Some(path) = model_path {
-        Embedder::from_path(path)
-    } else {
-        Embedder::builder(model)
-    };
-
-    builder = builder.normalize(normalize).pooling(pooling_strategy);
-
-    if gpu {
-        builder = builder.gpu();
-    }
-
-    let embedder = builder
+    let embedder = embedder_builder(model, model_path, normalize, pooling, gpu)?
         .build()
         .await
         .map_err(|e| anyhow!("Failed to load embedder: {}", e))?;
@@ -65,6 +49,33 @@ pub async fn run(
     }
 
     Ok(())
+}
+
+/// The embedder `kjarni embed` runs. Pooling is set only when asked for, so
+/// by default each model pools the way it was trained to.
+fn embedder_builder(
+    model: &str,
+    model_path: Option<&str>,
+    normalize: bool,
+    pooling: Option<&str>,
+    gpu: bool,
+) -> Result<kjarni::embedder::EmbedderBuilder> {
+    let mut builder = if let Some(path) = model_path {
+        Embedder::from_path(path)
+    } else {
+        Embedder::builder(model)
+    };
+    builder = builder.normalize(normalize);
+    if let Some(pooling) = pooling {
+        let strategy: PoolingStrategy = pooling
+            .parse()
+            .map_err(|e: String| anyhow!("Invalid pooling strategy: {}", e))?;
+        builder = builder.pooling(strategy);
+    }
+    if gpu {
+        builder = builder.gpu();
+    }
+    Ok(builder)
 }
 
 fn format_single(
@@ -197,6 +208,37 @@ fn truncate(s: &str, max_len: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    /// bge-m3 pools its CLS token. `kjarni embed` without `--pooling` gives
+    /// the library's vector, which is the CLS one, not the mean.
+    #[tokio::test]
+    #[ignore = "downloads bge-m3 (2.3 GB)"]
+    async fn embed_pools_bge_m3_its_own_way() {
+        let text = "sad songs about leaving";
+        async fn vector(text: &str, pooling: Option<&str>) -> Vec<f32> {
+            embedder_builder("bge-m3", None, true, pooling, false)
+                .unwrap()
+                .quiet(true)
+                .build()
+                .await
+                .unwrap()
+                .embed(text)
+                .await
+                .unwrap()
+        }
+        let library = Embedder::builder("bge-m3")
+            .quiet(true)
+            .build()
+            .await
+            .unwrap()
+            .embed(text)
+            .await
+            .unwrap();
+        let default = vector(text, None).await;
+        assert_eq!(default, library);
+        assert_eq!(default, vector(text, Some("cls")).await);
+        assert_ne!(default, vector(text, Some("mean")).await);
+    }
+
     use super::*;
 
     #[test]

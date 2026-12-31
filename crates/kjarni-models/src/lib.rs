@@ -15,7 +15,6 @@ mod test_models;
 #[cfg(test)]
 pub mod tests;
 
-#[cfg(not(target_arch = "wasm32"))]
 pub use tokenizers::Tokenizer;
 
 #[cfg(test)]

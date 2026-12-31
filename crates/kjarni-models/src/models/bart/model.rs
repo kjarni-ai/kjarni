@@ -1,4 +1,5 @@
 use ndarray::{Array2, Array3};
+#[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
 use std::sync::Arc;
 use tokenizers::Tokenizer;
@@ -6,16 +7,22 @@ use tokenizers::Tokenizer;
 use anyhow::{Result, anyhow};
 use async_trait::async_trait;
 
+#[cfg(not(target_arch = "wasm32"))]
+use kjarni_transformers::models::ModelType;
 use kjarni_transformers::{
+    WgpuContext,
     cache::{Cache, CpuBeamKVCache},
     common::{
         BeamSearchParams, DecodingStrategy, GenerationConfig, HFGenerationConfig,
         HFGenerationDefaults, ModelGenerationDefaults,
     },
     cpu::{
-        encoder::{CpuEncoderOps, GpuEncoderOps, prelude::*, traits::CpuEncoder},
+        encoder::{
+            CpuEncoderOps,
+            prelude::*,
+            traits::{CpuEncoder, GpuEncoder},
+        },
         encoder_decoder::{
-            Seq2SeqGPUDecoder, Seq2SeqGPUEncoder,
             cpu_decoder::{Seq2SeqCPUDecoder, Seq2SeqDecoderConfig},
             cpu_encoder::{Seq2SeqCPUEncoder, Seq2SeqEncoderConfig},
         },
@@ -24,15 +31,20 @@ use kjarni_transformers::{
         CpuCrossDecoder, CpuEncoderDecoderOps, EncoderDecoderLanguageModel, GpuCrossDecoder,
         GpuEncoderDecoderOps,
     },
-    gpu::{GpuFrameContext, GpuTensor, GpuTensorPool, cache::GpuBeamKVCache},
-    models::{
-        ModelType,
-        base::{ModelInput, ModelLoadConfig},
-    },
+    models::base::ModelLoadConfig,
     pipeline::{EncoderDecoderModelFactory, EncoderDecoderPipeline},
     prelude::*,
     traits::{InferenceModel, ModelConfig as _, ModelLayout, ModelMetadata},
     weights::ModelWeights,
+};
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+use kjarni_transformers::{
+    cpu::{
+        encoder::GpuEncoderOps,
+        encoder_decoder::{Seq2SeqGPUDecoder, Seq2SeqGPUEncoder},
+    },
+    gpu::{GpuFrameContext, GpuTensor, GpuTensorPool, cache::GpuBeamKVCache},
+    models::base::ModelInput,
 };
 
 use crate::models::bart::config::{BartConfig, BartLikeConfig};
@@ -145,7 +157,16 @@ impl EncoderDecoderModelFactory for BartModel {
     )> {
         let mut cpu_enc = None;
         let mut cpu_dec = None;
+        // Set only on the GPU, which a wasm build without wasm-gpu lacks.
+        #[cfg_attr(
+            all(target_arch = "wasm32", not(feature = "wasm-gpu")),
+            allow(unused_mut)
+        )]
         let mut gpu_enc = None;
+        #[cfg_attr(
+            all(target_arch = "wasm32", not(feature = "wasm-gpu")),
+            allow(unused_mut)
+        )]
         let mut gpu_dec = None;
         let (enc_config, dec_config) = if config.is_marian() {
             (
@@ -172,24 +193,31 @@ impl EncoderDecoderModelFactory for BartModel {
             )?) as Box<dyn CpuCrossDecoder>);
         }
         // GPU Backends
-        else if let Some(ctx) = context
-            && device.is_gpu()
-        {
-            gpu_enc = Some(Box::new(Seq2SeqGPUEncoder::new(
-                ctx,
-                weights,
-                config.as_ref(),
-                enc_config,
-                *load_config,
-            )?) as Box<dyn GpuEncoder>);
+        else if device.is_gpu() {
+            #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+            {
+                let _ = context;
+                return Err(anyhow!("BART and Marian on a GPU need the wasm-gpu build"));
+            }
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
+            {
+                let ctx = context.ok_or_else(|| anyhow!("the GPU needs a WgpuContext"))?;
+                gpu_enc = Some(Box::new(Seq2SeqGPUEncoder::new(
+                    ctx,
+                    weights,
+                    config.as_ref(),
+                    enc_config,
+                    *load_config,
+                )?) as Box<dyn GpuEncoder>);
 
-            gpu_dec = Some(Box::new(Seq2SeqGPUDecoder::new(
-                ctx,
-                weights,
-                config.as_ref(),
-                dec_config,
-                *load_config,
-            )?) as Box<dyn GpuCrossDecoder>);
+                gpu_dec = Some(Box::new(Seq2SeqGPUDecoder::new(
+                    ctx,
+                    weights,
+                    config.as_ref(),
+                    dec_config,
+                    *load_config,
+                )?) as Box<dyn GpuCrossDecoder>);
+            }
         } else {
             log::error!("Invalid device");
         }
@@ -215,6 +243,42 @@ impl EncoderDecoderModelFactory for BartModel {
 }
 
 impl BartModel {
+    /// A BART or Marian model from the bytes of `model.safetensors` and
+    /// `config.json`, with its tokenizer and `generation_config.json` (an
+    /// empty string for none): how the browser, which has no files, loads one.
+    /// With `context` it runs on that GPU, otherwise on the CPU.
+    pub fn from_bytes(
+        safetensors: &[u8],
+        config_json: &str,
+        tokenizer: Tokenizer,
+        generation_config_json: &str,
+        context: Option<Arc<WgpuContext>>,
+    ) -> Result<Self> {
+        let weights = ModelWeights::from_safetensors_bytes(safetensors, config_json)?;
+        let weights = <Self as EncoderDecoderModelFactory>::complete_weights(weights)?;
+        let generation_config = if generation_config_json.trim().is_empty() {
+            HFGenerationConfig::default()
+        } else {
+            serde_json::from_str(generation_config_json)
+                .map_err(|e| anyhow!("parsing generation_config.json: {e}"))?
+        };
+        let device = if context.is_some() {
+            Device::Wgpu
+        } else {
+            Device::Cpu
+        };
+        kjarni_transformers::pipeline::Seq2SeqLoader::load_from_weights(
+            weights,
+            tokenizer,
+            device,
+            context,
+            None,
+            None,
+            generation_config,
+        )
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub async fn from_registry(
         model_type: ModelType,
         cache_dir: Option<PathBuf>,
@@ -237,6 +301,7 @@ impl InferenceModel for BartModel {
     fn device(&self) -> Device {
         self.pipeline.plan().layers
     }
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     fn context(&self) -> Option<Arc<WgpuContext>> {
         self.pipeline.context().cloned()
     }
@@ -261,6 +326,7 @@ impl CpuEncoderOps for BartModel {
     }
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 impl GpuEncoderOps for BartModel {
     fn encoder(&self) -> &dyn GpuEncoder {
         self.pipeline.gpu_encoder().expect("GPU Encoder not active")
@@ -292,6 +358,7 @@ impl EncoderLanguageModel for BartModel {
             None
         }
     }
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     fn encoder_gpu_ops(&self) -> Option<&dyn GpuEncoderOps> {
         if self.pipeline.gpu_encoder().is_some() {
             Some(self)
@@ -368,6 +435,9 @@ impl LanguageModel for BartModel {
                     self.config.d_model,
                 )))
             }
+            #[cfg(all(target_arch = "wasm32", not(feature = "wasm-gpu")))]
+            Device::Wgpu => Err(anyhow!("BART and Marian on a GPU need the wasm-gpu build")),
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             Device::Wgpu => {
                 let context = self
                     .context()
@@ -419,6 +489,7 @@ impl CpuEncoderDecoderOps for BartModel {
     }
 }
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 impl GpuEncoderDecoderOps for BartModel {
     fn decoder(&self) -> &dyn GpuCrossDecoder {
         self.pipeline.gpu_decoder().expect("GPU Decoder not active")
@@ -493,11 +564,11 @@ impl EncoderDecoderLanguageModel for BartModel {
         &self.pipeline
     }
     fn encoder_decoder_gpu_ops(&self) -> Option<&dyn GpuEncoderDecoderOps> {
+        #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
         if self.pipeline.gpu_decoder().is_some() {
-            Some(self)
-        } else {
-            None
+            return Some(self);
         }
+        None
     }
 
     fn decoder_start_token_id(&self) -> u32 {

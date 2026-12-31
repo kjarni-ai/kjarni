@@ -16,6 +16,18 @@
 - **`kjarni speak --srt` writes the format `-o` names.** A caption track saved
   as `.mp3`, `.flac` or `.opus` was written as WAV under that name.
 
+- **Translation in the browser** (#355). `WasmTranslator` runs a Marian
+  (Opus-MT) or T5 model from the bytes of its files, and `WasmGpuTranslator`
+  runs one on WebGPU in a `wasm-gpu` build. Text is split into sentences as
+  the native translator splits it, now from `kjarni_models::text::sentences`.
+  Opus-MT en-de and flan-t5-base give transformers' translations, under the
+  model's own search and greedy, on the CPU and on WebGPU.
+  `marian_tokenizer_json` builds a Helsinki-NLP repo's tokenizer from
+  `source.spm` and `vocab.json`. BART and Marian build for wasm, and the GPU
+  seq2seq backend builds for `wasm-gpu`. `BartModel::from_bytes` and
+  `T5Model::from_bytes` load from memory, and
+  `tokenizer::from_dir::marian_tokenizer_from_bytes` builds the tokenizer.
+
 ## 0.9.7
 
 - **Q8_0 on the GPU from float weights** (#511). A model loaded on the GPU

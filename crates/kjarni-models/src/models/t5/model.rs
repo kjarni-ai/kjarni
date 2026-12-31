@@ -227,6 +227,41 @@ impl T5Model {
         Ok(model)
     }
 
+    /// A T5 model from the bytes of `model.safetensors` and `config.json`,
+    /// with its tokenizer and `generation_config.json` (an empty string for
+    /// none): how the browser, which has no files, loads one. With `context`
+    /// it runs on that GPU, otherwise on the CPU.
+    pub fn from_bytes(
+        safetensors: &[u8],
+        config_json: &str,
+        tokenizer: Tokenizer,
+        generation_config_json: &str,
+        context: Option<Arc<WgpuContext>>,
+    ) -> Result<Self> {
+        let weights = ModelWeights::from_safetensors_bytes(safetensors, config_json)?;
+        let weights = <Self as EncoderDecoderModelFactory>::complete_weights(weights)?;
+        let generation_config = if generation_config_json.trim().is_empty() {
+            HFGenerationConfig::default()
+        } else {
+            serde_json::from_str(generation_config_json)
+                .map_err(|e| anyhow!("parsing generation_config.json: {e}"))?
+        };
+        let device = if context.is_some() {
+            Device::Wgpu
+        } else {
+            Device::Cpu
+        };
+        kjarni_transformers::pipeline::Seq2SeqLoader::load_from_weights(
+            weights,
+            tokenizer,
+            device,
+            context,
+            None,
+            None,
+            generation_config,
+        )
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn from_registry(
         model_type: ModelType,

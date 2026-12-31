@@ -5,8 +5,8 @@ use std::time::{Duration, Instant};
 use crate::transcriber::LiveWord;
 
 use super::Translator;
-use super::segment::ends_with_sentence;
 use super::types::TranslatorResult;
+use kjarni_models::text::sentences::ends_with_sentence;
 
 /// The most words a caption takes before it is translated without a
 /// sentence end, so speech with no full stops is still translated: about 25

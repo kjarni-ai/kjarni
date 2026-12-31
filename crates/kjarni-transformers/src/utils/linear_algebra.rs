@@ -641,7 +641,7 @@ pub fn matmul_2d(a: &ArrayView2<f32>, b: &ArrayView2<f32>) -> Array2<f32> {
     let b_sl = b_s.as_slice().unwrap();
     let c_sl = c.as_slice_mut().unwrap();
 
-    faer::linalg::matmul::matmul(
+    crate::utils::faer_matmul(
         faer::MatMut::from_row_major_slice_mut(c_sl, m, n),
         faer::Accum::Replace,
         faer::MatRef::from_row_major_slice(a_sl, m, k),
@@ -665,7 +665,7 @@ pub fn matmul_2d_transposed(a: &ArrayView2<f32>, b_transposed: &ArrayView2<f32>)
     let b_sl = b_s.as_slice().unwrap();
     let c_sl = c.as_slice_mut().unwrap();
 
-    faer::linalg::matmul::matmul(
+    crate::utils::faer_matmul(
         faer::MatMut::from_row_major_slice_mut(c_sl, m, n),
         faer::Accum::Replace,
         faer::MatRef::from_row_major_slice(a_sl, m, k),
@@ -721,7 +721,7 @@ pub fn matmul_4d(a: &Array4<f32>, b: &Array4<f32>) -> Array4<f32> {
                         .as_slice_mut()
                         .expect("Output buffer must be contiguous");
 
-                    faer::linalg::matmul::matmul(
+                    crate::utils::faer_matmul(
                         faer::MatMut::from_row_major_slice_mut(o_s, seq1, seq2),
                         faer::Accum::Replace,
                         faer::MatRef::from_row_major_slice(a_s.as_slice().unwrap(), seq1, dim),
@@ -760,7 +760,7 @@ pub fn matmul_4d_noalloc(a: &Array4<f32>, b: &Array4<f32>, out: &mut Array4<f32>
                         .as_slice_mut()
                         .expect("Output buffer must be contiguous");
 
-                    faer::linalg::matmul::matmul(
+                    crate::utils::faer_matmul(
                         faer::MatMut::from_row_major_slice_mut(o_s, seq1, seq2),
                         faer::Accum::Replace,
                         faer::MatRef::from_row_major_slice(a_s.as_slice().unwrap(), seq1, dim),

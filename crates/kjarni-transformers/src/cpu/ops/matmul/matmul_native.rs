@@ -304,7 +304,7 @@ pub fn matmul_2d_cpu_f32_faer(a: &ArrayView2<f32>, b_weights: &ArrayView2<f32>) 
     let mat_b = faer::MatRef::from_row_major_slice(b_slice, n, k);
     let mat_c = faer::MatMut::from_row_major_slice_mut(c_slice, m, n);
 
-    faer::linalg::matmul::matmul(
+    crate::utils::faer_matmul(
         mat_c, // This results in Contiguous x Contiguous dot products
         faer::Accum::Replace,
         mat_a,
@@ -1077,7 +1077,7 @@ pub fn matmul_2d_f32_faer_noalloc(
         let a_f = faer::MatRef::from_row_major_slice(a_slice, m, k);
         let b_f = faer::MatRef::from_row_major_slice(w_slice, n, k);
         let c_f = faer::MatMut::from_row_major_slice_mut(out_slice, m, n);
-        faer::linalg::matmul::matmul(
+        crate::utils::faer_matmul(
             c_f,
             faer::Accum::Replace,
             a_f,
@@ -1286,6 +1286,42 @@ pub fn matmul_2d_f32_tile43_par_n(
 mod matmul_tests {
     use super::*;
     use ndarray::Array2;
+
+    #[cfg(target_arch = "x86_64")]
+    #[test]
+    fn faer_matmul_clears_upper_state() {
+        use std::arch::x86_64::{__cpuid, __cpuid_count, _mm256_zeroupper, _xgetbv};
+
+        // Keep the GEMM and the register check on the same worker.
+        rayon::ThreadPoolBuilder::new()
+            .num_threads(1)
+            .build()
+            .unwrap()
+            .install(|| {
+                let a = Array2::from_elem((64, 64), 0.5);
+                let w = Array2::from_elem((76, 64), 0.25);
+                let mut out = Array2::zeros((64, 76));
+                if !is_x86_feature_detected!("avx") || !is_x86_feature_detected!("xsave") {
+                    return;
+                }
+                // SAFETY: AVX is available. XGETBV(1) also needs CPUID.(0xD,1):EAX[2].
+                unsafe {
+                    if __cpuid(0).eax < 0xD || __cpuid_count(0xD, 1).eax & 4 == 0 {
+                        return;
+                    }
+                    _mm256_zeroupper();
+                    // Some hypervisors do not report a clean baseline.
+                    if _xgetbv(1) & 4 != 0 {
+                        return;
+                    }
+                }
+                matmul_2d_f32_faer_noalloc(&a.view(), &w.view(), None, &mut out);
+                // SAFETY: XGETBV(1) was checked on this worker above.
+                let in_use = unsafe { _xgetbv(1) };
+                assert_eq!(in_use & 4, 0, "YMM upper halves still in use after GEMM");
+                assert!(out.iter().all(|&x| x == 8.0));
+            });
+    }
 
     fn make_input(rows: usize, cols: usize, seed: usize) -> Array2<f32> {
         let data: Vec<f32> = (0..rows * cols)
@@ -2331,7 +2367,7 @@ where
         let c_slice = c.as_slice_mut().expect("standard layout");
         let dst =
             faer::MatMut::from_row_major_slice_mut(c_slice, m, n).submatrix_mut(0, start, m, rows);
-        faer::linalg::matmul::matmul(
+        crate::utils::faer_matmul(
             dst,
             faer::Accum::Replace,
             faer::MatRef::from_row_major_slice(a_slice, m, k),

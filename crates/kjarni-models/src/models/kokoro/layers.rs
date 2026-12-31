@@ -85,7 +85,7 @@ fn gemm_nt(c: &mut [f32], a: &[f32], b: &[f32], m: usize, k: usize, n: usize, ad
 /// `[m, k]`, `b` `[n, k]` and `c` `[m, n]`.
 #[cfg(not(target_arch = "wasm32"))]
 fn gemm_nt(c: &mut [f32], a: &[f32], b: &[f32], m: usize, k: usize, n: usize, add: bool) {
-    faer::linalg::matmul::matmul(
+    kjarni_transformers::utils::faer_matmul(
         faer::MatMut::from_row_major_slice_mut(c, m, n),
         if add {
             faer::Accum::Add

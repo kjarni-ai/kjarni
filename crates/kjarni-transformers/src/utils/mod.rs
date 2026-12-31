@@ -138,3 +138,26 @@ pub fn faer_par() -> faer::Par {
     #[cfg(target_arch = "wasm32")]
     return faer::Par::Seq;
 }
+
+/// Run a matrix product and return to scalar code with clean upper registers.
+/// This only affects the calling thread, including when called from a Rayon task.
+#[doc(hidden)]
+#[inline]
+pub fn faer_matmul(
+    dst: faer::MatMut<'_, f32>,
+    beta: faer::Accum,
+    lhs: faer::MatRef<'_, f32>,
+    rhs: faer::MatRef<'_, f32>,
+    alpha: f32,
+    par: faer::Par,
+) {
+    faer::linalg::matmul::matmul(dst, beta, lhs, rhs, alpha, par);
+
+    // The x86 GEMM backend can leave YMM upper halves in use. Mixing legacy
+    // SSE with AVX in the following scalar loop (e.g. expf) can then be costly.
+    #[cfg(target_arch = "x86_64")]
+    if is_x86_feature_detected!("avx") {
+        // SAFETY: the runtime check includes OS support for AVX.
+        unsafe { std::arch::x86_64::_mm256_zeroupper() };
+    }
+}

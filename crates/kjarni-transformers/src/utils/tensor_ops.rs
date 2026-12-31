@@ -14,7 +14,7 @@ pub fn matmul_2d_faer(a: &ArrayView2<f32>, b: &ArrayView2<f32>) -> Array2<f32> {
     let b_sl = b_s.as_slice().unwrap();
     let c_sl = c.as_slice_mut().unwrap();
 
-    faer::linalg::matmul::matmul(
+    crate::utils::faer_matmul(
         faer::MatMut::from_row_major_slice_mut(c_sl, m, n),
         faer::Accum::Replace,
         faer::MatRef::from_row_major_slice(a_sl, m, k),

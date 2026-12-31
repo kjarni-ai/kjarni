@@ -486,7 +486,7 @@ fn tiled_attention(
                                 let q0 = block_idx * QUERY_BLOCK;
                                 let rows = dst.len_of(Axis(0));
 
-                                faer::linalg::matmul::matmul(
+                                crate::utils::faer_matmul(
                                     faer::MatMut::from_row_major_slice_mut(
                                         &mut tile[..rows * seq_k],
                                         rows,
@@ -540,7 +540,7 @@ fn tiled_attention(
                                     }
                                 }
 
-                                faer::linalg::matmul::matmul(
+                                crate::utils::faer_matmul(
                                     faer::MatMut::from_row_major_slice_mut(
                                         &mut out_block[..rows * head_dim],
                                         rows,
@@ -621,7 +621,7 @@ pub fn matmul_4d_into(
                     // Check if output head is contiguous
                     if let Some(o_s) = out_h.as_slice_mut() {
                         // Fast path: write directly
-                        faer::linalg::matmul::matmul(
+                        crate::utils::faer_matmul(
                             faer::MatMut::from_row_major_slice_mut(o_s, m, n),
                             faer::Accum::Replace,
                             faer::MatRef::from_row_major_slice(a_s.as_slice().unwrap(), m, k),
@@ -631,7 +631,7 @@ pub fn matmul_4d_into(
                         );
                     } else {
                         // Strided output: use scratch and copy
-                        faer::linalg::matmul::matmul(
+                        crate::utils::faer_matmul(
                             faer::MatMut::from_row_major_slice_mut(
                                 scratch.as_slice_mut().unwrap(),
                                 m,

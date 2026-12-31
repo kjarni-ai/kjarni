@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798731758582,
+  "lastUpdate": 1798736988507,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13644,6 +13644,66 @@ window.BENCHMARK_DATA = {
             "value": 27.11,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "ab919be6d8b0b94d4148b5b8dfaae9e6ba766b9d",
+          "message": "Streamed Whisper transcripts keep every character whole (#551) (#556)\n\nA character whose bytes span several byte-level tokens came out of the\nstream as replacement characters, one token at a time. The streaming gate\nnow holds a token whose text ends partway through a character and passes\nit on with the token that completes it, so each streamed piece is valid\ntext and the pieces join to what --no-stream writes.",
+          "timestamp": "2026-12-31T16:42:28Z",
+          "tree_id": "b4380d6c24142f5af1e913e2df85b4c28568891b",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/ab919be6d8b0b94d4148b5b8dfaae9e6ba766b9d"
+        },
+        "date": 1798736987448,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 407.32,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.51,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 1.002"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 607.51,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.077"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 46.87,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.269"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 467.55,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.93,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.990"
           }
         ]
       }

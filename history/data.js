@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798729864492,
+  "lastUpdate": 1798731758582,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13596,6 +13596,54 @@ window.BENCHMARK_DATA = {
             "value": 33.22,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.992"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "37eb2dca9cb6d839a90bbf97fa78b510d37d782a",
+          "message": "Clustering in Rust, the bindings and the browser (#355) (#537)",
+          "timestamp": "2026-12-31T14:49:54Z",
+          "tree_id": "1c3e93ca2112745bedca337f6da832111eb7f0b5",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/37eb2dca9cb6d839a90bbf97fa78b510d37d782a"
+        },
+        "date": 1798731758011,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 502.47,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 35.96,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 7763 64-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 472.44,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.11,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.005"
           }
         ]
       }

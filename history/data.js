@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798712487412,
+  "lastUpdate": 1798724950576,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13488,6 +13488,66 @@ window.BENCHMARK_DATA = {
             "value": 37.76,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.971"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0f845b7b5b3632da6d1a59e4d7863f382a01f8b5",
+          "message": "Speaker docs: text is read in the voice's language (#555)\n\nThe Python, C#, Go, C and C++ docs said only English text could be spoken\nand that a voice in another language fails. Spanish, French, Italian,\nBrazilian Portuguese and Hindi voices read text; Japanese and Mandarin\nvoices take phonemes.",
+          "timestamp": "2026-12-31T11:35:18Z",
+          "tree_id": "b2fea562aa8983c38a6dd8399c310eb59582961e",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/0f845b7b5b3632da6d1a59e4d7863f382a01f8b5"
+        },
+        "date": 1798724950216,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 444.64,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.002"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 45.21,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.004"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 396.51,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.979"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 21.4,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.951"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 473.12,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 26.95,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
           }
         ]
       }

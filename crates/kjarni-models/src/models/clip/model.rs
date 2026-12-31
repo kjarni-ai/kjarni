@@ -6,6 +6,7 @@
 //! After that first step the two are the same computation, which is why almost
 //! nothing below is new code.
 
+#[cfg(any(not(target_arch = "wasm32"), feature = "image-io"))]
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -16,12 +17,12 @@ use kjarni_transformers::models::base::ModelLoadConfig;
 use kjarni_transformers::traits::{CpuTransformerCore, ModelConfig};
 use kjarni_transformers::weights::ModelWeights;
 use ndarray::{Array1, Array2, Array3, s};
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use std::sync::Arc;
 
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::WgpuContext;
-#[cfg(not(target_arch = "wasm32"))]
+#[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
 use kjarni_transformers::gpu::encoder::GpuTransformerEncoder;
 
 use super::config::ClipConfig;
@@ -31,7 +32,7 @@ use super::preprocess::PreprocessorConfig;
 /// pooling and projection after them are small and stay on the CPU.
 enum Blocks {
     Cpu(CpuTransformerEncoder),
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     Gpu {
         encoder: GpuTransformerEncoder,
         context: Arc<WgpuContext>,
@@ -67,6 +68,7 @@ pub struct ClipVisionModel {
 impl ClipVisionModel {
     /// Loads from a directory holding `config.json`, `preprocessor_config.json`
     /// and `model.safetensors`, as `kjarni model download` leaves it.
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn from_dir(dir: &Path) -> Result<Self> {
         Self::load(dir, |config, preprocessor, weights| {
             Self::from_weights(config, preprocessor, weights)
@@ -81,6 +83,7 @@ impl ClipVisionModel {
         })
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     fn load(
         dir: &Path,
         build: impl FnOnce(ClipConfig, PreprocessorConfig, &ModelWeights) -> Result<Self>,
@@ -114,7 +117,7 @@ impl ClipVisionModel {
 
     /// [`Self::from_weights`], with the transformer blocks on the GPU of
     /// `context`.
-    #[cfg(not(target_arch = "wasm32"))]
+    #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
     pub fn from_weights_on_gpu(
         config: ClipConfig,
         preprocessor: PreprocessorConfig,
@@ -272,7 +275,15 @@ impl ClipVisionModel {
     /// similarity against text vectors, and doing it here means the index never
     /// has to remember to.
     pub fn embed_image_tensor(&self, pixels: &Array3<f32>) -> Result<Array1<f32>> {
-        let batch = self.embed_image_tensors(std::slice::from_ref(pixels))?;
+        finish(self.embed_image_tensor_async(pixels))
+    }
+
+    /// [`Self::embed_image_tensor`], awaiting the GPU's readback, as the
+    /// browser has to.
+    pub async fn embed_image_tensor_async(&self, pixels: &Array3<f32>) -> Result<Array1<f32>> {
+        let batch = self
+            .embed_image_tensors_async(std::slice::from_ref(pixels))
+            .await?;
         Ok(batch.row(0).to_owned())
     }
 
@@ -285,6 +296,12 @@ impl ClipVisionModel {
     /// thread streams the same weights at once. A batch reads the weights once
     /// for all of its images and gives the matmuls rows enough to use every core.
     pub fn embed_image_tensors(&self, pixels: &[Array3<f32>]) -> Result<Array2<f32>> {
+        finish(self.embed_image_tensors_async(pixels))
+    }
+
+    /// [`Self::embed_image_tensors`], awaiting the GPU's readback, as the
+    /// browser has to.
+    pub async fn embed_image_tensors_async(&self, pixels: &[Array3<f32>]) -> Result<Array2<f32>> {
         let n = pixels.len();
         let positions = self.config.num_positions();
         let hidden = self.config.vision_config.hidden_size;
@@ -297,7 +314,7 @@ impl ClipVisionModel {
 
         // Every image has the same number of patches, so nothing is padded.
         let mask = Array2::<f32>::ones((n, positions));
-        let states = self.blocks(&embedded, &mask)?;
+        let states = self.blocks(&embedded, &mask).await?;
 
         // Pool the class token, then norm it. CLIP norms after pooling, not
         // before: doing it the other way round changes the result.
@@ -317,17 +334,17 @@ impl ClipVisionModel {
     }
 
     /// `pre_layrnorm`, then every transformer block, on wherever they run.
-    fn blocks(&self, embedded: &Array3<f32>, mask: &Array2<f32>) -> Result<Array3<f32>> {
+    async fn blocks(&self, embedded: &Array3<f32>, mask: &Array2<f32>) -> Result<Array3<f32>> {
         match &self.blocks {
             Blocks::Cpu(encoder) => {
                 let normalized = encoder.embed_norm(embedded)?;
                 encoder.forward_layers(&normalized, mask, 0, encoder.num_layers())
             }
-            #[cfg(not(target_arch = "wasm32"))]
+            #[cfg(any(not(target_arch = "wasm32"), feature = "wasm-gpu"))]
             Blocks::Gpu { encoder, context } => {
                 use kjarni_transformers::cpu::encoder::traits::GpuEncoder;
                 use kjarni_transformers::gpu::{GpuFrameContext, GpuTensor};
-                pollster::block_on(tokio::task::unconstrained(async {
+                let states = {
                     let pool = context.get_inference_pool();
                     let guard = pool.lock().await;
                     let mut frame = GpuFrameContext::new(context, guard);
@@ -344,16 +361,27 @@ impl ClipVisionModel {
                         encoder.num_layers(),
                     )?;
                     frame.finish();
-                    states.to_ndarray_3d::<f32>().await
-                }))
+                    states
+                };
+                states.to_ndarray_3d::<f32>().await
             }
         }
     }
 
     /// Raw RGB bytes to an image vector, preprocessing included.
     pub fn embed_rgb8(&self, pixels: &[u8], width: usize, height: usize) -> Result<Array1<f32>> {
+        finish(self.embed_rgb8_async(pixels, width, height))
+    }
+
+    /// [`Self::embed_rgb8`], awaiting the GPU's readback, as the browser has to.
+    pub async fn embed_rgb8_async(
+        &self,
+        pixels: &[u8],
+        width: usize,
+        height: usize,
+    ) -> Result<Array1<f32>> {
         let tensor = self.preprocessor.preprocess_rgb8(pixels, width, height)?;
-        self.embed_image_tensor(&tensor)
+        self.embed_image_tensor_async(&tensor).await
     }
 
     /// Encoded JPEG or PNG bytes to an image vector.
@@ -383,4 +411,21 @@ impl ClipVisionModel {
     pub fn is_on_gpu(&self) -> bool {
         !matches!(self.blocks, Blocks::Cpu(_))
     }
+}
+
+/// Runs the vision tower's async work to the end from synchronous code.
+///
+/// Natively this blocks, unconstrained so the GPU's readback is not held up by
+/// the calling task's cooperative budget, which `block_on` never gives back.
+/// The browser cannot block. There, work on the CPU finishes without waiting and
+/// work on WebGPU has to be awaited through the `_async` methods.
+fn finish<T>(work: impl std::future::Future<Output = Result<T>>) -> Result<T> {
+    #[cfg(not(target_arch = "wasm32"))]
+    return pollster::block_on(tokio::task::unconstrained(work));
+    #[cfg(target_arch = "wasm32")]
+    futures::FutureExt::now_or_never(Box::pin(work)).unwrap_or_else(|| {
+        Err(anyhow::anyhow!(
+            "the CLIP vision tower on WebGPU has to be awaited: call the `_async` methods"
+        ))
+    })
 }

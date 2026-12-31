@@ -122,6 +122,25 @@ A Helsinki-NLP repo has neither. Its `pytorch_model.bin` needs converting, and
 build, `await WasmGpuTranslator.load(...)` takes the same files and its `translate`
 returns a promise.
 
+## Photos and descriptions
+
+`WasmClip` puts images and text in one space, for searching photos by what is
+in them. Both vectors come L2-normalized, so their dot product is the cosine:
+
+```js
+const clip = WasmClip.load(configJson, preprocessorConfigJson, safetensors, tokenizerJson);
+const ctx = canvas.getContext("2d");
+const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+const image = clip.embedImage(data, canvas.width, canvas.height); // RGBA or RGB
+const query = clip.embedText("a red car");
+const score = image.reduce((s, x, i) => s + x * query[i], 0);
+```
+
+`kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K` has the four files (605 MB). Alpha is
+dropped, as PIL's `convert("RGB")` drops it. In a `wasm-gpu` build,
+`await WasmGpuClip.load(...)` runs the image tower on WebGPU, and its
+`embedImage` returns a promise. Descriptions are short and stay on the CPU.
+
 ## Speech to text
 
 `transcribe.html` transcribes a dropped audio file with Whisper, in a Web Worker

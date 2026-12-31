@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798754593703,
+  "lastUpdate": 1798757545037,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14004,6 +14004,66 @@ window.BENCHMARK_DATA = {
             "value": 23.12,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 1.005"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e1186154874b1a820a249d358c40650059ebb69c",
+          "message": "GPT-2 attention on the CPU uses every core (#560)\n\nmatmul_4d ran a batch's heads one after another on one thread, and the\nsoftmax and causal mask ran on one thread too, so a single long sequence\nused one core. The heads, softmax rows and mask rows now run in parallel\nwhen the work is big enough (16k multiply-adds per head, 8k scores); small\ninputs keep the sequential path, where the hand-off cost more than it saved.\nEach element is computed as before, so outputs are unchanged.\n\nThe music transformer's CPU tests (1018-token windows, greedy fills that\nmatch the reference token for token) went from 19.1 s to 12.0 s. The\nencoder benchmark (MiniLM, DistilBERT, MPNet, Nomic) is within noise of\nmain: geomean 1.02x over 48 rows, none below 0.95x.",
+          "timestamp": "2026-12-31T22:30:41Z",
+          "tree_id": "062936c270a2645d141f33a3646d040916053201",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/e1186154874b1a820a249d358c40650059ebb69c"
+        },
+        "date": 1798757544296,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 445.38,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.82,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.995"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 430.04,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.921"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 29.34,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.738"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 557.3,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 37.64,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.961"
           }
         ]
       }

@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798757545037,
+  "lastUpdate": 1798760999315,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14064,6 +14064,66 @@ window.BENCHMARK_DATA = {
             "value": 37.64,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.961"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "e653143e416a1cb444d52161a3cd6912bf63c1c9",
+          "message": "kjarni embed pools each model its own way (#561)\n\n--pooling defaulted to mean and was always passed to the builder, which\noverrides the model's own pooling. bge-m3 pools its CLS token, so the CLI\ngave different vectors from the library, the bindings and kjarni serve for\nthe same text. --pooling is now optional: left out, the model's own pooling\nis used.\n\nembed_pools_bge_m3_its_own_way checks that the CLI's default vector for\nbge-m3 is the library's and the CLS one, and not the mean one; with mean\nas the default again it fails.",
+          "timestamp": "2026-12-31T23:23:46Z",
+          "tree_id": "46cc73c16e755404d6abe3bafcbd8371829b2c37",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/e653143e416a1cb444d52161a3cd6912bf63c1c9"
+        },
+        "date": 1798760998597,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 449.18,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.99,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 415.09,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.084"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 24.03,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.128"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 474.43,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.007"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.47,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.998"
           }
         ]
       }

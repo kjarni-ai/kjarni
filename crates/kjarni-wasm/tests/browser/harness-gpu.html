@@ -4,8 +4,8 @@
 <script type="module">
 import init, {
   WasmModel, WasmGpuEncoder, WasmGpuReranker, WasmGpuClassifier, WasmSpeaker,
-  WasmTranscriber, WasmGpuTranscriber, WasmDiarizer, WasmGpuDiarizer, decode_audio_file,
-  label_speakers, WasmTranslator, WasmGpuTranslator,
+  WasmClassifier, WasmTranscriber, WasmGpuTranscriber, WasmDiarizer, WasmGpuDiarizer,
+  decode_audio_file, label_speakers, WasmTranslator, WasmGpuTranslator,
 } from "/pkg/kjarni_wasm.js";
 
 const cosine = (a, b) => {
@@ -175,6 +175,31 @@ const translator = async (route = "translator", cases = [
   return { cpu, gpu: await run(gpuT) };
 };
 
+// Zero-shot classification with an NLI model, on the CPU and on WebGPU.
+const zeroShot = async () => {
+  const model = new Uint8Array(await (await fetch("/zero-shot/nli-f32.kjq")).arrayBuffer());
+  const reviews = ["sizing", "shipping", "price", "quality", "customer service"];
+  const support = "I emailed support three times and nobody answered.";
+  const cases = [
+    ["Arrived two weeks late and the box was crushed.", reviews.slice(0, 4), undefined, false],
+    [support, reviews, undefined, true],
+    [support, reviews, "This review is about {}.", true],
+  ];
+  const ranked = (v) => v.map(plain);
+  const cpu = WasmClassifier.load(model);
+  const onCpu = cases.map(([t, l, tpl, multi]) => ranked(cpu.zero_shot(t, l, tpl, multi)));
+  cpu.free();
+  let gpu;
+  try {
+    gpu = await WasmGpuClassifier.fromQuantized(model);
+  } catch (e) {
+    return { cpu: onCpu, gpuLoadError: String(e) };
+  }
+  const onGpu = [];
+  for (const [t, l, tpl, multi] of cases) onGpu.push(ranked(await gpu.zero_shot(t, l, tpl, multi)));
+  return { cpu: onCpu, gpu: onGpu };
+};
+
 window.__run = async () => {
   await init();
 
@@ -199,6 +224,7 @@ window.__run = async () => {
     ["translate English to German: ", "How old are you?"],
     ["translate English to French: ", "The house is wonderful."],
   ]);
+  const zeroShotResult = await zeroShot();
 
   const encoderBytes = await bytes("all-MiniLM-L6-v2-q8.kjq");
 
@@ -217,6 +243,7 @@ window.__run = async () => {
       diarizer: diarizerResult,
       translator: translatorResult,
       t5: t5Result,
+      zeroShot: zeroShotResult,
       gpuLoadError: String(e),
       limits: {
         maxComputeInvocationsPerWorkgroup: lim.maxComputeInvocationsPerWorkgroup,
@@ -263,6 +290,7 @@ window.__run = async () => {
     diarizer: diarizerResult,
     translator: translatorResult,
     t5: t5Result,
+    zeroShot: zeroShotResult,
     limits,
     dim,
     parity,

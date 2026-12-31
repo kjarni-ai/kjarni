@@ -38,7 +38,7 @@ pub use kjarni_transformers::audio::AUDIO_EXTENSIONS;
 pub(crate) use live::StreamResampler;
 pub use live::{LiveTranscription, LiveWord};
 pub use model::Transcriber;
-pub(crate) use model::{DIARIZER_SAMPLE_RATE, failed_or_cancelled, resample_linear};
+pub(crate) use model::{DIARIZER_SAMPLE_RATE, failed_or_cancelled, resample};
 pub use presets::TranscriberPreset;
 pub use speakers::Diarizer;
 pub use subtitle::{DEFAULT_MAX_LINE_CHARS, DEFAULT_MAX_LINES, segments_to_srt, segments_to_vtt};

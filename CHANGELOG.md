@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Audio at other rates is resampled without aliasing** (#554). Audio not
+  at a model's rate went through linear interpolation, which folds everything
+  above the new Nyquist frequency back into the band. Speaker diarization
+  showed it most: a two-voice dialogue at 24 kHz came out as one speaker,
+  and the same file converted to 16 kHz by ffmpeg first gave two. The
+  transcriber, live transcription, the diarizer, voice detection, capture,
+  notes, beats and the audio loader now use a Kaiser-windowed sinc that
+  matches torchaudio's `resample` (resampy's `kaiser_best`), also for a
+  stream that arrives in pieces. The dialogue gives two speakers at any rate,
+  and Beat This! on 44.1 kHz audio now gives beat_this's own beats for it.
 - **Faster clustering on large vector sets** (#569). `kjarni::cluster` and
   `cluster_flat` now build the pairwise cosine distance table via blocked `f64`
   matrix multiplication (`faer`) and maintain a compact sorted active-cluster

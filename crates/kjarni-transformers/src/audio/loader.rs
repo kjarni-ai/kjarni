@@ -423,34 +423,10 @@ fn convert_to_mono(samples: &[f32], channels: usize) -> Vec<f32> {
         .collect()
 }
 
-/// Resample audio to target sample rate using linear interpolation
+/// `samples` at `from_rate` resampled to `to_rate`, band-limited: see
+/// [`super::resample`].
 pub(super) fn resample(samples: &[f32], from_rate: u32, to_rate: u32) -> Result<Vec<f32>> {
-    if from_rate == to_rate {
-        return Ok(samples.to_vec());
-    }
-
-    let ratio = to_rate as f64 / from_rate as f64;
-    let output_len = (samples.len() as f64 * ratio).ceil() as usize;
-    let mut output = Vec::with_capacity(output_len);
-
-    for i in 0..output_len {
-        let src_idx = i as f64 / ratio;
-        let src_idx_floor = src_idx.floor() as usize;
-        let src_idx_ceil = (src_idx_floor + 1).min(samples.len() - 1);
-        let frac = src_idx - src_idx_floor as f64;
-
-        let sample = if src_idx_floor < samples.len() {
-            let a = samples[src_idx_floor];
-            let b = samples[src_idx_ceil];
-            a + (b - a) * frac as f32
-        } else {
-            0.0
-        };
-
-        output.push(sample);
-    }
-
-    Ok(output)
+    Ok(super::resample::resample(samples, from_rate, to_rate))
 }
 
 /// High-quality resampling using rubato (sinc interpolation)
@@ -629,7 +605,8 @@ mod tests {
     fn compressed_formats_decode_to_the_same_tone_as_wav() {
         let wav = load_audio(testdata("tone.wav"), &whisper_input()).unwrap();
         assert_eq!(wav.samples.len(), 8000);
-        assert!((rms(&wav.samples) - 0.03123).abs() < 1e-5);
+        // torchaudio's `resample` of the WAV's mono mix gives 0.0312503.
+        assert!((rms(&wav.samples) - 0.03125).abs() < 1e-5);
 
         // FLAC is lossless: the same samples as the WAV.
         let flac = load_audio(testdata("tone.flac"), &whisper_input()).unwrap();
@@ -727,11 +704,16 @@ mod tests {
         }
         let ogg = load_audio(testdata("tone.opus"), &whisper_input()).unwrap();
         let webm = load_audio(testdata("tone.webm"), &whisper_input()).unwrap();
+        // The same Opus stream, but for the last few samples: resampling them
+        // reads past the end, which is nothing in Ogg and WebM's padding.
         assert_eq!(
-            webm.samples[..8000],
-            ogg.samples[..],
+            webm.samples[..7930],
+            ogg.samples[..7930],
             "the same Opus stream"
         );
+        for (w, o) in webm.samples[7930..8000].iter().zip(&ogg.samples[7930..]) {
+            assert!((w - o).abs() < 1e-4, "{w} vs {o}");
+        }
     }
 
     #[test]

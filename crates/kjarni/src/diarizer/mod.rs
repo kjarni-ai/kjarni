@@ -24,8 +24,8 @@ use ndarray::Array2;
 pub use crate::transcriber::Diarizer;
 use crate::transcriber::speakers::{ACTIVE, keep_speakers};
 use crate::transcriber::{
-    DIARIZER_SAMPLE_RATE, TranscriberError, TranscriberResult, failed_or_cancelled,
-    resample_linear, validate_audio_path,
+    DIARIZER_SAMPLE_RATE, TranscriberError, TranscriberResult, failed_or_cancelled, resample,
+    validate_audio_path,
 };
 use crate::transcriber::{KnownVoice, SpeakerVoice};
 
@@ -263,7 +263,7 @@ impl Diarizer {
         let audio = if sample_rate == DIARIZER_SAMPLE_RATE {
             std::borrow::Cow::Borrowed(samples)
         } else {
-            std::borrow::Cow::Owned(resample_linear(samples, sample_rate, DIARIZER_SAMPLE_RATE))
+            std::borrow::Cow::Owned(resample(samples, sample_rate, DIARIZER_SAMPLE_RATE))
         };
         let probs = self
             .model

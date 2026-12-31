@@ -61,6 +61,16 @@
   after faer matrix products to avoid AVX/SSE transition penalties in scalar
   operations such as attention softmax.
 
+- **Kokoro takes a third less memory in the browser** (#474). A page that
+  loads Kokoro and speaks holds 684 MB of WebAssembly memory instead of 996
+  MB from `model.safetensors`, and 685 MB instead of 804 MB from
+  `kokoro-82m.kjq`. `WasmSpeaker.load` keeps the bytes it is given instead
+  of copying them, and a `.kjq` file of any model unpacks into one buffer of
+  its exact size instead of a growing one copied again to serialize it.
+  WebAssembly memory once grown is never given back, so each copy stayed
+  part of the page. New: `ModelWeights::from_safetensors_vec`,
+  `SafeTensorsLoader::from_vec` and `KokoroModel::from_vec`.
+
 ## 0.9.7
 
 - **Q8_0 on the GPU from float weights** (#511). A model loaded on the GPU

@@ -109,6 +109,18 @@ fn read_str(data: &[u8], cursor: &mut usize, what: &str) -> Result<String> {
     Ok(s)
 }
 
+/// Where a tensor's values are in a `.kjq` file, and how they are stored.
+enum Payload<'a> {
+    /// Little-endian f32, as they will be in the safetensors file.
+    F32(&'a [u8]),
+    /// One int8 per value, times `scale`.
+    Int8 { scale: f32, q: &'a [u8] },
+    /// Little-endian f16.
+    F16(&'a [u8]),
+    /// BlockQ8_0 blocks, widened to f32 on load.
+    Blocks(&'a [u8]),
+}
+
 /// Unpack a `.kjq` file.
 ///
 /// Tensors are dequantized to f32 and re-encoded as safetensors so the result can
@@ -116,9 +128,6 @@ fn read_str(data: &[u8], cursor: &mut usize, what: &str) -> Result<String> {
 /// of the weights in memory; a zero-copy `WeightLoader` reading `.kjq` directly
 /// would avoid it, and can replace this without changing callers.
 pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
-    use safetensors::Dtype;
-    use safetensors::tensor::TensorView;
-
     let mut cursor = 0usize;
 
     let encoding = match data.get(0..4) {
@@ -138,11 +147,29 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
 
     let num_tensors = read_u32(data, &mut cursor)? as usize;
 
-    // Names and shapes are kept alongside a flat byte buffer so the safetensors
-    // views can borrow from one allocation rather than one per tensor.
-    let mut meta: Vec<(String, Vec<usize>, usize, usize)> = Vec::with_capacity(num_tensors);
-    let mut bytes: Vec<u8> = Vec::new();
+    // First the table: each tensor's name, shape and where its payload is.
+    // Nothing is decoded until every f32 size is known, so the safetensors
+    // file can be allocated once at its exact size and each tensor decoded
+    // straight into its place. In the browser, memory once grown is never
+    // given back, so a buffer grown by doubling, or a second copy made to
+    // serialize it, would stay part of the page.
+    let mut table: Vec<(String, Vec<usize>, Payload<'_>)> = Vec::with_capacity(num_tensors);
     let mut blocks: Vec<KjqBlockTensor> = Vec::new();
+    let take = |cursor: &mut usize,
+                len: usize,
+                name: &str,
+                what: &str|
+     -> Result<std::ops::Range<usize>> {
+        if *cursor + len > data.len() {
+            return Err(anyhow!(
+                "truncated .kjq: tensor '{name}' needs {len} bytes of {what}, {} remain",
+                data.len() - *cursor
+            ));
+        }
+        let range = *cursor..*cursor + len;
+        *cursor += len;
+        Ok(range)
+    };
 
     for i in 0..num_tensors {
         let name = read_str(data, &mut cursor, &format!("tensor {i} name"))?;
@@ -167,25 +194,9 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
         cursor += 1;
         let quantized = storage != 0;
 
-        let start = bytes.len();
-
-        if encoding == KjqEncoding::Kjq8 && storage >= 2 {
+        let payload = if encoding == KjqEncoding::Kjq8 && storage >= 2 {
             match storage {
-                2 => {
-                    let len = numel * 2;
-                    if cursor + len > data.len() {
-                        return Err(anyhow!(
-                            "truncated .kjq: tensor '{name}' needs {len} bytes of f16, {} remain",
-                            data.len() - cursor
-                        ));
-                    }
-                    bytes.reserve(numel * 4);
-                    for c in data[cursor..cursor + len].as_chunks::<2>().0 {
-                        let v = half::f16::from_le_bytes(*c).to_f32();
-                        bytes.extend_from_slice(&v.to_le_bytes());
-                    }
-                    cursor += len;
-                }
+                2 => Payload::F16(&data[take(&mut cursor, numel * 2, &name, "f16")?]),
                 3 => {
                     if !numel.is_multiple_of(32) {
                         return Err(anyhow!(
@@ -193,21 +204,7 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
                              not a multiple of 32"
                         ));
                     }
-                    let len = numel / 32 * 34;
-                    if cursor + len > data.len() {
-                        return Err(anyhow!(
-                            "truncated .kjq: tensor '{name}' needs {len} bytes of blocks, {} remain",
-                            data.len() - cursor
-                        ));
-                    }
-                    bytes.reserve(numel * 4);
-                    for block in data[cursor..cursor + len].chunks_exact(34) {
-                        let scale = half::f16::from_le_bytes([block[0], block[1]]).to_f32();
-                        for &q in &block[2..] {
-                            bytes.extend_from_slice(&((q as i8) as f32 * scale).to_le_bytes());
-                        }
-                    }
-                    cursor += len;
+                    Payload::Blocks(&data[take(&mut cursor, numel / 32 * 34, &name, "blocks")?])
                 }
                 other => {
                     return Err(anyhow!(
@@ -216,11 +213,7 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
                     ));
                 }
             }
-            meta.push((name, shape, start, bytes.len()));
-            continue;
-        }
-
-        if quantized && encoding == KjqEncoding::Kjq8 {
+        } else if quantized && encoding == KjqEncoding::Kjq8 {
             // BlockQ8_0: one f16 scale plus 32 int8 values per block, copied out
             // verbatim. Dequantising here would defeat the entire point of the
             // encoding, so the bytes travel to the loader as they are.
@@ -231,8 +224,7 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
                      ({cols}) is not a multiple of 32"
                 ));
             }
-            let block_count = numel / 32;
-            let len = block_count * 34;
+            let len = numel / 32 * 34;
             if cursor + len > data.len() {
                 return Err(anyhow!(
                     "truncated .kjq: tensor '{name}' needs {len} bytes of blocks, {} remain",
@@ -245,11 +237,8 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
                 bytes: data[cursor..cursor + len].to_vec(),
             });
             cursor += len;
-            let _ = start;
             continue;
-        }
-
-        if quantized {
+        } else if quantized {
             if cursor + 4 > data.len() {
                 return Err(anyhow!("truncated .kjq: tensor '{name}' has no scale"));
             }
@@ -260,19 +249,15 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
                 data[cursor + 3],
             ]);
             cursor += 4;
-
             if cursor + numel > data.len() {
                 return Err(anyhow!(
                     "truncated .kjq: tensor '{name}' needs {numel} bytes, {} remain",
                     data.len() - cursor
                 ));
             }
-            bytes.reserve(numel * 4);
-            for k in 0..numel {
-                let q = data[cursor + k] as i8;
-                bytes.extend_from_slice(&(q as f32 * scale).to_le_bytes());
-            }
+            let q = &data[cursor..cursor + numel];
             cursor += numel;
+            Payload::Int8 { scale, q }
         } else {
             let byte_len = numel * 4;
             if cursor + byte_len > data.len() {
@@ -281,24 +266,58 @@ pub fn unpack(data: &[u8]) -> Result<KjqUnpacked> {
                     data.len() - cursor
                 ));
             }
-            bytes.extend_from_slice(&data[cursor..cursor + byte_len]);
+            let raw = &data[cursor..cursor + byte_len];
             cursor += byte_len;
-        }
-
-        meta.push((name, shape, start, bytes.len()));
+            Payload::F32(raw)
+        };
+        table.push((name, shape, payload));
     }
 
-    let views: Vec<(&str, TensorView<'_>)> = meta
-        .iter()
-        .map(|(name, shape, start, end)| {
-            TensorView::new(Dtype::F32, shape.clone(), &bytes[*start..*end])
-                .map(|v| (name.as_str(), v))
-                .map_err(|e| anyhow!("tensor '{name}' rejected by safetensors: {e}"))
-        })
-        .collect::<Result<_>>()?;
+    // The safetensors header: every tensor as F32, in file order, back to back.
+    let mut header = serde_json::Map::new();
+    let mut offset = 0usize;
+    for (name, shape, _) in &table {
+        let len = shape.iter().product::<usize>() * 4;
+        header.insert(
+            name.clone(),
+            serde_json::json!({ "dtype": "F32", "shape": shape, "data_offsets": [offset, offset + len] }),
+        );
+        offset += len;
+    }
+    let mut header = serde_json::to_vec(&serde_json::Value::Object(header))?;
+    // Padded with spaces to a multiple of 8, as safetensors pads it, so the
+    // tensors start aligned.
+    header.resize(header.len().next_multiple_of(8), b' ');
 
-    let safetensors = safetensors::serialize(views, &None)
-        .map_err(|e| anyhow!("failed to encode tensors as safetensors: {e}"))?;
+    let mut safetensors = Vec::with_capacity(8 + header.len() + offset);
+    safetensors.extend_from_slice(&(header.len() as u64).to_le_bytes());
+    safetensors.extend_from_slice(&header);
+    drop(header);
+    for (_, _, payload) in &table {
+        match *payload {
+            Payload::F32(raw) => safetensors.extend_from_slice(raw),
+            Payload::Int8 { scale, q } => {
+                for &q in q {
+                    safetensors.extend_from_slice(&((q as i8) as f32 * scale).to_le_bytes());
+                }
+            }
+            Payload::F16(raw) => {
+                for c in raw.as_chunks::<2>().0 {
+                    let v = half::f16::from_le_bytes(*c).to_f32();
+                    safetensors.extend_from_slice(&v.to_le_bytes());
+                }
+            }
+            Payload::Blocks(raw) => {
+                for block in raw.chunks_exact(34) {
+                    let scale = half::f16::from_le_bytes([block[0], block[1]]).to_f32();
+                    for &q in &block[2..] {
+                        safetensors.extend_from_slice(&((q as i8) as f32 * scale).to_le_bytes());
+                    }
+                }
+            }
+        }
+    }
+    debug_assert_eq!(safetensors.len(), safetensors.capacity());
 
     Ok(KjqUnpacked {
         encoding,
@@ -434,6 +453,61 @@ mod tests {
         assert_eq!(got[32], -16.0);
         assert_eq!(got[63], 15.0);
         assert!(out.blocks.is_empty());
+    }
+
+    /// Every storage in one file widens into one safetensors buffer of exactly
+    /// its size, with each tensor where its header says. In the browser a
+    /// buffer grown by doubling keeps its slack for good.
+    #[test]
+    fn unpacks_every_storage_into_one_buffer_of_its_exact_size() {
+        let exact = |out: &KjqUnpacked, values: usize| {
+            assert_eq!(out.safetensors.capacity(), out.safetensors.len());
+            let header = u64::from_le_bytes(out.safetensors[..8].try_into().unwrap()) as usize;
+            assert_eq!(header % 8, 0, "the tensors start 8-byte aligned");
+            assert_eq!(out.safetensors.len(), 8 + header + values * 4);
+        };
+
+        let kjq1 = build(
+            "{}",
+            "{}",
+            &[
+                ("f32", vec![3], TensorPayload::F32(vec![1.5, -2.0, 3.25])),
+                (
+                    "int8",
+                    vec![2],
+                    TensorPayload::Q8 {
+                        scale: 0.5,
+                        values: vec![-4, 6],
+                    },
+                ),
+            ],
+        );
+        let out = unpack(&kjq1).unwrap();
+        exact(&out, 3 + 2);
+        assert_eq!(tensor_f32(&out, "f32"), vec![1.5, -2.0, 3.25]);
+        assert_eq!(tensor_f32(&out, "int8"), vec![-2.0, 3.0]);
+
+        let blocks: Vec<i8> = (0..32).map(|i| i as i8 - 16).collect();
+        let kjq8 = build_as(
+            b"KJQ8",
+            "{}",
+            "{}",
+            &[
+                ("f32", vec![3], TensorPayload::F32(vec![1.5, -2.0, 3.25])),
+                ("f16", vec![2], TensorPayload::F16(vec![0.5, -1.0])),
+                (
+                    "blocks",
+                    vec![32],
+                    TensorPayload::Blocks(vec![(0.25, blocks)]),
+                ),
+            ],
+        );
+        let out = unpack(&kjq8).unwrap();
+        exact(&out, 3 + 2 + 32);
+        assert_eq!(tensor_f32(&out, "f32"), vec![1.5, -2.0, 3.25]);
+        assert_eq!(tensor_f32(&out, "f16"), vec![0.5, -1.0]);
+        let widened = tensor_f32(&out, "blocks");
+        assert_eq!((widened[0], widened[31]), (-4.0, 3.75));
     }
 
     #[test]

@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798639476889,
+  "lastUpdate": 1798712487412,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13428,6 +13428,66 @@ window.BENCHMARK_DATA = {
             "value": 50.38,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.975"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "83facb352802eb11f6443929905eb23a3864f92c",
+          "message": "kjarni speak --srt: write the format the output's extension names (#552)\n\nA caption track saved with -o track.mp3, .flac or .opus was written as\nWAV under that name, which other programs, and kjarni dub, then failed\nto read. The track now goes through the same encoder as plain speak.",
+          "timestamp": "2026-12-31T09:45:38Z",
+          "tree_id": "2921b6d8dad3e1047987c80365a759b66537d232",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/83facb352802eb11f6443929905eb23a3864f92c"
+        },
+        "date": 1798712486597,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 440.33,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 45.23,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.000"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 407.77,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.000"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 26.24,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.081"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 562.18,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.011"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 37.76,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 0.971"
           }
         ]
       }

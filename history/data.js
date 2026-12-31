@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798751342931,
+  "lastUpdate": 1798754593703,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -13942,6 +13942,66 @@ window.BENCHMARK_DATA = {
           {
             "name": "windows-x64 decode",
             "value": 22.4,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 1.005"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "c6898d2dcb1d8c4af515983ddc7ec488cc2c6095",
+          "message": "New notes for a stretch of a song: the Anticipatory Music Transformer (#559)\n\nkjarni music reads a JSON request and writes new notes as JSON: Stanford's\nAnticipatory Music Transformer (small) writes between a start and an end,\naround the notes before, during and after them, and only new notes come\nback. A request can limit the programs, drums and pitches, and set the\ntemperature, top_p, seed and number of suggestions.\n\nThe tokens and sampler follow jthickstun/anticipation. Tests compare the\ntokens before sampling, logits at the end and along a 1018-token window, and\ngreedy fills (including one whose window moves on with every note and an\naccompaniment with every other part as controls) with that code, on the CPU\nand the GPU. GPT-2 now reads scale_attn_by_inverse_layer_idx, which this\nmodel's config sets.",
+          "timestamp": "2026-12-31T21:41:48Z",
+          "tree_id": "682039de38600d08984710e4fbbd2ad0cbbbf518",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/c6898d2dcb1d8c4af515983ddc7ec488cc2c6095"
+        },
+        "date": 1798754593170,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 635.3,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.999"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.32,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.993"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 1138.02,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.048"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 62.87,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.033"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 753.02,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 0.994"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 23.12,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 173 Stepping 1, GenuineIntel; vs previous commit: 1.005"
           }

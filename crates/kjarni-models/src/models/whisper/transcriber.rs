@@ -73,9 +73,13 @@ const BLANK_AUDIO: &str = "[BLANK_AUDIO]";
 /// [`WhisperModel::transcribe_samples`] drops: one that opens past the
 /// window's audio, in its padding, and [`BLANK_AUDIO`]. A segment's text is
 /// held only while it could still be one of those, so text flows as it is
-/// decoded. Timestamps and other special tokens pass at once.
+/// decoded. Timestamps and other special tokens pass at once. A character
+/// whose bytes span several tokens is passed on whole, with its last token.
 struct SegmentGate<'a> {
     on_token: &'a mut dyn FnMut(u32, &str) -> bool,
+    tokenizer: &'a tokenizers::Tokenizer,
+    /// Tokens holding the first bytes of a character, until its last arrives.
+    partial: Vec<u32>,
     /// Off for a decode without timestamps, which has no segments.
     timed: bool,
     timestamp_begin: u32,
@@ -90,6 +94,38 @@ struct SegmentGate<'a> {
 }
 
 impl<'a> SegmentGate<'a> {
+    /// Takes one generated token; false when the caller wants no more.
+    fn generated(&mut self, id: u32) -> bool {
+        if id >= self.first_special {
+            let text = self.tokenizer.decode(&[id], false).unwrap_or_default();
+            return self.flush_partial() && self.token(id, &text);
+        }
+        self.partial.push(id);
+        let text = self
+            .tokenizer
+            .decode(&self.partial, false)
+            .unwrap_or_default();
+        // A character is at most four bytes, so at most four tokens.
+        if text.ends_with('\u{FFFD}') && self.partial.len() < 4 {
+            return true;
+        }
+        self.partial.clear();
+        self.token(id, &text)
+    }
+
+    /// Passes on a character left unfinished, as the tokenizer decodes it.
+    fn flush_partial(&mut self) -> bool {
+        let Some(&last) = self.partial.last() else {
+            return true;
+        };
+        let text = self
+            .tokenizer
+            .decode(&self.partial, false)
+            .unwrap_or_default();
+        self.partial.clear();
+        self.token(last, &text)
+    }
+
     /// Takes one decoded token; false when the caller wants no more.
     fn token(&mut self, id: u32, text: &str) -> bool {
         if !self.timed || (id >= self.first_special && id < self.timestamp_begin) {
@@ -122,6 +158,9 @@ impl<'a> SegmentGate<'a> {
 
     /// Ends the open segment, passing on what it held unless it is dropped.
     fn close(&mut self) -> bool {
+        if !self.flush_partial() {
+            return false;
+        }
         let trimmed = self.text.trim();
         let keep = !trimmed.is_empty() && trimmed != BLANK_AUDIO;
         let sent = if keep { self.flush() } else { true };
@@ -795,6 +834,8 @@ impl WhisperModel {
         let chunk_time_offset = chunk.start_secs;
         let mut on_token = on_token.map(|on_token| SegmentGate {
             on_token,
+            tokenizer: self.tokenizer(),
+            partial: Vec::new(),
             timed: config.timestamps,
             timestamp_begin: self.timestamp_begin(),
             first_special: self.first_special_token(),
@@ -806,7 +847,6 @@ impl WhisperModel {
         });
         let timestamp_begin = self.timestamp_begin();
         let audio_end = audio_end_timestamp(chunk, timestamp_begin);
-        let tokenizer = self.tokenizer();
         let eos_token_id = self
             .eos_token_id()
             .unwrap_or_else(|| self.first_special_token());
@@ -836,22 +876,14 @@ impl WhisperModel {
         // Notify callback
         if let Some(ref mut gate) = on_token
             && next_token != eos_token_id
+            && !gate.generated(next_token)
         {
-            let text = tokenizer.decode(&[next_token], false).unwrap_or_default();
-            if !gate.token(next_token, &text) {
-                let times = self
-                    .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)
-                    .await?
-                    .pop()
-                    .flatten();
-                return self.finalize_chunk(
-                    generated_ids,
-                    &probs,
-                    config,
-                    chunk_time_offset,
-                    times,
-                );
-            }
+            let times = self
+                .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)
+                .await?
+                .pop()
+                .flatten();
+            return self.finalize_chunk(generated_ids, &probs, config, chunk_time_offset, times);
         }
         for _step in 1..max_new {
             config.check_cancelled()?;
@@ -881,11 +913,9 @@ impl WhisperModel {
 
             if let Some(ref mut gate) = on_token
                 && next_token != eos_token_id
+                && !gate.generated(next_token)
             {
-                let text = tokenizer.decode(&[next_token], false).unwrap_or_default();
-                if !gate.token(next_token, &text) {
-                    break;
-                }
+                break;
             }
         }
         // Text after the last timestamp is a segment of its own.
@@ -1661,8 +1691,11 @@ mod tests {
             out.push(if id >= TS { "|".into() } else { text.into() });
             true
         };
+        let tokenizer = bytes_tokenizer();
         let mut gate = SegmentGate {
             on_token: &mut cb,
+            tokenizer: &tokenizer,
+            partial: Vec::new(),
             timed: true,
             timestamp_begin: TS,
             first_special: EOT_TOKEN,
@@ -1677,6 +1710,87 @@ mod tests {
         }
         gate.close();
         out
+    }
+
+    /// Byte-level BPE with no merges: every byte its own token, ids 0 to 255,
+    /// so every character past ASCII spans tokens, as many do in Whisper's.
+    fn bytes_tokenizer() -> tokenizers::Tokenizer {
+        use tokenizers::models::bpe::{BPE, Vocab};
+        use tokenizers::pre_tokenizers::byte_level::ByteLevel;
+        let mut alphabet: Vec<char> = ByteLevel::alphabet().into_iter().collect();
+        alphabet.sort();
+        let vocab: Vocab = alphabet
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (c.to_string(), i as u32))
+            .collect();
+        let bpe = BPE::builder()
+            .vocab_and_merges(vocab, Vec::new())
+            .build()
+            .unwrap();
+        let mut tokenizer = tokenizers::Tokenizer::new(bpe);
+        tokenizer.with_pre_tokenizer(Some(ByteLevel::default().add_prefix_space(false)));
+        tokenizer.with_decoder(Some(ByteLevel::default()));
+        tokenizer
+    }
+
+    /// What reaches the caller when `ids` are generated one at a time.
+    fn streamed(tokenizer: &tokenizers::Tokenizer, ids: &[u32]) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut cb = |_: u32, text: &str| {
+            out.push(text.to_string());
+            true
+        };
+        let mut gate = SegmentGate {
+            on_token: &mut cb,
+            tokenizer,
+            partial: Vec::new(),
+            timed: false,
+            timestamp_begin: TS,
+            first_special: EOT_TOKEN,
+            audio_secs: 30.0,
+            open: None,
+            held: Vec::new(),
+            text: String::new(),
+            flowing: false,
+        };
+        for &id in ids {
+            assert!(gate.generated(id));
+        }
+        gate.close();
+        out
+    }
+
+    #[test]
+    fn a_character_split_across_tokens_streams_whole() {
+        let tokenizer = bytes_tokenizer();
+        for text in [
+            " नमस्ते! यह आवाज़ हिंदी बोलती है।",
+            " 你好，世界",
+            " Ελληνικά and ASCII",
+        ] {
+            let ids = tokenizer.encode(text, false).unwrap().get_ids().to_vec();
+            // Decoded alone, a token of a split character is not text.
+            let alone: String = ids
+                .iter()
+                .map(|&id| tokenizer.decode(&[id], false).unwrap())
+                .collect();
+            assert!(alone.contains('\u{FFFD}'), "{text}: no character was split");
+
+            let out = streamed(&tokenizer, &ids);
+            assert!(out.iter().all(|t| !t.contains('\u{FFFD}')), "{out:?}");
+            assert_eq!(out.concat(), tokenizer.decode(&ids, false).unwrap());
+            assert_eq!(out.concat(), text);
+        }
+    }
+
+    #[test]
+    fn a_character_cut_off_at_the_end_is_still_passed_on() {
+        let tokenizer = bytes_tokenizer();
+        let ids = tokenizer.encode(" न", false).unwrap().get_ids().to_vec();
+        // The space, then the first two of न's three bytes.
+        let out = streamed(&tokenizer, &ids[..3]);
+        assert_eq!(out.concat(), tokenizer.decode(&ids[..3], false).unwrap());
     }
 
     #[test]

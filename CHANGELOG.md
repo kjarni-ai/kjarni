@@ -40,6 +40,13 @@
   and the browser build (`cluster`). 5,000 vectors of 384 numbers take about
   2 s and 50 MB for the distance table.
 
+- **Streamed Whisper transcripts keep every character whole** (#551). A
+  character whose bytes span several of Whisper's tokens, as most do in
+  Hindi, Chinese, Japanese, Korean and Thai, came out of `kjarni transcribe`
+  and the streaming APIs as replacement characters; each token's text is now
+  passed on once its characters are complete, and the stream joins to the
+  transcript `--no-stream` writes.
+
 ## 0.9.7
 
 - **Q8_0 on the GPU from float weights** (#511). A model loaded on the GPU

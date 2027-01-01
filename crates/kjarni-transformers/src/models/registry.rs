@@ -2416,6 +2416,11 @@ async fn download_file_with(
     if current_watch().is_some_and(|w| w.cancelled()) {
         return Err(DownloadCancelled.into());
     }
+    let lock = download_lock(&local_path);
+    let _fetching = lock.lock().await;
+    if local_path.exists() {
+        return Ok(());
+    }
 
     // Downloaded to a .part file and renamed once complete. `local_path.exists()`
     // above is the only "already downloaded" check there is, so a file appearing
@@ -2464,6 +2469,24 @@ async fn download_file_with(
 
     tokio::fs::rename(&part_path, &local_path).await?;
     Ok(())
+}
+
+/// The lock a download of `path` holds, one per file in this process. Two
+/// models loaded at once can need the same file: the second waits for the
+/// first's download and then finds the file whole, instead of writing to the
+/// same .part file and losing it to the first's rename.
+#[cfg(not(target_arch = "wasm32"))]
+fn download_lock(path: &Path) -> std::sync::Arc<tokio::sync::Mutex<()>> {
+    use std::collections::HashMap;
+    use std::sync::{Arc, LazyLock, Mutex};
+    type Locks = Mutex<HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>>;
+    static LOCKS: LazyLock<Locks> = LazyLock::new(Default::default);
+    LOCKS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(path.to_path_buf())
+        .or_default()
+        .clone()
 }
 
 /// How hard to retry a download, and how long to wait between attempts.
@@ -3422,6 +3445,36 @@ mod tests {
                 }
             });
             (port, hits)
+        }
+
+        /// Downloads of one file at the same time: each call gets the whole
+        /// file, it is fetched once, and no .part file is left.
+        #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+        async fn parallel_downloads_of_one_file_all_get_it_whole() {
+            const SIZE: usize = 1 << 20;
+            let (port, hits) = body_server(SIZE).await;
+            let dir = tempfile::tempdir().unwrap();
+            let url = format!("http://127.0.0.1:{port}/model.safetensors");
+            let calls: Vec<_> = (0..8)
+                .map(|_| {
+                    let (dir, url) = (dir.path().to_path_buf(), url.clone());
+                    tokio::spawn(async move {
+                        download_file_with(&dir, "w.bin", &url, true, &FAST).await
+                    })
+                })
+                .collect();
+            for call in calls {
+                call.await.unwrap().expect("every call succeeds");
+            }
+            let file = std::fs::read(dir.path().join("w.bin")).unwrap();
+            assert_eq!(file.len(), SIZE);
+            assert!(file.iter().all(|&b| b == 7));
+            assert_eq!(hits.load(Ordering::SeqCst), 1, "fetched once");
+            let names: Vec<_> = std::fs::read_dir(dir.path())
+                .unwrap()
+                .map(|e| e.unwrap().file_name().into_string().unwrap())
+                .collect();
+            assert_eq!(names, ["w.bin"]);
         }
 
         /// A watched download reports its bytes as they arrive and ends with

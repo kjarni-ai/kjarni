@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Two loads of one file at once both get it** (no issue). Two models
+  loaded at the same time that needed the same file, such as two voice
+  detectors, downloaded it into one .part file, and the second lost it to the
+  first's rename and failed with "No such file or directory". A second
+  download of a file now waits for the first and uses its file; a test
+  downloads one file from eight tasks at once and fetches it once.
+
 ## 0.9.8
 
 - **Speaker diarization in the browser** (#348). `kjarni-wasm` has

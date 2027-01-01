@@ -745,6 +745,52 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Notes played in a recording (piano, guitar, voice...), as text, JSON or MIDI
+    ///
+    /// Basic Pitch finds each note's start, end, pitch and loudness, as
+    /// Spotify's basic-pitch does. `-o song.mid` writes a MIDI file.
+    Notes {
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
+        file: String,
+
+        /// How strong a note's start must be, from 0 to 1; lower finds more
+        /// notes, and more that are not there
+        #[arg(long, default_value_t = 0.5)]
+        onset_threshold: f32,
+
+        /// A note lasts while it stays this strong, from 0 to 1
+        #[arg(long, default_value_t = 0.3)]
+        frame_threshold: f32,
+
+        /// Notes shorter than this many milliseconds are dropped
+        #[arg(long, value_name = "MS", default_value_t = 127.7)]
+        min_note_ms: f32,
+
+        /// Ignore notes below this frequency, in Hz
+        #[arg(long, value_name = "HZ")]
+        min_frequency: Option<f32>,
+
+        /// Ignore notes at or above this frequency, in Hz
+        #[arg(long, value_name = "HZ")]
+        max_frequency: Option<f32>,
+
+        /// Only start notes at clear note starts, not in sustained sound
+        #[arg(long)]
+        no_melodia: bool,
+
+        /// Output format: text, json or midi (default text, or midi for an -o ending in .mid)
+        #[arg(short, long)]
+        format: Option<String>,
+
+        /// Write to this file instead of the terminal
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<String>,
+
+        /// No download progress
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Transcribe audio to text
     Transcribe {
         /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)

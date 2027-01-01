@@ -8,6 +8,14 @@
   first's rename and failed with "No such file or directory". A second
   download of a file now waits for the first and uses its file; a test
   downloads one file from eight tasks at once and fetches it once.
+- **Notes in a recording, as text, JSON or MIDI** (#518). `kjarni notes
+  song.wav` lists each note Basic Pitch hears, with its start, end, name and
+  loudness; `--format json` adds the pitch bends, and `-o song.mid` writes a
+  MIDI file. The `kjarni` crate has `NoteTranscriber`, for a file, samples at
+  any rate, the raw note, onset and contour frames, or a live stream, and the
+  C API, Python, C#, Go and C++ have it too. Notes, bends and the MIDI file are
+  basic-pitch 0.4.0's own on the test recordings, including one longer than
+  the model's window, where the windows are stitched as basic-pitch does.
 
 ## 0.9.8
 

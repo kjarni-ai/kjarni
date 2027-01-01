@@ -19,6 +19,9 @@ namespace Kjarni.Tests
         /// <summary>A LibriVox reading of the Gettysburg Address, its first 40 seconds.</summary>
         public static string Gettysburg => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "gettysburg_40s.mp3");
 
+        /// <summary>A synthesized piano: a C major chord, then a run; 2.5 seconds at 22,050 Hz.</summary>
+        public static string PianoWav => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "piano_synth.wav");
+
         public static string Photos => Path.Combine(RepoRoot, "tests", "fixtures", "clip", "photos");
 
         private static string FindRoot()

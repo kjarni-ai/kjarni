@@ -9,6 +9,8 @@
 //! contour (264 bins, three a semitone), note activity and note onsets (88
 //! keys each). Weights come from the original ONNX model, tensor for tensor.
 
+pub mod notes;
+
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::{Path, PathBuf};
 
@@ -38,6 +40,9 @@ pub const CONTOUR_BINS: usize = 264;
 /// The shortest window: the lowest octave, at 1/256 of the rate, must be
 /// longer than its 128-sample reflect padding.
 pub const MIN_WINDOW_SAMPLES: usize = 129 * 256;
+
+/// Frames two neighbouring windows of [`BasicPitch::recording`] share.
+pub const OVERLAP_FRAMES: usize = 30;
 
 /// How many frames back the heads look, at most: onset reads note one frame
 /// either side, note reads the contour six, the contour reads the stack three.
@@ -272,6 +277,45 @@ impl BasicPitch {
     pub fn window(&self, audio: &[f32]) -> Result<Pitches> {
         let (stack, frames) = self.stack(audio)?;
         self.heads(&stack, frames, frames)
+    }
+
+    /// The pitches of a whole recording of 22,050 Hz mono audio, one frame
+    /// every [`HOP`] samples, as basic-pitch's `run_inference` finds them:
+    /// windows of [`WINDOW_SAMPLES`] that overlap by [`OVERLAP_FRAMES`], each
+    /// with half the overlap cut from both ends, after as many zeros before
+    /// the audio, and the last window padded with zeros.
+    pub fn recording(&self, audio: &[f32]) -> Result<Pitches> {
+        let half = OVERLAP_FRAMES / 2 * HOP;
+        let hop = WINDOW_SAMPLES - OVERLAP_FRAMES * HOP;
+        // As basic-pitch counts them, in floating point.
+        let fps = (SAMPLE_RATE as usize / HOP) as f64;
+        let frames = (audio.len() as f64 * (fps / SAMPLE_RATE as f64)).floor() as usize;
+        let mut padded = vec![0.0f32; half];
+        padded.extend_from_slice(audio);
+        let keep = FRAMES_PER_WINDOW - OVERLAP_FRAMES;
+        let mut contour = Array2::zeros((0, CONTOUR_BINS));
+        let mut note = Array2::zeros((0, KEYS));
+        let mut onset = Array2::zeros((0, KEYS));
+        let mut window = vec![0.0f32; WINDOW_SAMPLES];
+        let mut at = 0;
+        while at < padded.len() && contour.nrows() < frames {
+            let end = (at + WINDOW_SAMPLES).min(padded.len());
+            window[..end - at].copy_from_slice(&padded[at..end]);
+            window[end - at..].fill(0.0);
+            let p = self.window(&window)?;
+            let mid = ndarray::s![OVERLAP_FRAMES / 2..OVERLAP_FRAMES / 2 + keep, ..];
+            contour.append(ndarray::Axis(0), p.contour.slice(mid))?;
+            note.append(ndarray::Axis(0), p.note.slice(mid))?;
+            onset.append(ndarray::Axis(0), p.onset.slice(mid))?;
+            at += hop;
+        }
+        let rows = frames.min(contour.nrows());
+        let top = ndarray::s![..rows, ..];
+        Ok(Pitches {
+            contour: contour.slice(top).to_owned(),
+            note: note.slice(top).to_owned(),
+            onset: onset.slice(top).to_owned(),
+        })
     }
 
     /// The last `frames` frames of [`window`](Self::window), the same values,

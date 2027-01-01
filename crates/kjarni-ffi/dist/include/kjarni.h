@@ -263,6 +263,16 @@ typedef struct KjarniLiveTranscription KjarniLiveTranscription;
 typedef struct KjarniNer KjarniNer;
 
 /**
+ * Opaque handle to a note transcriber.
+ */
+typedef struct KjarniNotes KjarniNotes;
+
+/**
+ * Opaque handle to a live stream of frames.
+ */
+typedef struct KjarniNotesStream KjarniNotesStream;
+
+/**
  * Opaque handle to a Pronouncer.
  */
 typedef struct KjarniPronouncer KjarniPronouncer;
@@ -1006,6 +1016,105 @@ typedef struct KjarniNerConfig {
    */
   int32_t quiet;
 } KjarniNerConfig;
+
+/**
+ * Configuration for a note transcriber. Start from
+ * [`kjarni_notes_config_default`]: its values are basic-pitch's own.
+ */
+typedef struct KjarniNotesConfig {
+  /**
+   * A note starts where an onset peak reaches this, from 0 to 1.
+   */
+  float onset_threshold;
+  /**
+   * A note lasts while its activity stays at or above this, from 0 to 1.
+   */
+  float frame_threshold;
+  /**
+   * Notes shorter than this many milliseconds are dropped.
+   */
+  float min_note_ms;
+  /**
+   * Notes below this frequency in Hz are ignored; 0 for no limit.
+   */
+  float min_frequency;
+  /**
+   * Notes at or above this frequency in Hz are ignored; 0 for no limit.
+   */
+  float max_frequency;
+  /**
+   * Non-zero also finds notes in the activity left after the onsets.
+   */
+  int32_t melodia;
+  /**
+   * Non-zero suppresses download progress.
+   */
+  int32_t quiet;
+} KjarniNotesConfig;
+
+/**
+ * One note.
+ */
+typedef struct KjarniNote {
+  /**
+   * Seconds from the start of the recording.
+   */
+  double start;
+  double end;
+  /**
+   * MIDI note number, 21 (A0) to 108 (C8).
+   */
+  uint32_t pitch;
+  /**
+   * 0 to 1; as a MIDI velocity, round(127 * amplitude).
+   */
+  float amplitude;
+  /**
+   * One per frame of the note, in thirds of a semitone from `pitch`.
+   */
+  int32_t *bends;
+  uintptr_t bends_len;
+} KjarniNote;
+
+/**
+ * The notes in a recording. Free with [`kjarni_note_transcription_free`].
+ */
+typedef struct KjarniNoteTranscription {
+  /**
+   * By start time, then pitch.
+   */
+  struct KjarniNote *notes;
+  uintptr_t len;
+  /**
+   * The recording's length in seconds.
+   */
+  double duration_secs;
+} KjarniNoteTranscription;
+
+/**
+ * Frames of note activity, onsets and pitch contour, row by row. Free with
+ * [`kjarni_note_frames_free`].
+ */
+typedef struct KjarniNoteFrames {
+  /**
+   * `frames * 88`: the probability each key, from MIDI 21, is sounding.
+   */
+  float *note;
+  /**
+   * `frames * 88`: the probability each key starts sounding.
+   */
+  float *onset;
+  /**
+   * `frames * 264`: pitch salience, three bins a semitone from MIDI 21.
+   */
+  float *contour;
+  uintptr_t frames;
+  /**
+   * The index of the first frame, counted from the start of the stream
+   * (0 for a recording).
+   */
+  uintptr_t first_frame;
+} KjarniNoteFrames;
 
 /**
  * Configuration for a Pronouncer.
@@ -2918,6 +3027,156 @@ void kjarni_ner_free(struct KjarniNer *ner);
 enum KjarniErrorCode kjarni_ner_recognize(struct KjarniNer *ner,
                                           const char *text,
                                           struct KjarniEntities *out);
+
+/**
+ * The default configuration: onset threshold 0.5, frame threshold 0.3,
+ * notes of at least 127.7 ms, no frequency limits, melodia on.
+ */
+struct KjarniNotesConfig kjarni_notes_config_default(void);
+
+/**
+ * Create a note transcriber. Downloads Basic Pitch (155 KB) on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_notes_new(const struct KjarniNotesConfig *config,
+                                      struct KjarniNotes **out);
+
+/**
+ * Free a note transcriber. Streams made from it stay usable.
+ *
+ * # Safety
+ *
+ * `notes` must be null, or a handle from `kjarni_notes_new` not already freed.
+ */
+void kjarni_notes_free(struct KjarniNotes *notes);
+
+/**
+ * The notes in an audio file (WAV, MP3, FLAC, OGG and the other formats the
+ * transcriber reads).
+ *
+ * # Safety
+ *
+ * - `notes` must be a live handle; `path` a nul-terminated string.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_note_transcription_free` either way.
+ */
+enum KjarniErrorCode kjarni_notes_transcribe_file(const struct KjarniNotes *notes,
+                                                  const char *path,
+                                                  struct KjarniNoteTranscription *out);
+
+/**
+ * The notes in `len` mono samples at `sample_rate`.
+ *
+ * # Safety
+ *
+ * - `notes` must be a live handle; `samples` must point to `len` floats (or
+ *   be null with `len` 0).
+ * - `out` as for `kjarni_notes_transcribe_file`.
+ */
+enum KjarniErrorCode kjarni_notes_transcribe_audio(const struct KjarniNotes *notes,
+                                                   const float *samples,
+                                                   uintptr_t len,
+                                                   uint32_t sample_rate,
+                                                   struct KjarniNoteTranscription *out);
+
+/**
+ * Free a transcription's notes and their bends.
+ *
+ * # Safety
+ *
+ * `transcription` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_note_transcription_free(struct KjarniNoteTranscription transcription);
+
+/**
+ * Write the notes as a standard MIDI file at `path`, as basic-pitch writes
+ * one: 120 bpm, Electric Piano 1, pitch bends on notes that overlap no other.
+ *
+ * # Safety
+ *
+ * `transcription` must point to one Kjarni wrote; `path` must be a
+ * nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_note_transcription_write_midi(const struct KjarniNoteTranscription *transcription,
+                                                          const char *path);
+
+/**
+ * The raw frames of an audio file, one every 256 samples at 22,050 Hz.
+ *
+ * # Safety
+ *
+ * As for `kjarni_notes_transcribe_file`; free `out` with
+ * `kjarni_note_frames_free`.
+ */
+enum KjarniErrorCode kjarni_notes_frames_file(const struct KjarniNotes *notes,
+                                              const char *path,
+                                              struct KjarniNoteFrames *out);
+
+/**
+ * The raw frames of `len` mono samples at `sample_rate`.
+ *
+ * # Safety
+ *
+ * As for `kjarni_notes_transcribe_audio`; free `out` with
+ * `kjarni_note_frames_free`.
+ */
+enum KjarniErrorCode kjarni_notes_frames_audio(const struct KjarniNotes *notes,
+                                               const float *samples,
+                                               uintptr_t len,
+                                               uint32_t sample_rate,
+                                               struct KjarniNoteFrames *out);
+
+/**
+ * Free frames.
+ *
+ * # Safety
+ *
+ * `frames` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_note_frames_free(struct KjarniNoteFrames frames);
+
+/**
+ * Start a live stream of mono audio at `sample_rate`. It shares the
+ * transcriber's model and outlives it.
+ *
+ * # Safety
+ *
+ * `notes` must be a live handle; `out` a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_notes_stream_new(const struct KjarniNotes *notes,
+                                             uint32_t sample_rate,
+                                             struct KjarniNotesStream **out);
+
+/**
+ * Push `len` samples, any number at a time. `out` gets the frames they make
+ * ready, often none (`frames` 0), each about 116 ms after its audio; free it
+ * with `kjarni_note_frames_free`.
+ *
+ * # Safety
+ *
+ * - `stream` must be a live handle; `samples` must point to `len` floats
+ *   (or be null with `len` 0).
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure.
+ */
+enum KjarniErrorCode kjarni_notes_stream_push(struct KjarniNotesStream *stream,
+                                              const float *samples,
+                                              uintptr_t len,
+                                              struct KjarniNoteFrames *out);
+
+/**
+ * Free a stream.
+ *
+ * # Safety
+ *
+ * `stream` must be null, or a handle from `kjarni_notes_stream_new` not
+ * already freed.
+ */
+void kjarni_notes_stream_free(struct KjarniNotesStream *stream);
 
 /**
  * Get default pronouncer configuration.

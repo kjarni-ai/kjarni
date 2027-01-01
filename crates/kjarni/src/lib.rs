@@ -14,6 +14,7 @@ pub mod generation;
 pub mod indexer;
 pub mod music;
 pub mod ner;
+pub mod notes;
 pub mod pronouncer;
 pub mod reranker;
 pub mod searcher;

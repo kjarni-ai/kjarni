@@ -269,6 +269,20 @@ var (
 	_vadStreamFinishSym     uintptr
 	_vadStreamFreeSym       uintptr
 
+	// Note transcription. Optional: a library from before it leaves these 0.
+	_notesNewSym              uintptr
+	_notesFreeSym             uintptr
+	_notesTranscribeFileSym   uintptr
+	_notesTranscribeAudioSym  uintptr
+	_noteTranscriptionFreeSym uintptr
+	_noteWriteMidiSym         uintptr
+	_notesFramesFileSym       uintptr
+	_notesFramesAudioSym      uintptr
+	_noteFramesFreeSym        uintptr
+	_notesStreamNewSym        uintptr
+	_notesStreamPushSym       uintptr
+	_notesStreamFreeSym       uintptr
+
 	// Text to speech. Optional too: a library from before it leaves these
 	// zero and NewSpeaker reports it.
 	_speakerNewSym           uintptr
@@ -613,6 +627,19 @@ func initFFI() error {
 	_vadStreamPushSym, _ = symbol(handle, "kjarni_vad_stream_push")
 	_vadStreamFinishSym, _ = symbol(handle, "kjarni_vad_stream_finish")
 	_vadStreamFreeSym, _ = symbol(handle, "kjarni_vad_stream_free")
+
+	_notesNewSym, _ = symbol(handle, "kjarni_notes_new")
+	_notesFreeSym, _ = symbol(handle, "kjarni_notes_free")
+	_notesTranscribeFileSym, _ = symbol(handle, "kjarni_notes_transcribe_file")
+	_notesTranscribeAudioSym, _ = symbol(handle, "kjarni_notes_transcribe_audio")
+	_noteTranscriptionFreeSym, _ = symbol(handle, "kjarni_note_transcription_free")
+	_noteWriteMidiSym, _ = symbol(handle, "kjarni_note_transcription_write_midi")
+	_notesFramesFileSym, _ = symbol(handle, "kjarni_notes_frames_file")
+	_notesFramesAudioSym, _ = symbol(handle, "kjarni_notes_frames_audio")
+	_noteFramesFreeSym, _ = symbol(handle, "kjarni_note_frames_free")
+	_notesStreamNewSym, _ = symbol(handle, "kjarni_notes_stream_new")
+	_notesStreamPushSym, _ = symbol(handle, "kjarni_notes_stream_push")
+	_notesStreamFreeSym, _ = symbol(handle, "kjarni_notes_stream_free")
 
 	_speakerNewSym, _ = symbol(handle, "kjarni_speaker_new")
 	_speakerFreeSym, _ = symbol(handle, "kjarni_speaker_free")

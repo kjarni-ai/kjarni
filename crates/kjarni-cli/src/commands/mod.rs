@@ -17,6 +17,7 @@ pub mod mcp;
 pub mod model;
 pub mod music;
 pub mod ner;
+pub mod notes;
 mod play;
 pub mod pronounce;
 pub mod reasoning;

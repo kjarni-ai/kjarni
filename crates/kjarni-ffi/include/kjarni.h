@@ -201,6 +201,11 @@ typedef enum KjarniTranscriptionStage {
 } KjarniTranscriptionStage;
 
 /**
+ * Opaque handle to a beat tracker.
+ */
+typedef struct KjarniBeats KjarniBeats;
+
+/**
  * Cancellation token
  */
 typedef struct KjarniCancelToken KjarniCancelToken;
@@ -338,6 +343,52 @@ typedef struct KjarniStringArray {
   char **strings;
   uintptr_t len;
 } KjarniStringArray;
+
+/**
+ * Configuration for a beat tracker. Start from
+ * [`kjarni_beats_config_default`].
+ */
+typedef struct KjarniBeatsConfig {
+  /**
+   * Non-zero loads the small model (8 MB) instead of the full one (78 MB).
+   */
+  int32_t small;
+  /**
+   * Non-zero suppresses download progress.
+   */
+  int32_t quiet;
+} KjarniBeatsConfig;
+
+/**
+ * The beats and bar starts of a recording. Free with
+ * [`kjarni_beat_track_free`].
+ */
+typedef struct KjarniBeatTrack {
+  /**
+   * Beat times in seconds, in order.
+   */
+  double *beats;
+  uintptr_t beats_len;
+  /**
+   * The first beat of each bar, in seconds; each is also a beat.
+   */
+  double *downbeats;
+  uintptr_t downbeats_len;
+  /**
+   * The recording's length in seconds.
+   */
+  double duration_secs;
+} KjarniBeatTrack;
+
+/**
+ * A beat and a downbeat logit for every 20 ms frame: above 0 is likelier
+ * than not. Free with [`kjarni_beat_frames_free`].
+ */
+typedef struct KjarniBeatFrames {
+  float *beat;
+  float *downbeat;
+  uintptr_t len;
+} KjarniBeatFrames;
 
 /**
  * How to open a capture. Start from `kjarni_capture_config_default`.
@@ -1648,6 +1699,95 @@ void kjarni_string_array_free(struct KjarniStringArray arr);
  * - `b` must be null, or point to at least `len` readable `f32` values.
  */
 float kjarni_cosine_similarity(const float *a, const float *b, uintptr_t len);
+
+/**
+ * The default configuration: the full model, with download progress.
+ */
+struct KjarniBeatsConfig kjarni_beats_config_default(void);
+
+/**
+ * Create a beat tracker. Downloads Beat This! on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_beats_new(const struct KjarniBeatsConfig *config,
+                                      struct KjarniBeats **out);
+
+/**
+ * Free a beat tracker.
+ *
+ * # Safety
+ *
+ * `beats` must be null, or a handle from `kjarni_beats_new` not already freed.
+ */
+void kjarni_beats_free(struct KjarniBeats *beats);
+
+/**
+ * The beats of an audio file (WAV, MP3, FLAC, OGG and the other formats the
+ * transcriber reads).
+ *
+ * # Safety
+ *
+ * - `beats` must be a live handle; `path` a nul-terminated string.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_beat_track_free` either way.
+ */
+enum KjarniErrorCode kjarni_beats_track_file(const struct KjarniBeats *beats,
+                                             const char *path,
+                                             struct KjarniBeatTrack *out);
+
+/**
+ * The beats of `len` mono samples at `sample_rate`.
+ *
+ * # Safety
+ *
+ * - `beats` must be a live handle; `samples` must point to `len` floats (or
+ *   be null with `len` 0).
+ * - `out` as for `kjarni_beats_track_file`.
+ */
+enum KjarniErrorCode kjarni_beats_track_audio(const struct KjarniBeats *beats,
+                                              const float *samples,
+                                              uintptr_t len,
+                                              uint32_t sample_rate,
+                                              struct KjarniBeatTrack *out);
+
+/**
+ * Free a beat track's times.
+ *
+ * # Safety
+ *
+ * `track` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_beat_track_free(struct KjarniBeatTrack track);
+
+/**
+ * The beat and downbeat logits of `len` mono samples at `sample_rate`, one
+ * pair every 20 ms.
+ *
+ * # Safety
+ *
+ * - `beats` must be a live handle; `samples` must point to `len` floats (or
+ *   be null with `len` 0).
+ * - `out` must be a valid, writable pointer, written on success and on
+ *   failure; free it with `kjarni_beat_frames_free`.
+ */
+enum KjarniErrorCode kjarni_beats_frames_audio(const struct KjarniBeats *beats,
+                                               const float *samples,
+                                               uintptr_t len,
+                                               uint32_t sample_rate,
+                                               struct KjarniBeatFrames *out);
+
+/**
+ * Free beat frames.
+ *
+ * # Safety
+ *
+ * `frames` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_beat_frames_free(struct KjarniBeatFrames frames);
 
 /**
  * Create a token that cancels the long-running calls it is passed to.

@@ -1,4 +1,5 @@
 pub mod agent;
+pub mod beats;
 pub mod chat;
 pub mod classify;
 pub mod daemon;

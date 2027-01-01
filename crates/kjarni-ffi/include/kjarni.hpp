@@ -2493,6 +2493,108 @@ private:
     }
 
     detail::Handle<KjarniNotes, kjarni_notes_free> handle_;
+// ─── Beats ───────────────────────────────────────────────────────
+
+struct BeatTrackerOptions {
+    /// The small model (8 MB) instead of the full one (78 MB): faster, a little less accurate.
+    bool small = false;
+    bool quiet = true;
+};
+
+/// The beats and bar starts of a recording.
+struct BeatTrack {
+    /// Beat times in seconds, in order.
+    std::vector<double> beats;
+    /// The first beat of each bar, in seconds; each is also a beat.
+    std::vector<double> downbeats;
+    /// The recording's length in seconds.
+    double duration_secs = 0;
+
+    /// Beats a minute, from the median gap between beats; 0 with fewer than two beats.
+    [[nodiscard]] double tempo_bpm() const {
+        if (beats.size() < 2) return 0;
+        std::vector<double> gaps;
+        for (std::size_t i = 1; i < beats.size(); ++i) gaps.push_back(beats[i] - beats[i - 1]);
+        std::sort(gaps.begin(), gaps.end());
+        const auto mid = gaps.size() / 2;
+        const double median = gaps.size() % 2 == 0 ? (gaps[mid - 1] + gaps[mid]) / 2 : gaps[mid];
+        return 60.0 / median;
+    }
+};
+
+/// A beat and a downbeat logit for every 20 ms frame: above 0 is likelier than not.
+struct BeatFrames {
+    std::vector<float> beat;
+    std::vector<float> downbeat;
+};
+
+/// Where the beats and bar starts are in a recording of music, with Beat This!.
+class BeatTracker {
+public:
+    using Options = BeatTrackerOptions;
+
+    /// Loads the model, downloading it on first use.
+    [[nodiscard]] static Result<BeatTracker> create(const BeatTrackerOptions& opts = {}) {
+        KjarniBeatsConfig cfg = kjarni_beats_config_default();
+        cfg.small = opts.small ? 1 : 0;
+        cfg.quiet = opts.quiet ? 1 : 0;
+        KjarniBeats* raw = nullptr;
+        if (auto e = detail::check(kjarni_beats_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return BeatTracker{raw};
+    }
+
+    /// The beats of an audio file (WAV, MP3, FLAC, OGG and others).
+    [[nodiscard]] Result<BeatTrack> track_file(std::string_view path) const {
+        const std::string p{path};
+        detail::Owning<KjarniBeatTrack, kjarni_beat_track_free> out;
+        if (auto e = detail::check(kjarni_beats_track_file(handle_.get(), p.c_str(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// The beats of mono samples in -1..1 at any sample rate.
+    [[nodiscard]] Result<BeatTrack> track(std::span<const float> samples, std::uint32_t sample_rate) const {
+        detail::Owning<KjarniBeatTrack, kjarni_beat_track_free> out;
+        if (auto e = detail::check(
+                kjarni_beats_track_audio(handle_.get(), samples.data(), samples.size(), sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// The beat and downbeat logits of mono samples at any sample rate.
+    [[nodiscard]] Result<BeatFrames> frames(std::span<const float> samples, std::uint32_t sample_rate) const {
+        detail::Owning<KjarniBeatFrames, kjarni_beat_frames_free> out;
+        if (auto e = detail::check(
+                kjarni_beats_frames_audio(handle_.get(), samples.data(), samples.size(), sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        const auto& raw = out.raw();
+        BeatFrames f;
+        if (raw.len > 0) {
+            f.beat.assign(raw.beat, raw.beat + raw.len);
+            f.downbeat.assign(raw.downbeat, raw.downbeat + raw.len);
+        }
+        return f;
+    }
+
+private:
+    explicit BeatTracker(KjarniBeats* raw) noexcept : handle_(raw) {}
+
+    static BeatTrack copy(const KjarniBeatTrack& raw) {
+        BeatTrack t;
+        t.duration_secs = raw.duration_secs;
+        if (raw.beats_len > 0) t.beats.assign(raw.beats, raw.beats + raw.beats_len);
+        if (raw.downbeats_len > 0) t.downbeats.assign(raw.downbeats, raw.downbeats + raw.downbeats_len);
+        return t;
+    }
+
+    detail::Handle<KjarniBeats, kjarni_beats_free> handle_;
 };
 
 // ─── Speaker ─────────────────────────────────────────────────────

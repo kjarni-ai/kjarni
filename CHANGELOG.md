@@ -16,6 +16,16 @@
   C API, Python, C#, Go and C++ have it too. Notes, bends and the MIDI file are
   basic-pitch 0.4.0's own on the test recordings, including one longer than
   the model's window, where the windows are stitched as basic-pitch does.
+- **Beats and bar starts of a song** (#563). `kjarni beats song.mp3` lists
+  every beat, marks the first beat of each bar, and gives the tempo;
+  `--format json` gives the same as data, and `--small` uses the 8 MB model
+  instead of the 78 MB one. The `kjarni` crate has `BeatTracker`, for a file,
+  samples at any rate or the raw logits, and the C API, Python, C#, Go and
+  C++ have it too. The models are CPJKU's Beat This! (MIT), as
+  `beat-this` and `beat-this-small` on kjarni-ai. Against beat_this 1.1.0
+  itself, the logits agree to within 2e-3 and the beat and downbeat times
+  are the same, including on a recording longer than the model's 30 s
+  window, which runs in chunks as the original's does.
 
 ## 0.9.8
 

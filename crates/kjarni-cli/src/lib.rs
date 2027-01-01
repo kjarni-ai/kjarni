@@ -791,6 +791,32 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Beats and bar starts of a song, in seconds
+    ///
+    /// Beat This! finds every beat and the first beat of each bar, in any
+    /// genre and tempo, with the tempo from the gaps between beats.
+    Beats {
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
+        file: String,
+
+        /// The small model (8 MB) instead of the full one (78 MB): faster, a
+        /// little less accurate
+        #[arg(long)]
+        small: bool,
+
+        /// Output format: text or json
+        #[arg(short, long, default_value = "text")]
+        format: String,
+
+        /// Write to this file instead of the terminal
+        #[arg(short, long, value_name = "FILE")]
+        output: Option<String>,
+
+        /// No download progress
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Transcribe audio to text
     Transcribe {
         /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)

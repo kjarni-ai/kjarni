@@ -1163,6 +1163,9 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public float MinFrequency;
             public float MaxFrequency;
             public int Melodia;
+        public struct KjarniBeatsConfig
+        {
+            public int Small;
             public int Quiet;
         }
 
@@ -1182,6 +1185,12 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         {
             public IntPtr Notes;
             public UIntPtr Len;
+        public struct KjarniBeatTrack
+        {
+            public IntPtr Beats;
+            public UIntPtr BeatsLen;
+            public IntPtr Downbeats;
+            public UIntPtr DownbeatsLen;
             public double DurationSecs;
         }
 
@@ -1193,6 +1202,11 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public IntPtr Contour;
             public UIntPtr Frames;
             public UIntPtr FirstFrame;
+        public struct KjarniBeatFrames
+        {
+            public IntPtr Beat;
+            public IntPtr Downbeat;
+            public UIntPtr Len;
         }
 
         [StructLayout(LayoutKind.Sequential)]
@@ -1675,6 +1689,33 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_notes_stream_free(IntPtr stream);
+        public static extern KjarniBeatsConfig kjarni_beats_config_default();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_beats_new(ref KjarniBeatsConfig config, out IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_beats_free(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_beats_track_file(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            out KjarniBeatTrack result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_beats_track_audio(
+            IntPtr handle, float[] samples, UIntPtr len, uint sampleRate, out KjarniBeatTrack result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_beat_track_free(KjarniBeatTrack track);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_beats_frames_audio(
+            IntPtr handle, float[] samples, UIntPtr len, uint sampleRate, out KjarniBeatFrames result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_beat_frames_free(KjarniBeatFrames frames);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniSpeakerConfig kjarni_speaker_config_default();

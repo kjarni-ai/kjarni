@@ -282,6 +282,14 @@ var (
 	_notesStreamNewSym        uintptr
 	_notesStreamPushSym       uintptr
 	_notesStreamFreeSym       uintptr
+	// Beat tracking. Optional: a library from before it leaves these 0.
+	_beatsNewSym         uintptr
+	_beatsFreeSym        uintptr
+	_beatsTrackFileSym   uintptr
+	_beatsTrackAudioSym  uintptr
+	_beatTrackFreeSym    uintptr
+	_beatsFramesAudioSym uintptr
+	_beatFramesFreeSym   uintptr
 
 	// Text to speech. Optional too: a library from before it leaves these
 	// zero and NewSpeaker reports it.
@@ -640,6 +648,13 @@ func initFFI() error {
 	_notesStreamNewSym, _ = symbol(handle, "kjarni_notes_stream_new")
 	_notesStreamPushSym, _ = symbol(handle, "kjarni_notes_stream_push")
 	_notesStreamFreeSym, _ = symbol(handle, "kjarni_notes_stream_free")
+	_beatsNewSym, _ = symbol(handle, "kjarni_beats_new")
+	_beatsFreeSym, _ = symbol(handle, "kjarni_beats_free")
+	_beatsTrackFileSym, _ = symbol(handle, "kjarni_beats_track_file")
+	_beatsTrackAudioSym, _ = symbol(handle, "kjarni_beats_track_audio")
+	_beatTrackFreeSym, _ = symbol(handle, "kjarni_beat_track_free")
+	_beatsFramesAudioSym, _ = symbol(handle, "kjarni_beats_frames_audio")
+	_beatFramesFreeSym, _ = symbol(handle, "kjarni_beat_frames_free")
 
 	_speakerNewSym, _ = symbol(handle, "kjarni_speaker_new")
 	_speakerFreeSym, _ = symbol(handle, "kjarni_speaker_free")

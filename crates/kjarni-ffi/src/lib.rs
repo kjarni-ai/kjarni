@@ -1,4 +1,5 @@
 //! Kjarni FFI - C bindings for Kjarni
+mod beats;
 mod callback;
 mod capture;
 mod chat;
@@ -28,6 +29,7 @@ mod transcriber;
 mod translator;
 mod vad;
 
+pub use beats::*;
 pub use callback::*;
 pub use capture::*;
 pub use classifier::*;

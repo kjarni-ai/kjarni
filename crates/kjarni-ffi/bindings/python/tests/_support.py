@@ -21,6 +21,7 @@ SPEECH_WAV = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "speech.wav"
 TWO_SPEAKERS = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "two_speakers.flac"
 GETTYSBURG = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "gettysburg_40s.mp3"
 PIANO_WAV = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "piano_synth.wav"
+DRUMS_WAV = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "drums_120bpm.wav"
 PHOTOS = ROOT / "tests" / "fixtures" / "clip" / "photos"
 
 heavy = unittest.skipIf(os.environ.get("CI"), "heavy test, skipped on CI")

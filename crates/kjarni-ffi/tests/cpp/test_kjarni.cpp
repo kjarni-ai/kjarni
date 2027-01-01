@@ -79,6 +79,7 @@ static_assert(std::is_move_constructible_v<kjarni::Diarizer>);
 static_assert(std::is_move_constructible_v<kjarni::VoiceDetector>);
 static_assert(std::is_move_constructible_v<kjarni::NoteTranscriber>);
 static_assert(std::is_move_constructible_v<kjarni::NoteStream>);
+static_assert(std::is_move_constructible_v<kjarni::BeatTracker>);
 static_assert(std::is_move_constructible_v<kjarni::VoiceStream>);
 static_assert(std::is_move_constructible_v<kjarni::Speaker>);
 static_assert(std::is_move_constructible_v<kjarni::Speech>);
@@ -100,6 +101,7 @@ static_assert(!std::is_copy_constructible_v<kjarni::Pronouncer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Diarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::VoiceDetector>);
 static_assert(!std::is_copy_constructible_v<kjarni::NoteTranscriber>);
+static_assert(!std::is_copy_constructible_v<kjarni::BeatTracker>);
 static_assert(!std::is_copy_constructible_v<kjarni::VoiceStream>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speaker>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speech>);
@@ -1322,6 +1324,35 @@ void test_notes() {
     ok(in_order && next > 60, "frames come in order, after the transcriber is gone");
 }
 
+// ─── Beats ───────────────────────────────────────────────────────
+
+// beat_this 1.1.0's own times for drums_120bpm.wav with the small model (the
+// Rust tests pin the same values from the same reference run).
+void test_beats() {
+    section("beats");
+
+    auto tracker = kjarni::BeatTracker::create({.small = true});
+    if (!tracker) { ok(false, "beat tracker loads"); return; }
+
+    const auto wav = (repo_root() / "crates/kjarni/tests/fixtures/drums_120bpm.wav").string();
+    auto got = tracker->track_file(wav);
+    ok(got.has_value() && got->beats.size() == 24 && got->downbeats.size() == 6 && got->duration_secs == 12.0,
+       "24 beats and 6 bars in 12 s");
+    if (got && got->beats.size() == 24) {
+        ok(std::abs(got->beats[0] - 0.26) < 1e-9 && std::abs(got->beats[23] - 11.76) < 1e-9 &&
+               std::abs(got->downbeats[1] - 2.26) < 1e-9,
+           "the times match beat_this's own");
+        ok(std::abs(got->tempo_bpm() - 120.0) < 1e-6, "120 bpm");
+    }
+
+    const std::vector<float> silence(44100, 0.0f);
+    auto quiet = tracker->track(silence, 22050);
+    ok(quiet.has_value() && quiet->beats.empty() && quiet->tempo_bpm() == 0, "silence has no beats");
+    auto frames = tracker->frames(silence, 22050);
+    ok(frames.has_value() && frames->beat.size() == 101, "a logit pair every 20 ms");
+    ok(!tracker->track(silence, 0).has_value(), "a sample rate of 0 fails");
+}
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 // The tiny random Kokoro kjarni-models tests with: voices `tiny_a` and
@@ -1707,6 +1738,7 @@ int main() {
     test_diarizer();
     test_voice_detector();
     test_notes();
+    test_beats();
     test_speaker();
     test_speaker_streaming();
     test_image_index();

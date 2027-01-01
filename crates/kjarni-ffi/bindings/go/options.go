@@ -55,6 +55,8 @@ type options struct {
 	minFrequency   float32
 	maxFrequency   float32
 	noMelodia      bool
+	// Beat tracker: the small model instead of the full one
+	smallModel bool
 }
 
 // Option configures a classifier, embedder, or other kjarni component.
@@ -368,5 +370,13 @@ func WithFrequencyRange(minHz, maxHz float32) Option {
 func WithoutMelodia() Option {
 	return func(o *options) {
 		o.noMelodia = true
+	}
+}
+
+// WithSmallModel loads a beat tracker's small model (8 MB) instead of the
+// full one (78 MB): faster, a little less accurate.
+func WithSmallModel() Option {
+	return func(o *options) {
+		o.smallModel = true
 	}
 }

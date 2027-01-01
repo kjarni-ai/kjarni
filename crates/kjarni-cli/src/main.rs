@@ -404,6 +404,22 @@ async fn main() -> Result<()> {
             })
             .await
         }
+        Commands::Beats {
+            file,
+            small,
+            format,
+            output,
+            quiet,
+        } => {
+            commands::beats::run(commands::beats::BeatsArgs {
+                file: &file,
+                small,
+                format: &format,
+                output: output.as_deref(),
+                quiet,
+            })
+            .await
+        }
         Commands::Vad {
             file,
             threshold,

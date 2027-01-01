@@ -84,6 +84,9 @@ pub enum ModelArchitecture {
     /// Basic Pitch: which notes, A0 to C8, sound and start, every 11.6 ms of
     /// 22,050 Hz audio, on any instrument.
     BasicPitch,
+    /// Beat This!: where the beats and bar starts are, 50 times a second, in
+    /// 22,050 Hz audio of music.
+    BeatThis,
     /// ECAPA-TDNN: a vector per voice, close for the same speaker across
     /// recordings.
     EcapaTdnn,
@@ -134,6 +137,7 @@ impl ModelArchitecture {
             Self::SileroVad => "Silero VAD",
             Self::NagisaSegmenter => "nagisa (word segmentation)",
             Self::BasicPitch => "Basic Pitch",
+            Self::BeatThis => "Beat This!",
             Self::EcapaTdnn => "ECAPA-TDNN",
             Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
             Self::Kokoro => "Kokoro (TTS)",
@@ -161,6 +165,7 @@ impl ModelArchitecture {
             | Self::SileroVad
             | Self::NagisaSegmenter
             | Self::BasicPitch
+            | Self::BeatThis
             | Self::EcapaTdnn => "encoder",
 
             // Seq2Seq
@@ -230,6 +235,8 @@ pub enum ModelTask {
 
     /// Which notes are played in a recording, and when.
     MusicTranscription,
+    /// Where the beats and bar starts are in a recording of music.
+    BeatTracking,
     /// New notes written into a song.
     MusicGeneration,
     /// A vector per voice, to recognise a speaker again.
@@ -314,6 +321,8 @@ pub enum ModelType {
     SileroVad,
     NagisaJa,
     BasicPitch,
+    BeatThis,
+    BeatThisSmall,
     EcapaVoxceleb,
     Qwen3ForcedAligner0_6B,
     Kokoro82M,
@@ -485,6 +494,8 @@ impl ModelType {
             Self::SileroVad => "silero-vad",
             Self::NagisaJa => "nagisa-ja",
             Self::BasicPitch => "basic-pitch",
+            Self::BeatThis => "beat-this",
+            Self::BeatThisSmall => "beat-this-small",
             Self::EcapaVoxceleb => "ecapa-voxceleb",
             Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
             Self::Kokoro82M => "kokoro-82m",
@@ -508,6 +519,7 @@ impl ModelType {
         "Speaker Diarization",
         "Voice Activity Detection",
         "Music Transcription",
+        "Beat Tracking",
         "Music Generation",
         "Speaker Embedding",
         "Forced Alignment",
@@ -538,6 +550,7 @@ impl ModelType {
             ModelTask::VoiceActivityDetection => "Voice Activity Detection",
             ModelTask::WordSegmentation => "Word Segmentation",
             ModelTask::MusicTranscription => "Music Transcription",
+            ModelTask::BeatTracking => "Beat Tracking",
             ModelTask::MusicGeneration => "Music Generation",
             ModelTask::SpeakerEmbedding => "Speaker Embedding",
 
@@ -1521,6 +1534,36 @@ impl ModelType {
                 params_millions: 1,
             },
 
+            Self::BeatThis => ModelInfo {
+                architecture: ModelArchitecture::BeatThis,
+                task: ModelTask::BeatTracking,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/beat-this/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/beat-this/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "CPJKU's Beat This!: where the beats and the first beat of each bar are in a song, in any genre and tempo.",
+                size_mb: 78,
+                params_millions: 20,
+            },
+
+            Self::BeatThisSmall => ModelInfo {
+                architecture: ModelArchitecture::BeatThis,
+                task: ModelTask::BeatTracking,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/beat-this-small/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/beat-this-small/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "CPJKU's Beat This! (small): beats and bar starts, a little less accurate than beat-this, in a tenth of the size.",
+                size_mb: 9,
+                params_millions: 2,
+            },
+
             Self::EcapaVoxceleb => ModelInfo {
                 architecture: ModelArchitecture::EcapaTdnn,
                 task: ModelTask::SpeakerEmbedding,
@@ -1784,6 +1827,8 @@ impl ModelType {
             "silero-vad" | "snakers4/silero-vad" | "silero" => Some(Self::SileroVad),
             "nagisa-ja" | "nagisa" | "kjarni-ai/nagisa-ja" => Some(Self::NagisaJa),
             "basic-pitch" | "spotify/basic-pitch" => Some(Self::BasicPitch),
+            "beat-this" | "beat_this" | "cpjku/beat_this" => Some(Self::BeatThis),
+            "beat-this-small" | "beat_this-small" => Some(Self::BeatThisSmall),
             "ecapa-voxceleb" | "ecapa" | "speechbrain/spkrec-ecapa-voxceleb" => {
                 Some(Self::EcapaVoxceleb)
             }
@@ -3013,6 +3058,8 @@ mod tests {
             ("silero-vad", "kjarni-ai_silero-vad"),
             ("nagisa-ja", "kjarni-ai_nagisa-ja"),
             ("basic-pitch", "kjarni-ai_basic-pitch"),
+            ("beat-this", "kjarni-ai_beat-this"),
+            ("beat-this-small", "kjarni-ai_beat-this-small"),
             ("ecapa-voxceleb", "kjarni-ai_ecapa-voxceleb"),
             (
                 "qwen3-forced-aligner-0.6b",
@@ -3070,6 +3117,7 @@ mod tests {
                             | ModelTask::VoiceActivityDetection
                             | ModelTask::WordSegmentation
                             | ModelTask::MusicTranscription
+                            | ModelTask::BeatTracking
                             | ModelTask::MusicGeneration
                             | ModelTask::SpeakerEmbedding
                             | ModelTask::TextToSpeech

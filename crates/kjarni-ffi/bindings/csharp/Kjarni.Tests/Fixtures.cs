@@ -21,6 +21,8 @@ namespace Kjarni.Tests
 
         /// <summary>A synthesized piano: a C major chord, then a run; 2.5 seconds at 22,050 Hz.</summary>
         public static string PianoWav => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "piano_synth.wav");
+        /// <summary>A drum-and-chords loop at 120 bpm in 4/4; 12 seconds at 22,050 Hz.</summary>
+        public static string DrumsWav => Path.Combine(RepoRoot, "crates", "kjarni", "tests", "fixtures", "drums_120bpm.wav");
 
         public static string Photos => Path.Combine(RepoRoot, "tests", "fixtures", "clip", "photos");
 

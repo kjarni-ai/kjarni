@@ -817,6 +817,33 @@ pub enum Commands {
         quiet: bool,
     },
 
+    /// Split a song into vocals, drums, bass and other
+    ///
+    /// Meta's Stem Fission writes each as a stereo 32-bit float WAV, as long
+    /// as the song and at its sample rate. It runs on the CPU, at about 15
+    /// times the song's length on a desktop; the model is 1.8 GB.
+    Stems {
+        /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)
+        file: String,
+
+        /// Folder for the WAVs (default: separated/<song name>)
+        #[arg(short, long, value_name = "DIR")]
+        output: Option<String>,
+
+        /// Only these stems, comma-separated: vocals, drums, bass, other
+        #[arg(long)]
+        stems: Option<String>,
+
+        /// medium (default), high or highest: highest covers each sample
+        /// with twice the chunks, for twice the time
+        #[arg(long)]
+        quality: Option<String>,
+
+        /// No download or separation progress
+        #[arg(short, long)]
+        quiet: bool,
+    },
+
     /// Transcribe audio to text
     Transcribe {
         /// Path to audio file (wav, mp3, flac, ogg, oga, opus, m4a, mp4, aac, webm, weba, mkv)

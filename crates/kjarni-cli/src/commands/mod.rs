@@ -27,6 +27,7 @@ pub mod search;
 pub mod serve;
 pub mod similarity;
 pub mod speak;
+pub mod stems;
 pub mod summarize;
 pub mod transcribe;
 pub mod translate;

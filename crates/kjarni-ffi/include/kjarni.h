@@ -295,6 +295,11 @@ typedef struct KjarniSearcher KjarniSearcher;
 typedef struct KjarniSpeaker KjarniSpeaker;
 
 /**
+ * Opaque handle to a stem separator.
+ */
+typedef struct KjarniStemSeparator KjarniStemSeparator;
+
+/**
  * Opaque handle to a Summarizer.
  */
 typedef struct KjarniSummarizer KjarniSummarizer;
@@ -1342,6 +1347,56 @@ typedef bool (*KjarniSpeechCallbackFn)(const float *samples,
                                        uintptr_t len,
                                        uint32_t sample_rate,
                                        void *user_data);
+
+/**
+ * Configuration for a stem separator. Start from
+ * [`kjarni_stems_config_default`].
+ */
+typedef struct KjarniStemsConfig {
+  /**
+   * 0 for the model's default (medium), 1 medium, 2 high, 3 highest:
+   * highest covers every sample with twice the chunks, in twice the time.
+   */
+  int32_t quality;
+  /**
+   * Non-zero suppresses download progress.
+   */
+  int32_t quiet;
+} KjarniStemsConfig;
+
+/**
+ * Called after each chunk with the chunks done and the chunks in all;
+ * returning false cancels, and the call returns `KJARNI_ERROR_CANCELLED`.
+ */
+typedef bool (*KjarniStemsProgressFn)(uintptr_t done, uintptr_t total, void *user_data);
+
+/**
+ * One stem: its name and two channels of `len` samples.
+ */
+typedef struct KjarniStem {
+  /**
+   * "vocals", "drums", "bass" or "other".
+   */
+  char *name;
+  float *left;
+  float *right;
+  uintptr_t len;
+} KjarniStem;
+
+/**
+ * The stems of a song. Free with [`kjarni_stems_result_free`].
+ */
+typedef struct KjarniStems {
+  /**
+   * `count` stems: vocals, drums, bass and other, in that order.
+   */
+  struct KjarniStem *stems;
+  uintptr_t count;
+  /**
+   * The song's sample rate, which the stems keep.
+   */
+  uint32_t sample_rate;
+} KjarniStems;
 
 /**
  * Configuration for a Summarizer.
@@ -3870,6 +3925,88 @@ enum KjarniErrorCode kjarni_audio_encode(const struct KjarniAudio *audio,
  * - `path` must be a nul-terminated string.
  */
 enum KjarniErrorCode kjarni_audio_write(const struct KjarniAudio *audio, const char *path);
+
+/**
+ * The default configuration: the model's own quality, with download
+ * progress.
+ */
+struct KjarniStemsConfig kjarni_stems_config_default(void);
+
+/**
+ * Create a stem separator. Downloads Stem Fission (1.8 GB) on first use.
+ *
+ * # Safety
+ *
+ * - `config` must be null (defaults) or point to a valid config.
+ * - `out` must be a valid, writable pointer.
+ */
+enum KjarniErrorCode kjarni_stems_new(const struct KjarniStemsConfig *config,
+                                      struct KjarniStemSeparator **out);
+
+/**
+ * Free a stem separator.
+ *
+ * # Safety
+ *
+ * `separator` must be null, or a handle from `kjarni_stems_new` not already
+ * freed.
+ */
+void kjarni_stems_free(struct KjarniStemSeparator *separator);
+
+/**
+ * The stems of an audio file (WAV, MP3, FLAC, OGG and the other formats the
+ * transcriber reads).
+ *
+ * # Safety
+ *
+ * - `separator` must be a live handle; `path` a nul-terminated string.
+ * - `progress` may be null; `user_data` is passed to it as is.
+ * - `out` must be a valid, writable pointer. It is written on success and on
+ *   failure; free it with `kjarni_stems_result_free` either way.
+ */
+enum KjarniErrorCode kjarni_stems_separate_file(const struct KjarniStemSeparator *separator,
+                                                const char *path,
+                                                KjarniStemsProgressFn progress,
+                                                void *user_data,
+                                                struct KjarniStems *out);
+
+/**
+ * The stems of `len` samples per channel at `sample_rate`: stereo, or mono
+ * when `right` is null.
+ *
+ * # Safety
+ *
+ * - `separator` must be a live handle; `left` (and `right` unless null) must
+ *   point to `len` floats.
+ * - `progress`, `user_data` and `out` as for `kjarni_stems_separate_file`.
+ */
+enum KjarniErrorCode kjarni_stems_separate_audio(const struct KjarniStemSeparator *separator,
+                                                 const float *left,
+                                                 const float *right,
+                                                 uintptr_t len,
+                                                 uint32_t sample_rate,
+                                                 KjarniStemsProgressFn progress,
+                                                 void *user_data,
+                                                 struct KjarniStems *out);
+
+/**
+ * Write each stem to `<dir>/<name>.wav`, 32-bit float stereo, creating
+ * `dir` if it is missing.
+ *
+ * # Safety
+ *
+ * `stems` must point to stems Kjarni wrote; `dir` a nul-terminated string.
+ */
+enum KjarniErrorCode kjarni_stems_write_wavs(const struct KjarniStems *stems, const char *dir);
+
+/**
+ * Free the stems of a song.
+ *
+ * # Safety
+ *
+ * `stems` must be one Kjarni wrote and not already freed.
+ */
+void kjarni_stems_result_free(struct KjarniStems stems);
 
 /**
  * Get default summarizer configuration.

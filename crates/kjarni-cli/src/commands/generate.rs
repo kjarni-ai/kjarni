@@ -391,6 +391,7 @@ mod tests {
             ModelArchitecture::NagisaSegmenter,
             ModelArchitecture::BasicPitch,
             ModelArchitecture::BeatThis,
+            ModelArchitecture::StemFission,
             ModelArchitecture::EcapaTdnn,
             ModelArchitecture::Qwen3ForcedAligner,
             ModelArchitecture::Kokoro,
@@ -421,6 +422,7 @@ mod tests {
                 | ModelArchitecture::NagisaSegmenter
                 | ModelArchitecture::BasicPitch
                 | ModelArchitecture::BeatThis
+                | ModelArchitecture::StemFission
                 | ModelArchitecture::EcapaTdnn
                 | ModelArchitecture::Qwen3ForcedAligner
                 | ModelArchitecture::Kokoro

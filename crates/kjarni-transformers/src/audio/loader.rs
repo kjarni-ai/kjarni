@@ -31,7 +31,7 @@ impl AudioData {
 /// Audio loader configuration
 #[derive(Debug, Clone)]
 pub struct AudioLoaderConfig {
-    /// Target sample rate (Whisper uses 16000)
+    /// Target sample rate (Whisper uses 16000); 0 keeps the file's own.
     pub target_sample_rate: u32,
     /// Convert to mono
     pub mono: bool,
@@ -112,6 +112,31 @@ pub fn load_audio<P: AsRef<Path>>(path: P, config: &AudioLoaderConfig) -> Result
         }
         _ => Err(unsupported(&extension)),
     }
+}
+
+/// Every channel of an audio file at its own sample rate, unmixed and not
+/// normalised: `(channels, sample_rate)`.
+pub fn load_audio_channels<P: AsRef<Path>>(path: P) -> Result<(Vec<Vec<f32>>, u32)> {
+    let config = AudioLoaderConfig {
+        target_sample_rate: 0,
+        mono: false,
+        normalize: false,
+        max_duration_secs: None,
+        target_duration_secs: None,
+    };
+    let audio = load_audio(path, &config)?;
+    Ok((
+        deinterleave(&audio.samples, audio.channels),
+        audio.sample_rate,
+    ))
+}
+
+/// Interleaved frames into one vector per channel.
+fn deinterleave(samples: &[f32], channels: u16) -> Vec<Vec<f32>> {
+    let n = channels.max(1) as usize;
+    (0..n)
+        .map(|c| samples.iter().skip(c).step_by(n).copied().collect())
+        .collect()
 }
 
 /// Load audio from raw bytes (useful for streaming/API)
@@ -343,13 +368,14 @@ fn finish_samples(
         samples
     };
 
-    // Resample if needed
-    let (samples, sample_rate) = if original_sample_rate != config.target_sample_rate {
-        let resampled = resample(&samples, original_sample_rate, config.target_sample_rate)?;
-        (resampled, config.target_sample_rate)
-    } else {
-        (samples, original_sample_rate)
-    };
+    // Resample if needed; a target of 0 keeps the file's rate.
+    let (samples, sample_rate) =
+        if config.target_sample_rate != 0 && original_sample_rate != config.target_sample_rate {
+            let resampled = resample(&samples, original_sample_rate, config.target_sample_rate)?;
+            (resampled, config.target_sample_rate)
+        } else {
+            (samples, original_sample_rate)
+        };
 
     // Apply max duration
     let samples = if let Some(max_secs) = config.max_duration_secs {
@@ -493,6 +519,35 @@ pub fn create_sine_wave(frequency: f32, duration_secs: f32, sample_rate: u32) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A 48 kHz stereo WAV comes back as two channels at 48 kHz.
+    #[test]
+    fn channels_keep_the_rate_and_stay_apart() {
+        let spec = hound::WavSpec {
+            channels: 2,
+            sample_rate: 48_000,
+            bits_per_sample: 16,
+            sample_format: hound::SampleFormat::Int,
+        };
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        let mut w = hound::WavWriter::new(&mut bytes, spec).unwrap();
+        for i in 0..100i16 {
+            w.write_sample(i * 100).unwrap();
+            w.write_sample(-i * 100).unwrap();
+        }
+        w.finalize().unwrap();
+        let dir = std::env::temp_dir().join(format!("kjarni-channels-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stereo.wav");
+        std::fs::write(&path, bytes.into_inner()).unwrap();
+        let (channels, rate) = load_audio_channels(&path).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(rate, 48_000);
+        assert_eq!(channels.len(), 2);
+        assert_eq!(channels[0].len(), 100);
+        assert_eq!(channels[0][3], 300.0 / 32768.0);
+        assert_eq!(channels[1][3], -300.0 / 32768.0);
+    }
 
     #[test]
     fn test_convert_to_mono() {

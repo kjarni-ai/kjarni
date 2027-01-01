@@ -292,6 +292,14 @@ var (
 	_beatsFramesAudioSym uintptr
 	_beatFramesFreeSym   uintptr
 
+	// Stem separation. Optional: a library from before it leaves these 0.
+	_stemsNewSym           uintptr
+	_stemsFreeSym          uintptr
+	_stemsSeparateFileSym  uintptr
+	_stemsSeparateAudioSym uintptr
+	_stemsWriteWavsSym     uintptr
+	_stemsResultFreeSym    uintptr
+
 	// Text to speech. Optional too: a library from before it leaves these
 	// zero and NewSpeaker reports it.
 	_speakerNewSym           uintptr
@@ -657,6 +665,13 @@ func initFFI() error {
 	_beatTrackFreeSym, _ = symbol(handle, "kjarni_beat_track_free")
 	_beatsFramesAudioSym, _ = symbol(handle, "kjarni_beats_frames_audio")
 	_beatFramesFreeSym, _ = symbol(handle, "kjarni_beat_frames_free")
+
+	_stemsNewSym, _ = symbol(handle, "kjarni_stems_new")
+	_stemsFreeSym, _ = symbol(handle, "kjarni_stems_free")
+	_stemsSeparateFileSym, _ = symbol(handle, "kjarni_stems_separate_file")
+	_stemsSeparateAudioSym, _ = symbol(handle, "kjarni_stems_separate_audio")
+	_stemsWriteWavsSym, _ = symbol(handle, "kjarni_stems_write_wavs")
+	_stemsResultFreeSym, _ = symbol(handle, "kjarni_stems_result_free")
 
 	_speakerNewSym, _ = symbol(handle, "kjarni_speaker_new")
 	_speakerFreeSym, _ = symbol(handle, "kjarni_speaker_free")

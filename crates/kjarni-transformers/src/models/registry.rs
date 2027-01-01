@@ -87,6 +87,9 @@ pub enum ModelArchitecture {
     /// Beat This!: where the beats and bar starts are, 50 times a second, in
     /// 22,050 Hz audio of music.
     BeatThis,
+    /// Stem Fission: a song, as 44.1 kHz stereo, split into vocals, drums,
+    /// bass and other.
+    StemFission,
     /// ECAPA-TDNN: a vector per voice, close for the same speaker across
     /// recordings.
     EcapaTdnn,
@@ -138,6 +141,7 @@ impl ModelArchitecture {
             Self::NagisaSegmenter => "nagisa (word segmentation)",
             Self::BasicPitch => "Basic Pitch",
             Self::BeatThis => "Beat This!",
+            Self::StemFission => "Stem Fission",
             Self::EcapaTdnn => "ECAPA-TDNN",
             Self::Qwen3ForcedAligner => "Qwen3-ForcedAligner",
             Self::Kokoro => "Kokoro (TTS)",
@@ -166,6 +170,7 @@ impl ModelArchitecture {
             | Self::NagisaSegmenter
             | Self::BasicPitch
             | Self::BeatThis
+            | Self::StemFission
             | Self::EcapaTdnn => "encoder",
 
             // Seq2Seq
@@ -237,6 +242,8 @@ pub enum ModelTask {
     MusicTranscription,
     /// Where the beats and bar starts are in a recording of music.
     BeatTracking,
+    /// A song split into its vocals, drums, bass and other instruments.
+    StemSeparation,
     /// New notes written into a song.
     MusicGeneration,
     /// A vector per voice, to recognise a speaker again.
@@ -323,6 +330,7 @@ pub enum ModelType {
     BasicPitch,
     BeatThis,
     BeatThisSmall,
+    StemFissionSmall,
     EcapaVoxceleb,
     Qwen3ForcedAligner0_6B,
     Kokoro82M,
@@ -496,6 +504,7 @@ impl ModelType {
             Self::BasicPitch => "basic-pitch",
             Self::BeatThis => "beat-this",
             Self::BeatThisSmall => "beat-this-small",
+            Self::StemFissionSmall => "stem-fission-small",
             Self::EcapaVoxceleb => "ecapa-voxceleb",
             Self::Qwen3ForcedAligner0_6B => "qwen3-forced-aligner-0.6b",
             Self::Kokoro82M => "kokoro-82m",
@@ -520,6 +529,7 @@ impl ModelType {
         "Voice Activity Detection",
         "Music Transcription",
         "Beat Tracking",
+        "Stem Separation",
         "Music Generation",
         "Speaker Embedding",
         "Forced Alignment",
@@ -551,6 +561,7 @@ impl ModelType {
             ModelTask::WordSegmentation => "Word Segmentation",
             ModelTask::MusicTranscription => "Music Transcription",
             ModelTask::BeatTracking => "Beat Tracking",
+            ModelTask::StemSeparation => "Stem Separation",
             ModelTask::MusicGeneration => "Music Generation",
             ModelTask::SpeakerEmbedding => "Speaker Embedding",
 
@@ -1564,6 +1575,21 @@ impl ModelType {
                 params_millions: 2,
             },
 
+            Self::StemFissionSmall => ModelInfo {
+                architecture: ModelArchitecture::StemFission,
+                task: ModelTask::StemSeparation,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/stem-fission-small/resolve/main/model.safetensors",
+                    tokenizer_url: None,
+                    config_url: "https://huggingface.co/kjarni-ai/stem-fission-small/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Meta's Stem Fission v1-Small: splits a song into vocals, drums, bass and other.",
+                size_mb: 1775,
+                params_millions: 444,
+            },
+
             Self::EcapaVoxceleb => ModelInfo {
                 architecture: ModelArchitecture::EcapaTdnn,
                 task: ModelTask::SpeakerEmbedding,
@@ -1829,6 +1855,7 @@ impl ModelType {
             "basic-pitch" | "spotify/basic-pitch" => Some(Self::BasicPitch),
             "beat-this" | "beat_this" | "cpjku/beat_this" => Some(Self::BeatThis),
             "beat-this-small" | "beat_this-small" => Some(Self::BeatThisSmall),
+            "stem-fission-small" | "stem-fission-v1-small" => Some(Self::StemFissionSmall),
             "ecapa-voxceleb" | "ecapa" | "speechbrain/spkrec-ecapa-voxceleb" => {
                 Some(Self::EcapaVoxceleb)
             }
@@ -3060,6 +3087,7 @@ mod tests {
             ("basic-pitch", "kjarni-ai_basic-pitch"),
             ("beat-this", "kjarni-ai_beat-this"),
             ("beat-this-small", "kjarni-ai_beat-this-small"),
+            ("stem-fission-small", "kjarni-ai_stem-fission-small"),
             ("ecapa-voxceleb", "kjarni-ai_ecapa-voxceleb"),
             (
                 "qwen3-forced-aligner-0.6b",
@@ -3118,6 +3146,7 @@ mod tests {
                             | ModelTask::WordSegmentation
                             | ModelTask::MusicTranscription
                             | ModelTask::BeatTracking
+                            | ModelTask::StemSeparation
                             | ModelTask::MusicGeneration
                             | ModelTask::SpeakerEmbedding
                             | ModelTask::TextToSpeech

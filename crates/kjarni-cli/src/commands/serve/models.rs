@@ -459,6 +459,7 @@ pub fn endpoint_for(task: ModelTask) -> &'static str {
         | ModelTask::WordSegmentation
         | ModelTask::MusicTranscription
         | ModelTask::BeatTracking
+        | ModelTask::StemSeparation
         | ModelTask::MusicGeneration
         | ModelTask::SpeakerEmbedding => "none",
         ModelTask::Seq2Seq | ModelTask::TextToText => "summarize",

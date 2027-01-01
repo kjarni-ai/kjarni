@@ -80,6 +80,7 @@ static_assert(std::is_move_constructible_v<kjarni::VoiceDetector>);
 static_assert(std::is_move_constructible_v<kjarni::NoteTranscriber>);
 static_assert(std::is_move_constructible_v<kjarni::NoteStream>);
 static_assert(std::is_move_constructible_v<kjarni::BeatTracker>);
+static_assert(std::is_move_constructible_v<kjarni::StemSeparator>);
 static_assert(std::is_move_constructible_v<kjarni::VoiceStream>);
 static_assert(std::is_move_constructible_v<kjarni::Speaker>);
 static_assert(std::is_move_constructible_v<kjarni::Speech>);
@@ -102,6 +103,7 @@ static_assert(!std::is_copy_constructible_v<kjarni::Diarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::VoiceDetector>);
 static_assert(!std::is_copy_constructible_v<kjarni::NoteTranscriber>);
 static_assert(!std::is_copy_constructible_v<kjarni::BeatTracker>);
+static_assert(!std::is_copy_constructible_v<kjarni::StemSeparator>);
 static_assert(!std::is_copy_constructible_v<kjarni::VoiceStream>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speaker>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speech>);
@@ -1353,6 +1355,40 @@ void test_beats() {
     ok(!tracker->track(silence, 0).has_value(), "a sample rate of 0 fails");
 }
 
+// ─── Stems ───────────────────────────────────────────────────────
+
+void test_stems() {
+    section("stems");
+
+    auto separator = kjarni::StemSeparator::create();
+    if (!separator) { ok(false, "stem separator loads"); return; }
+
+    const auto wav = (repo_root() / "crates/kjarni/tests/fixtures/drums_120bpm.wav").string();
+    int calls = 0;
+    auto cancelled = separator->separate_file(wav, [&](std::size_t, std::size_t) {
+        ++calls;
+        return false;
+    });
+    ok(!cancelled.has_value() && calls == 1, "returning false cancels after one chunk");
+
+    auto song = separator->separate_file(wav);
+    ok(song.has_value() && song->stems.size() == 4 && song->sample_rate == 22050, "four stems at the song's rate");
+    if (song && song->stems.size() == 4) {
+        ok(song->stems[0].name == "vocals" && song->stems[3].name == "other", "vocals first, other last");
+        bool lengths = true;
+        for (const auto& s : song->stems) lengths = lengths && s.left.size() == 12 * 22050 && s.right.size() == 12 * 22050;
+        ok(lengths, "each stem is as long as the song");
+        auto power = [](const std::vector<float>& c) {
+            double sum = 0;
+            for (float v : c) sum += double(v) * v;
+            return sum / double(c.size());
+        };
+        ok(power(song->get("drums")->left) > 1e4 * power(song->get("vocals")->left), "the drums are in the drum stem");
+    }
+    const std::vector<float> left(100, 0.0f), right(50, 0.0f);
+    ok(!separator->separate(left, 22050, right).has_value(), "channels of different lengths fail");
+}
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 // The tiny random Kokoro kjarni-models tests with: voices `tiny_a` and
@@ -1739,6 +1775,7 @@ int main() {
     test_voice_detector();
     test_notes();
     test_beats();
+    test_stems();
     test_speaker();
     test_speaker_streaming();
     test_image_index();

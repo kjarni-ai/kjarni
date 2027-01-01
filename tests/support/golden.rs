@@ -111,15 +111,17 @@ fn folder(sources: &Value) -> PathBuf {
         }
     }
     std::fs::write(building.join(".complete"), b"").unwrap();
-    if !dir.join(".complete").exists() {
-        let _ = std::fs::remove_dir_all(&dir);
-        if std::fs::rename(&building, &dir).is_ok() {
-            return dir;
-        }
+    // A folder only ever arrives whole, by this rename, so one already in
+    // place is another test's finished copy and stays: the rename fails.
+    if std::fs::rename(&building, &dir).is_ok() {
+        return dir;
     }
-    // Another test finished the same folder first.
     let _ = std::fs::remove_dir_all(&building);
-    assert!(dir.join(".complete").exists(), "building {}", dir.display());
+    assert!(
+        dir.join(".complete").exists(),
+        "{} is not a finished folder; delete it",
+        dir.display()
+    );
     dir
 }
 

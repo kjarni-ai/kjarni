@@ -20,6 +20,7 @@ SPEECH_WAV = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "speech.wav"
 #: Kennedy, a LibriVox reader, then Kennedy again; 35 seconds.
 TWO_SPEAKERS = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "two_speakers.flac"
 GETTYSBURG = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "gettysburg_40s.mp3"
+PIANO_WAV = ROOT / "crates" / "kjarni" / "tests" / "fixtures" / "piano_synth.wav"
 PHOTOS = ROOT / "tests" / "fixtures" / "clip" / "photos"
 
 heavy = unittest.skipIf(os.environ.get("CI"), "heavy test, skipped on CI")

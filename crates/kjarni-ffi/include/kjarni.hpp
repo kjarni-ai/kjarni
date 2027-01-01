@@ -2294,6 +2294,207 @@ private:
     float threshold_;
 };
 
+// ─── Notes ───────────────────────────────────────────────────────
+
+struct NoteTranscriberOptions {
+    /// A note starts where an onset peak reaches this, from 0 to 1; lower finds
+    /// more notes, and more that are not there.
+    float onset_threshold = 0.5f;
+    /// A note lasts while its activity stays at or above this, from 0 to 1.
+    float frame_threshold = 0.3f;
+    /// Notes shorter than this many milliseconds are dropped.
+    float min_note_ms = 127.7f;
+    /// Notes below this frequency in Hz are ignored; 0 for no limit.
+    float min_frequency = 0;
+    /// Notes at or above this frequency in Hz are ignored; 0 for no limit.
+    float max_frequency = 0;
+    /// Also finds notes in the activity left after the onsets.
+    bool melodia = true;
+    bool quiet = true;
+};
+
+/// One note.
+struct Note {
+    /// Seconds from the start of the recording.
+    double start = 0;
+    double end = 0;
+    /// MIDI note number, 21 (A0) to 108 (C8).
+    std::uint32_t pitch = 0;
+    /// 0 to 1; as a MIDI velocity, round(127 * amplitude).
+    float amplitude = 0;
+    /// One per frame of the note, in thirds of a semitone from `pitch`.
+    std::vector<std::int32_t> bends;
+};
+
+/// The notes in a recording.
+struct NoteTranscription {
+    /// By start time, then pitch.
+    std::vector<Note> notes;
+    /// The recording's length in seconds.
+    double duration_secs = 0;
+
+    /// Writes the notes as a standard MIDI file, as basic-pitch writes one:
+    /// 120 bpm, Electric Piano 1, pitch bends on notes that overlap no other.
+    [[nodiscard]] Result<void> write_midi(std::string_view path) const {
+        std::vector<KjarniNote> raw;
+        raw.reserve(notes.size());
+        for (const auto& n : notes) {
+            raw.push_back(KjarniNote{n.start, n.end, n.pitch, n.amplitude,
+                                     const_cast<std::int32_t*>(n.bends.data()), n.bends.size()});
+        }
+        const KjarniNoteTranscription t{raw.data(), raw.size(), duration_secs};
+        const std::string p{path};
+        return detail::check(kjarni_note_transcription_write_midi(&t, p.c_str()));
+    }
+};
+
+/// Frames of note activity, onsets and pitch contour: one every 256 samples at
+/// 22,050 Hz (about 11.6 ms).
+struct NoteFrames {
+    static constexpr std::size_t keys = 88;
+    static constexpr std::size_t contour_bins = 264;
+    /// `frames * 88`, row by row: the probability each key, from MIDI 21, is sounding.
+    std::vector<float> note;
+    /// `frames * 88`: the probability each key starts sounding.
+    std::vector<float> onset;
+    /// `frames * 264`: pitch salience, three bins a semitone from MIDI 21.
+    std::vector<float> contour;
+    std::size_t frames = 0;
+    /// The index of the first frame from the start of the stream (0 for a recording).
+    std::size_t first_frame = 0;
+
+    /// The probability that MIDI note `pitch` is sounding in `frame`.
+    [[nodiscard]] float sounding(std::size_t frame, std::uint32_t pitch) const {
+        return note.at(frame * keys + (pitch - 21));
+    }
+
+    static NoteFrames copy(const KjarniNoteFrames& raw) {
+        NoteFrames f;
+        f.frames = raw.frames;
+        f.first_frame = raw.first_frame;
+        if (raw.frames > 0) {
+            f.note.assign(raw.note, raw.note + raw.frames * keys);
+            f.onset.assign(raw.onset, raw.onset + raw.frames * keys);
+            f.contour.assign(raw.contour, raw.contour + raw.frames * contour_bins);
+        }
+        return f;
+    }
+};
+
+/// Note frames over a live stream: push samples as they arrive, in any amounts.
+/// Each frame comes about 116 ms after its audio. Outlives its transcriber.
+class NoteStream {
+public:
+    /// The frames these samples make ready, often none (`frames` 0).
+    [[nodiscard]] Result<NoteFrames> push(std::span<const float> samples) {
+        detail::Owning<KjarniNoteFrames, kjarni_note_frames_free> out;
+        if (auto e = detail::check(kjarni_notes_stream_push(handle_.get(), samples.data(), samples.size(), out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return NoteFrames::copy(out.raw());
+    }
+
+private:
+    friend class NoteTranscriber;
+    explicit NoteStream(KjarniNotesStream* raw) noexcept : handle_(raw) {}
+    detail::Handle<KjarniNotesStream, kjarni_notes_stream_free> handle_;
+};
+
+/// Which notes are played in a recording (piano, guitar, voice...), with
+/// Basic Pitch (155 KB, CPU), as Spotify's basic-pitch finds them.
+class NoteTranscriber {
+public:
+    using Options = NoteTranscriberOptions;
+
+    /// Loads the model, downloading it (155 KB) on first use.
+    [[nodiscard]] static Result<NoteTranscriber> create(const NoteTranscriberOptions& opts = {}) {
+        KjarniNotesConfig cfg = kjarni_notes_config_default();
+        cfg.onset_threshold = opts.onset_threshold;
+        cfg.frame_threshold = opts.frame_threshold;
+        cfg.min_note_ms = opts.min_note_ms;
+        cfg.min_frequency = opts.min_frequency;
+        cfg.max_frequency = opts.max_frequency;
+        cfg.melodia = opts.melodia ? 1 : 0;
+        cfg.quiet = opts.quiet ? 1 : 0;
+        KjarniNotes* raw = nullptr;
+        if (auto e = detail::check(kjarni_notes_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return NoteTranscriber{raw};
+    }
+
+    /// The notes in an audio file (WAV, MP3, FLAC, OGG and others).
+    [[nodiscard]] Result<NoteTranscription> transcribe_file(std::string_view path) const {
+        const std::string p{path};
+        detail::Owning<KjarniNoteTranscription, kjarni_note_transcription_free> out;
+        if (auto e = detail::check(kjarni_notes_transcribe_file(handle_.get(), p.c_str(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// The notes in mono samples in -1..1 at any sample rate.
+    [[nodiscard]] Result<NoteTranscription> transcribe(std::span<const float> samples,
+                                                       std::uint32_t sample_rate) const {
+        detail::Owning<KjarniNoteTranscription, kjarni_note_transcription_free> out;
+        if (auto e = detail::check(
+                kjarni_notes_transcribe_audio(handle_.get(), samples.data(), samples.size(), sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// The raw frames of an audio file.
+    [[nodiscard]] Result<NoteFrames> frames_file(std::string_view path) const {
+        const std::string p{path};
+        detail::Owning<KjarniNoteFrames, kjarni_note_frames_free> out;
+        if (auto e = detail::check(kjarni_notes_frames_file(handle_.get(), p.c_str(), out.out())); !e) {
+            return std::unexpected(e.error());
+        }
+        return NoteFrames::copy(out.raw());
+    }
+
+    /// The raw frames of mono samples at any sample rate.
+    [[nodiscard]] Result<NoteFrames> frames(std::span<const float> samples, std::uint32_t sample_rate) const {
+        detail::Owning<KjarniNoteFrames, kjarni_note_frames_free> out;
+        if (auto e = detail::check(
+                kjarni_notes_frames_audio(handle_.get(), samples.data(), samples.size(), sample_rate, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return NoteFrames::copy(out.raw());
+    }
+
+    /// A live stream of mono audio at `sample_rate`.
+    [[nodiscard]] Result<NoteStream> stream(std::uint32_t sample_rate = 22050) const {
+        KjarniNotesStream* raw = nullptr;
+        if (auto e = detail::check(kjarni_notes_stream_new(handle_.get(), sample_rate, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return NoteStream{raw};
+    }
+
+private:
+    explicit NoteTranscriber(KjarniNotes* raw) noexcept : handle_(raw) {}
+
+    static NoteTranscription copy(const KjarniNoteTranscription& raw) {
+        NoteTranscription t;
+        t.duration_secs = raw.duration_secs;
+        t.notes.reserve(raw.len);
+        for (std::size_t i = 0; i < raw.len; ++i) {
+            const auto& n = raw.notes[i];
+            Note note{n.start, n.end, n.pitch, n.amplitude, {}};
+            if (n.bends != nullptr) note.bends.assign(n.bends, n.bends + n.bends_len);
+            t.notes.push_back(std::move(note));
+        }
+        return t;
+    }
+
+    detail::Handle<KjarniNotes, kjarni_notes_free> handle_;
+};
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 struct SpeakerOptions {

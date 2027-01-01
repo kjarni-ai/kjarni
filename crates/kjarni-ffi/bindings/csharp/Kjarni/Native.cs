@@ -1155,6 +1155,47 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniNotesConfig
+        {
+            public float OnsetThreshold;
+            public float FrameThreshold;
+            public float MinNoteMs;
+            public float MinFrequency;
+            public float MaxFrequency;
+            public int Melodia;
+            public int Quiet;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniNote
+        {
+            public double Start;
+            public double End;
+            public uint Pitch;
+            public float Amplitude;
+            public IntPtr Bends;
+            public UIntPtr BendsLen;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniNoteTranscription
+        {
+            public IntPtr Notes;
+            public UIntPtr Len;
+            public double DurationSecs;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniNoteFrames
+        {
+            public IntPtr Note;
+            public IntPtr Onset;
+            public IntPtr Contour;
+            public UIntPtr Frames;
+            public UIntPtr FirstFrame;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniStringArray
         {
             public IntPtr Strings;
@@ -1568,6 +1609,72 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_vad_stream_free(IntPtr stream);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniNotesConfig kjarni_notes_config_default();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_notes_new(
+            ref KjarniNotesConfig config,
+            out IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_notes_free(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_notes_transcribe_file(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            out KjarniNoteTranscription result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_notes_transcribe_audio(
+            IntPtr handle,
+            float[] samples,
+            UIntPtr len,
+            uint sampleRate,
+            out KjarniNoteTranscription result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_note_transcription_free(KjarniNoteTranscription transcription);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_note_transcription_write_midi(
+            ref KjarniNoteTranscription transcription,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_notes_frames_file(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            out KjarniNoteFrames result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_notes_frames_audio(
+            IntPtr handle,
+            float[] samples,
+            UIntPtr len,
+            uint sampleRate,
+            out KjarniNoteFrames result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_note_frames_free(KjarniNoteFrames frames);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_notes_stream_new(
+            IntPtr notes,
+            uint sampleRate,
+            out IntPtr stream);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_notes_stream_push(
+            IntPtr stream,
+            float[] samples,
+            UIntPtr len,
+            out KjarniNoteFrames result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_notes_stream_free(IntPtr stream);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniSpeakerConfig kjarni_speaker_config_default();

@@ -378,6 +378,32 @@ async fn main() -> Result<()> {
             })
             .await
         }
+        Commands::Notes {
+            file,
+            onset_threshold,
+            frame_threshold,
+            min_note_ms,
+            min_frequency,
+            max_frequency,
+            no_melodia,
+            format,
+            output,
+            quiet,
+        } => {
+            commands::notes::run(commands::notes::NotesArgs {
+                file: &file,
+                onset_threshold,
+                frame_threshold,
+                min_note_ms,
+                min_frequency,
+                max_frequency,
+                no_melodia,
+                format: format.as_deref(),
+                output: output.as_deref(),
+                quiet,
+            })
+            .await
+        }
         Commands::Vad {
             file,
             threshold,

@@ -77,6 +77,8 @@ static_assert(std::is_move_constructible_v<kjarni::Translator>);
 static_assert(std::is_move_constructible_v<kjarni::Pronouncer>);
 static_assert(std::is_move_constructible_v<kjarni::Diarizer>);
 static_assert(std::is_move_constructible_v<kjarni::VoiceDetector>);
+static_assert(std::is_move_constructible_v<kjarni::NoteTranscriber>);
+static_assert(std::is_move_constructible_v<kjarni::NoteStream>);
 static_assert(std::is_move_constructible_v<kjarni::VoiceStream>);
 static_assert(std::is_move_constructible_v<kjarni::Speaker>);
 static_assert(std::is_move_constructible_v<kjarni::Speech>);
@@ -97,6 +99,7 @@ static_assert(!std::is_copy_constructible_v<kjarni::Translator>);
 static_assert(!std::is_copy_constructible_v<kjarni::Pronouncer>);
 static_assert(!std::is_copy_constructible_v<kjarni::Diarizer>);
 static_assert(!std::is_copy_constructible_v<kjarni::VoiceDetector>);
+static_assert(!std::is_copy_constructible_v<kjarni::NoteTranscriber>);
 static_assert(!std::is_copy_constructible_v<kjarni::VoiceStream>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speaker>);
 static_assert(!std::is_copy_constructible_v<kjarni::Speech>);
@@ -1263,6 +1266,62 @@ void test_voice_detector() {
     ok(in_range, "probabilities are between 0 and 1");
 }
 
+// ─── Notes ───────────────────────────────────────────────────────
+
+// basic-pitch 0.4.0's own notes for piano_synth.wav (the Rust tests pin the
+// same values from the same reference run).
+void test_notes() {
+    section("notes");
+
+    auto notes = kjarni::NoteTranscriber::create();
+    if (!notes) { ok(false, "note transcriber loads"); return; }
+
+    const auto wav = (repo_root() / "crates/kjarni/tests/fixtures/piano_synth.wav").string();
+    auto got = notes->transcribe_file(wav);
+    ok(got.has_value() && got->notes.size() == 13 && std::abs(got->duration_secs - 2.5) < 1e-6,
+       "thirteen notes in 2.5 s");
+    if (got && got->notes.size() > 1) {
+        const auto& c4 = got->notes[1];
+        ok(c4.pitch == 60 && std::abs(c4.start - 0.10449) < 1e-4 && std::abs(c4.end - 0.99846) < 1e-4 &&
+               std::abs(c4.amplitude - 0.7429f) < 1e-3f && c4.bends.size() == 77,
+           "C4 matches basic-pitch's own");
+        const auto mid = (std::filesystem::temp_directory_path() / "kjarni-cpp-notes.mid").string();
+        ok(got->write_midi(mid).has_value() && std::filesystem::file_size(mid) > 100, "a MIDI file is written");
+        std::filesystem::remove(mid);
+    }
+
+    auto frames = notes->frames_file(wav);
+    ok(frames.has_value() && frames->frames == 215 && frames->note.size() == 215 * 88 &&
+           frames->contour.size() == 215 * 264,
+       "215 frames of 88 keys");
+    if (frames && frames->frames == 215) {
+        ok(frames->sounding(43, 60) > 0.5f && frames->sounding(43, 61) < 0.5f, "C4 sounds half a second in");
+    }
+
+    const std::vector<float> silence(22050, 0.0f);
+    auto quiet = notes->transcribe(silence, 22050);
+    ok(quiet.has_value() && quiet->notes.empty() && quiet->duration_secs == 1.0, "silence has no notes");
+    ok(!kjarni::NoteTranscriber::create({.onset_threshold = 2.0f}).has_value(), "a threshold above 1 fails");
+
+    auto stream = notes->stream(22050);
+    if (!stream) { ok(false, "a stream starts"); return; }
+    { auto gone = std::move(*notes); }
+    std::vector<float> audio(22050);
+    for (std::size_t i = 0; i < audio.size(); ++i) audio[i] = std::sin(static_cast<float>(i) * 0.0627f) * 0.3f;
+    std::size_t next = 0;
+    bool in_order = true;
+    for (std::size_t at = 0; at < audio.size(); at += 2000) {
+        const auto n = std::min<std::size_t>(2000, audio.size() - at);
+        auto f = stream->push(std::span<const float>(audio).subspan(at, n));
+        if (!f) { ok(false, "a push succeeds"); return; }
+        if (f->frames > 0) {
+            in_order = in_order && f->first_frame == next;
+            next += f->frames;
+        }
+    }
+    ok(in_order && next > 60, "frames come in order, after the transcriber is gone");
+}
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 // The tiny random Kokoro kjarni-models tests with: voices `tiny_a` and
@@ -1647,6 +1706,7 @@ int main() {
     test_pronouncer();
     test_diarizer();
     test_voice_detector();
+    test_notes();
     test_speaker();
     test_speaker_streaming();
     test_image_index();

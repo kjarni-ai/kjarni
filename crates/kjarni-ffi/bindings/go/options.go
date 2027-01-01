@@ -47,6 +47,14 @@ type options struct {
 	minSilenceMs    *int
 	speechPadMs     *int
 	maxSpeechSecs   float32
+
+	// Note transcriber; nil keeps basic-pitch's own default
+	onsetThreshold *float32
+	frameThreshold *float32
+	minNoteMs      *float32
+	minFrequency   float32
+	maxFrequency   float32
+	noMelodia      bool
 }
 
 // Option configures a classifier, embedder, or other kjarni component.
@@ -319,5 +327,46 @@ func WithSpeechPad(ms int) Option {
 func WithMaxSpeech(secs float32) Option {
 	return func(o *options) {
 		o.maxSpeechSecs = secs
+	}
+}
+
+// WithOnsetThreshold sets how strong a note's start must be for a note
+// transcriber, from 0 to 1 (default 0.5); lower finds more notes, and more
+// that are not there.
+func WithOnsetThreshold(p float32) Option {
+	return func(o *options) {
+		o.onsetThreshold = &p
+	}
+}
+
+// WithFrameThreshold sets how strong a note must stay to last, from 0 to 1
+// (default 0.3).
+func WithFrameThreshold(p float32) Option {
+	return func(o *options) {
+		o.frameThreshold = &p
+	}
+}
+
+// WithMinNote drops notes shorter than ms milliseconds (default 127.7).
+func WithMinNote(ms float32) Option {
+	return func(o *options) {
+		o.minNoteMs = &ms
+	}
+}
+
+// WithFrequencyRange ignores notes below minHz or at or above maxHz; 0 for no
+// limit on that side.
+func WithFrequencyRange(minHz, maxHz float32) Option {
+	return func(o *options) {
+		o.minFrequency = minHz
+		o.maxFrequency = maxHz
+	}
+}
+
+// WithoutMelodia starts notes only at clear onsets, not in the activity left
+// after them.
+func WithoutMelodia() Option {
+	return func(o *options) {
+		o.noMelodia = true
 	}
 }

@@ -27,6 +27,7 @@ from .pronouncer import Pronouncer
 from .speaker import Speaker, Speech
 from .diarizer import Diarizer, Diarization, SpeakerTurn
 from .vad import VoiceDetector, VoiceStream, SpeechDetection, SpeechSegment
+from .notes import NoteTranscriber, NoteTranscription, Note, NoteFrames, NoteStream
 from .image_index import ImageIndex, ImageHit, ScanReport
 from .capture import Capture, AudioSource, AudioDevice, audio_devices
 from .cluster import Cluster, cluster
@@ -71,6 +72,11 @@ __all__ = [
     "VoiceStream",
     "SpeechDetection",
     "SpeechSegment",
+    "NoteTranscriber",
+    "NoteTranscription",
+    "Note",
+    "NoteFrames",
+    "NoteStream",
     "Diarization",
     "SpeakerTurn",
     "models",

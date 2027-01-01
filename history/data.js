@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798824771359,
+  "lastUpdate": 1798844450604,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14448,6 +14448,66 @@ window.BENCHMARK_DATA = {
             "value": 50.9,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.980"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "0deeadb5526a46319037f23d9ae9443a74e2b8eb",
+          "message": "Split a song into vocals, drums, bass and other with Stem Fission (#571)\n\n* Split a song into vocals, drums, bass and other with Stem Fission (#562)\n\nkjarni stems song.mp3 writes vocals.wav, drums.wav, bass.wav and other.wav,\nstereo 32-bit float at the song's rate and length, with --stems, --quality\nand -o. The kjarni crate has StemSeparator; the C API, C++, Python, C# and\nGo bindings have it too, with progress that can cancel.\n\nThe port of Stem Fission v1-Small (PupuM2D encoder and band-split separator)\nmatches the original PyTorch code to 54-93 dB on a test clip, pinned by a\ncommitted fixture. Sinc resampling reproduces torchaudio, and audio loads at\nits own rate and channels.\n\n* C++ reference: keep StemSeparator::separate's defaults on its last line",
+          "timestamp": "2027-01-01T22:40:08Z",
+          "tree_id": "80a1e490c30d93a5552d769bd1c929b0f92d039e",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/0deeadb5526a46319037f23d9ae9443a74e2b8eb"
+        },
+        "date": 1798844449710,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 445.44,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.53,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.996"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 525,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.959"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 33.62,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.866"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 772.25,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 40.45,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
           }
         ]
       }

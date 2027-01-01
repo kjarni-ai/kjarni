@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798815719672,
+  "lastUpdate": 1798824771359,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14400,6 +14400,54 @@ window.BENCHMARK_DATA = {
             "value": 52.21,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.058"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "6927dad894b264033cc1b0039c83d40e797cd457",
+          "message": "Beats and bar starts of a song, with Beat This! (#567)\n\n* Beats and bar starts of a song, with Beat This! (#563)\n\n`kjarni beats song.mp3` lists every beat, marks the first beat of each\nbar and gives the tempo; `--format json` and `--small` too. The kjarni\ncrate has `BeatTracker`, for a file, samples at any rate or the raw\nlogits, and the C API, Python, C#, Go and C++ wrap it.\n\n`kjarni_models::models::beat_this` is a port of CPJKU's beat_this 1.1.0:\nits log-mel front end, the convolution stem and the frequency and time\ntransformers of the frontend, the RoFormer, the sum head, the 30 s chunks\nwith their 6-frame borders, and the minimal peak-picking postprocessing.\nThe checkpoints final0 and small0 are converted to safetensors as\nkjarni-ai/beat-this and kjarni-ai/beat-this-small, with the mel filter\nbank and the rotary frequencies from the original code.\n\nTests pin the spectrogram, the logits of both models and the beat and\ndownbeat times to beat_this's own, on a 12 s drum loop and on the same\nloop three times over, which runs in two chunks.\n\n* Bindings: close the beat structs and functions after the notes ones; list the Beat Tracking group",
+          "timestamp": "2027-01-01T17:15:37Z",
+          "tree_id": "78cc5039242f261ac3a0635269ee0fc8e2b701e2",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/6927dad894b264033cc1b0039c83d40e797cd457"
+        },
+        "date": 1798824770522,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 693.69,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.008"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 61.99,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 1.009"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 943.08,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.993"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 50.9,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.980"
           }
         ]
       }

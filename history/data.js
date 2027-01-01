@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798808872360,
+  "lastUpdate": 1798812491362,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14292,6 +14292,66 @@ window.BENCHMARK_DATA = {
             "value": 23.64,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 0.990"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "a77992fc916782a4cc4cc6419018fdf1d680e17e",
+          "message": "Two loads of one file at once both get it (#566)\n\nTwo models loading at the same time that needed the same file both\ndownloaded into one .part file, and the second failed with \"No such file\nor directory\" when the first renamed it. This is what made the voice\ndetector tests fail on CI. A download now holds a lock per file, so a\nsecond one waits and finds the file whole.\n\nThe test-model folders had the same kind of race: a test could delete a\nfolder another test had just renamed into place. A folder only arrives\nwhole, so one already there now stays. The mmap cache tests that clear\nthe global cache and that look a file up twice no longer run at the same\ntime.",
+          "timestamp": "2027-01-01T13:44:37Z",
+          "tree_id": "245e9d8a75001564a865a58ea429806c7d39a1cb",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/a77992fc916782a4cc4cc6419018fdf1d680e17e"
+        },
+        "date": 1798812490215,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 660.71,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.001"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 31.51,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.999"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 619.14,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.039"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 43.17,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.054"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 559.98,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.45,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
           }
         ]
       }

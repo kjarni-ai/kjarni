@@ -519,6 +519,7 @@ impl ModelType {
         "Speaker Diarization",
         "Voice Activity Detection",
         "Music Transcription",
+        "Beat Tracking",
         "Music Generation",
         "Speaker Embedding",
         "Forced Alignment",

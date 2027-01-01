@@ -2493,6 +2493,8 @@ private:
     }
 
     detail::Handle<KjarniNotes, kjarni_notes_free> handle_;
+};
+
 // ─── Beats ───────────────────────────────────────────────────────
 
 struct BeatTrackerOptions {

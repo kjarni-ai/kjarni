@@ -1322,6 +1322,8 @@ void test_notes() {
         }
     }
     ok(in_order && next > 60, "frames come in order, after the transcriber is gone");
+}
+
 // ─── Beats ───────────────────────────────────────────────────────
 
 // beat_this 1.1.0's own times for drums_120bpm.wav with the small model (the

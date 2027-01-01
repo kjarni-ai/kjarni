@@ -282,6 +282,7 @@ var (
 	_notesStreamNewSym        uintptr
 	_notesStreamPushSym       uintptr
 	_notesStreamFreeSym       uintptr
+
 	// Beat tracking. Optional: a library from before it leaves these 0.
 	_beatsNewSym         uintptr
 	_beatsFreeSym        uintptr
@@ -648,6 +649,7 @@ func initFFI() error {
 	_notesStreamNewSym, _ = symbol(handle, "kjarni_notes_stream_new")
 	_notesStreamPushSym, _ = symbol(handle, "kjarni_notes_stream_push")
 	_notesStreamFreeSym, _ = symbol(handle, "kjarni_notes_stream_free")
+
 	_beatsNewSym, _ = symbol(handle, "kjarni_beats_new")
 	_beatsFreeSym, _ = symbol(handle, "kjarni_beats_free")
 	_beatsTrackFileSym, _ = symbol(handle, "kjarni_beats_track_file")

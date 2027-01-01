@@ -1163,6 +1163,10 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public float MinFrequency;
             public float MaxFrequency;
             public int Melodia;
+            public int Quiet;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniBeatsConfig
         {
             public int Small;
@@ -1185,6 +1189,10 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         {
             public IntPtr Notes;
             public UIntPtr Len;
+            public double DurationSecs;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniBeatTrack
         {
             public IntPtr Beats;
@@ -1202,6 +1210,9 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
             public IntPtr Contour;
             public UIntPtr Frames;
             public UIntPtr FirstFrame;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniBeatFrames
         {
             public IntPtr Beat;
@@ -1689,6 +1700,8 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_notes_stream_free(IntPtr stream);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniBeatsConfig kjarni_beats_config_default();
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]

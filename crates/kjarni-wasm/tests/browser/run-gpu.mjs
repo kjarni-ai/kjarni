@@ -38,6 +38,10 @@ const SEQ2SEQ_FILES = ["config.json", "generation_config.json", "model.safetenso
 const translatorFiles = await hfFiles(...TRANSLATOR, SEQ2SEQ_FILES);
 const t5Files = await hfFiles(...T5, SEQ2SEQ_FILES);
 const seq2seq = JSON.parse(readFileSync(join(here, "../../../../tests/golden/seq2seq.json"), "utf8"));
+const clipFixtures = join(here, "../../../../tests/fixtures/clip");
+const CLIP = ["kjarni-ai/CLIP-ViT-B-32-laion2B-s34B-b79K", "62a0d1dc58d80853cc6d589bde7b5cdd5962ea26"];
+const CLIP_FILES = ["config.json", "preprocessor_config.json", "model.safetensors", "tokenizer.json"];
+const clipFiles = await hfFiles(...CLIP, CLIP_FILES);
 
 // The NLI model the `kjarni` zero-shot tests use, built once per run.
 let nli;
@@ -54,6 +58,9 @@ const MIME = {
   ".mp3": "audio/mpeg",
   ".flac": "audio/flac",
   ".safetensors": "application/octet-stream",
+  ".rgb8": "application/octet-stream",
+  ".f32": "application/octet-stream",
+  ".png": "image/png",
 };
 
 const server = createServer(async (req, res) => {
@@ -99,6 +106,15 @@ const server = createServer(async (req, res) => {
   }
   else if (url.pathname.startsWith("/translator/") || url.pathname.startsWith("/t5/")) {
     file = (url.pathname.startsWith("/t5/") ? t5Files : translatorFiles)[basename(url.pathname)];
+    if (!file) {
+      res.writeHead(404).end();
+      return;
+    }
+  }
+  else if (url.pathname.startsWith("/clip-fixtures/photos/")) file = join(clipFixtures, "photos", basename(url.pathname));
+  else if (url.pathname.startsWith("/clip-fixtures/")) file = join(clipFixtures, basename(url.pathname));
+  else if (url.pathname.startsWith("/clip/")) {
+    file = clipFiles[basename(url.pathname)];
     if (!file) {
       res.writeHead(404).end();
       return;
@@ -273,6 +289,27 @@ try {
     } else {
       check(close(r.zeroShot.gpu, 1e-3), "zero-shot on WebGPU gives transformers' scores",
         JSON.stringify(r.zeroShot.gpu));
+    }
+  }
+
+  if (r.clip) {
+    // Cosines to transformers' vectors in tests/fixtures/clip, the bounds the
+    // native CLIP tests hold: from raw pixels 0.9995, from a caption 0.9999.
+    const c = r.clip;
+    check(c.dim === 512, "CLIP gives 512 dimensions", String(c.dim));
+    check(c.cpu.image > 0.9995, "CLIP on the CPU embeds the image as transformers does", `cosine ${c.cpu.image}`);
+    check(c.cpu.rgbaSame, "CLIP reads RGBA pixels as their RGB");
+    check(c.cpu.png > 0.9995, "CLIP embeds a canvas's pixels of the PNG as transformers does", `cosine ${c.cpu.png}`);
+    check(c.text.every((t) => t > 0.9999), "CLIP embeds each caption as transformers does", JSON.stringify(c.text));
+    check(c.cpu.search.length === 0, "CLIP on the CPU finds each photo by its description", c.cpu.search.join("; "));
+    if (c.gpu.loadError) {
+      check(/invocations per workgroup|no usable WebGPU adapter/.test(c.gpu.loadError),
+        "CLIP refuses an adapter it cannot run on", c.gpu.loadError);
+    } else {
+      check(c.gpu.image > 0.9995, "CLIP on WebGPU embeds the image as transformers does", `cosine ${c.gpu.image}`);
+      check(c.gpu.offCpu > 0.99999, "CLIP's image vector on WebGPU is the CPU's", `cosine ${c.gpu.offCpu}`);
+      check(c.gpu.search.length === 0, "CLIP on WebGPU finds each photo by its description", c.gpu.search.join("; "));
+      console.log(`  info  CLIP, one image: CPU ${c.cpu.ms.toFixed(0)} ms, WebGPU ${c.gpu.ms.toFixed(0)} ms`);
     }
   }
 

@@ -100,6 +100,13 @@
   mean for every model, so bge-m3, which pools its CLS token, gave different
   vectors from the library, the bindings and `kjarni serve`. Left out, the
   model's own pooling is used; `--pooling` still overrides it.
+- **CLIP in the browser** (#355). `WasmClip` embeds images from a
+  canvas's RGBA or raw RGB pixels and descriptions from their text, and
+  `WasmGpuClip` runs the image tower on WebGPU in a `wasm-gpu` build. Both
+  give transformers' vectors for the CLIP fixtures, and find each test photo
+  by its description. `ClipVisionModel` has `_async` variants of its embed
+  methods, which await the GPU's readback; the sync methods run them to the
+  end, and the CLIP models build for wasm.
 
 ## 0.9.7
 

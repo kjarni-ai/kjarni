@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798812491362,
+  "lastUpdate": 1798815719672,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14352,6 +14352,54 @@ window.BENCHMARK_DATA = {
             "value": 38.45,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "5c3e5e0699fb19a00861a690ca0df37218ee80dc",
+          "message": "Notes in a recording in the kjarni crate, the CLI and the bindings (#518) (#565)\n\n`kjarni notes song.wav` lists the notes Basic Pitch hears, one a line;\n`--format json` adds the pitch bends and `-o song.mid` writes MIDI.\n`kjarni::notes::NoteTranscriber` takes a file, samples at any rate, or a\nlive stream, and gives the raw frames too. The C API, Python, C#, Go and\nC++ wrap it.\n\nNote extraction is basic-pitch 0.4.0's output_to_notes_polyphonic:\ninferred onsets, onset peaks, the melodia pass, pitch bends and frame\ntimes, and recordings longer than one window are stitched as its\nrun_inference does. The MIDI file is the one pretty_midi writes for it.\nTests pin the notes, bends and frames of a made-up frame set and of the\npiano fixture, once and twice over, to basic-pitch's own.",
+          "timestamp": "2027-01-01T14:40:47Z",
+          "tree_id": "04d4ddf31756373b8ad4bc0db0a32304ec0f67f0",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/5c3e5e0699fb19a00861a690ca0df37218ee80dc"
+        },
+        "date": 1798815718842,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 447.68,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.998"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 44.93,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.995"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 970.25,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.987"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 52.21,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 1.058"
           }
         ]
       }

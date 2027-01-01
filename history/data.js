@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798806452419,
+  "lastUpdate": 1798808872360,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14244,6 +14244,54 @@ window.BENCHMARK_DATA = {
             "value": 24.96,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 207 Stepping 2, GenuineIntel; vs previous commit: 1.001"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "f717a89bafd3974f3397f2f20f0fad0baf04349d",
+          "message": "Release 0.9.8 (#564)",
+          "timestamp": "2027-01-01T11:54:46Z",
+          "tree_id": "f7a1bddf08c802dfcd707cb395dca42f792a66ff",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/f717a89bafd3974f3397f2f20f0fad0baf04349d"
+        },
+        "date": 1798808871806,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 447.53,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 1.015"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 45.07,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V74 80-Core Processor; vs previous commit: 0.997"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 533.59,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 0.993"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 23.64,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 0.990"
           }
         ]
       }

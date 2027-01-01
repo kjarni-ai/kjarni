@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.9.8
 
 - **Speaker diarization in the browser** (#348). `kjarni-wasm` has
   `WasmDiarizer`, Nemotron 3 Diarization on the CPU, and in a `wasm-gpu`

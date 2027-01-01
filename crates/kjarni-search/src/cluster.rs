@@ -215,87 +215,212 @@ fn representative(unit: &[f64], dim: usize, members: &[usize]) -> usize {
 
 /// The upper triangle of an n × n distance table, row by row.
 struct Distances {
-    n: usize,
     d: Vec<f32>,
+    row_start: Vec<usize>,
+    /// `row_start[i].wrapping_sub(i + 1)` so `index(i, j)` for `i < j` is `row_base[i].wrapping_add(j)`.
+    row_base: Vec<usize>,
 }
 
 impl Distances {
+    fn from_unit_vectors(unit: &[f64], n: usize, dim: usize) -> Result<Self, ClusterError> {
+        let len = n * (n - 1) / 2;
+        let mut d: Vec<f32> = Vec::new();
+        d.try_reserve_exact(len)
+            .map_err(|_| ClusterError::TooMany { vectors: n })?;
+
+        let mut row_start = Vec::with_capacity(n);
+        let mut row_base = Vec::with_capacity(n);
+        let mut offset = 0usize;
+        for i in 0..n {
+            row_start.push(offset);
+            row_base.push(offset.wrapping_sub(i + 1));
+            offset += n - 1 - i;
+        }
+
+        if n < 64 {
+            for i in 0..n {
+                let a = &unit[i * dim..(i + 1) * dim];
+                for j in i + 1..n {
+                    let b = &unit[j * dim..(j + 1) * dim];
+                    let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+                    // scipy clips the cosine distance to [0, 2].
+                    d.push((1.0 - dot).clamp(0.0, 2.0) as f32);
+                }
+            }
+        } else {
+            fill_upper_triangle_faer(unit, n, dim, &mut d);
+        }
+
+        Ok(Self {
+            d,
+            row_start,
+            row_base,
+        })
+    }
+
+    #[inline]
     fn at(&self, i: usize, j: usize) -> f32 {
         self.d[self.index(i, j)]
     }
 
+    #[inline]
     fn index(&self, i: usize, j: usize) -> usize {
         let (i, j) = if i < j { (i, j) } else { (j, i) };
-        self.n * i - i * (i + 1) / 2 + j - i - 1
+        self.row_base[i].wrapping_add(j)
+    }
+}
+
+#[inline]
+fn faer_par(n: usize) -> faer::Par {
+    #[cfg(not(target_arch = "wasm32"))]
+    if n >= 256 {
+        return faer::Par::rayon(0);
+    }
+    let _ = n;
+    faer::Par::Seq
+}
+
+/// Fills the upper triangle (`i < j`) of cosine distances `(1 - dot).clamp(0, 2)`
+/// using blocked `f64` matrix multiplication in row strips to keep scratch memory
+/// bounded at `O(BLOCK_ROWS * n)`.
+fn fill_upper_triangle_faer(unit: &[f64], n: usize, dim: usize, d: &mut Vec<f32>) {
+    const BLOCK_ROWS: usize = 256;
+    let u = faer::MatRef::from_row_major_slice(unit, n, dim);
+    let par = faer_par(n);
+    let mut block_dots = vec![0.0f64; BLOCK_ROWS.min(n) * n];
+
+    for i0 in (0..n).step_by(BLOCK_ROWS) {
+        let rows = (i0 + BLOCK_ROWS).min(n) - i0;
+        let cols = n - i0;
+        let lhs = u.subrows(i0, rows);
+        let rhs = u.subrows(i0, cols).transpose();
+        let dst =
+            faer::MatMut::from_row_major_slice_mut(&mut block_dots[..rows * cols], rows, cols);
+        faer::linalg::matmul::matmul(dst, faer::Accum::Replace, lhs, rhs, 1.0f64, par);
+
+        for r in 0..rows {
+            let row_dots = &block_dots[r * cols + r + 1..(r + 1) * cols];
+            d.extend(
+                row_dots
+                    .iter()
+                    .map(|&dot| (1.0 - dot).clamp(0.0, 2.0) as f32),
+            );
+        }
     }
 }
 
 /// Every merge as (distance, a, b), where a and b are vectors in the two
 /// clusters merged, in the order the chain finds them.
 fn linkage(unit: &[f64], n: usize, dim: usize) -> Result<Vec<(f32, usize, usize)>, ClusterError> {
-    let len = n * (n - 1) / 2;
-    let mut d: Vec<f32> = Vec::new();
-    d.try_reserve_exact(len)
-        .map_err(|_| ClusterError::TooMany { vectors: n })?;
-    for i in 0..n {
-        let a = &unit[i * dim..(i + 1) * dim];
-        for j in i + 1..n {
-            let b = &unit[j * dim..(j + 1) * dim];
-            let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
-            // scipy clips the cosine distance to [0, 2].
-            d.push((1.0 - dot).clamp(0.0, 2.0) as f32);
-        }
-    }
-    let mut dist = Distances { n, d };
+    let mut dist = Distances::from_unit_vectors(unit, n, dim)?;
 
     let mut size = vec![1usize; n];
-    let mut active = vec![true; n];
+    // Kept sorted ascending so scanning `before` then `after` breaks ties by lowest cluster ID.
+    let mut active: Vec<usize> = (0..n).collect();
     let mut chain: Vec<usize> = Vec::with_capacity(n);
     let mut merges = Vec::with_capacity(n - 1);
-    let mut first = 0;
+
     for _ in 1..n {
         if chain.is_empty() {
-            while !active[first] {
-                first += 1;
-            }
-            chain.push(first);
+            chain.push(active[0]);
         }
         // Walk to nearer and nearer neighbours until two are each other's
         // nearest; the one before on the chain wins a tie, so the walk ends.
-        let (x, y) = loop {
+        let (x, y, xy_dist) = loop {
             let x = chain[chain.len() - 1];
             let prev = (chain.len() >= 2).then(|| chain[chain.len() - 2]);
+            let prev_d = prev.map_or(f32::INFINITY, |p| dist.at(x, p));
             let mut best = prev;
-            let mut best_d = prev.map_or(f32::INFINITY, |p| dist.at(x, p));
-            for (k, &alive) in active.iter().enumerate() {
-                if alive && k != x {
-                    let dk = dist.at(x, k);
-                    if dk < best_d {
-                        best_d = dk;
-                        best = Some(k);
-                    }
+            let mut best_d = prev_d;
+
+            // `active` stays sorted ascending: scanning `before` then `after`
+            // visits candidates in ascending cluster ID order so ties break by lowest ID.
+            let split = active.partition_point(|&k| k < x);
+            let before = &active[..split];
+            let after = &active[split + 1..];
+
+            let d = &dist.d;
+            let row_base = &dist.row_base;
+            for &k in before {
+                let dk = d[row_base[k].wrapping_add(x)];
+                if dk < best_d {
+                    best_d = dk;
+                    best = Some(k);
                 }
             }
+            let row_x = &d[dist.row_start[x]..];
+            for &k in after {
+                let dk = row_x[k - x - 1];
+                if dk < best_d {
+                    best_d = dk;
+                    best = Some(k);
+                }
+            }
+
             let b = best.expect("two clusters are left");
             if Some(b) == prev {
                 chain.truncate(chain.len() - 2);
-                break (x, b);
+                break (x, b, prev_d);
             }
             chain.push(b);
         };
 
-        merges.push((dist.at(x, y), x.min(y), x.max(y)));
+        merges.push((xy_dist, x.min(y), x.max(y)));
+
+        // Remove `x` before updating distances so `active` only holds `y` and surviving clusters.
+        let pos_x = active.partition_point(|&k| k < x);
+        debug_assert_eq!(active[pos_x], x);
+        active.remove(pos_x);
+
+        let pos_y = active.partition_point(|&k| k < y);
+        debug_assert_eq!(active[pos_y], y);
+
         // x joins y: the mean distance to the merged cluster, weighted by size.
         let (sx, sy) = (size[x] as f64, size[y] as f64);
-        for (k, &alive) in active.iter().enumerate() {
-            if alive && k != x && k != y {
-                let merged = (sx * dist.at(k, x) as f64 + sy * dist.at(k, y) as f64) / (sx + sy);
-                let at = dist.index(k, y);
-                dist.d[at] = merged as f32;
+        let s = sx + sy;
+        let d = &mut dist.d;
+        let row_start = &dist.row_start;
+        let row_base = &dist.row_base;
+        let rx = row_start[x];
+        let ry = row_start[y];
+
+        if x < y {
+            for &k in &active[..pos_x] {
+                let bk = row_base[k];
+                let merged =
+                    (sx * d[bk.wrapping_add(x)] as f64 + sy * d[bk.wrapping_add(y)] as f64) / s;
+                d[bk.wrapping_add(y)] = merged as f32;
+            }
+            for &k in &active[pos_x..pos_y] {
+                let by = row_base[k].wrapping_add(y);
+                let merged = (sx * d[rx + k - x - 1] as f64 + sy * d[by] as f64) / s;
+                d[by] = merged as f32;
+            }
+            for &k in &active[pos_y + 1..] {
+                let iy = ry + k - y - 1;
+                let merged = (sx * d[rx + k - x - 1] as f64 + sy * d[iy] as f64) / s;
+                d[iy] = merged as f32;
+            }
+        } else {
+            for &k in &active[..pos_y] {
+                let bk = row_base[k];
+                let merged =
+                    (sx * d[bk.wrapping_add(x)] as f64 + sy * d[bk.wrapping_add(y)] as f64) / s;
+                d[bk.wrapping_add(y)] = merged as f32;
+            }
+            for &k in &active[pos_y + 1..pos_x] {
+                let iy = ry + k - y - 1;
+                let merged = (sx * d[row_base[k].wrapping_add(x)] as f64 + sy * d[iy] as f64) / s;
+                d[iy] = merged as f32;
+            }
+            for &k in &active[pos_x..] {
+                let iy = ry + k - y - 1;
+                let merged = (sx * d[rx + k - x - 1] as f64 + sy * d[iy] as f64) / s;
+                d[iy] = merged as f32;
             }
         }
+
         size[y] += size[x];
-        active[x] = false;
     }
     Ok(merges)
 }
@@ -459,5 +584,175 @@ mod tests {
         }
         let err = cluster_flat(&[1.0, 2.0, 3.0], 2, Cut::Count(1)).unwrap_err();
         assert!(err.to_string().contains("expected 2"), "{err}");
+    }
+
+    fn synthetic_embeddings(n: usize, dim: usize, centers: usize) -> Vec<f32> {
+        let mut state: u64 = 0x517c_c1b7_2722_0a95;
+        let mut next_f32 = || -> f32 {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            ((state >> 40) as f32 / ((1u64 << 24) as f32)) * 2.0 - 1.0
+        };
+        let mut proto = vec![0.0f32; centers * dim];
+        for x in &mut proto {
+            *x = next_f32();
+        }
+        let mut data = Vec::with_capacity(n * dim);
+        for i in 0..n {
+            let c = i % centers;
+            let base = &proto[c * dim..(c + 1) * dim];
+            for &b in base {
+                data.push(b + 0.3 * next_f32());
+            }
+        }
+        data
+    }
+
+    fn scalar_linkage_reference(unit: &[f64], n: usize, dim: usize) -> Vec<(f32, usize, usize)> {
+        let idx = |i: usize, j: usize| -> usize {
+            let (i, j) = if i < j { (i, j) } else { (j, i) };
+            n * i - i * (i + 1) / 2 + j - i - 1
+        };
+        let mut d = Vec::with_capacity(n * (n - 1) / 2);
+        for i in 0..n {
+            let a = &unit[i * dim..(i + 1) * dim];
+            for j in i + 1..n {
+                let b = &unit[j * dim..(j + 1) * dim];
+                let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+                d.push((1.0 - dot).clamp(0.0, 2.0) as f32);
+            }
+        }
+        let mut size = vec![1usize; n];
+        let mut active = vec![true; n];
+        let mut chain = Vec::with_capacity(n);
+        let mut merges = Vec::with_capacity(n - 1);
+        let mut first = 0;
+        for _ in 1..n {
+            if chain.is_empty() {
+                while !active[first] {
+                    first += 1;
+                }
+                chain.push(first);
+            }
+            let (x, y) = loop {
+                let x = chain[chain.len() - 1];
+                let prev = (chain.len() >= 2).then(|| chain[chain.len() - 2]);
+                let mut best = prev;
+                let mut best_d = prev.map_or(f32::INFINITY, |p| d[idx(x, p)]);
+                for (k, &alive) in active.iter().enumerate() {
+                    if alive && k != x {
+                        let dk = d[idx(x, k)];
+                        if dk < best_d {
+                            best_d = dk;
+                            best = Some(k);
+                        }
+                    }
+                }
+                let b = best.unwrap();
+                if Some(b) == prev {
+                    chain.truncate(chain.len() - 2);
+                    break (x, b);
+                }
+                chain.push(b);
+            };
+            merges.push((d[idx(x, y)], x.min(y), x.max(y)));
+            let (sx, sy) = (size[x] as f64, size[y] as f64);
+            for (k, &alive) in active.iter().enumerate() {
+                if alive && k != x && k != y {
+                    let merged = (sx * d[idx(k, x)] as f64 + sy * d[idx(k, y)] as f64) / (sx + sy);
+                    let at = idx(k, y);
+                    d[at] = merged as f32;
+                }
+            }
+            size[y] += size[x];
+            active[x] = false;
+        }
+        merges
+    }
+
+    #[test]
+    fn two_vectors_edge_cases() {
+        let same = [[1.0f32, 0.0], [2.0, 0.0]];
+        let c = cluster(&same, Cut::Distance(1e-6)).unwrap();
+        assert_eq!(c.len(), 1);
+        assert_eq!(c[0].members, [0, 1]);
+
+        let ortho = [[1.0f32, 0.0], [0.0, 1.0]];
+        let c = cluster(&ortho, Cut::Distance(0.5)).unwrap();
+        assert_eq!(c.len(), 2);
+        let c = cluster(&ortho, Cut::Count(1)).unwrap();
+        assert_eq!(c.len(), 1);
+
+        let opp = [[1.0f32, 0.0], [-1.0, 0.0]];
+        let c = cluster(&opp, Cut::Distance(1.99)).unwrap();
+        assert_eq!(c.len(), 2);
+    }
+
+    #[test]
+    fn distances_table_invariants() {
+        for n in [2, 64, 260] {
+            let dim = 32;
+            let data = synthetic_embeddings(n, dim, 6);
+            let unit = unit_vectors(&data, dim).unwrap();
+            let dist = Distances::from_unit_vectors(&unit, n, dim).unwrap();
+            assert_eq!(dist.d.len(), n * (n - 1) / 2);
+
+            for i in 0..n {
+                for j in i + 1..n {
+                    let a = &unit[i * dim..(i + 1) * dim];
+                    let b = &unit[j * dim..(j + 1) * dim];
+                    let dot: f64 = a.iter().zip(b).map(|(x, y)| x * y).sum();
+                    let expected = (1.0 - dot).clamp(0.0, 2.0) as f32;
+                    let dij = dist.at(i, j);
+                    let dji = dist.at(j, i);
+                    assert_eq!(dij, dji, "symmetry at ({i}, {j})");
+                    assert!((0.0..=2.0).contains(&dij), "clamped distance {dij}");
+                    assert!(
+                        (dij - expected).abs() <= 1e-6,
+                        "mismatch at n={n}, ({i}, {j}): {dij} vs {expected}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn multi_cluster_synthetic_embeddings_match_scalar_reference() {
+        for (n, dim, centers) in [(64, 32, 5), (257, 384, 12), (300, 64, 10)] {
+            let data = synthetic_embeddings(n, dim, centers);
+            let unit = unit_vectors(&data, dim).unwrap();
+            let got = linkage(&unit, n, dim).unwrap();
+            let want = scalar_linkage_reference(&unit, n, dim);
+            assert_eq!(got.len(), want.len());
+            for (step, (g, w)) in got.iter().zip(&want).enumerate() {
+                assert_eq!(g.1, w.1, "n={n}, step={step} left");
+                assert_eq!(g.2, w.2, "n={n}, step={step} right");
+                assert!(
+                    (g.0 - w.0).abs() <= 1e-6,
+                    "n={n}, step={step} dist: {} vs {}",
+                    g.0,
+                    w.0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn duplicate_tie_breaking_above_gemm_threshold_matches_reference() {
+        let mut data = Vec::with_capacity(100 * 16);
+        for i in 0..100 {
+            let mut v = vec![0.0f32; 16];
+            v[i % 4] = if i % 8 < 4 { 1.0 } else { -1.0 };
+            data.extend_from_slice(&v);
+        }
+        let unit = unit_vectors(&data, 16).unwrap();
+        let got = linkage(&unit, 100, 16).unwrap();
+        let want = scalar_linkage_reference(&unit, 100, 16);
+        assert_eq!(got, want);
+
+        let c = cluster_flat(&data, 16, Cut::Distance(0.1)).unwrap();
+        assert_eq!(c.len(), 8);
+        assert!(c.iter().all(|g| g.representative == g.members[0]));
     }
 }

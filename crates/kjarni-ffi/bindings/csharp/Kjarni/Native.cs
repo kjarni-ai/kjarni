@@ -1221,6 +1221,34 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
         }
 
         [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniStemsConfig
+        {
+            public int Quality;
+            public int Quiet;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniStem
+        {
+            public IntPtr Name;
+            public IntPtr Left;
+            public IntPtr Right;
+            public UIntPtr Len;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        public struct KjarniStems
+        {
+            public IntPtr Stems;
+            public UIntPtr Count;
+            public uint SampleRate;
+        }
+
+        [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        public delegate bool KjarniStemsProgressCallback(UIntPtr done, UIntPtr total, IntPtr userData);
+
+        [StructLayout(LayoutKind.Sequential)]
         public struct KjarniStringArray
         {
             public IntPtr Strings;
@@ -1729,6 +1757,36 @@ public static extern KjarniErrorCode kjarni_indexer_sync(
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern void kjarni_beat_frames_free(KjarniBeatFrames frames);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniStemsConfig kjarni_stems_config_default();
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_stems_new(ref KjarniStemsConfig config, out IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_stems_free(IntPtr handle);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_stems_separate_file(
+            IntPtr handle,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string path,
+            KjarniStemsProgressCallback? progress,
+            IntPtr userData,
+            out KjarniStems result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_stems_separate_audio(
+            IntPtr handle, float[] left, float[]? right, UIntPtr len, uint sampleRate,
+            KjarniStemsProgressCallback? progress, IntPtr userData, out KjarniStems result);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern KjarniErrorCode kjarni_stems_write_wavs(
+            ref KjarniStems stems,
+            [MarshalAs(UnmanagedType.LPUTF8Str)] string dir);
+
+        [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
+        public static extern void kjarni_stems_result_free(KjarniStems stems);
 
         [DllImport(LibName, CallingConvention = CallingConvention.Cdecl)]
         public static extern KjarniSpeakerConfig kjarni_speaker_config_default();

@@ -22,6 +22,7 @@ mod pronouncer;
 mod reranker;
 mod searcher;
 mod speaker;
+mod stems;
 mod summarizer;
 #[cfg(test)]
 mod test_models;
@@ -46,6 +47,7 @@ pub use pronouncer::*;
 pub use reranker::*;
 pub use searcher::*;
 pub use speaker::*;
+pub use stems::*;
 pub use summarizer::*;
 pub use transcriber::*;
 pub use translator::*;

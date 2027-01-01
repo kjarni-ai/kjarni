@@ -54,6 +54,16 @@ pub fn validate_for_generation(model_type: ModelType) -> GeneratorResult<()> {
             ));
         }
 
+        ModelArchitecture::StemFission => {
+            return Err(GeneratorError::InvalidModel(
+                cli_name.to_string(),
+                format!(
+                    "{} splits songs into stems and cannot generate text.",
+                    info.architecture.display_name()
+                ),
+            ));
+        }
+
         ModelArchitecture::BeatThis => {
             return Err(GeneratorError::InvalidModel(
                 cli_name.to_string(),

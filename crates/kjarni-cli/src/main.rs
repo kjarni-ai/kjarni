@@ -420,6 +420,22 @@ async fn main() -> Result<()> {
             })
             .await
         }
+        Commands::Stems {
+            file,
+            output,
+            stems,
+            quality,
+            quiet,
+        } => {
+            commands::stems::run(commands::stems::StemsArgs {
+                file: &file,
+                output: output.as_deref(),
+                stems: stems.as_deref(),
+                quality: quality.as_deref(),
+                quiet,
+            })
+            .await
+        }
         Commands::Vad {
             file,
             threshold,

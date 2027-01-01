@@ -2599,6 +2599,118 @@ private:
     detail::Handle<KjarniBeats, kjarni_beats_free> handle_;
 };
 
+// ─── Stems ───────────────────────────────────────────────────────
+
+enum class StemQuality : std::int32_t { Default = 0, Medium = 1, High = 2, Highest = 3 };
+
+struct StemSeparatorOptions {
+    /// Highest covers each sample with twice the chunks, in twice the time.
+    StemQuality quality = StemQuality::Default;
+    bool quiet = true;
+};
+
+/// One stem of a song: its name and its two channels.
+struct Stem {
+    /// "vocals", "drums", "bass" or "other".
+    std::string name;
+    std::vector<float> left;
+    std::vector<float> right;
+};
+
+/// The stems of a song, each stereo and as long as the song.
+struct Stems {
+    /// vocals, drums, bass and other, in that order.
+    std::vector<Stem> stems;
+    /// The song's sample rate, which the stems keep.
+    std::uint32_t sample_rate = 0;
+
+    /// The stem called `name`, or null.
+    [[nodiscard]] const Stem* get(std::string_view name) const {
+        for (const auto& s : stems) {
+            if (s.name == name) return &s;
+        }
+        return nullptr;
+    }
+};
+
+/// Called after each chunk with the chunks done and in all; return false to cancel.
+using StemProgress = std::function<bool(std::size_t done, std::size_t total)>;
+
+/// Splits a song into vocals, drums, bass and other, with Meta's Stem Fission.
+class StemSeparator {
+public:
+    using Options = StemSeparatorOptions;
+
+    /// Loads the model, downloading it (1.8 GB) on first use.
+    [[nodiscard]] static Result<StemSeparator> create(const StemSeparatorOptions& opts = {}) {
+        KjarniStemsConfig cfg = kjarni_stems_config_default();
+        cfg.quality = static_cast<std::int32_t>(opts.quality);
+        cfg.quiet = opts.quiet ? 1 : 0;
+        KjarniStemSeparator* raw = nullptr;
+        if (auto e = detail::check(kjarni_stems_new(&cfg, &raw)); !e) {
+            return std::unexpected(e.error());
+        }
+        return StemSeparator{raw};
+    }
+
+    /// The stems of an audio file (WAV, MP3, FLAC, OGG and others).
+    [[nodiscard]] Result<Stems> separate_file(std::string_view path, const StemProgress& progress = {}) const {
+        const std::string p{path};
+        detail::Owning<KjarniStems, kjarni_stems_result_free> out;
+        auto* user = progress ? const_cast<StemProgress*>(&progress) : nullptr;
+        if (auto e = detail::check(kjarni_stems_separate_file(
+                handle_.get(), p.c_str(), progress ? &trampoline : nullptr, user, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+    /// The stems of samples in -1..1 at any sample rate: mono, or stereo when
+    /// `right` is as long as `left`.
+    [[nodiscard]] Result<Stems> separate(std::span<const float> left, std::uint32_t sample_rate,
+                                         std::span<const float> right = {},
+                                         const StemProgress& progress = {}) const {
+        if (!right.empty() && right.size() != left.size()) {
+            return std::unexpected(Error{KJARNI_ERROR_CODE_INVALID_CONFIG, "left and right differ in length"});
+        }
+        detail::Owning<KjarniStems, kjarni_stems_result_free> out;
+        auto* user = progress ? const_cast<StemProgress*>(&progress) : nullptr;
+        if (auto e = detail::check(kjarni_stems_separate_audio(
+                handle_.get(), left.data(), right.empty() ? nullptr : right.data(), left.size(), sample_rate,
+                progress ? &trampoline : nullptr, user, out.out()));
+            !e) {
+            return std::unexpected(e.error());
+        }
+        return copy(out.raw());
+    }
+
+private:
+    explicit StemSeparator(KjarniStemSeparator* raw) noexcept : handle_(raw) {}
+
+    static bool trampoline(std::size_t done, std::size_t total, void* user) {
+        return (*static_cast<StemProgress*>(user))(done, total);
+    }
+
+    static Stems copy(const KjarniStems& raw) {
+        Stems out;
+        out.sample_rate = raw.sample_rate;
+        for (std::size_t i = 0; i < raw.count; ++i) {
+            const auto& s = raw.stems[i];
+            Stem stem;
+            stem.name = s.name ? s.name : "";
+            if (s.len > 0) {
+                stem.left.assign(s.left, s.left + s.len);
+                stem.right.assign(s.right, s.right + s.len);
+            }
+            out.stems.push_back(std::move(stem));
+        }
+        return out;
+    }
+
+    detail::Handle<KjarniStemSeparator, kjarni_stems_free> handle_;
+};
+
 // ─── Speaker ─────────────────────────────────────────────────────
 
 struct SpeakerOptions {

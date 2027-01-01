@@ -22,6 +22,7 @@ pub mod searcher;
 pub mod seq2seq;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod speaker;
+pub mod stems;
 pub mod summarizer;
 pub mod transcriber;
 pub mod translator;

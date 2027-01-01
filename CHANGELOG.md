@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Split a song into vocals, drums, bass and other** (#562). `kjarni stems
+  song.mp3` runs Meta's Stem Fission v1-Small and writes `vocals.wav`,
+  `drums.wav`, `bass.wav` and `other.wav` to `separated/song/` (or `-o DIR`),
+  each stereo 32-bit float, as long as the song and at its sample rate.
+  `--stems vocals,bass` writes only those, and `--quality high` or `highest`
+  runs more passes and more overlap for a little more quality. The `kjarni`
+  crate has `StemSeparator`, for a file or samples at any rate with progress
+  that can cancel, and the C API, C++, Python, C# and Go have it too. On a
+  test clip the stems match the original PyTorch code to 54 to 93 dB, and a
+  test pins that. It runs on the CPU, at about 15 times the song's length on a
+  desktop, and the model is a 1.8 GB download. Resampling matches torchaudio exactly, and
+  audio now loads at its own rate and channels when asked.
 - **Two loads of one file at once both get it** (no issue). Two models
   loaded at the same time that needed the same file, such as two voice
   detectors, downloaded it into one .part file, and the second lost it to the

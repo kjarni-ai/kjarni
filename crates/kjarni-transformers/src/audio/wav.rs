@@ -30,27 +30,42 @@ pub fn wav_bytes(samples: &[f32], sample_rate: u32) -> Vec<u8> {
 
 /// Mono samples as a 32-bit float WAV file (`WAVE_FORMAT_IEEE_FLOAT`).
 pub fn wav_f32_bytes(samples: &[f32], sample_rate: u32) -> Vec<u8> {
-    let data_len = samples.len() as u32 * 4;
+    float_wav(&[samples], sample_rate)
+}
+
+/// Stereo samples as a 32-bit float WAV file; `right` as long as `left`.
+pub fn wav_stereo_f32_bytes(left: &[f32], right: &[f32], sample_rate: u32) -> Vec<u8> {
+    assert_eq!(left.len(), right.len(), "the channels differ in length");
+    float_wav(&[left, right], sample_rate)
+}
+
+/// Channels of equal length as an interleaved 32-bit float WAV file.
+fn float_wav(channels: &[&[f32]], sample_rate: u32) -> Vec<u8> {
+    let n = channels.len() as u32;
+    let frames = channels[0].len() as u32;
+    let data_len = frames * n * 4;
     let mut out = Vec::with_capacity(58 + data_len as usize);
     out.extend_from_slice(b"RIFF");
     out.extend_from_slice(&(50 + data_len).to_le_bytes());
     out.extend_from_slice(b"WAVEfmt ");
     out.extend_from_slice(&18u32.to_le_bytes());
     out.extend_from_slice(&3u16.to_le_bytes()); // IEEE float
-    out.extend_from_slice(&1u16.to_le_bytes()); // mono
+    out.extend_from_slice(&(n as u16).to_le_bytes());
     out.extend_from_slice(&sample_rate.to_le_bytes());
-    out.extend_from_slice(&(sample_rate * 4).to_le_bytes());
-    out.extend_from_slice(&4u16.to_le_bytes());
+    out.extend_from_slice(&(sample_rate * 4 * n).to_le_bytes());
+    out.extend_from_slice(&((4 * n) as u16).to_le_bytes());
     out.extend_from_slice(&32u16.to_le_bytes());
     out.extend_from_slice(&0u16.to_le_bytes()); // no extension
-    // Non-PCM WAV files carry a fact chunk with the sample count.
+    // Non-PCM WAV files carry a fact chunk with the frame count.
     out.extend_from_slice(b"fact");
     out.extend_from_slice(&4u32.to_le_bytes());
-    out.extend_from_slice(&(samples.len() as u32).to_le_bytes());
+    out.extend_from_slice(&frames.to_le_bytes());
     out.extend_from_slice(b"data");
     out.extend_from_slice(&data_len.to_le_bytes());
-    for s in samples {
-        out.extend_from_slice(&s.to_le_bytes());
+    for i in 0..frames as usize {
+        for c in channels {
+            out.extend_from_slice(&c[i].to_le_bytes());
+        }
     }
     out
 }

@@ -2669,8 +2669,7 @@ public:
     /// The stems of samples in -1..1 at any sample rate: mono, or stereo when
     /// `right` is as long as `left`.
     [[nodiscard]] Result<Stems> separate(std::span<const float> left, std::uint32_t sample_rate,
-                                         std::span<const float> right = {},
-                                         const StemProgress& progress = {}) const {
+                                         std::span<const float> right = {}, const StemProgress& progress = {}) const {
         if (!right.empty() && right.size() != left.size()) {
             return std::unexpected(Error{KJARNI_ERROR_CODE_INVALID_CONFIG, "left and right differ in length"});
         }

@@ -128,6 +128,10 @@ const LEAD_SECONDS: i64 = 20;
 /// Stops a fill that keeps writing notes at the same time.
 const MAX_NEW_NOTES: usize = 8192;
 
+/// How many times a suggestion that came back without a note is written
+/// again.
+const TAKE_DRAWS: usize = 8;
+
 pub struct MusicTransformer {
     model: Gpt2Model,
     backend: AnyDecoderBackend,
@@ -209,12 +213,24 @@ impl MusicTransformer {
 
     /// The tokens of each fill as the model writes them, rests included, and
     /// how far their times are moved back (see [`prepare`](Self::prepare)).
+    ///
+    /// A fill that writes only rests is written again with the same random
+    /// generator, up to [`TAKE_DRAWS`] times: the model often leaves a part
+    /// silent, as the reference sampler does, and a suggestion is asked for
+    /// to have notes in it.
     pub async fn fill_tokens(&self, fill: &Fill) -> Result<(Vec<Vec<Triple>>, i64)> {
         let (prepared, shift) = Self::prepare(fill)?;
         let mut out = Vec::with_capacity(fill.count.max(1));
         for k in 0..fill.count.max(1) {
             let mut rng = StdRng::seed_from_u64(fill.seed.wrapping_add(k as u64));
-            out.push(self.write_tokens(&prepared, fill, &mut rng).await?);
+            let mut written = self.write_tokens(&prepared, fill, &mut rng).await?;
+            for _ in 1..TAKE_DRAWS {
+                if fill.temperature <= 0.0 || written.iter().any(|t| t[2] != REST) {
+                    break;
+                }
+                written = self.write_tokens(&prepared, fill, &mut rng).await?;
+            }
+            out.push(written);
         }
         Ok((out, shift))
     }
@@ -347,7 +363,7 @@ impl MusicTransformer {
     ) -> Result<Triple> {
         let (mut seq, offset) = window(z, tokens);
         let mut note = [0u32; 3];
-        for (i, slot) in note.iter_mut().enumerate() {
+        for i in 0..3 {
             let mut logits = cache
                 .logits(&self.backend, &self.model, &seq, decode)
                 .await?
@@ -358,6 +374,7 @@ impl MusicTransformer {
                 2 => {
                     mask_instruments(&mut logits, tokens);
                     mask_choices(&mut logits, fill);
+                    mask_sounding(&mut logits, tokens, note[0] as i64 + offset);
                 }
                 _ => {}
             }
@@ -366,8 +383,8 @@ impl MusicTransformer {
                 "no note can be written with these instruments and pitches; the song may \
                  already have the most instruments the model takes"
             );
-            *slot = sample(&mut logits, fill.temperature, fill.top_p, rng) as u32;
-            seq.push(*slot);
+            note[i] = sample(&mut logits, fill.temperature, fill.top_p, rng) as u32;
+            seq.push(note[i]);
         }
         note[0] = (note[0] as i64 + offset) as u32;
         Ok(note)
@@ -465,6 +482,23 @@ fn mask_instruments(logits: &mut [f32], tokens: &[Triple]) {
         if !has_instrument(tokens, instrument) {
             let from = NOTE_OFFSET + instrument * MAX_PITCH;
             mask(logits, from..from + MAX_PITCH);
+        }
+    }
+}
+
+/// No note the song already has at `time`, of the same instrument and pitch:
+/// the model would otherwise double a chord, as music with several tracks of
+/// one instrument does, and once the chord is moved to the instrument asked
+/// for it writes it over and over, hundreds of notes in a few seconds.
+fn mask_sounding(logits: &mut [f32], tokens: &[Triple], time: i64) {
+    for t in tokens.iter().rev() {
+        if t[2] >= NOTE_OFFSET + MAX_NOTE || t[0] >= CONTROL_OFFSET {
+            continue;
+        }
+        match time_of(t).cmp(&time) {
+            std::cmp::Ordering::Equal => logits[t[2] as usize] = f32::NEG_INFINITY,
+            std::cmp::Ordering::Less => break,
+            std::cmp::Ordering::Greater => {}
         }
     }
 }
@@ -597,6 +631,38 @@ mod tests {
         };
         assert_eq!(pick(5), pick(5));
         assert_ne!(pick(5), pick(6));
+    }
+
+    /// Seed 6 of the bass line in #568: a six-note chord at 0.5 s, written
+    /// three times over before this.
+    #[test]
+    fn a_note_already_at_that_time_is_not_written_again() {
+        let bass = NOTE_OFFSET + 33 * MAX_PITCH;
+        let tokens: Vec<Triple> = vec![
+            [TIME_OFFSET, DUR_OFFSET + 50, bass + 36],
+            // A control of the melody at the same time, and a rest.
+            [
+                CONTROL_OFFSET + 50,
+                CONTROL_OFFSET + DUR_OFFSET + 50,
+                CONTROL_OFFSET + NOTE_OFFSET + 64,
+            ],
+            [TIME_OFFSET + 50, DUR_OFFSET, REST],
+            [TIME_OFFSET + 50, DUR_OFFSET + 50, bass + 60],
+            [TIME_OFFSET + 50, DUR_OFFSET + 50, bass + 55],
+        ];
+        let mut l = vec![0.0; VOCAB_SIZE as usize];
+        mask_sounding(&mut l, &tokens, 50);
+        let closed: Vec<u32> = (0..l.len() as u32)
+            .filter(|&j| !l[j as usize].is_finite())
+            .collect();
+        assert_eq!(closed, vec![bass + 55, bass + 60]);
+        // At 0 s only the first note is there; later, none.
+        let mut l = vec![0.0; VOCAB_SIZE as usize];
+        mask_sounding(&mut l, &tokens[..1], 0);
+        assert!(l[(bass + 36) as usize].is_infinite() && l[REST as usize].is_finite());
+        let mut l = vec![0.0; VOCAB_SIZE as usize];
+        mask_sounding(&mut l, &tokens, 100);
+        assert!(l.iter().all(|x| x.is_finite()));
     }
 
     #[test]

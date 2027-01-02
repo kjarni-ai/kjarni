@@ -113,6 +113,19 @@ impl<'a> SegmentGate<'a> {
         self.token(id, &text)
     }
 
+    /// Passes on `ids[*sent..upto]`, skipping end-of-text, and moves `sent`
+    /// to `upto`; false when the caller wants no more.
+    fn release(&mut self, ids: &[u32], sent: &mut usize, upto: usize, eos: u32) -> bool {
+        while *sent < upto {
+            let id = ids[*sent];
+            *sent += 1;
+            if id != eos && !self.generated(id) {
+                return false;
+            }
+        }
+        true
+    }
+
     /// Passes on a character left unfinished, as the tokenizer decodes it.
     fn flush_partial(&mut self) -> bool {
         let Some(&last) = self.partial.last() else {
@@ -873,10 +886,15 @@ impl WhisperModel {
         let mut generated_ids: Vec<u32> = vec![next_token];
         let mut probs: Vec<f32> = vec![token_probability(&last_logits, next_token)];
 
-        // Notify callback
+        // Tokens reach the callback once no loop can still take them back.
+        let mut sent = 0;
         if let Some(ref mut gate) = on_token
-            && next_token != eos_token_id
-            && !gate.generated(next_token)
+            && !gate.release(
+                &generated_ids,
+                &mut sent,
+                loop_safe_len(&generated_ids, timestamp_begin),
+                eos_token_id,
+            )
         {
             let times = self
                 .word_times(&steps, &prompt_tokens, &[&generated_ids], &[chunk], config)
@@ -912,14 +930,21 @@ impl WhisperModel {
             }
 
             if let Some(ref mut gate) = on_token
-                && next_token != eos_token_id
-                && !gate.generated(next_token)
+                && !gate.release(
+                    &generated_ids,
+                    &mut sent,
+                    loop_safe_len(&generated_ids, timestamp_begin),
+                    eos_token_id,
+                )
             {
                 break;
             }
         }
-        // Text after the last timestamp is a segment of its own.
-        if let Some(ref mut gate) = on_token {
+        // What is left is final; text after the last timestamp is a segment
+        // of its own.
+        if let Some(ref mut gate) = on_token
+            && gate.release(&generated_ids, &mut sent, generated_ids.len(), eos_token_id)
+        {
             gate.close();
         }
 
@@ -1644,6 +1669,32 @@ impl WhisperModel {
     }
 }
 
+/// The longest cycle [`looping_tail`] looks for, in tokens.
+const MAX_PERIOD: usize = 16;
+/// How many times running a cycle repeats before [`looping_tail`] ends the
+/// decode.
+const LOOP_REPEATS: usize = 4;
+
+/// How many of `ids` no later [`looping_tail`] can cut: all but the tokens
+/// that already repeat the ones a period before them, for any period it
+/// looks for. A loop is cut back to its first copy, so every token it
+/// removes is a repeat, and streaming only the first `loop_safe_len` tokens
+/// never sends one. Ordinary speech repeats little, so little waits.
+fn loop_safe_len(ids: &[u32], timestamp_begin: u32) -> usize {
+    let at_risk = (1..=MAX_PERIOD)
+        .map(|period| {
+            ids.iter()
+                .enumerate()
+                .skip(period)
+                .rev()
+                .take_while(|&(j, &id)| id < timestamp_begin && id == ids[j - period])
+                .count()
+        })
+        .max()
+        .unwrap_or(0);
+    ids.len() - at_risk
+}
+
 /// Where a greedy decode has fallen into a loop, if it has: the length to
 /// keep, which is everything before the cycle repeated plus one copy of it.
 ///
@@ -1653,8 +1704,6 @@ impl WhisperModel {
 /// than its sense would have. A cycle of up to `MAX_PERIOD` tokens seen
 /// `LOOP_REPEATS` times running at the end ends the chunk.
 fn looping_tail(ids: &[u32], timestamp_begin: u32) -> Option<usize> {
-    const MAX_PERIOD: usize = 16;
-    const LOOP_REPEATS: usize = 4;
     (1..=MAX_PERIOD).find_map(|period| {
         let span = period * LOOP_REPEATS;
         if ids.len() < span {
@@ -1732,6 +1781,95 @@ mod tests {
         tokenizer.with_pre_tokenizer(Some(ByteLevel::default().add_prefix_space(false)));
         tokenizer.with_decoder(Some(ByteLevel::default()));
         tokenizer
+    }
+
+    /// The text a streamed decode passes on, and the text it keeps, for
+    /// `generated` picked one at a time, as `decode_chunk_async` streams
+    /// them: cut at a loop, released once no loop can take them back, and
+    /// the rest at the end.
+    fn stream_text(generated: &[u32]) -> (String, String) {
+        let mut sent_text = String::new();
+        let mut cb = |_: u32, text: &str| {
+            sent_text.push_str(text);
+            true
+        };
+        let tokenizer = bytes_tokenizer();
+        let mut gate = SegmentGate {
+            on_token: &mut cb,
+            tokenizer: &tokenizer,
+            partial: Vec::new(),
+            timed: false,
+            timestamp_begin: TS,
+            first_special: EOT_TOKEN,
+            audio_secs: 30.0,
+            open: None,
+            held: Vec::new(),
+            text: String::new(),
+            flowing: false,
+        };
+        let mut ids = Vec::new();
+        let mut sent = 0;
+        for &id in generated {
+            ids.push(id);
+            if let Some(keep) = looping_tail(&ids, TS) {
+                ids.truncate(keep);
+                break;
+            }
+            assert!(gate.release(&ids, &mut sent, loop_safe_len(&ids, TS), EOT_TOKEN));
+        }
+        assert!(gate.release(&ids, &mut sent, ids.len(), EOT_TOKEN));
+        gate.close();
+        let kept: Vec<u32> = ids.into_iter().filter(|&id| id < EOT_TOKEN).collect();
+        (sent_text, tokenizer.decode(&kept, false).unwrap())
+    }
+
+    /// The Hindi clip in #557 looped on one word after the sentence; the
+    /// stream sent three more copies than the transcript kept. Loops of
+    /// every period the decode cuts stream exactly what it keeps.
+    #[test]
+    fn a_looping_decode_streams_only_what_it_keeps() {
+        let sentence: Vec<u32> = (b'a'..=b'z').map(u32::from).collect();
+        for period in 1..=MAX_PERIOD {
+            let cycle: Vec<u32> = (0..period as u32).map(|i| 0x30 + i).collect();
+            let mut generated = sentence.clone();
+            for _ in 0..10 {
+                generated.extend(&cycle);
+            }
+            let (sent, kept) = stream_text(&generated);
+            let once = [sentence.as_slice(), &cycle].concat();
+            assert_eq!(
+                kept,
+                bytes_tokenizer().decode(&once, false).unwrap(),
+                "period {period}"
+            );
+            assert_eq!(sent, kept, "period {period}");
+        }
+    }
+
+    /// Text that does not repeat is passed on as it comes: only a token
+    /// that repeats the one a period before it waits.
+    #[test]
+    fn text_without_repeats_streams_at_once() {
+        let ids: Vec<u32> = b"the quick brown fox"
+            .iter()
+            .map(|&b| u32::from(b))
+            .collect();
+        // Only a letter or space that matches the one a period back waits,
+        // and a sentence ends on few of those.
+        let safe = loop_safe_len(&ids, TS);
+        assert!(
+            ids.len() - safe <= 1,
+            "{} of {} wait",
+            ids.len() - safe,
+            ids.len()
+        );
+        assert_eq!(loop_safe_len(&[1, 2, 3, 1, 2], TS), 3);
+        assert_eq!(loop_safe_len(&[1, 2, 3, 4], TS), 4);
+        // A timestamp is never a repeat.
+        assert_eq!(loop_safe_len(&[TS, 5, TS, 5], TS), 3);
+        let (sent, kept) = stream_text(&[ids.as_slice(), &[EOT_TOKEN]].concat());
+        assert_eq!(sent, kept);
+        assert_eq!(kept, bytes_tokenizer().decode(&ids, false).unwrap());
     }
 
     /// What reaches the caller when `ids` are generated one at a time.

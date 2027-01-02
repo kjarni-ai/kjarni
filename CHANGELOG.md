@@ -18,6 +18,13 @@
   list with split-row indexing in the nearest-neighbour chain, cutting 5,000 ×
   384-d clustering from ~8.1–8.3 s to ~0.81–0.82 s on a 4-core Xeon (~10x
   speedup) with identical clusters and representatives.
+- **Streamed Whisper text stops where the transcript does** (#557). When
+  Whisper fell into repeating a phrase, the decode kept one copy but the
+  stream had already sent up to three more, so live captions and streamed
+  `kjarni transcribe` ended with "अगर अगर अगर अग" where `--no-stream` wrote
+  "अगर". Tokens that could still be the start of a repeat now wait until the
+  decode knows, which for ordinary speech is a token or two. A test streams
+  loops of every length the decode cuts and checks the stream matches.
 - **Split a song into vocals, drums, bass and other** (#562). `kjarni stems
   song.mp3` runs Meta's Stem Fission v1-Small and writes `vocals.wav`,
   `drums.wav`, `bass.wav` and `other.wav` to `separated/song/` (or `-o DIR`),

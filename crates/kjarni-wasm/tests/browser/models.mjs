@@ -114,3 +114,18 @@ export async function hfFiles(repo, revision, names) {
   }
   return paths;
 }
+
+/** Basic Pitch's weights, kjarni-ai/basic-pitch at a pinned revision, downloaded once. */
+export async function basicPitchPath() {
+  const revision = "5f4cba54b1d93695adf955e0a2c106f3fcfc731d";
+  const dest = join(cache, "kjarni-ai--basic-pitch", revision, "model.safetensors");
+  if (!existsSync(dest)) {
+    mkdirSync(dirname(dest), { recursive: true });
+    const url = `https://huggingface.co/kjarni-ai/basic-pitch/resolve/${revision}/model.safetensors`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`downloading ${url}: HTTP ${res.status}`);
+    await pipeline(Readable.fromWeb(res.body), createWriteStream(`${dest}.part`));
+    renameSync(`${dest}.part`, dest);
+  }
+  return dest;
+}

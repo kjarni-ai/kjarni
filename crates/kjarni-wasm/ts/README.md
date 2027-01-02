@@ -177,6 +177,27 @@ the model's own chat template is applied and earlier turns are remembered, exist
 on `WasmChat` (`send_stream`, `clear_history`) and is not yet surfaced through this
 wrapper.
 
+## The raw classes
+
+The worker API wraps the common tasks. Every class the engine has, such as
+`WasmPitchStream` (Basic Pitch, live), is also exported as it is, from
+`kjarni-wasm/raw`. These run on the thread that calls them, with no worker:
+
+```js
+import init, { WasmPitchStream } from "kjarni-wasm/raw";
+
+await init(); // in Node: await init({ module_or_path: await readFile(wasmPath) })
+const weights = new Uint8Array(await (await fetch(
+  "https://huggingface.co/kjarni-ai/basic-pitch/resolve/main/model.safetensors")).arrayBuffer());
+const stream = WasmPitchStream.load(weights, 4);
+const frames = stream.push(samples); // 22,050 Hz mono Float32Array
+const notes = stream.notes();        // frames × 88, from A0 up
+stream.free();
+```
+
+The files are exported too, as `kjarni-wasm/pkg/kjarni_wasm.js` and
+`kjarni-wasm/pkg/kjarni_wasm_bg.wasm`.
+
 ## Cleaning up
 
 ```ts

@@ -651,6 +651,12 @@ jobs:
         working-directory: crates/kjarni-wasm/tests/browser
         run: node wrapper.mjs
 
+      # The raw bindings (WasmPitchStream and the rest) from the packed package,
+      # as an app that installed it imports them.
+      - name: Import the raw classes from the package
+        working-directory: crates/kjarni-wasm/tests/browser
+        run: node raw.mjs
+
   # ─── Linux x86_64 ──────────────────────────────────────────────
   build-linux:
     name: Build (Linux x86_64)

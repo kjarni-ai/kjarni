@@ -453,6 +453,7 @@ fn resolve_model_type(id: &str) -> Option<ModelType> {
         "whisper-large-v3-turbo" | "whisper_large_v3_turbo" | "large-v3-turbo" | "turbo" => {
             Some(ModelType::WhisperLargeV3Turbo)
         }
+        "distil-large-v3" | "distil_large_v3" | "distil" => Some(ModelType::DistilLargeV3),
         other => ModelType::from_cli_name(other).filter(|m| {
             matches!(
                 m.architecture(),
@@ -484,6 +485,10 @@ mod tests {
                     "Whisper-Large-V3-Turbo",
                 ][..],
                 ModelType::WhisperLargeV3Turbo,
+            ),
+            (
+                &["distil-large-v3", "distil", "Distil-Large-V3"][..],
+                ModelType::DistilLargeV3,
             ),
         ] {
             for name in names {

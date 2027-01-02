@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Distil-Whisper large v3** (#145). `kjarni transcribe -m distil-large-v3`
+  runs Hugging Face's Distil-Whisper: large-v3's encoder with a 2-layer
+  decoder, English only, within about 1% WER of large-v3 and faster than
+  turbo. It matches transformers on the CPU and the GPU.
+- **Whisper no longer ends a window early after a segment** (#145). Right
+  after a segment closed, Whisper chose between the next timestamp and the
+  end of the window by the single likeliest token, and in a near tie it ended
+  the window; the rest of the audio was then decoded without the context
+  before it. Like OpenAI's and transformers' decoders, it now opens the next
+  segment when the timestamps together are likelier than the end.
 - **Audio at other rates is resampled without aliasing** (#554). Audio not
   at a model's rate went through linear interpolation, which folds everything
   above the new Nyquist frequency back into the band. Speaker diarization

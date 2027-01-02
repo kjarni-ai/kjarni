@@ -319,6 +319,7 @@ pub enum ModelType {
     WhisperSmall,
     WhisperLargeV3,
     WhisperLargeV3Turbo,
+    DistilLargeV3,
     Qwen3Asr0_6B,
     Qwen3Asr1_7B,
     ParakeetTdt0_6bV3,
@@ -493,6 +494,7 @@ impl ModelType {
             Self::WhisperSmall => "whisper-small",
             Self::WhisperLargeV3 => "whisper-large-v3",
             Self::WhisperLargeV3Turbo => "whisper-large-v3-turbo",
+            Self::DistilLargeV3 => "distil-large-v3",
             Self::Qwen3Asr0_6B => "qwen3-asr-0.6b",
             Self::Qwen3Asr1_7B => "qwen3-asr-1.7b",
             Self::ParakeetTdt0_6bV3 => "parakeet-tdt-0.6b-v3",
@@ -1401,6 +1403,23 @@ impl ModelType {
                 params_millions: 809,
             },
 
+            Self::DistilLargeV3 => ModelInfo {
+                architecture: ModelArchitecture::Whisper,
+                task: ModelTask::SpeechToText,
+                paths: ModelPaths {
+                    weights_url: "https://huggingface.co/kjarni-ai/distil-large-v3/resolve/main/model.safetensors",
+                    tokenizer_url: Some(
+                        "https://huggingface.co/kjarni-ai/distil-large-v3/resolve/main/tokenizer.json",
+                    ),
+                    config_url: "https://huggingface.co/kjarni-ai/distil-large-v3/resolve/main/config.json",
+                    gguf_url: None,
+                    preprocessor_url: None,
+                },
+                description: "Hugging Face's Distil-Whisper large v3: large v3's encoder with a 2-layer decoder, English only, within about 1% WER of large-v3 and faster still than turbo.",
+                size_mb: 1513,
+                params_millions: 756,
+            },
+
             Self::Qwen3Asr0_6B => ModelInfo {
                 architecture: ModelArchitecture::Qwen3Asr,
                 task: ModelTask::SpeechToText,
@@ -1831,6 +1850,7 @@ impl ModelType {
             "whisper-large-v3-turbo" | "openai/whisper-large-v3-turbo" => {
                 Some(Self::WhisperLargeV3Turbo)
             }
+            "distil-large-v3" | "distil-whisper/distil-large-v3" => Some(Self::DistilLargeV3),
             "qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b" | "qwen/qwen3-asr-0.6b-hf" => {
                 Some(Self::Qwen3Asr0_6B)
             }
@@ -1945,6 +1965,7 @@ impl ModelType {
             Self::WhisperSmall => "openai_whisper-small".to_string(),
             Self::WhisperLargeV3 => "openai_whisper-large-v3".to_string(),
             Self::WhisperLargeV3Turbo => "openai_whisper-large-v3-turbo".to_string(),
+            Self::DistilLargeV3 => "kjarni-ai_distil-large-v3".to_string(),
             Self::NemotronDiarization => "nvidia_Nemotron-3-Diarization".to_string(),
             Self::SileroVad => "kjarni-ai_silero-vad".to_string(),
             Self::BasicPitch => "kjarni-ai_basic-pitch".to_string(),
@@ -3076,6 +3097,7 @@ mod tests {
             ("whisper-small", "openai_whisper-small"),
             ("whisper-large-v3", "openai_whisper-large-v3"),
             ("whisper-large-v3-turbo", "openai_whisper-large-v3-turbo"),
+            ("distil-large-v3", "kjarni-ai_distil-large-v3"),
             ("qwen3-asr-0.6b", "Qwen_Qwen3-ASR-0.6B-hf"),
             ("qwen3-asr-1.7b", "Qwen_Qwen3-ASR-1.7B-hf"),
             ("kyutai-stt-1b-en-fr", "kjarni-ai_stt-1b-en_fr"),

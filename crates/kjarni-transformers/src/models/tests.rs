@@ -439,6 +439,7 @@ fn speech_models_give_their_download_size() {
         (ModelType::WhisperSmall, 967),
         (ModelType::WhisperLargeV3, 3087),
         (ModelType::WhisperLargeV3Turbo, 1618),
+        (ModelType::DistilLargeV3, 1513),
         (ModelType::NemotronDiarization, 397),
     ] {
         assert_eq!(model.info().size_mb, mb, "{model:?}");

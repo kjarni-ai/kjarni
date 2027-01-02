@@ -236,6 +236,7 @@ impl WhisperModel {
         // ModelType::WhisperLargeV2,
         ModelType::WhisperLargeV3,
         ModelType::WhisperLargeV3Turbo,
+        ModelType::DistilLargeV3,
     ];
 }
 

@@ -31,6 +31,7 @@ MODELS = {
     "whisper-small": ("kjarni-ai/whisper-small", "whisper"),
     "whisper-large-v3": ("kjarni-ai/whisper-large-v3", "whisper"),
     "whisper-large-v3-turbo": ("kjarni-ai/whisper-large-v3-turbo", "whisper"),
+    "distil-large-v3": ("kjarni-ai/distil-large-v3", "whisper"),
     "qwen3-asr-0.6b": ("kjarni-ai/Qwen3-ASR-0.6B", "qwen3-asr"),
     "qwen3-asr-1.7b": ("kjarni-ai/Qwen3-ASR-1.7B", "qwen3-asr"),
 }

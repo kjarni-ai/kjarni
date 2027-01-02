@@ -152,10 +152,16 @@ async fn check_all(gpu: bool) {
                 let text = want["text"].as_str().unwrap();
                 // Whisper ended its window before the audio did: transformers
                 // stops there, Kjarni decodes the rest, so transformers' text
-                // must be where Kjarni's begins.
+                // must be where Kjarni's begins. The clip cut mid-sentence
+                // counts from any point before its end: a word starts in its
+                // last second, and distil-large-v3 closes its window at 29.0
+                // of 30 s, before it.
                 let length = (clip_info["end"].as_u64().unwrap()
                     - clip_info["start"].as_u64().unwrap()) as f64;
-                let ended_early = want["reached"].as_f64().is_some_and(|r| r < length - 1.0);
+                let cut_mid_sentence = clip_name == "two-speakers-30s";
+                let ended_early = want["reached"]
+                    .as_f64()
+                    .is_some_and(|r| r < length - 1.0 || (cut_mid_sentence && r < length));
                 let same = if ended_early {
                     got.starts_with(text)
                 } else {

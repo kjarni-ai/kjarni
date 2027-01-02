@@ -1258,8 +1258,11 @@ impl WhisperModel {
         let text_allowed =
             |id: u32| (text_ok && is_text(id)) || (id == eos_token_id && !generated.is_empty());
 
-        if text_ok && ts_ok {
-            // Take a timestamp when they are together likelier than any text.
+        if ts_ok {
+            // Take a timestamp when they are together likelier than any text,
+            // <|endoftext|> included, as OpenAI's and transformers' timestamp
+            // rules do: also right after a segment closes, when the choice is
+            // between opening the next and ending the chunk.
             let max = logits.iter().fold(f32::NEG_INFINITY, |m, &x| m.max(x));
             let ts_mass: f32 = logits
                 .iter()
@@ -2190,6 +2193,29 @@ mod tests {
         assert_eq!(pick(&logits, &closed, 11.2), EOT_TOKEN);
         // With audio left, it opens one.
         assert_eq!(pick(&logits, &closed, 20.0), TIMESTAMP_BEGIN + 550);
+    }
+
+    /// distil-large-v3 on the 30 s two-speakers clip, after "your country."
+    /// closed at 10.40 s: <|endoftext|> scored -2.83 and the likeliest
+    /// timestamp, 12.24 s, -2.97, but the timestamps together 0.93. As in
+    /// transformers the next segment opens, instead of the window ending.
+    #[test]
+    fn timestamps_together_likelier_than_the_end_open_the_next_segment() {
+        let mut logits = ndarray::Array1::<f32>::from_elem(VOCAB, -30.0);
+        let closed = [TIMESTAMP_BEGIN, 400, 13, TIMESTAMP_BEGIN + 520];
+        logits[EOT_TOKEN as usize] = -2.83;
+        logits[(TIMESTAMP_BEGIN + 612) as usize] = -2.97;
+        for t in 600..640 {
+            if t != 612 {
+                logits[(TIMESTAMP_BEGIN + t) as usize] = -3.4;
+            }
+        }
+        assert_eq!(pick(&logits, &closed, 30.0), TIMESTAMP_BEGIN + 612);
+        // With the timestamps together less likely than the end, it ends.
+        let mut alone = ndarray::Array1::<f32>::from_elem(VOCAB, -30.0);
+        alone[EOT_TOKEN as usize] = -2.83;
+        alone[(TIMESTAMP_BEGIN + 612) as usize] = -2.97;
+        assert_eq!(pick(&alone, &closed, 30.0), EOT_TOKEN);
     }
 
     #[test]

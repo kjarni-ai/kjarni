@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **The raw WASM classes from the npm package** (#516). `kjarni-wasm` only
+  exported the worker API, so `WasmPitchStream` and every other class the
+  worker doesn't wrap could be loaded only from a CDN. They are now exported
+  as `kjarni-wasm/raw`, with types, and the files as `kjarni-wasm/pkg/*`:
+  `import init, { WasmPitchStream } from "kjarni-wasm/raw"`.
 - **Distil-Whisper large v3** (#145). `kjarni transcribe -m distil-large-v3`
   runs Hugging Face's Distil-Whisper: large-v3's encoder with a 2-layer
   decoder, English only, within about 1% WER of large-v3 and faster than

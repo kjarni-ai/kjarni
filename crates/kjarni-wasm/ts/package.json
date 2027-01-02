@@ -9,7 +9,12 @@
     ".": {
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
-    }
+    },
+    "./raw": {
+      "types": "./pkg/kjarni_wasm.d.ts",
+      "default": "./pkg/kjarni_wasm.js"
+    },
+    "./pkg/*": "./pkg/*"
   },
   "files": [
     "dist",

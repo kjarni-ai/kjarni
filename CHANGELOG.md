@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Faster clustering on large vector sets** (#569). `kjarni::cluster` and
+  `cluster_flat` now build the pairwise cosine distance table via blocked `f64`
+  matrix multiplication (`faer`) and maintain a compact sorted active-cluster
+  list with split-row indexing in the nearest-neighbour chain, cutting 5,000 ×
+  384-d clustering from ~8.1–8.3 s to ~0.81–0.82 s on a 4-core Xeon (~10x
+  speedup) with identical clusters and representatives.
 - **Split a song into vocals, drums, bass and other** (#562). `kjarni stems
   song.mp3` runs Meta's Stem Fission v1-Small and writes `vocals.wav`,
   `drums.wav`, `bass.wav` and `other.wav` to `separated/song/` (or `-o DIR`),

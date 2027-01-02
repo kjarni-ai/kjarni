@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798889087368,
+  "lastUpdate": 1798893473823,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14628,6 +14628,66 @@ window.BENCHMARK_DATA = {
             "value": 27.39,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "1ea7ea831a59812549994f2e6f35c8a43c9149b7",
+          "message": "Streamed Whisper text stops where the transcript does (#557) (#573)\n\nThe decode cuts a repeating phrase back to one copy, but the stream had\nalready passed the copies on. Hold back tokens that repeat the ones a\nperiod before them until no loop can cut them, then release them.",
+          "timestamp": "2027-01-02T12:01:30Z",
+          "tree_id": "d4a1e846b6f5f9bb0a0332d2efb061585c73381e",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/1ea7ea831a59812549994f2e6f35c8a43c9149b7"
+        },
+        "date": 1798893473361,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 822.13,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.993"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 29.95,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) 6975P-C; vs previous commit: 0.996"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 421.54,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.998"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 23.27,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.985"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 476.51,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.004"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.03,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
           }
         ]
       }

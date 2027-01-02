@@ -31,9 +31,7 @@ use kjarni_models::models::basic_pitch::{
 use kjarni_transformers::audio::{AudioLoaderConfig, load_audio};
 
 use crate::transcriber::live::StreamResampler;
-use crate::transcriber::{
-    TranscriberError, TranscriberResult, resample_linear, validate_audio_path,
-};
+use crate::transcriber::{TranscriberError, TranscriberResult, resample, validate_audio_path};
 
 pub use basic_pitch::Pitches as NoteFrames;
 pub use basic_pitch::notes::Note;
@@ -283,6 +281,6 @@ fn at_model_rate(
     Ok(if sample_rate == NOTES_SAMPLE_RATE {
         std::borrow::Cow::Borrowed(samples)
     } else {
-        std::borrow::Cow::Owned(resample_linear(samples, sample_rate, NOTES_SAMPLE_RATE))
+        std::borrow::Cow::Owned(resample(samples, sample_rate, NOTES_SAMPLE_RATE))
     })
 }

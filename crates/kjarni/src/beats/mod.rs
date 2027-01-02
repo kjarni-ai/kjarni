@@ -26,9 +26,7 @@ use kjarni_models::models::beat_this::{self, BeatThis};
 use kjarni_transformers::audio::{AudioLoaderConfig, load_audio};
 use kjarni_transformers::models::registry::ModelType;
 
-use crate::transcriber::{
-    TranscriberError, TranscriberResult, resample_linear, validate_audio_path,
-};
+use crate::transcriber::{TranscriberError, TranscriberResult, resample, validate_audio_path};
 
 pub use beat_this::BeatFrames;
 
@@ -168,7 +166,7 @@ impl BeatTracker {
             self.model.frames(samples)
         } else {
             self.model
-                .frames(&resample_linear(samples, sample_rate, BEATS_SAMPLE_RATE))
+                .frames(&resample(samples, sample_rate, BEATS_SAMPLE_RATE))
         })
     }
 

@@ -1553,7 +1553,7 @@ mod tests {
             (16_000, 24_000),
             (24_000, 24_000),
         ] {
-            let whole = super::super::model::resample_linear(&input, from, to);
+            let whole = super::super::model::resample(&input, from, to);
             for piece in [1, 7, 160, 441, 4_096] {
                 let mut resampler = super::super::live::StreamResampler::new(from, to);
                 let mut streamed = Vec::new();

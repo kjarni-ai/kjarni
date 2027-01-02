@@ -687,10 +687,10 @@ impl Transcriber {
         sample_rate: u32,
         control: &TranscribeControl,
     ) -> TranscriberResult<TranscriptionResult> {
-        // Light resampling guard — linear interpolation for mismatched rates
+        // Audio at another rate is resampled to the model's.
         let rate = self.model.sample_rate();
         let (samples_cow, effective_rate) = if sample_rate != rate {
-            let resampled = resample_linear(samples, sample_rate, rate);
+            let resampled = resample(samples, sample_rate, rate);
             (resampled, rate)
         } else {
             (samples.to_vec(), sample_rate)
@@ -714,7 +714,7 @@ impl Transcriber {
             let audio = if rate == DIARIZER_SAMPLE_RATE {
                 std::borrow::Cow::Borrowed(samples)
             } else {
-                std::borrow::Cow::Owned(resample_linear(samples, rate, DIARIZER_SAMPLE_RATE))
+                std::borrow::Cow::Owned(resample(samples, rate, DIARIZER_SAMPLE_RATE))
             };
             let probs = diarizer
                 .model
@@ -947,7 +947,7 @@ impl Transcriber {
         // Resample if needed
         let rate = self.model.sample_rate();
         let samples = if sample_rate != rate {
-            resample_linear(&samples, sample_rate, rate)
+            resample(&samples, sample_rate, rate)
         } else {
             samples
         };
@@ -1273,26 +1273,8 @@ impl Transcriber {
     }
 }
 
-/// Resample audio via linear interpolation.
-pub(crate) fn resample_linear(samples: &[f32], from_rate: u32, to_rate: u32) -> Vec<f32> {
-    if from_rate == to_rate || samples.is_empty() {
-        return samples.to_vec();
-    }
-
-    let ratio = to_rate as f64 / from_rate as f64;
-    let out_len = (samples.len() as f64 * ratio).ceil() as usize;
-    let mut output = Vec::with_capacity(out_len);
-
-    for i in 0..out_len {
-        let src = i as f64 / ratio;
-        let lo = src.floor() as usize;
-        let hi = (lo + 1).min(samples.len() - 1);
-        let frac = (src - lo as f64) as f32;
-        output.push(samples[lo] + (samples[hi] - samples[lo]) * frac);
-    }
-
-    output
-}
+/// Audio resampled band-limited, as torchaudio's `resample` does.
+pub(crate) use kjarni_transformers::audio::resample;
 
 /// Kyutai's words as segments, each ending at a sentence's end or after
 /// [`KYUTAI_SEGMENT_WORDS`], and lasting until the next one starts.

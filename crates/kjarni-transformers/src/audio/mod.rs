@@ -15,6 +15,6 @@ pub use mel::{
     compute_mel_spectrogram, create_mel_filterbank_librosa, nemo_log_mel, nemo_log_mel_frames,
     whisper_log_mel_unpadded,
 };
-pub use resample::{SincResampler, SincWindow, resample_sinc};
+pub use resample::{Resampler, SincResampler, SincWindow, resample, resample_sinc};
 pub use stft::{hann_window, istft, stft_magnitude_phase};
 pub use wav::{pcm16_bytes, wav_bytes, wav_f32_bytes, wav_stereo_f32_bytes};

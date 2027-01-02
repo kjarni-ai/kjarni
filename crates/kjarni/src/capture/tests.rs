@@ -62,14 +62,21 @@ fn samples_come_resampled_to_the_rate_asked_for() {
     let capture = Capture::open(CaptureOptions::new(Source::File(path))).unwrap();
     assert_eq!(capture.sample_rate(), DEFAULT_SAMPLE_RATE);
     let got = read_all(&capture).unwrap();
-    // 48 kHz to 16 kHz keeps every third sample.
-    let expected: Vec<f32> = samples.iter().step_by(3).copied().collect();
+    // Read in pieces, the file is resampled as it would be whole.
     assert_eq!(got.len(), 16_000);
-    assert_eq!(got, expected);
-    assert!(
-        (got[1000] - 0.25 * (2.0 * std::f32::consts::PI * 440.0 * 3000.0 / 48_000.0).sin()).abs()
-            < 1e-7
+    assert_eq!(
+        got,
+        kjarni_transformers::audio::resample(&samples, 48_000, 16_000)
     );
+    // And the tone is the same tone at 16 kHz, away from the ends, where the
+    // filter reads the silence around it.
+    for (i, &sample) in got.iter().enumerate().take(15_900).skip(100) {
+        let want = 0.25 * (2.0 * std::f32::consts::PI * 440.0 * i as f32 / 16_000.0).sin();
+        assert!(
+            (sample - want).abs() < 1e-3,
+            "sample {i}: {sample} vs {want}"
+        );
+    }
 }
 
 #[test]
@@ -98,7 +105,8 @@ fn what_is_captured_is_written_to_the_wav_file() {
         .collect();
     assert_eq!(written, expected);
     // The tone peaks at a quarter of full scale.
-    assert_eq!(written.iter().max(), Some(&8192));
+    let peak = *written.iter().max().unwrap();
+    assert!((8150..=8235).contains(&peak), "peak {peak}");
 }
 
 #[test]

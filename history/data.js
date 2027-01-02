@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798844450604,
+  "lastUpdate": 1798883843897,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14508,6 +14508,66 @@ window.BENCHMARK_DATA = {
             "value": 40.45,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 26 Model 2 Stepping 1, AuthenticAMD; vs previous commit: 0.999"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "92774177+AnirudhC745@users.noreply.github.com",
+            "name": "Anirudh Chukka",
+            "username": "AnirudhC745"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "d2bc15c3da75de2f7552268e1d64f4d63a6f1071",
+          "message": "perf(search): speed up clustering with blocked faer GEMM and compact NN-chain (#570)",
+          "timestamp": "2027-01-02T09:23:26Z",
+          "tree_id": "a37b6a3bc45110c8ab9e96511742d9f3961c8441",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/d2bc15c3da75de2f7552268e1d64f4d63a6f1071"
+        },
+        "date": 1798883843158,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 693.49,
+            "unit": "sentences/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 1.009"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 32.42,
+            "unit": "tokens/s",
+            "extra": "CPU: INTEL(R) XEON(R) PLATINUM 8573C; vs previous commit: 0.991"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 991.56,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 0.912"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 58.22,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M2 Pro (Virtual); vs previous commit: 1.126"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 536.39,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 0.996"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 24.39,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.005"
           }
         ]
       }

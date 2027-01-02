@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798893473823,
+  "lastUpdate": 1798895693023,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14688,6 +14688,66 @@ window.BENCHMARK_DATA = {
             "value": 27.03,
             "unit": "tokens/s",
             "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.000"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "20bd27bf3d3acb3df04a5fc402bfdae7cfd2037b",
+          "message": "Distil-Whisper large v3, and no early window end after a segment (#145) (#575)",
+          "timestamp": "2027-01-02T12:53:27Z",
+          "tree_id": "bc65cfa88f4dce917716585a2d49f1e2de13e42f",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/20bd27bf3d3acb3df04a5fc402bfdae7cfd2037b"
+        },
+        "date": 1798895692616,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 412.21,
+            "unit": "sentences/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 1.004"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 30.66,
+            "unit": "tokens/s",
+            "extra": "CPU: Intel(R) Xeon(R) Platinum 8370C CPU @ 2.80GHz; vs previous commit: 1.004"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 510.79,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.910"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 35.01,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.019"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 554.19,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.001"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 38.68,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 17 Stepping 1, AuthenticAMD; vs previous commit: 1.010"
           }
         ]
       }

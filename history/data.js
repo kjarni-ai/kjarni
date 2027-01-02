@@ -1,5 +1,5 @@
 window.BENCHMARK_DATA = {
-  "lastUpdate": 1798883843897,
+  "lastUpdate": 1798889087368,
   "repoUrl": "https://github.com/kjarni-ai/kjarni",
   "entries": {
     "Benchmark": [
@@ -14568,6 +14568,66 @@ window.BENCHMARK_DATA = {
             "value": 24.39,
             "unit": "tokens/s",
             "extra": "CPU: Intel64 Family 6 Model 106 Stepping 6, GenuineIntel; vs previous commit: 1.005"
+          }
+        ]
+      },
+      {
+        "commit": {
+          "author": {
+            "email": "olafurjohannss@gmail.com",
+            "name": "Ólafur Aron Jóhannsson",
+            "username": "olafurjohannsson"
+          },
+          "committer": {
+            "email": "noreply@github.com",
+            "name": "GitHub",
+            "username": "web-flow"
+          },
+          "distinct": true,
+          "id": "7c71d0e6203897df3886fe28e4fbe84b2997a631",
+          "message": "Band-limited resampling to the models' rate (#554) (#574)\n\nAudio at another rate was resampled by linear interpolation, which folds\nwhat lies above the new Nyquist frequency back into the band. A resample\nand a streaming Resampler, a Kaiser-windowed sinc with resampy's\nkaiser_best settings, match torchaudio's resample with sinc_interp_kaiser;\nthe transcriber, diarizer, VAD, capture, notes, beats and the audio loader\nuse them. They share the module with SincResampler.",
+          "timestamp": "2027-01-02T10:57:46Z",
+          "tree_id": "887c48814fda1d1307669ef41cfcf5034370ea67",
+          "url": "https://github.com/kjarni-ai/kjarni/commit/7c71d0e6203897df3886fe28e4fbe84b2997a631"
+        },
+        "date": 1798889086765,
+        "tool": "customBiggerIsBetter",
+        "benches": [
+          {
+            "name": "linux-x64 embed",
+            "value": 671.27,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.987"
+          },
+          {
+            "name": "linux-x64 decode",
+            "value": 58.06,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD EPYC 9V45 96-Core Processor; vs previous commit: 0.982"
+          },
+          {
+            "name": "macos-arm64 embed",
+            "value": 376.48,
+            "unit": "sentences/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 0.955"
+          },
+          {
+            "name": "macos-arm64 decode",
+            "value": 22.61,
+            "unit": "tokens/s",
+            "extra": "CPU: Apple M1 (Virtual); vs previous commit: 1.029"
+          },
+          {
+            "name": "windows-x64 embed",
+            "value": 475.75,
+            "unit": "sentences/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 1.003"
+          },
+          {
+            "name": "windows-x64 decode",
+            "value": 27.39,
+            "unit": "tokens/s",
+            "extra": "CPU: AMD64 Family 25 Model 1 Stepping 1, AuthenticAMD; vs previous commit: 0.994"
           }
         ]
       }

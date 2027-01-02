@@ -290,3 +290,120 @@ async fn a_fill_writes_only_what_it_is_asked_for() {
     // The same seed writes the same notes.
     assert_eq!(m.fill(&fill).await.unwrap(), suggestions);
 }
+
+/// The melody of #568: 16 piano notes over 8 s.
+const MELODY: [(f64, f64, u8); 16] = [
+    (0.0, 0.5, 64),
+    (0.5, 0.5, 64),
+    (1.0, 0.5, 65),
+    (1.5, 0.5, 67),
+    (2.0, 0.5, 67),
+    (2.5, 0.5, 65),
+    (3.0, 0.5, 64),
+    (3.5, 0.5, 62),
+    (4.0, 0.5, 60),
+    (4.5, 0.5, 60),
+    (5.0, 0.5, 62),
+    (5.5, 0.5, 64),
+    (6.0, 0.5, 64),
+    (6.5, 0.5, 62),
+    (7.0, 1.0, 62),
+    (8.0, 0.5, 64),
+];
+
+/// A bass line under the melody from 0 s to 8 s, and the melody's own gap
+/// from 4 s to 8 s, 16 seeds each, against `music_transformer_rates.py`'s
+/// counts from the reference sampler in `fixtures/music_transformer_rates.json`.
+///
+/// Under the melody the reference leaves more than half its takes empty:
+/// the model writes a part of rests. Kjarni writes a take again when it has
+/// no notes, so few come back empty. A part the model means for chords is,
+/// asked for a bass, no longer doubled over and over: seed 6 gave 303 notes
+/// in 8 s. The busiest take allowed is 12 notes a second, a sixteenth-note
+/// line at 120 bpm with its root an octave down.
+#[tokio::test]
+#[ignore = "downloads kjarni-ai/music-small-800k (489 MB)"]
+async fn takes_have_notes_and_no_runaway() {
+    #[derive(Deserialize)]
+    struct Rates {
+        bass: Vec<usize>,
+        gap: Vec<usize>,
+    }
+    let path =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/music_transformer_rates.json");
+    let reference: Rates = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    let empty =
+        |counts: &[usize]| counts.iter().filter(|&&n| n == 0).count() as f64 / counts.len() as f64;
+    assert!(
+        empty(&reference.bass) > 0.5,
+        "the reference leaves most bass takes empty"
+    );
+    assert_eq!(empty(&reference.gap), 0.0);
+
+    let m = model(Device::Cpu).await;
+    let melody = |keep: &dyn Fn(f64) -> bool| -> Vec<Note> {
+        MELODY
+            .iter()
+            .filter(|n| keep(n.0))
+            .map(|&(start, duration, pitch)| Note {
+                start,
+                duration,
+                pitch,
+                program: 0,
+                drums: false,
+            })
+            .collect()
+    };
+    for (name, fill, program) in [
+        (
+            "bass",
+            Fill {
+                notes: melody(&|_| true),
+                start: 0.0,
+                end: 8.0,
+                instruments: Some(vec![33]),
+                seed: 1,
+                count: 16,
+                ..Fill::default()
+            },
+            33,
+        ),
+        (
+            "gap",
+            Fill {
+                notes: melody(&|t| !(4.0..8.0).contains(&t)),
+                start: 4.0,
+                end: 8.0,
+                instruments: Some(vec![0]),
+                seed: 1,
+                count: 16,
+                ..Fill::default()
+            },
+            0,
+        ),
+    ] {
+        let takes = m.fill(&fill).await.unwrap();
+        let counts: Vec<usize> = takes.iter().map(Vec::len).collect();
+        eprintln!("  {name}: {counts:?}");
+        assert!(
+            empty(&counts) <= 0.125,
+            "{name}: too many empty takes: {counts:?}"
+        );
+        let most = (12.0 * (fill.end - fill.start)) as usize;
+        assert!(
+            counts.iter().all(|&n| n <= most),
+            "{name}: a take ran away: {counts:?}"
+        );
+        for take in &takes {
+            for (i, a) in take.iter().enumerate() {
+                assert_eq!((a.program, a.drums), (program, false), "{name}: {a:?}");
+                assert!(
+                    !take[i + 1..]
+                        .iter()
+                        .any(|b| b.start == a.start && b.pitch == a.pitch),
+                    "{name}: a note written twice: {a:?}"
+                );
+            }
+        }
+    }
+}

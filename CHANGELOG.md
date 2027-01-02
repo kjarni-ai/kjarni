@@ -12,6 +12,15 @@
   the window; the rest of the audio was then decoded without the context
   before it. Like OpenAI's and transformers' decoders, it now opens the next
   segment when the timestamps together are likelier than the end.
+- **`kjarni music` suggestions have notes, and no runaway takes** (#568).
+  Asked for a part under a melody, the model often writes a part of rests:
+  the reference sampler leaves 36 of 64 takes of a bass line empty. A take
+  with no notes is now written again, up to 8 times, and on that request 2 in
+  16 come back empty instead of 10. A take the model meant for chords on
+  another instrument doubled them over and over once moved to the bass, 303
+  notes in 8 seconds; a note the song already has at that time, instrument
+  and pitch is no longer written again, and the busiest take is now a
+  sixteenth-note line.
 - **Audio at other rates is resampled without aliasing** (#554). Audio not
   at a model's rate went through linear interpolation, which folds everything
   above the new Nyquist frequency back into the band. Speaker diarization
